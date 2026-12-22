@@ -331,6 +331,26 @@ void kv_vista_zoom_paso(kv_vista *v, int pasos, float cx, float cy) {
     kv_vista_zoom(v, (float)z, cx, cy);
 }
 
+void kv_vista_encuadrar(kv_vista *v, int pagina, kv_rect c, float cx, float cy) {
+    poner_al_dia(v);
+    if (pagina < 0 || pagina >= v->n) return;
+    float px, py;
+    int q;
+    kv_vista_a_pagina(v, cx, cy, &q, &px, &py);
+    if (q != pagina) { px = (c.x0 + c.x1) / 2.0f; py = c.y0; }
+    double ancho = v->giro % 180 != 0 ? fabsf(c.y1 - c.y0) : fabsf(c.x1 - c.x0), x0, y0, x1, y1, x, y;
+    v->ajuste = KV_LIBRE;
+    v->zoom = limitar(v, fmax(v->vw - 2.0 * hueco(v), 16.0) / (fmax(ancho, 8.0) * v->dens));
+    /* ya con el zoom nuevo, se corrige lo que falte para dejar la caja centrada y el punto donde estaba */
+    if (v->modo == KV_CONTINUO || fila_de(v, pagina) != fila_actual(v)) v->y = y_fila(v, fila_de(v, pagina));
+    kv_vista_a_pantalla(v, pagina, c.x0, c.y0, &x0, &y0);
+    kv_vista_a_pantalla(v, pagina, c.x1, c.y1, &x1, &y1);
+    kv_vista_a_pantalla(v, pagina, px, py, &x, &y);
+    v->x += (x0 + x1) / 2.0 - v->vw / 2.0;
+    v->y += y - cy;
+    encajar(v);
+}
+
 float kv_vista_zoom_actual(const kv_vista *v) { return (float)v->zoom; }
 kv_ajuste kv_vista_ajuste_actual(const kv_vista *v) { return v->ajuste; }
 

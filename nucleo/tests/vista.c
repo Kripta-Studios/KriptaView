@@ -100,6 +100,16 @@ int main(void) {
     kv_vista_a_pantalla(v, 700, 10, 600, &x, &y);
     COMPROBAR(y > 0 && y < 700, "mostrar: %g", y);
 
+    /* zoom inteligente: la columna llena el ancho y lo tocado no se va de la vista */
+    kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
+    kv_vista_ir_pagina(v, 700);
+    kv_vista_a_pantalla(v, 700, 400, 300, &x, &y);
+    kv_vista_encuadrar(v, 700, (kv_rect){320, 100, 540, 700}, (float)x, (float)y);
+    double izq, der, z0 = y;
+    kv_vista_a_pantalla(v, 700, 320, 300, &izq, &y);
+    kv_vista_a_pantalla(v, 700, 540, 300, &der, &y);
+    COMPROBAR(izq >= 0 && izq < 60 && der > 940 && der <= 1000 && cerca(y, z0, 2), "encuadre: %g a %g, y %g (era %g)", izq, der, y, z0);
+
     /* página a página: una sola en pantalla */
     kv_vista_modo(v, KV_PAGINA, 1, false);
     kv_vista_ajustar(v, KV_AJUSTE_PAGINA);

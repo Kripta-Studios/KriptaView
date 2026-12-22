@@ -146,6 +146,8 @@ void kv_vista_giro(kv_vista *v, int giro);
 void kv_vista_ajustar(kv_vista *v, kv_ajuste a);
 void kv_vista_zoom(kv_vista *v, float zoom, float cx, float cy); /* 1 = 100 %; (cx, cy) no se mueve de sitio */
 void kv_vista_zoom_paso(kv_vista *v, int pasos, float cx, float cy);
+/* Zoom inteligente (doble toque): `caja` ocupa el ancho de la ventana y el punto (cx, cy) queda a la vista. */
+void kv_vista_encuadrar(kv_vista *v, int pagina, kv_rect caja, float cx, float cy);
 float kv_vista_zoom_actual(const kv_vista *v);
 kv_ajuste kv_vista_ajuste_actual(const kv_vista *v);
 /* Desplaza y devuelve lo que no se ha podido mover (para el rebote o para pasar de página). */
