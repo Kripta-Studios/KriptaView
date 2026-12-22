@@ -296,11 +296,51 @@ static void al_alejar(void) {
     cerrar(&d, t);
 }
 
+static void desplazamiento(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 32 * MIB);
+    kv_hoja h[] = {{9, 0, -100, 900, 1200}, {8, 0, -1310, 900, 1200},
+                   {10, 0, 1110, 900, 1200}};
+    kv_fotograma f = foto(h);
+    kv_pieza p[8];
+    f.velocidad = 25.0 * f.ventana_h;
+    /* No habrá más eventos de la interfaz tras el frenado. El planificador
+     * ha de entregar, por sí solo, una vista rápida y otra nítida. */
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(d.dibujos[0].alto <= 288 && d.dibujos[0].alto > 0);
+    EXIGIR(d.dibujos[1].alto == 1200 && d.dibujos[1].ancho == 900);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
+    /* Un cambio de sentido retira el trabajo destinado a una página que
+     * ya no va a entrar en pantalla. Ambas versiones conservan tema y giro. */
+    pausa(&d, true);
+    h[0].pagina = 12;
+    f.n = 3;
+    f.tema = KV_SEPIA;
+    f.giro = 180;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.iniciados, 3);
+    f.velocidad = -f.velocidad;
+    h[0] = (kv_hoja){7, 0, -300, 900, 1200};
+    h[1] = (kv_hoja){6, 0, -1510, 900, 1200};
+    h[2] = (kv_hoja){8, 0, 910, 900, 1200};
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 4);
+    EXIGIR(d.dibujos[3].pagina == 7 && d.dibujos[3].alto <= 288);
+    EXIGIR(d.dibujos[4].pagina == 6 && d.dibujos[4].alto <= 288);
+    EXIGIR(d.dibujos[5].pagina == 7 && d.dibujos[5].alto == 1200);
+    EXIGIR(d.dibujos[5].giro == 180 && d.dibujos[5].tema == KV_SEPIA);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
+    cerrar(&d, t);
+}
+
 int main(void) {
     prioridad();
     zoom();
     extremos();
     al_alejar();
+    desplazamiento();
     puts("Teselas: prioridad, descarte, geometría, gestos, préstamos, memoria y errores correctos.");
     return 0;
 }
