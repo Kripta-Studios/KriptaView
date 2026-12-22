@@ -32,6 +32,7 @@ struct kv_doc {
     bp_doc *bt;                /* se abre la primera vez que hace falta */
     bool bt_fallo;
     pthread_mutex_t mu_bt;
+    atomic_int esperan;        /* hilos esperando mu_bt */
 
     int n;                     /* páginas */
     float *tam;                /* 2 * n: ancho y alto en puntos; valen las n_tam primeras */
