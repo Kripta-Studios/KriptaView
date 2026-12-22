@@ -6,3 +6,7 @@ Copyright (C) 2026 Kripta Studios. AGPL-3.0-only (LICENSE).
    - Obra derivada de kret-pdf-engine, (c) no0bie, AGPL-3.0-only: https://github.com/no0bie/kret-pdf-engine
    - Incluye código de terceros (libdeflate, stb_image, tablas de fontTools y Adobe, entre otros). El detalle y las
      licencias están en motor/NOTICE, y se aplican también a los binarios de KriptaView.
+
+2. Tablas de caracteres (nucleo/src/kv_unicode_tablas.inc, generadas por nucleo/herramientas/generar_unicode.py)
+   - Base de datos de caracteres de Unicode y tablas de Adobe Symbol y ZapfDingbats, (c) 1991-2011 Unicode, Inc., que
+     concede su uso libre en productos compatibles con Unicode: https://www.unicode.org/license.txt
