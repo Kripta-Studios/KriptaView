@@ -1,0 +1,131 @@
+/* Abrir */
+"No se puede leer el fichero." = "The file can’t be read.";
+"No hay memoria suficiente." = "There isn’t enough memory.";
+"No es un PDF o está demasiado dañado." = "It isn’t a PDF, or it’s too damaged.";
+"No se ha podido abrir «%@»." = "“%@” couldn’t be opened.";
+"«%@» está protegido con contraseña" = "“%@” is password protected";
+"Escribe la contraseña para abrirlo. No se guardará." = "Enter the password to open it. It won’t be saved.";
+"No se ha podido abrir con esa contraseña. Prueba otra vez." = "It couldn’t be opened with that password. Try again.";
+"Contraseña" = "Password";
+"Abrir" = "Open";
+"Cancelar" = "Cancel";
+"Arrastra un PDF aquí o elige uno" = "Drag a PDF here or choose one";
+"Recientes" = "Recent";
+
+/* Documento */
+"Documento" = "Document";
+"Página %d de %d" = "Page %d of %d";
+"Página %@" = "Page %@";
+"Página %@ de %d, zoom %@" = "Page %@ of %d, zoom %@";
+"Ir a la página %@" = "Go to page %@";
+"Ir a la página" = "Go to page";
+"No hay página «%@»" = "There’s no page “%@”";
+"Número o etiqueta de página" = "Page number or label";
+"Este enlace no se puede abrir" = "This link can’t be opened";
+"Copiar enlace" = "Copy Link";
+"Buscar «%@» en el documento" = "Find “%@” in Document";
+
+/* Buscar */
+"Buscar" = "Find";
+"Buscar en el documento" = "Find in document";
+"Anterior" = "Previous";
+"Siguiente" = "Next";
+"Distinguir mayúsculas" = "Match Case";
+"Distinguir acentos" = "Match Accents";
+"Palabras enteras" = "Whole Words";
+"Sin resultados" = "Not found";
+"Buscando…" = "Searching…";
+"%d de %d" = "%d of %d";
+"%d de %d…" = "%d of %d…";
+
+/* Panel lateral */
+"Panel lateral" = "Sidebar";
+"Miniaturas" = "Thumbnails";
+"Índice" = "Table of Contents";
+"Este documento no tiene índice" = "This document has no table of contents";
+
+/* Barra y menús */
+"Aspecto" = "Appearance";
+"Compartir" = "Share";
+"Compartir…" = "Share…";
+"Zoom" = "Zoom";
+"Ampliar" = "Zoom In";
+"Reducir" = "Zoom Out";
+"Continuo" = "Continuous Scroll";
+"Página a página" = "Single Page";
+"Dos páginas" = "Two Pages";
+"Portada aparte" = "Separate Cover Page";
+"Páginas claras" = "Light Pages";
+"Páginas en sepia" = "Sepia Pages";
+"Páginas oscuras" = "Dark Pages";
+"Ajustar al ancho" = "Fit Width";
+"Ajustar a la página" = "Fit Page";
+"Girar a la derecha" = "Rotate Right";
+"Girar a la izquierda" = "Rotate Left";
+"Acerca de %@" = "About %@";
+"Servicios" = "Services";
+"Ocultar %@" = "Hide %@";
+"Ocultar otros" = "Hide Others";
+"Mostrar todo" = "Show All";
+"Salir de %@" = "Quit %@";
+"Archivo" = "File";
+"Abrir…" = "Open…";
+"Abrir recientes" = "Open Recent";
+"Vaciar menú" = "Clear Menu";
+"Cerrar" = "Close";
+"Mostrar en el Finder" = "Show in Finder";
+"Propiedades" = "Properties";
+"Ajustar página…" = "Page Setup…";
+"Imprimir…" = "Print…";
+"Edición" = "Edit";
+"Cortar" = "Cut";
+"Copiar" = "Copy";
+"Pegar" = "Paste";
+"Seleccionar todo" = "Select All";
+"Buscar…" = "Find…";
+"Buscar siguiente" = "Find Next";
+"Buscar anterior" = "Find Previous";
+"Usar selección para buscar" = "Use Selection for Find";
+"Visualización" = "View";
+"Tamaño real" = "Actual Size";
+"Mostrar u ocultar la barra lateral" = "Show or Hide Sidebar";
+"Presentación" = "Presentation";
+"Salir de la presentación" = "Exit Presentation";
+"Pantalla completa" = "Full Screen";
+"Ir" = "Go";
+"Página anterior" = "Previous Page";
+"Página siguiente" = "Next Page";
+"Primera página" = "First Page";
+"Última página" = "Last Page";
+"Ir a la página…" = "Go to Page…";
+"Atrás" = "Back";
+"Adelante" = "Forward";
+"Ventana" = "Window";
+"Minimizar" = "Minimize";
+"Traer todo al frente" = "Bring All to Front";
+"Ayuda" = "Help";
+"Ayuda de %@" = "%@ Help";
+
+/* Imprimir */
+"Encajar en el papel" = "Fit to Paper";
+"Página" = "Page";
+"Sí" = "Yes";
+"No" = "No";
+
+/* Propiedades */
+"Fichero" = "File";
+"Título" = "Title";
+"Autor" = "Author";
+"Asunto" = "Subject";
+"Palabras clave" = "Keywords";
+"Páginas" = "Pages";
+"Tamaño de página" = "Page Size";
+"Tamaño del fichero" = "File Size";
+"Creado" = "Created";
+"Modificado" = "Modified";
+"Programa" = "Application";
+"Generado con" = "Producer";
+"Versión de PDF" = "PDF Version";
+"Carpeta" = "Folder";
+"apaisado" = "landscape";
+"vertical" = "portrait";

@@ -249,7 +249,7 @@ static size_t entidad(const uint8_t *p, const uint8_t *fin, uint32_t *u) {
     if (q < fin && (*q == 'x' || *q == 'X')) { base = 16; q++; }
     const uint8_t *cifras = q;
     for (; q < fin && q - cifras < 8; q++) {
-        uint32_t c = *q >= '0' && *q <= '9' ? *q - '0' : (*q | 32) >= 'a' && (*q | 32) <= 'f' ? (*q | 32) - 'a' + 10u : 99u;
+        uint32_t c = *q >= '0' && *q <= '9' ? *q - 48u : (*q | 32) >= 'a' && (*q | 32) <= 'f' ? (*q | 32) - 'a' + 10u : 99u;
         if (c >= base) break;
         v = v * base + c;
         if (v > 0x10FFFF) v = 0xFFFD;

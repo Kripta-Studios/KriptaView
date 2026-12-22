@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVVisor.h"
+
+@class KVDocumento, KVBuscador, KVLateral;
+
+/* La ventana de un documento: barra, panel lateral, búsqueda, indicadores y órdenes de menú. */
+@interface KVVentana : NSWindowController <NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, KVVisorDelegado>
+@property (nonatomic, readonly) KVVisor *visor;
+@property (nonatomic, readonly) KVBuscador *buscador;
+@property (nonatomic, readonly) KVLateral *lateral;
+- (void)prepararPara:(KVDocumento *)d;
+- (void)documentoListo:(BOOL)recarga;
+- (void)pedirClave;
+- (NSDictionary *)estado;
+- (void)alternarPresentacion;
+- (void)tema:(kv_tema)t; /* de todas las ventanas */
+@end
+
+/* Fondo translúcido para lo que flota sobre el documento. */
+NSView *KVCristal(NSView *contenido, CGFloat radio);

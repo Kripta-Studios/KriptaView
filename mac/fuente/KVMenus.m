@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVMenus.h"
+
+/* Los recientes se ponen al abrir el submenú. */
+@interface KVRecientes : NSObject <NSMenuDelegate>
+@end
+@implementation KVRecientes
+- (void)menuNeedsUpdate:(NSMenu *)m {
+    [m removeAllItems];
+    for (NSURL *u in NSDocumentController.sharedDocumentController.recentDocumentURLs) {
+        NSMenuItem *i = [m addItemWithTitle:u.lastPathComponent action:@selector(abrir:) keyEquivalent:@""];
+        i.target = self;
+        i.representedObject = u;
+        i.toolTip = u.path.stringByAbbreviatingWithTildeInPath;
+        NSImage *im = [NSWorkspace.sharedWorkspace iconForFile:u.path];
+        im.size = NSMakeSize(16, 16);
+        i.image = im;
+    }
+    if (m.numberOfItems) [m addItem:NSMenuItem.separatorItem];
+    [m addItemWithTitle:L(@"Vaciar menú") action:@selector(clearRecentDocuments:) keyEquivalent:@""];
+}
+- (void)abrir:(NSMenuItem *)i {
+    [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:i.representedObject display:YES
+        completionHandler:^(NSDocument *d, BOOL ya, NSError *e) { if (e) [NSApp presentError:e]; }];
+}
+@end
+
+static NSMenu *menu(NSMenu *barra, NSString *t) {
+    NSMenu *m = [[NSMenu alloc] initWithTitle:t];
+    [barra addItemWithTitle:t action:NULL keyEquivalent:@""].submenu = m;
+    return m;
+}
+
+static NSMenuItem *cosa(NSMenu *m, NSString *t, SEL a, NSString *k, NSEventModifierFlags f) {
+    NSMenuItem *i = [m addItemWithTitle:t action:a keyEquivalent:k];
+    if (k.length) i.keyEquivalentModifierMask = f;
+    return i;
+}
+
+static void raya(NSMenu *m) { [m addItem:NSMenuItem.separatorItem]; }
+
+enum : NSUInteger {
+    CMD = NSEventModifierFlagCommand, MAY = NSEventModifierFlagShift | CMD, OPC = NSEventModifierFlagOption | CMD, CTL = NSEventModifierFlagControl | CMD
+};
+
+#pragma clang diagnostic ignored "-Wundeclared-selector"
+
+void KVPonerMenus(void) {
+    static KVRecientes *recientes;
+    recientes = [KVRecientes new];
+    NSString *nombre = @"KriptaView";
+    NSMenu *b = [NSMenu new], *m = menu(b, nombre);
+    cosa(m, [NSString stringWithFormat:L(@"Acerca de %@"), nombre], @selector(orderFrontStandardAboutPanel:), @"", 0);
+    raya(m);
+    NSApp.servicesMenu = [NSMenu new];
+    [m addItemWithTitle:L(@"Servicios") action:NULL keyEquivalent:@""].submenu = NSApp.servicesMenu;
+    raya(m);
+    cosa(m, [NSString stringWithFormat:L(@"Ocultar %@"), nombre], @selector(hide:), @"h", CMD);
+    cosa(m, L(@"Ocultar otros"), @selector(hideOtherApplications:), @"h", OPC);
+    cosa(m, L(@"Mostrar todo"), @selector(unhideAllApplications:), @"", 0);
+    raya(m);
+    cosa(m, [NSString stringWithFormat:L(@"Salir de %@"), nombre], @selector(terminate:), @"q", CMD);
+
+    m = menu(b, L(@"Archivo"));
+    cosa(m, L(@"Abrir…"), @selector(openDocument:), @"o", CMD);
+    NSMenu *r = [[NSMenu alloc] initWithTitle:L(@"Abrir recientes")];
+    r.delegate = recientes;
+    [m addItemWithTitle:r.title action:NULL keyEquivalent:@""].submenu = r;
+    raya(m);
+    cosa(m, L(@"Cerrar"), @selector(performClose:), @"w", CMD);
+    raya(m);
+    cosa(m, L(@"Compartir…"), @selector(compartir:), @"", 0);
+    cosa(m, L(@"Mostrar en el Finder"), @selector(enFinder:), @"", 0);
+    cosa(m, L(@"Propiedades"), @selector(propiedades:), @"i", CMD);
+    raya(m);
+    cosa(m, L(@"Ajustar página…"), @selector(runPageLayout:), @"p", CMD | NSEventModifierFlagShift | NSEventModifierFlagOption);
+    cosa(m, L(@"Imprimir…"), @selector(printDocument:), @"p", CMD);
+
+    m = menu(b, L(@"Edición"));
+    cosa(m, L(@"Cortar"), @selector(cut:), @"x", CMD);
+    cosa(m, L(@"Copiar"), @selector(copy:), @"c", CMD);
+    cosa(m, L(@"Pegar"), @selector(paste:), @"v", CMD);
+    cosa(m, L(@"Seleccionar todo"), @selector(selectAll:), @"a", CMD);
+    raya(m);
+    cosa(m, L(@"Buscar…"), @selector(buscar:), @"f", CMD);
+    cosa(m, L(@"Buscar siguiente"), @selector(buscarSiguiente:), @"g", CMD);
+    cosa(m, L(@"Buscar anterior"), @selector(buscarAnterior:), @"g", MAY);
+    cosa(m, L(@"Usar selección para buscar"), @selector(usarSeleccion:), @"e", CMD);
+
+    m = menu(b, L(@"Visualización"));
+    cosa(m, L(@"Ampliar"), @selector(zoomMas:), @"+", CMD);
+    NSMenuItem *i = cosa(m, L(@"Ampliar"), @selector(zoomMas:), @"=", CMD); /* sin ⇧ en los teclados que lo piden */
+    i.hidden = YES;
+    i.allowsKeyEquivalentWhenHidden = YES;
+    cosa(m, L(@"Reducir"), @selector(zoomMenos:), @"-", CMD);
+    cosa(m, L(@"Tamaño real"), @selector(zoomReal:), @"0", CMD);
+    cosa(m, L(@"Ajustar al ancho"), @selector(ajustarAncho:), @"9", CMD);
+    cosa(m, L(@"Ajustar a la página"), @selector(ajustarPagina:), @"8", CMD);
+    raya(m);
+    cosa(m, L(@"Continuo"), @selector(modoContinuo:), @"1", CMD);
+    cosa(m, L(@"Página a página"), @selector(modoPagina:), @"2", CMD);
+    cosa(m, L(@"Dos páginas"), @selector(dosPaginas:), @"3", CMD);
+    cosa(m, L(@"Portada aparte"), @selector(portada:), @"", 0);
+    raya(m);
+    NSArray *t = @[L(@"Páginas claras"), L(@"Páginas en sepia"), L(@"Páginas oscuras")];
+    for (NSUInteger k = 0; k < 3; k++) cosa(m, t[k], @selector(ponerTema:), @"", 0).tag = (NSInteger)k;
+    raya(m);
+    cosa(m, L(@"Girar a la izquierda"), @selector(girarIzquierda:), @"l", CMD);
+    cosa(m, L(@"Girar a la derecha"), @selector(girarDerecha:), @"r", CMD);
+    raya(m);
+    cosa(m, L(@"Mostrar u ocultar la barra lateral"), @selector(toggleSidebar:), @"s", OPC);
+    cosa(m, L(@"Miniaturas"), @selector(verMiniaturas:), @"2", OPC);
+    cosa(m, L(@"Índice"), @selector(verIndice:), @"3", OPC);
+    raya(m);
+    cosa(m, L(@"Presentación"), @selector(presentar:), @"p", MAY);
+    cosa(m, L(@"Pantalla completa"), @selector(toggleFullScreen:), @"f", CTL);
+
+    m = menu(b, L(@"Ir"));
+    unichar arr = NSUpArrowFunctionKey, aba = NSDownArrowFunctionKey;
+    cosa(m, L(@"Página anterior"), @selector(paginaAnterior:), [NSString stringWithCharacters:&arr length:1], OPC);
+    cosa(m, L(@"Página siguiente"), @selector(paginaSiguiente:), [NSString stringWithCharacters:&aba length:1], OPC);
+    cosa(m, L(@"Primera página"), @selector(primeraPagina:), [NSString stringWithCharacters:&arr length:1], CMD);
+    cosa(m, L(@"Última página"), @selector(ultimaPagina:), [NSString stringWithCharacters:&aba length:1], CMD);
+    cosa(m, L(@"Ir a la página…"), @selector(pedirPagina:), @"g", OPC);
+    raya(m);
+    cosa(m, L(@"Atrás"), @selector(irAtras:), @"[", CMD);
+    cosa(m, L(@"Adelante"), @selector(irAdelante:), @"]", CMD);
+
+    m = menu(b, L(@"Ventana"));
+    cosa(m, L(@"Minimizar"), @selector(performMiniaturize:), @"m", CMD);
+    cosa(m, L(@"Zoom"), @selector(performZoom:), @"", 0);
+    raya(m);
+    cosa(m, L(@"Traer todo al frente"), @selector(arrangeInFront:), @"", 0);
+    NSApp.windowsMenu = m;
+
+    m = menu(b, L(@"Ayuda"));
+    cosa(m, [NSString stringWithFormat:L(@"Ayuda de %@"), nombre], @selector(ayuda:), @"?", CMD).target = recientes;
+    NSApp.helpMenu = m;
+    NSApp.mainMenu = b;
+}
+
+@interface KVRecientes (Ayuda)
+@end
+@implementation KVRecientes (Ayuda)
+- (void)ayuda:(id)s { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/Kripta-Studios/KriptaView"]]; }
+@end

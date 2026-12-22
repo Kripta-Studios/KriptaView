@@ -1,0 +1,76 @@
+# KriptaView para macOS. Solo hacen falta las herramientas de línea de órdenes: ni Xcode, ni actool, ni storyboards.
+enable_language(OBJC)
+
+set(KV_APP "${CMAKE_CURRENT_BINARY_DIR}/KriptaView.app")
+set(ICONO "${CMAKE_CURRENT_BINARY_DIR}/KriptaView.icns")
+
+# El icono, desde el PNG común
+set(CONJUNTO "${CMAKE_CURRENT_BINARY_DIR}/KriptaView.iconset")
+set(PNG "${PROJECT_SOURCE_DIR}/docs/icono.png")
+set(ORDENES)
+foreach(t 16 32 128 256 512)
+    math(EXPR d "${t} * 2")
+    list(APPEND ORDENES COMMAND sips -z ${t} ${t} "${PNG}" --out "${CONJUNTO}/icon_${t}x${t}.png" > /dev/null
+                        COMMAND sips -z ${d} ${d} "${PNG}" --out "${CONJUNTO}/icon_${t}x${t}@2x.png" > /dev/null)
+endforeach()
+add_custom_command(OUTPUT "${ICONO}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CONJUNTO}"
+    ${ORDENES}
+    COMMAND iconutil -c icns "${CONJUNTO}" -o "${ICONO}"
+    DEPENDS "${PNG}" COMMENT "Icono" VERBATIM)
+
+set(TEXTOS
+    recursos/es.lproj/Localizable.strings recursos/es.lproj/InfoPlist.strings
+    recursos/en.lproj/Localizable.strings recursos/en.lproj/InfoPlist.strings)
+
+add_executable(KriptaViewApp MACOSX_BUNDLE
+    fuente/main.m
+    fuente/KVAccesible.m
+    fuente/KVBienvenida.m
+    fuente/KVBuscador.m
+    fuente/KVDocumento.m
+    fuente/KVFichero.m
+    fuente/KVGuion.m
+    fuente/KVImpresion.m
+    fuente/KVIndicador.m
+    fuente/KVLateral.m
+    fuente/KVLienzo.m
+    fuente/KVMenus.m
+    fuente/KVPintor.m
+    fuente/KVPropiedades.m
+    fuente/KVVentana.m
+    fuente/KVVisor.m
+    "${ICONO}" ${TEXTOS})
+
+set_source_files_properties("${ICONO}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+foreach(t ${TEXTOS})
+    get_filename_component(d ${t} DIRECTORY)
+    get_filename_component(d ${d} NAME)
+    set_source_files_properties(${t} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/${d})
+endforeach()
+
+# Hasta que el núcleo traiga el texto
+if(NOT EXISTS "${PROJECT_SOURCE_DIR}/nucleo/src/kv_busqueda.c")
+endif()
+
+set(KV_MINIMO "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+if(NOT KV_MINIMO)
+    execute_process(COMMAND sw_vers -productVersion OUTPUT_VARIABLE KV_MINIMO OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+
+set_target_properties(KriptaViewApp PROPERTIES
+    OUTPUT_NAME KriptaView
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/recursos/Info.plist.in"
+    OBJC_STANDARD 11
+    OBJC_EXTENSIONS ON
+    OBJC_VISIBILITY_PRESET hidden
+)
+target_compile_definitions(KriptaViewApp PRIVATE NS_BLOCK_ASSERTIONS)
+target_compile_options(KriptaViewApp PRIVATE -fobjc-arc -Wall -Wextra -Wno-unused-parameter $<$<NOT:$<CONFIG:Debug>>:-Os>)
+target_link_libraries(KriptaViewApp PRIVATE kriptaview
+    "-framework AppKit" "-framework QuartzCore" "-framework IOSurface" "-framework ApplicationServices")
+target_link_options(KriptaViewApp PRIVATE -Wl,-dead_strip $<$<NOT:$<CONFIG:Debug>>:-Wl,-x>)
+
+add_custom_command(TARGET KriptaViewApp POST_BUILD
+    COMMAND codesign --force -s - "$<TARGET_BUNDLE_DIR:KriptaViewApp>" 2> /dev/null
+    COMMENT "Firma ad hoc" VERBATIM)

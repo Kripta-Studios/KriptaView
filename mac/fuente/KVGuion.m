@@ -1,0 +1,217 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Prueba sin interacción: KV_GUION=«orden; orden; ...» (o la ruta de un fichero con una por línea).
+ * La aplicación no se activa ni sale en el Dock, la ventana queda detrás de todas y no se guarda nada. */
+#import "KVGuion.h"
+#import "KVBienvenida.h"
+#import "KVBuscador.h"
+#import "KVDocumento.h"
+#import "KVImpresion.h"
+#import "KVLienzo.h"
+#import "KVVentana.h"
+
+#include <dlfcn.h>
+
+BOOL KVEnPrueba(void) {
+    static int si = -1;
+    if (si < 0) si = getenv("KV_GUION") != NULL;
+    return si;
+}
+
+/* AppKit no deja fabricar gestos de trackpad. */
+@interface KVPinza : NSEvent { @public NSPoint sitio; double cuanto; NSEventPhase fase; } @end
+@implementation KVPinza
+- (NSPoint)locationInWindow { return sitio; }
+- (CGFloat)magnification { return cuanto; }
+- (NSEventPhase)phase { return fase; }
+@end
+
+static NSMutableArray<NSString *> *ordenes;
+static KVDocumento *doc;
+
+static KVVentana *v(void) { return doc.ventana; }
+static KVVisor *visor(void) { return v().visor; }
+static void decir(NSString *s) { printf("%s\n", s.UTF8String); fflush(stdout); }
+
+static void png(NSWindow *w, NSString *ruta) {
+    [CATransaction flush];
+    CGImageRef (*f)(CGRect, uint32_t, uint32_t, uint32_t) = (CGImageRef(*)(CGRect, uint32_t, uint32_t, uint32_t))dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+    CGImageRef im = f ? f(CGRectNull, 1 << 3, (uint32_t)w.windowNumber, 1 | 8) : NULL; /* solo esa ventana, sin sombra, a resolución real */
+    if (!im) { decir(@"sin captura"); return; }
+    NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithCGImage:im];
+    [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:ruta atomically:YES];
+    CGImageRelease(im);
+}
+
+static NSEvent *raton(NSEventType t, double x, double y, NSInteger clics, NSEventModifierFlags m) {
+    NSWindow *w = v().window;
+    return [NSEvent mouseEventWithType:t location:NSMakePoint(x, w.frame.size.height - y) modifierFlags:m timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:clics pressure:1];
+}
+
+static void tecla(NSString *s) {
+    NSEventModifierFlags m = 0;
+    while (s.length > 1 && [s characterAtIndex:1] == '-') {
+        unichar c = [s characterAtIndex:0];
+        m |= c == 'S' ? NSEventModifierFlagShift : c == 'M' ? NSEventModifierFlagCommand : c == 'A' ? NSEventModifierFlagOption : NSEventModifierFlagControl;
+        s = [s substringFromIndex:2];
+    }
+    NSDictionary *n = @{@"espacio": @(' '), @"esc": @27, @"intro": @13, @"abajo": @(NSDownArrowFunctionKey), @"arriba": @(NSUpArrowFunctionKey),
+                        @"derecha": @(NSRightArrowFunctionKey), @"izquierda": @(NSLeftArrowFunctionKey), @"inicio": @(NSHomeFunctionKey), @"fin": @(NSEndFunctionKey)};
+    unichar c = n[s] ? [n[s] unsignedShortValue] : [s characterAtIndex:0];
+    if (s.length == 1 && c >= 'A' && c <= 'Z') m |= NSEventModifierFlagShift;
+    NSString *t = [NSString stringWithCharacters:&c length:1];
+    NSWindow *w = v().window;
+    [w sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:m timestamp:NSProcessInfo.processInfo.systemUptime
+                              windowNumber:w.windowNumber context:nil characters:t charactersIgnoringModifiers:t isARepeat:NO keyCode:0]];
+}
+
+static NSTextField *campoDe(NSView *x, Class c, BOOL activo) {
+    if ([x isKindOfClass:c] && ((NSTextField *)x).isEditable && (!activo || ((NSTextField *)x).currentEditor)) return (NSTextField *)x;
+    for (NSView *h in x.subviews) { NSTextField *t = campoDe(h, c, activo); if (t) return t; }
+    return nil;
+}
+
+static void medirRodar(int n, double paso) {
+    NSClipView *c = visor().contentView;
+    double total = 0, peor = 0;
+    for (int i = 0; i < n; i++) {
+        double a = CACurrentMediaTime();
+        NSRect b = c.bounds;
+        b.origin.y += paso;
+        [c scrollToPoint:[c constrainBoundsRect:b].origin];
+        [visor() reflectScrolledClipView:c];
+        [CATransaction flush];
+        double d = (CACurrentMediaTime() - a) * 1e3;
+        total += d;
+        peor = fmax(peor, d);
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1 / 120.0]];
+    }
+    decir([NSString stringWithFormat:@"desplazar: %d fotogramas, media %.3f ms, peor %.3f ms del hilo principal", n, total / n, peor]);
+}
+
+static void imprimir(NSString *ruta, int a, int b) {
+    NSPrintInfo *i = [NSPrintInfo.sharedPrintInfo copy];
+    i.jobDisposition = NSPrintSaveJob;
+    i.dictionary[NSPrintJobSavingURL] = [NSURL fileURLWithPath:ruta];
+    i.dictionary[NSPrintAllPages] = @NO;
+    i.dictionary[NSPrintFirstPage] = @(a);
+    i.dictionary[NSPrintLastPage] = @(b);
+    NSPrintOperation *o = [KVImpresion operacionDe:doc.fichero info:i titulo:@"prueba" pagina:0];
+    o.showsPrintPanel = NO;
+    o.showsProgressPanel = NO;
+    decir([NSString stringWithFormat:@"imprimir: %d", [o runOperation]]);
+}
+
+static void seguir(void);
+static void dentroDe(double s) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(s * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ seguir(); }); }
+
+static void seguir(void) {
+    if (!doc) doc = NSDocumentController.sharedDocumentController.documents.firstObject;
+    if (!ordenes.count) { fflush(stdout); exit(0); }
+    NSString *o = [ordenes[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    [ordenes removeObjectAtIndex:0];
+    if (!o.length) { seguir(); return; }
+    NSArray<NSString *> *p = [o componentsSeparatedByString:@" "];
+    NSString *k = p[0], *resto = o.length > k.length ? [o substringFromIndex:k.length + 1] : @"";
+    double (^n)(NSUInteger) = ^(NSUInteger i) { return p.count > i ? p[i].doubleValue : 0.0; };
+    double espera = 0.03;
+    if ([k isEqual:@"abrir"]) {
+        [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:[NSURL fileURLWithPath:resto] display:YES
+            completionHandler:^(NSDocument *d, BOOL ya, NSError *e) {
+                doc = (KVDocumento *)d;
+                if (e) decir([NSString stringWithFormat:@"error %ld: %@ | %@", e.code, e.localizedDescription, e.localizedRecoverySuggestion]);
+                dentroDe(0.05);
+            }];
+        return;
+    }
+    if ([k isEqual:@"espera"]) espera = n(1) / 1000;
+    else if ([k isEqual:@"nitida"]) { /* hasta que no quede nada por pintar */
+        if (!visor().completo && n(1) < 200) { [ordenes insertObject:[NSString stringWithFormat:@"nitida %g", n(1) + 1] atIndex:0]; espera = 0.02; }
+    }
+    else if ([k isEqual:@"tamano"]) [v().window setFrame:NSMakeRect(60, 60, n(1), n(2)) display:YES];
+    else if ([k isEqual:@"captura"]) png(v().window, resto);
+    else if ([k isEqual:@"capturas"]) { /* todas: hojas, globos y paneles */
+        int i = 0;
+        for (NSWindow *w in NSApp.windows) if (w.visible && w.windowNumber > 0) png(w, [NSString stringWithFormat:@"%@-%d.png", resto, i++]);
+    }
+    else if ([k isEqual:@"accion"]) { if (![v().window.firstResponder tryToPerform:NSSelectorFromString(p[1]) with:nil]) decir([@"nadie atiende " stringByAppendingString:p[1]]); }
+    else if ([k isEqual:@"tecla"]) tecla(p[1]);
+    else if ([k isEqual:@"tema"]) [v() tema:(kv_tema)n(1)];
+    else if ([k isEqual:@"apariencia"]) NSApp.appearance = [NSAppearance appearanceNamed:n(1) ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    else if ([k isEqual:@"pagina"]) [visor() irAPagina:(int)n(1) - 1];
+    else if ([k isEqual:@"zoom"]) [visor() zoomA:n(1)];
+    else if ([k isEqual:@"desplazar"]) [visor() desplazar:n(1) horizontal:n(2)];
+    else if ([k isEqual:@"buscar"]) [v() visor:visor() buscar:resto];
+    else if ([k isEqual:@"escribir"]) { /* en el campo que tenga el foco, y ⏎ */
+        NSTextField *c = v().window.attachedSheet ? nil : campoDe(v().window.contentView, NSTextField.class, YES);
+        if (c) { c.currentEditor.string = resto; [(NSTextView *)c.currentEditor doCommandBySelector:@selector(insertNewline:)]; }
+        else {
+            NSWindow *h = v().window.attachedSheet;
+            campoDe(h.contentView, NSSecureTextField.class, NO).stringValue = resto;
+            [h.defaultButtonCell performClick:nil];
+        }
+    }
+    else if ([k isEqual:@"mover"]) [visor().lienzo mouseMoved:raton(NSEventTypeMouseMoved, n(1), n(2), 0, 0)];
+    else if ([k isEqual:@"clic"]) {
+        NSEventModifierFlags m = n(4) ? NSEventModifierFlagShift : 0;
+        for (int i = 1; i <= (int)fmax(n(3), 1); i++) {
+            [visor().lienzo mouseDown:raton(NSEventTypeLeftMouseDown, n(1), n(2), i, m)];
+            [visor().lienzo mouseUp:raton(NSEventTypeLeftMouseUp, n(1), n(2), i, m)];
+        }
+    }
+    else if ([k isEqual:@"arrastrar"]) {
+        [visor().lienzo mouseDown:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
+        for (int i = 1; i <= 10; i++) [visor().lienzo mouseDragged:raton(NSEventTypeLeftMouseDragged, n(1) + (n(3) - n(1)) * i / 10, n(2) + (n(4) - n(2)) * i / 10, 1, 0)];
+        [visor().lienzo mouseUp:raton(NSEventTypeLeftMouseUp, n(3), n(4), 1, 0)];
+    }
+    else if ([k isEqual:@"toque"]) [visor().lienzo dobleToque:[visor().lienzo convertPoint:NSMakePoint(n(1), v().window.frame.size.height - n(2)) fromView:nil]];
+    else if ([k isEqual:@"pinza"]) { /* x y factor soltar */
+        KVPinza *e = [KVPinza new];
+        e->sitio = NSMakePoint(n(1), v().window.frame.size.height - n(2));
+        e->fase = NSEventPhaseBegan;
+        [visor() gestoZoom:e];
+        e->fase = NSEventPhaseChanged;
+        e->cuanto = pow(n(3), 0.1) - 1;
+        double a = CACurrentMediaTime();
+        for (int i = 0; i < 10; i++) { [visor() gestoZoom:e]; [CATransaction flush]; }
+        decir([NSString stringWithFormat:@"pinza: %.3f ms por paso", (CACurrentMediaTime() - a) * 100]);
+        e->cuanto = 0;
+        e->fase = NSEventPhaseEnded;
+        if (n(4)) [visor() gestoZoom:e];
+    }
+    else if ([k isEqual:@"rueda"]) {
+        CGEventRef c = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, (int32_t)-n(1));
+        [visor() scrollWheel:[NSEvent eventWithCGEvent:c]];
+        CFRelease(c);
+    }
+    else if ([k isEqual:@"medir"]) medirRodar((int)n(1), n(2));
+    else if ([k isEqual:@"imprimir"]) imprimir(p[1], (int)n(2), (int)n(3));
+    else if ([k isEqual:@"bienvenida"]) KVEnsenarBienvenida();
+    else if ([k isEqual:@"decir"]) {
+        double y;
+        if (visor().vista) kv_vista_posicion(visor().vista, NULL, &y, NULL, NULL);
+        decir([NSString stringWithFormat:@"página %d de %d, zoom %.3f, y %.1f, búsqueda «%@», selección «%@»", visor().pagina + 1, visor().fichero.paginas,
+               visor().vista ? kv_vista_zoom_actual(visor().vista) : 0, visor().vista ? y : 0, v().buscador.resumen ?: @"", visor().lienzo.textoSeleccionadoYa ?: @""]);
+    }
+    else if ([k isEqual:@"copiar"]) [visor().lienzo textoSeleccionado:^(NSString *s) { decir([NSString stringWithFormat:@"copiado %lu: %@", s.length, [s substringToIndex:MIN(s.length, 300u)]]); }];
+    else if ([k isEqual:@"voz"]) {
+        for (id<NSAccessibilityStaticText> e in [visor().lienzo accessibilityChildren]) {
+            NSString *t = [e accessibilityValue];
+            decir([NSString stringWithFormat:@"%@ %@ %lu: %@", [(id)e accessibilityLabel], NSStringFromRect([(id)e accessibilityFrame]), t.length, [t substringToIndex:MIN(t.length, 80u)]]);
+            if (--espera < -3) break;
+        }
+        espera = 0.03;
+    }
+    else if ([k isEqual:@"cerrar"]) [doc close];
+    else decir([@"orden desconocida: " stringByAppendingString:o]);
+    dentroDe(espera);
+}
+
+void KVEmpezarGuion(void) {
+    NSString *s = @(getenv("KV_GUION"));
+    if ([s hasPrefix:@"/"]) s = [NSString stringWithContentsOfFile:s encoding:NSUTF8StringEncoding error:NULL] ?: @"";
+    ordenes = [[s componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@";\n"]] mutableCopy];
+    /* que una prueba atascada no se quede en el equipo */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ decir(@"tiempo agotado"); exit(2); });
+    dentroDe(0.01);
+}
