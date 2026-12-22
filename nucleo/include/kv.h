@@ -68,7 +68,8 @@ typedef struct kv_pintar {
     kv_tema tema;
     int hilos;             /* 0 = todos los del equipo */
 } kv_pintar;
-/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien. */
+/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien;
+ * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 
 /* ==================== Índice, enlaces y formularios (kv_nav.c) ==================== */

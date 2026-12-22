@@ -387,7 +387,10 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     uint8_t *lienzo = px;
     if (giro != 0 || paso != justo) {
         lienzo = malloc(justo * (size_t)oh);
-        if (!lienzo) return -1;
+        if (!lienzo) { /* en blanco también aquí */
+            for (int y = 0; y < p->h; y++) memset(px + (size_t)y * paso, 255, (size_t)p->w * 4);
+            return -1;
+        }
     }
 
     bp_render_opts o;
