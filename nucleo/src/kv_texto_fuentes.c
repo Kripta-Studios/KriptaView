@@ -462,6 +462,7 @@ static void codificacion_propia(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_
     kfp_fuente *p = d ? kfp_abrir(d, n, KFP_PISTA_AUTO) : NULL;
     if (p && kfp_clase(p) == KFP_CFF && !kfp_es_cid(p)) {
         int gid[256];
+        f->coste += (size_t)kfp_n_glifos(p) * 256; /* los nombres se buscan uno a uno */
         for (int c = 0; c < 256; c++) gid[c] = kfp_gid_propio(p, c);
         for (int t = 0; t < 3; t++) {
             for (int k = 0; k < 256; k++) {
@@ -553,6 +554,7 @@ static void cargar_simple(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *f
     double falta = numero(bp_dict_get_resolved(b, a, desc, "MissingWidth"), 0);
     int64_t primero = bp_val_int(bp_dict_get_resolved(b, a, fd, "FirstChar"), 0);
     const bp_kf_fuente *kf = !tipo3 && !(w && w->type == BP_VAL_ARRAY) ? bp_kf_buscar(b, res, nombre) : NULL;
+    if (kf && desc) f->coste += 1u << 19; /* el motor carga el programa entero para dar los anchos */
     for (int c = 0; c < 256; c++) {
         double x = tipo3 ? 0 : falta;
         if (w && w->type == BP_VAL_ARRAY) {
@@ -643,7 +645,7 @@ static void unicode_del_programa(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp
     if (!ff) ff = bp_dict_get_resolved(b, a, desc, "FontFile3");
     uint8_t *d = kvm_leer_flujo(b, a, ff, MAX_PROGRAMA, &n), *m = NULL;
     kfp_fuente *p = d ? kfp_abrir(d, n, KFP_PISTA_AUTO) : NULL;
-    f->coste += n + (4u << 20);
+    f->coste += n + (1u << 20);
     int plat = 3, cod = 1;
     if (p && kfp_cmap(p, 3, 1, ' ') < 0) { plat = 0; cod = 3; }
     if (p && kfp_cmap(p, plat, cod, ' ') >= 0) {

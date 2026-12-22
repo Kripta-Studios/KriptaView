@@ -14,7 +14,7 @@ enum {
     MAX_OPERANDOS = 40,
     MAX_FUENTES_BYTES = 24 << 20
 };
-#define MAX_TRABAJO ((int64_t)400 << 20) /* bytes de contenido recorridos por página; la unidad de todo lo demás */
+#define MAX_TRABAJO ((int64_t)200 << 20) /* bytes de contenido recorridos por página; la unidad de todo lo demás */
 
 struct kv_extractor {
     kvm_mapa fuentes;   /* número de objeto -> kvf_fuente */
@@ -521,6 +521,10 @@ static const uint8_t *tras_imagen(const uint8_t *p, const uint8_t *e) {
 
 static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uint8_t *p, size_t n);
 
+static void mirar_si_basta(ejecucion *e) {
+    if (e->trabajo <= 0 || (e->cortar && atomic_load_explicit(e->cortar, memory_order_relaxed))) e->fin = true;
+}
+
 static void hacer(ejecucion *e, recursos *r, const estado *g, const uint8_t *s, size_t n) {
     const bp_val *ref = recurso(e, r, 1, s, n);
     if (!ref || e->ocultas > 0 || e->nivel >= MAX_NIVEL) return;
@@ -546,6 +550,9 @@ static void hacer(ejecucion *e, recursos *r, const estado *g, const uint8_t *s, 
         }
         if (!kvm_mapa_poner(&e->formularios, clave, f)) return;
     }
+    e->trabajo -= 2048; /* anidados y vacíos, se multiplican sin gastar apenas contenido */
+    mirar_si_basta(e);
+    if (e->fin) return;
     const bp_val *dic = f->stm->u.stream.dict, *oc = bp_dict_get(dic, "OC");
     if (oc && !bp_oc_visible(e->b, e->a, oc)) return;
     uint8_t *d = f->d;
@@ -639,7 +646,7 @@ static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uin
         if ((++vueltas & 1023) == 0) {
             e->trabajo -= p - ultimo;
             ultimo = p;
-            if (e->trabajo <= 0 || (e->cortar && atomic_load_explicit(e->cortar, memory_order_relaxed))) e->fin = true;
+            mirar_si_basta(e);
         }
         switch (op) {
         case OP1('q'):
@@ -669,6 +676,7 @@ static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uin
                 if (!nombre_pdf(o[no - 2].s, o[no - 2].n, nombre, sizeof(nombre))) nombre[0] = 0;
                 g.f = fuente_de(e, r, recurso(e, r, 0, o[no - 2].s, o[no - 2].n), nombre);
                 g.tam = num(o, no, no - 1);
+                mirar_si_basta(e);
             }
             break;
         case OP2('g', 's'):
