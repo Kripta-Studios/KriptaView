@@ -2,6 +2,7 @@
 add_library(kriptaview STATIC
     src/kv_ajeno.c
     src/kv_busqueda.c
+    src/kv_cadenas.c
     src/kv_cifrado.c
     src/kv_doc.c
     src/kv_nav.c

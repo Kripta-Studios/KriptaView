@@ -13,6 +13,7 @@ endfunction()
 
 kv_prueba(vista)
 kv_prueba(dibujo)
+kv_prueba(nav)
 kv_prueba(hilos)
 kv_prueba(motor)
 kv_prueba(texto)

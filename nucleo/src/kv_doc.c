@@ -53,6 +53,15 @@ static void medir(bp_doc *b, int pagina, float t[2]) {
     t[1] = (float)fmin(fmax(h * u, 1.0), 1e6);
 }
 
+/* Los cerrojos no guardan turno: quien lo suelta y lo vuelve a pedir al momento se lo suele quedar. Este hilo deja pasar
+ * antes a quien espera para leer. */
+static void ceder(kv_doc *d) {
+    for (int i = 0; i < 100 && atomic_load(&d->esperan) > 0 && !atomic_load(&d->cerrando); i++) {
+        struct timespec t = {0, 50000};
+        nanosleep(&t, NULL);
+    }
+}
+
 static void *hilo_tamanos(void *arg) {
     kv_doc *d = arg;
     int i = atomic_load(&d->n_tam);
@@ -63,6 +72,7 @@ static void *hilo_tamanos(void *arg) {
         for (; i < hasta; i++) medir(b, i, d->tam + 2 * (size_t)i);
         kv_lectura_dejar(d);
         atomic_store_explicit(&d->n_tam, i, memory_order_release);
+        ceder(d);
     }
     return NULL;
 }
@@ -250,7 +260,9 @@ void kv_doc_cerrar(kv_doc *d) {
 }
 
 bp_doc *kv_lectura_tomar(kv_doc *d) {
+    atomic_fetch_add(&d->esperan, 1);
     pthread_mutex_lock(&d->mu_bt);
+    atomic_fetch_sub(&d->esperan, 1);
     if (!d->bt && !d->bt_fallo) {
         d->bt = abrir_motor(d);
         d->bt_fallo = !d->bt;
