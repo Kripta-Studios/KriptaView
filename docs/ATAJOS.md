@@ -1,0 +1,56 @@
+# Atajos y gestos
+
+La referencia común de las tres plataformas. `Mod` es ⌘ en macOS y Ctrl en Linux y Android con teclado. Donde el sistema ya tiene un atajo propio para lo mismo, se añade, no se sustituye.
+
+## Moverse
+
+| Tecla | Acción |
+|---|---|
+| ↑ ↓ | desplazar un poco |
+| `j` `k` | desplazar un poco abajo y arriba |
+| Espacio, Av Pág / ⇧Espacio, Re Pág | una pantalla abajo / arriba |
+| → `n` / ← `p` | página siguiente / anterior (si la página no cabe a lo ancho, ← y → desplazan) |
+| Inicio, `g` `g` / Fin, `G` | principio / final |
+| `Mod`+Alt+G | ir a una página |
+| Alt+← / Alt+→ (⌘[ / ⌘] en macOS) | atrás / adelante en el historial de saltos |
+
+## Ver
+
+| Tecla | Acción |
+|---|---|
+| `Mod`+`+` / `Mod`+`-` | acercar / alejar |
+| `Mod`+0 | tamaño real |
+| `Mod`+9 / `Mod`+8 | ajustar al ancho / ajustar la página |
+| `r` / ⇧`r` | girar a la derecha / a la izquierda |
+| `c` | continuo o página a página |
+| `d` | una o dos páginas |
+| `i` | tema de la página: claro, sepia, oscuro |
+| F4 (⌥⌘S en macOS) | barra lateral |
+| F11 (⌃⌘F en macOS) | pantalla completa |
+| F5 (⇧⌘P en macOS) | presentación |
+| Esc | cerrar la búsqueda, quitar la selección, salir de la presentación; por ese orden |
+
+## Buscar, copiar y documento
+
+| Tecla | Acción |
+|---|---|
+| `Mod`+F, `/` | buscar |
+| Intro, `Mod`+G, F3 / ⇧Intro, ⇧`Mod`+G, ⇧F3 | resultado siguiente / anterior |
+| `Mod`+C | copiar |
+| `Mod`+A | seleccionar toda la página |
+| `Mod`+O | abrir |
+| `Mod`+P | imprimir |
+| `Mod`+I (Alt+Intro en Linux) | propiedades |
+| `Mod`+W | cerrar |
+
+## Ratón, trackpad y pantalla táctil
+
+| Gesto | Acción |
+|---|---|
+| Dos dedos, rueda o arrastre táctil | desplazar, con inercia |
+| Pinza, `Mod`+rueda | zoom anclado bajo el puntero o entre los dedos |
+| Doble toque (táctil o con dos dedos en el trackpad) | acercar al bloque que hay debajo y volver |
+| Doble clic / triple clic | seleccionar palabra / línea |
+| ⇧+clic | ampliar la selección |
+| Pulsación larga (táctil) | seleccionar palabra, con tiradores |
+| Un toque (táctil) | mostrar u ocultar los controles |
