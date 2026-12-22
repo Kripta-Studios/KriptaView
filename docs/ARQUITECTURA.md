@@ -1,0 +1,43 @@
+# Arquitectura
+
+Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se ve y **cuándo** se pinta; la plataforma pone la ventana, la entrada, las texturas y los diálogos.
+
+```
+ interfaz (AppKit · vistas de Android · GTK 3)          hilo de interfaz: nunca espera
+   │  entrada                      ▲ piezas que dibujar
+   ▼                               │
+ kv_vista  ── hojas visibles ──▶ kv_teselas ──▶ hilo de dibujo ──▶ kv_doc_pintar ──▶ KriptaPDF
+   ▲ tamaños                       │ caché de texturas con tope de memoria
+   │                               ▼
+ kv_doc ◀── texto, enlaces, índice, búsqueda (hilos de lectura)
+```
+
+## Reglas
+
+1. **El hilo de interfaz no llama a nada que pueda tardar.** En `kv.h`, esas funciones están marcadas «bloquea».
+2. **Siempre hay algo que enseñar.** Mientras llega la imagen nítida se estira la que haya de otro tamaño.
+3. **Todo lo que toca las tripas del motor pasa por `kv_interno.h`.** El motor va fijado a una versión: si al subirla cambia algo, se rompe en un solo sitio.
+
+## Decisiones
+
+**El fichero se abre dos veces en el motor**: una para dibujar y otra para leer texto, enlaces e índice. El motor lleva la cuenta de lo gastado en cada página dentro del documento; compartirlo haría que buscar texto quitase presupuesto al dibujo. Además, sus cachés no están pensadas para varios dibujos a la vez.
+
+**Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue.
+
+**La posición es (fila, fracción de fila), no píxeles.** Así el zoom, el giro, un cambio de ventana o un tamaño de página corregido no mueven lo que se está leyendo. Las alturas van en un árbol de Fenwick: pasar de posición a página cuesta O(log n).
+
+**Los tamaños de página llegan en segundo plano.** Al abrir se miden los que caben en 2 ms; el resto se supone igual a la primera página y se corrige sin saltos.
+
+**Los recortes usan la escala exacta de la página entera.** El motor no estira la página hasta el tamaño redondeado en píxeles: conserva la proporción. Un recorte con el tamaño redondeado sale desplazado hasta medio píxel. `kv_costuras` lo comprueba con documentos reales.
+
+**El modo oscuro invierte la luminosidad y conserva el tono**: un enlace azul sigue siendo azul.
+
+## Comprobaciones
+
+| Qué | Cómo |
+|---|---|
+| Pruebas del núcleo | `ctest --test-dir build` |
+| Memoria y comportamiento indefinido | compilar con `-fsanitize=address,undefined` |
+| Carreras | compilar con `-fsanitize=thread` y pasar `hilos` |
+| PDF estropeados | `kv_mutar semilla segundos contraseña *.pdf`, con saneadores |
+| Costuras entre teselas | `kv_costuras *.pdf` |
