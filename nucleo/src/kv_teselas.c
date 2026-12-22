@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 enum { MAX_PEDIDOS = 192, MAX_MINIS = 32, MAX_CACHE = 384, SOLAPE = 2 };
-enum { VISIBLE, ADELANTO, MINIATURA };
+enum { VISIBLE, BORRADOR, ADELANTO, MINIATURA };
 
 typedef struct pedido {
     kv_pintar p;            /* incluye el solape, recortado a los límites de la página */
@@ -128,7 +128,7 @@ static bool antes(const pedido *a, const pedido *b) {
 /* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
  * el dibujo llega otro encuadre, se coteja su clave con la nueva cola. */
 static pedido siguiente(kv_teselas *t) {
-    if (!t->n) return t->minis[0];
+    if (!t->n) return t->minis[t->n_mini - 1];
     int mejor = 0;
     for (int i = 1; i < t->n; i++)
         if (antes(&t->cola[i], &t->cola[mejor])) mejor = i;
@@ -148,6 +148,20 @@ static bool terminar(kv_teselas *t, pedido *p) {
         t->cola[i] = t->cola[--t->n];
     }
     return true;
+}
+
+/* Un error del motor no debe volver a encolarse en cada fotograma. La memoria
+ * de la plataforma puede estar sin inicializar si falló la reserva al girar. */
+static void papel(const kv_pintar *p, uint8_t *px, size_t paso) {
+    uint8_t color[4] = {255, 255, 255, 255};
+    if (p->tema == KV_OSCURO) memset(color, 24, 3);
+    if (p->tema == KV_SEPIA) {
+        color[p->pixel == KV_RGBA ? 0 : 2] = 244;
+        color[1] = 236;
+        color[p->pixel == KV_RGBA ? 2 : 0] = 216;
+    }
+    for (int y = 0; y < p->h; y++, px += paso)
+        for (int x = 0; x < p->w; x++) memcpy(px + 4 * x, color, 4);
 }
 
 static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope) {
@@ -170,12 +184,13 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope) {
     void *ctx = t->plataforma.ctx;
     e->textura = t->plataforma.tomar(ctx, p->w, p->h, &px, &paso);
     if (!e->textura) { free(e); return NULL; }
-    bool bien = px && paso >= (size_t)p->w * 4 && paso <= tope / (size_t)p->h &&
-                kv_doc_pintar(t->doc, p, px, paso) == 0;
+    bool bien = px && paso >= (size_t)p->w * 4 && paso <= tope / (size_t)p->h;
+    if (bien && kv_doc_pintar(t->doc, p, px, paso) != 0) papel(p, px, paso);
     /* También se cierra la escritura de una superficie que no se publicará. */
     if (t->plataforma.lista) t->plataforma.lista(ctx, e->textura);
-    if (!bien) { soltar(t, e); return NULL; }
-    e->bytes = paso * (size_t)p->h;
+    /* Hay que retirar primero la solicitud de la cola. La plataforma puede
+     * reintentar en cuanto reciba soltar, incluso si el paso era inválido. */
+    e->bytes = bien ? paso * (size_t)p->h : 0;
     e->clave = *solicitud;
     return e;
 }
@@ -201,8 +216,9 @@ static void *trabajar(void *ctx) {
         entrada *e = dibujar(t, &p, tope);
         pthread_mutex_lock(&t->mu);
         bool avisar = false;
-        if (terminar(t, &p) && e && !t->parar && hacer_hueco(t, e->bytes, p.clase == VISIBLE)) {
-            e->necesaria = p.clase == VISIBLE;
+        if (terminar(t, &p) && e && e->bytes && !t->parar &&
+            hacer_hueco(t, e->bytes, p.clase <= BORRADOR)) {
+            e->necesaria = p.clase <= BORRADOR;
             apilar(&t->cache, e);
             t->bytes += e->bytes;
             t->entradas++;
@@ -271,7 +287,7 @@ void kv_teselas_tope(kv_teselas *t, size_t tope_bytes) {
  * visible, incluso si la página virtual mide millones de píxeles. */
 static int lado_tesela(size_t tope) {
     int lado = 1024;
-    while (lado > 32 && (size_t)(lado + 2 * SOLAPE) * (lado + 2 * SOLAPE) > tope / 32)
+    while (lado > 32 && (size_t)lado * lado > tope / 32)
         lado /= 2;
     return lado;
 }
@@ -396,6 +412,23 @@ static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_piez
     return n;
 }
 
+/* Al alejar con la pinza puede entrar una página nueva. Se pide una única
+ * escala baja y estable, independiente de la posición actual de los dedos. */
+static void borrador(kv_teselas *t, const kv_fotograma *f, int i, size_t *queda) {
+    const kv_hoja *a = f->hojas + i;
+    int lado = minimo(512, lado_tesela(t->tope));
+    double r = (double)lado / maximo(a->ancho, a->alto);
+    int w = maximo(1, (int)(a->ancho * r + .5)), h = maximo(1, (int)(a->alto * r + .5));
+    pedido p = { .p = { .pagina = a->pagina, .ancho = w, .alto = h, .w = w, .h = h,
+                         .giro = f->giro, .tema = f->tema },
+                 .w = w, .h = h, .hoja = i, .clase = BORRADOR, .distancia = i };
+    size_t bytes = (size_t)w * h * 4;
+    if (bytes <= *queda && t->n < MAX_PEDIDOS && !buscar(t, &p) && indice(t->cola, t->n, &p) < 0) {
+        t->cola[t->n++] = p;
+        *queda -= bytes;
+    }
+}
+
 int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope) {
     if (!t || !f || (f->n > 0 && !f->hojas) || f->n < 0 ||
         f->n_visibles < 0 || f->n_visibles > f->n) return 0;
@@ -403,6 +436,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     pedido plan[MAX_PEDIDOS];
     kv_pieza listas[MAX_PEDIDOS];
     bool incompleta[MAX_PEDIDOS] = {false};
+    bool con_imagen[MAX_PEDIDOS] = {false};
     int n = 0, listas_n = 0, fondos_n = 0;
     pthread_mutex_lock(&t->mu);
     size_t presupuesto = t->tope;
@@ -430,6 +464,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
         if (e) {
             if (visible) {
                 e->necesaria = true;
+                con_imagen[p->hoja] = true;
                 if (listas_n < tope) listas[listas_n++] = pieza(e, f->hojas + p->hoja);
             }
         } else {
@@ -439,8 +474,10 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     }
     int visibles = minimo(f->n_visibles, MAX_PEDIDOS);
     for (int i = 0; i < visibles && fondos_n + listas_n < tope; i++) {
-        if (incompleta[i])
-            fondos_n += fondo(t, f, f->hojas + i, piezas + fondos_n, tope - listas_n - fondos_n);
+        if (!incompleta[i]) continue;
+        int k = fondo(t, f, f->hojas + i, piezas + fondos_n, tope - listas_n - fondos_n);
+        fondos_n += k;
+        if (f->en_gesto && !k && !con_imagen[i]) borrador(t, f, i, &queda);
     }
     if (listas_n) memcpy(piezas + fondos_n, listas, (size_t)listas_n * sizeof(*piezas));
     if (t->n || t->libres) pthread_cond_signal(&t->trabajo);
