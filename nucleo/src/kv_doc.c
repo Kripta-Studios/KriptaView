@@ -1,0 +1,314 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Documento: abrir, tamaños de página, metadatos y dibujo (con el giro y el tema del usuario). */
+#include "kv_interno.h"
+
+#include <time.h>
+
+/* ==================== Abrir y cerrar ==================== */
+
+static double ahora_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
+}
+
+void kv_caja_visible(const bp_page_resolved *p, double c[4]) {
+    const double *b = p->has_crop_box ? p->crop_box : p->media_box;
+    c[0] = fmin(b[0], b[2]);
+    c[1] = fmin(b[1], b[3]);
+    c[2] = fmax(b[0], b[2]);
+    c[3] = fmax(b[1], b[3]);
+    /* los mismos valores de reserva que usa el dibujo del motor */
+    if (!(c[2] - c[0] > 1e-9)) c[2] = c[0] + 612.0;
+    if (!(c[3] - c[1] > 1e-9)) c[3] = c[1] + 792.0;
+}
+
+static double unidad(double u) { return u > 0.0 && u < 1e6 ? u : 1.0; }
+
+bp_mat kv_matriz_pagina(const bp_page_resolved *p) {
+    double c[4], u = unidad(p->user_unit);
+    kv_caja_visible(p, c);
+    switch (((p->rotate % 360) + 360) % 360) {
+    case 90:  return (bp_mat){0.0, u, u, 0.0, -c[1] * u, -c[0] * u};
+    case 180: return (bp_mat){-u, 0.0, 0.0, u, c[2] * u, -c[1] * u};
+    case 270: return (bp_mat){0.0, -u, -u, 0.0, c[3] * u, c[2] * u};
+    default:  return (bp_mat){u, 0.0, 0.0, -u, -c[0] * u, c[3] * u};
+    }
+}
+
+static void medir(bp_doc *b, int pagina, float t[2]) {
+    bp_page_box c;
+    t[0] = 612.0f;
+    t[1] = 792.0f;
+    if (bp_page_info(b, pagina, &c) != 0) return;
+    double w = fabs(c.x1 - c.x0), h = fabs(c.y1 - c.y0), u = unidad(c.user_unit);
+    if (!(w > 1e-9)) w = 612.0;
+    if (!(h > 1e-9)) h = 792.0;
+    if (c.rotate % 180 != 0) { double s = w; w = h; h = s; }
+    /* topes para que una página absurda no desborde la disposición */
+    t[0] = (float)fmin(fmax(w * u, 1.0), 1e6);
+    t[1] = (float)fmin(fmax(h * u, 1.0), 1e6);
+}
+
+static void *hilo_tamanos(void *arg) {
+    kv_doc *d = arg;
+    int i = atomic_load(&d->n_tam);
+    while (i < d->n && !atomic_load(&d->cerrando)) {
+        bp_doc *b = kv_lectura_tomar(d);
+        if (!b) break;
+        int hasta = i + 64 < d->n ? i + 64 : d->n;
+        for (; i < hasta; i++) medir(b, i, d->tam + 2 * (size_t)i);
+        kv_lectura_dejar(d);
+        atomic_store_explicit(&d->n_tam, i, memory_order_release);
+    }
+    return NULL;
+}
+
+/* El motor no distingue «falta la contraseña» de otros errores. */
+static bool pide_contrasena(const bp_doc *b) {
+#if defined(KV_MOTOR_CIFRA)
+    return b->cifra_tr != 0 && b->cifra == NULL;
+#else
+    (void)b;
+    return false;
+#endif
+}
+
+static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
+    if (err) *err = e;
+    if (d) {
+        if (d->bp) bp_close(d->bp);
+        if (d->fd >= 0) close(d->fd);
+        free(d->tam);
+        free(d);
+    }
+    return NULL;
+}
+
+/* `d->bp` ya está abierto. */
+static kv_doc *preparar(kv_doc *d, kv_err *err) {
+    if (pide_contrasena(d->bp)) return fallo(d, err, KV_E_CONTRASENA);
+    d->n = bp_page_count(d->bp);
+    if (d->n <= 0) return fallo(d, err, KV_E_FORMATO);
+    d->tam = malloc((size_t)d->n * 2 * sizeof(float));
+    if (!d->tam) return fallo(d, err, KV_E_MEMORIA);
+
+    pthread_mutex_init(&d->mu_bp, NULL);
+    pthread_mutex_init(&d->mu_bt, NULL);
+    pthread_mutex_init(&d->mu_textos, NULL);
+
+    /* Los tamaños que quepan en 2 ms, ya; así casi ningún documento cambia de disposición tras abrirse. */
+    double limite = ahora_ms() + 2.0;
+    int i = 0;
+    do {
+        medir(d->bp, i, d->tam + 2 * (size_t)i);
+        i++;
+    } while (i < d->n && ((i & 7) != 0 || ahora_ms() < limite));
+    d->tam0[0] = d->tam[0];
+    d->tam0[1] = d->tam[1];
+    atomic_store(&d->n_tam, i);
+    if (i < d->n) d->hay_hilo_tam = pthread_create(&d->hilo_tam, NULL, hilo_tamanos, d) == 0;
+    if (err) *err = KV_OK;
+    return d;
+}
+
+kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) {
+    if (!ruta) return fallo(NULL, err, KV_E_ARGUMENTO);
+    kv_doc *d = calloc(1, sizeof(*d));
+    if (!d) return fallo(NULL, err, KV_E_MEMORIA);
+    d->fd = open(ruta, O_RDONLY | O_CLOEXEC);
+    if (d->fd < 0) return fallo(d, err, KV_E_FICHERO);
+    struct stat st;
+    if (fstat(d->fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
+    d->bp = bp_open_file(ruta, NULL, 0);
+    if (!d->bp) return fallo(d, err, KV_E_FORMATO);
+    return preparar(d, err);
+}
+
+kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
+    if (!datos || n == 0) return fallo(NULL, err, KV_E_ARGUMENTO);
+    kv_doc *d = calloc(1, sizeof(*d));
+    if (!d) return fallo(NULL, err, KV_E_MEMORIA);
+    d->fd = -1;
+    d->datos = datos;
+    d->n_datos = n;
+    d->bp = bp_open_memory(datos, n, NULL, 0);
+    if (!d->bp) return fallo(d, err, KV_E_FORMATO);
+    return preparar(d, err);
+}
+
+void kv_doc_cerrar(kv_doc *d) {
+    if (!d) return;
+    atomic_store(&d->cerrando, true);
+    if (d->hay_hilo_tam) pthread_join(d->hilo_tam, NULL);
+    kv_textos_liberar(d);
+    kv_nav_liberar(d);
+    if (d->bt) bp_close(d->bt);
+    bp_close(d->bp);
+    if (d->fd >= 0) close(d->fd);
+    pthread_mutex_destroy(&d->mu_bp);
+    pthread_mutex_destroy(&d->mu_bt);
+    pthread_mutex_destroy(&d->mu_textos);
+    free(d->tam);
+    free(d);
+}
+
+bp_doc *kv_lectura_tomar(kv_doc *d) {
+    pthread_mutex_lock(&d->mu_bt);
+    if (!d->bt && !d->bt_fallo) {
+        if (d->fd >= 0) {
+            char ruta[40];
+            snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
+            d->bt = bp_open_file(ruta, NULL, 0);
+        } else {
+            d->bt = bp_open_memory(d->datos, d->n_datos, NULL, 0);
+        }
+        d->bt_fallo = !d->bt;
+    }
+    if (d->bt) return d->bt;
+    pthread_mutex_unlock(&d->mu_bt);
+    return NULL;
+}
+
+void kv_lectura_dejar(kv_doc *d) { pthread_mutex_unlock(&d->mu_bt); }
+
+int kv_doc_paginas(const kv_doc *d) { return d ? d->n : 0; }
+
+int kv_doc_tam_sabidos(const kv_doc *d) {
+    return atomic_load_explicit(&((kv_doc *)d)->n_tam, memory_order_acquire);
+}
+
+void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto) {
+    const float *t = d->tam0;
+    if (pagina >= 0 && pagina < kv_doc_tam_sabidos(d)) t = d->tam + 2 * (size_t)pagina;
+    if (ancho) *ancho = t[0];
+    if (alto) *alto = t[1];
+}
+
+void kv_doc_soltar_memoria(kv_doc *d) {
+    if (!d) return;
+    kv_textos_recortar(d);
+    /* si hay un dibujo en marcha, ya soltará él lo suyo: aquí no se espera */
+    if (pthread_mutex_trylock(&d->mu_bp) == 0) {
+        bp_trim_caches(d->bp);
+        pthread_mutex_unlock(&d->mu_bp);
+    }
+    if (pthread_mutex_trylock(&d->mu_bt) == 0) {
+        if (d->bt) bp_trim_caches(d->bt);
+        pthread_mutex_unlock(&d->mu_bt);
+    }
+}
+
+/* ==================== Color ==================== */
+
+/* Oscuro: se invierte la luminosidad (HSL) y se conserva el tono, así un enlace azul sigue siendo azul. El papel
+ * queda en KV_NEGRO, no en negro puro, y el texto un poco por debajo del blanco. */
+enum { KV_NEGRO = 24, KV_BLANCO = 232 };
+
+static void tema_oscuro(uint8_t *px, size_t n) {
+    for (size_t i = 0; i < n; i++, px += 4) {
+        int r = px[0], g = px[1], b = px[2];
+        int mx = r > g ? r : g, mn = r < g ? r : g;
+        mx = mx > b ? mx : b;
+        mn = mn < b ? mn : b;
+        int s = 255 - mx - mn;
+        px[0] = (uint8_t)(KV_NEGRO + ((r + s) * (KV_BLANCO - KV_NEGRO) + 127) / 255);
+        px[1] = (uint8_t)(KV_NEGRO + ((g + s) * (KV_BLANCO - KV_NEGRO) + 127) / 255);
+        px[2] = (uint8_t)(KV_NEGRO + ((b + s) * (KV_BLANCO - KV_NEGRO) + 127) / 255);
+    }
+}
+
+/* Sepia: el blanco pasa a (244, 236, 216) y el negro a un marrón muy oscuro. */
+static void tema_sepia(uint8_t *px, size_t n) {
+    for (size_t i = 0; i < n; i++, px += 4) {
+        px[0] = (uint8_t)(48 + (px[0] * (244 - 48) + 127) / 255);
+        px[1] = (uint8_t)(38 + (px[1] * (236 - 38) + 127) / 255);
+        px[2] = (uint8_t)(26 + (px[2] * (216 - 26) + 127) / 255);
+    }
+}
+
+static void a_bgra(uint8_t *px, size_t n) {
+    for (size_t i = 0; i < n; i++, px += 4) {
+        uint8_t r = px[0];
+        px[0] = px[2];
+        px[2] = r;
+    }
+}
+
+/* ==================== Dibujo ==================== */
+
+/* Copia `o` (ow x oh, empaquetado) girado en sentido horario a `px`. Por bloques, para no saltar de línea de caché. */
+static void girar(const uint32_t *o, int ow, int oh, int giro, uint8_t *px, size_t paso) {
+    enum { B = 16 };
+    int w = giro == 180 ? ow : oh, h = giro == 180 ? oh : ow;
+    for (int by = 0; by < h; by += B) {
+        int y1 = by + B < h ? by + B : h;
+        for (int bx = 0; bx < w; bx += B) {
+            int x1 = bx + B < w ? bx + B : w;
+            for (int y = by; y < y1; y++) {
+                uint32_t *f = (uint32_t *)(void *)(px + (size_t)y * paso);
+                for (int x = bx; x < x1; x++) {
+                    int ox, oy;
+                    if (giro == 90) { ox = y; oy = oh - 1 - x; }
+                    else if (giro == 180) { ox = ow - 1 - x; oy = oh - 1 - y; }
+                    else { ox = ow - 1 - y; oy = x; }
+                    f[x] = o[(size_t)oy * (size_t)ow + (size_t)ox];
+                }
+            }
+        }
+    }
+}
+
+int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
+    if (!d || !p || !px || p->pagina < 0 || p->pagina >= d->n || p->w <= 0 || p->h <= 0 || p->ancho <= 0 ||
+        p->alto <= 0 || p->x < 0 || p->y < 0 || p->w > p->ancho - p->x || p->h > p->alto - p->y ||
+        paso < (size_t)p->w * 4 || (size_t)p->w > SIZE_MAX / 4 / (size_t)p->h)
+        return -1;
+    int giro = ((p->giro % 360) + 360) % 360;
+    if (giro % 90 != 0) return -1;
+
+    /* Recorte (ox, oy, ow, oh) en la página sin girar, de W x H píxeles. */
+    int W = p->ancho, H = p->alto, ox = p->x, oy = p->y, ow = p->w, oh = p->h;
+    if (giro == 90 || giro == 270) { W = p->alto; H = p->ancho; ow = p->h; oh = p->w; }
+    if (giro == 90) { ox = p->y; oy = H - p->x - p->w; }
+    else if (giro == 180) { ox = W - p->x - p->w; oy = H - p->y - p->h; }
+    else if (giro == 270) { ox = W - p->y - p->h; oy = p->x; }
+
+    size_t justo = (size_t)ow * 4;
+    uint8_t *lienzo = px;
+    if (giro != 0 || paso != justo) {
+        lienzo = malloc(justo * (size_t)oh);
+        if (!lienzo) return -1;
+    }
+
+    bp_render_opts o;
+    memset(&o, 0, sizeof(o));
+    o.num_threads = p->hilos;
+    o.bg_rgba = 0xFFFFFFFFu;
+    if (ox != 0 || oy != 0 || ow != W || oh != H) {
+        o.use_viewport = 1;
+        o.vx0 = (double)ox / W;
+        o.vy0 = (double)oy / H;
+        o.vx1 = (double)(ox + ow) / W;
+        o.vy1 = (double)(oy + oh) / H;
+    }
+    pthread_mutex_lock(&d->mu_bp);
+    int r = bp_render_page(d->bp, p->pagina, ow, oh, &o, lienzo);
+    pthread_mutex_unlock(&d->mu_bp);
+
+    size_t n = (size_t)ow * (size_t)oh;
+    if (r != 0) memset(lienzo, 255, n * 4); /* página ilegible: en blanco, y quien llama lo sabe por el valor devuelto */
+    if (p->tema == KV_OSCURO) tema_oscuro(lienzo, n);
+    else if (p->tema == KV_SEPIA) tema_sepia(lienzo, n);
+    if (p->pixel == KV_BGRA) a_bgra(lienzo, n);
+
+    if (lienzo != px) {
+        if (giro != 0) {
+            girar((const uint32_t *)(const void *)lienzo, ow, oh, giro, px, paso);
+        } else {
+            for (int y = 0; y < oh; y++) memcpy(px + (size_t)y * paso, lienzo + (size_t)y * justo, justo);
+        }
+        free(lienzo);
+    }
+    return r == 0 ? 0 : -1;
+}

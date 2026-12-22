@@ -26,6 +26,5 @@ target_compile_options(kriptaview PRIVATE -Wall -Wextra)
 target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine)
 
 if(KV_PRUEBAS)
-    enable_testing()
     add_subdirectory(tests)
 endif()

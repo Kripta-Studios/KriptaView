@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Vista: disposición, zoom anclado, giro, historial y conversión de coordenadas con páginas de tamaños distintos. */
+#include "prueba.h"
+
+enum { N = 2000 };
+
+static bool cerca(double a, double b, double tol) { return fabs(a - b) <= tol; }
+
+int main(void) {
+    /* páginas de 600 x 800, y cada quinta apaisada de 900 x 500 */
+    char **obj = calloc(N + 2, sizeof(*obj)), *kids = malloc(N * 12 + 64);
+    size_t k = (size_t)sprintf(kids, "<< /Type /Pages /Count %d /Kids [", N);
+    for (int i = 0; i < N; i++) k += (size_t)sprintf(kids + k, "%d 0 R ", i + 3);
+    sprintf(kids + k, "] >>");
+    obj[0] = strdup("<< /Type /Catalog /Pages 2 0 R >>");
+    obj[1] = kids;
+    for (int i = 0; i < N; i++)
+        obj[i + 2] = strdup(i % 5 == 4 ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 500] >>"
+                                       : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>");
+    size_t n;
+    uint8_t *pdf = pdf_de((const char *const *)obj, N + 2, &n);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    COMPROBAR(d != NULL, "abrir: %d", e);
+    if (!d) return 1;
+
+    kv_vista *v = kv_vista_nueva(d);
+    kv_vista_ventana(v, 1000, 700, 2.0f);
+    COMPROBAR(kv_vista_pagina(v) == 0, "empieza en la primera");
+
+    kv_hoja h[64];
+    for (int modo = 0; modo < 2; modo++)
+        for (int col = 1; col <= 2; col++)
+            for (int giro = 0; giro < 360; giro += 90) {
+                kv_vista_giro(v, giro);
+                kv_vista_modo(v, (kv_modo)modo, col, true);
+                static const int paginas[] = {0, 1, 7, 999, N - 1};
+                for (int i = 0; i < 5; i++) {
+                    int p = paginas[i];
+                    kv_vista_ir_pagina(v, p);
+                    int c = kv_vista_hojas(v, 0.0, h, 64), esta = 0;
+                    for (int j = 0; j < c; j++) esta |= h[j].pagina == p;
+                    COMPROBAR(esta, "modo %d, %d col., giro %d: la página %d no se ve", modo, col, giro, p);
+                    /* ida y vuelta de coordenadas */
+                    double x, y;
+                    int q;
+                    float a, b;
+                    kv_vista_a_pantalla(v, p, 100.0f, 50.0f, &x, &y);
+                    if (y >= 0 && y < 700) {
+                        bool dentro = kv_vista_a_pagina(v, x, y, &q, &a, &b);
+                        COMPROBAR(dentro && q == p && cerca(a, 100, 0.6) && cerca(b, 50, 0.6),
+                                  "modo %d, %d col., giro %d, pág. %d: vuelve (%d, %g, %g)", modo, col, giro, p, q, a, b);
+                    }
+                }
+            }
+    kv_vista_giro(v, 0);
+    kv_vista_modo(v, KV_CONTINUO, 1, false);
+
+    /* el zoom no mueve lo que hay bajo el puntero */
+    kv_vista_ir_pagina(v, 1234);
+    kv_vista_desplazar(v, 0, 333, NULL, NULL);
+    int p0, p1;
+    float ax, ay, bx, by;
+    kv_vista_a_pagina(v, 500, 200, &p0, &ax, &ay);
+    for (int i = 0; i < 40; i++) kv_vista_zoom(v, kv_vista_zoom_actual(v) * (i < 20 ? 1.07f : 1.0f / 1.07f), 500, 200);
+    kv_vista_a_pagina(v, 500, 200, &p1, &bx, &by);
+    COMPROBAR(p0 == p1 && cerca(ax, bx, 1.5) && cerca(ay, by, 1.5), "zoom anclado: %d (%g, %g) -> %d (%g, %g)", p0, ax, ay, p1, bx, by);
+    COMPROBAR(kv_vista_ajuste_actual(v) == KV_LIBRE, "el zoom a mano quita el ajuste");
+
+    /* todas las filas, en orden y sin solaparse */
+    kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
+    kv_vista_poner(v, 0, 0);
+    int ult = -1, vueltas = 0;
+    double rx, ry = 0;
+    while (fabs(ry) < 0.5 && vueltas++ < 100000) {
+        int c = kv_vista_hojas(v, 0.0, h, 64);
+        COMPROBAR(c > 0, "ventana vacía");
+        for (int j = 1; j < c; j++) COMPROBAR(h[j].pagina == h[j - 1].pagina + 1 && h[j].y >= h[j - 1].y + h[j - 1].alto, "hojas solapadas");
+        COMPROBAR(h[0].pagina <= ult + 1, "salto de página %d a %d", ult, h[0].pagina);
+        ult = h[c - 1].pagina;
+        kv_vista_desplazar(v, 0, 650, &rx, &ry);
+    }
+    COMPROBAR(ult == N - 1 && kv_vista_pagina(v) == N - 1, "el recorrido acaba en %d", ult);
+
+    /* historial */
+    kv_vista_ir_pagina(v, 10);
+    kv_destino t = {.pagina = 500, .x = NAN, .y = 400.0f, .zoom = 0};
+    kv_vista_ir(v, &t);
+    double x, y;
+    kv_vista_a_pantalla(v, 500, 0, 400, &x, &y);
+    COMPROBAR(y >= 0 && y < 100, "el destino queda arriba: %g", y);
+    COMPROBAR(kv_vista_atras(v) && kv_vista_pagina(v) == 10, "atrás: %d", kv_vista_pagina(v));
+    COMPROBAR(kv_vista_adelante(v), "adelante");
+    kv_vista_a_pantalla(v, 500, 0, 400, &x, &y);
+    COMPROBAR(y >= 0 && y < 100, "adelante vuelve al destino: %g", y);
+    COMPROBAR(!kv_vista_adelante(v), "no hay más adelante");
+
+    kv_vista_mostrar(v, 700, (kv_rect){10, 600, 60, 620});
+    kv_vista_a_pantalla(v, 700, 10, 600, &x, &y);
+    COMPROBAR(y > 0 && y < 700, "mostrar: %g", y);
+
+    /* página a página: una sola en pantalla */
+    kv_vista_modo(v, KV_PAGINA, 1, false);
+    kv_vista_ajustar(v, KV_AJUSTE_PAGINA);
+    kv_vista_ir_pagina(v, 42);
+    COMPROBAR(kv_vista_hojas(v, 0.0, h, 64) == 1 && h[0].pagina == 42, "modo página");
+    kv_vista_desplazar(v, 0, 100, NULL, &ry);
+    COMPROBAR(cerca(ry, 100, 0.01), "ajustada, no se desplaza: %g", ry);
+
+    kv_vista_liberar(v);
+    kv_doc_cerrar(d);
+    free(pdf);
+    for (int i = 0; i < N + 2; i++) free(obj[i]);
+    free(obj);
+    return fallos != 0;
+}
