@@ -2,6 +2,7 @@
 /* Motor ajeno de mentira, que pinta cada píxel según su sitio en la página: con recorte, sin recorte, con mucha pila, con
  * páginas mal colocadas y con errores. */
 #include "prueba.h"
+#include <math.h>
 
 #include "kv_motor.h"
 
@@ -48,6 +49,12 @@ static int32_t dibujar_hondo(void *doc, const kv_motor_dibujo *d) {
     return dibujar(doc, d) + pila[0] - 1;
 }
 
+static int32_t pagina_nan(void *doc, int32_t i, kv_motor_pagina *p) {
+    pagina(doc, i, p);
+    p->m[4] = p->ancho = NAN;
+    return KV_ME_OK;
+}
+
 int main(void) {
     const char *obj[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
                          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 60] >>",
@@ -84,6 +91,12 @@ int main(void) {
     falla = 1;
     COMPROBAR(kv_doc_pintar(d, &p, px, 40) == 0 && px[2] == 255, "tras un error no dibuja KriptaPDF");
     falla = 0;
+    dibujos = 0;
+    COMPROBAR(kv_doc_pintar(d, &p, px, 40) == 0 && px[2] == 255 && dibujos == 0, "vuelve a probar tras un error (%d dibujos)", dibujos);
+
+    kv_motor sin = m;
+    sin.pagina = pagina_nan;
+    COMPROBAR(kv_doc_acoplar_motor(d, &sin, NULL) == KV_OK && kv_doc_pintar(d, &p, px, 40) == 0 && px[2] == 255, "acepta una matriz con NaN");
 
     kv_motor c = m;
     c.paginas = una;

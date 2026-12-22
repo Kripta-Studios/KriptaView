@@ -170,10 +170,22 @@ static bool casa(kv_doc *d, kv_ajeno *a, int pagina) {
         double u = p.user_unit > 0.0 ? p.user_unit : 1.0, w = (c[2] - c[0]) * u, h = (c[3] - c[1]) * u;
         if (p.rotate % 180 != 0) { double s = w; w = h; h = s; }
         t = fmax(t, fmax(fabs(pg.ancho - w), fabs(pg.alto - h)));
-        if (t < 0.5) a->casa[pagina] = 1;
+        /* fmax descarta los NaN: hay que mirarlos aparte */
+        bool finito = isfinite(pg.ancho) && isfinite(pg.alto);
+        for (int i = 0; i < 6; i++) finito = finito && isfinite(pg.m[i]);
+        if (finito && t < 0.5) a->casa[pagina] = 1;
     }
     bp_arena_free(&ar);
     return a->casa[pagina] == 1;
+}
+
+/* Un motor que no puede con la página no lo vuelve a intentar en cada tesela, ni la deja a medias entre dos motores. */
+static bool dibujo(kv_ajeno *a, llamada *l) {
+    int32_t r = llamar(l);
+    bool grande = r == KV_ME_NO_SOPORTADO && (l->d->w > 1024 || l->d->h > 1024); /* quizá sea solo el tamaño */
+    if (r != KV_ME_OK && r != KV_ME_MEMORIA && r != KV_ME_CANCELADO && r != KV_ME_ARGUMENTO && !grande)
+        a->casa[l->d->pagina] = 2;
+    return r == KV_ME_OK;
 }
 
 /* Recorte (x, y, w, h) de la página sin girar, de W x H, empaquetado en `px`. Con mu_bp tomado. false: que lo haga
@@ -184,7 +196,7 @@ bool kv_ajeno_dibujar(kv_doc *d, int pagina, int W, int H, int x, int y, int w, 
     kv_motor_dibujo q = {.tam = sizeof(q), .pagina = pagina, .ancho = W, .alto = H, .x = x, .y = y, .w = w, .h = h,
                          .hilos = hilos, .px = px, .paso = (size_t)w * 4};
     llamada l = {.que = L_DIBUJAR, .a = a, .d = &q};
-    if ((a->m.capacidades & KV_MC_RECORTE) || (w == W && h == H)) return llamar(&l) == KV_ME_OK;
+    if ((a->m.capacidades & KV_MC_RECORTE) || (w == W && h == H)) return dibujo(a, &l);
 
     /* no sabe recortar: se pinta entera una vez y de ahí salen las teselas */
     if ((size_t)W > PAGINA_MAX / (size_t)H) return false;
@@ -200,7 +212,7 @@ bool kv_ajeno_dibujar(kv_doc *d, int pagina, int W, int H, int x, int y, int w, 
         q.h = H;
         q.px = a->hoja.px;
         q.paso = (size_t)W * 4;
-        if (llamar(&l) != KV_ME_OK) {
+        if (!dibujo(a, &l)) {
             free(a->hoja.px);
             a->hoja.px = NULL;
             return false;
