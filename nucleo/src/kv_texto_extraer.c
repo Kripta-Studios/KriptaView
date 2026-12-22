@@ -109,9 +109,9 @@ static double leer_numero(const uint8_t *p, const uint8_t *e) {
     bool neg = false;
     while (p < e && (*p == '+' || *p == '-')) neg = *p++ == '-' || neg;
     double v = 0, esc = 1;
-    for (; p < e && *p - '0' < 10u; p++) v = v * 10 + (*p - '0');
+    for (; p < e && (unsigned)(*p - '0') < 10u; p++) v = v * 10 + (*p - '0');
     if (p < e && *p == '.')
-        for (p++; p < e && *p - '0' < 10u && esc < 1e15; p++) {
+        for (p++; p < e && (unsigned)(*p - '0') < 10u && esc < 1e15; p++) {
             v = v * 10 + (*p - '0');
             esc *= 10;
         }
