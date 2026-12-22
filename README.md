@@ -1,5 +1,7 @@
 # KriptaView
 
+[English](README.en.md)
+
 Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios. Usa el motor [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF).
 
 > En desarrollo: todavía no hay una versión publicada.
@@ -16,6 +18,7 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 git clone --recurse-submodules https://github.com/Kripta-Studios/KriptaView
 cd KriptaView
 cmake -B build && cmake --build build --parallel
+ctest --test-dir build
 ```
 
 ## Organización
@@ -25,6 +28,7 @@ cmake -B build && cmake --build build --parallel
 | `motor/` | KriptaPDF, como submódulo fijado a una etiqueta |
 | `nucleo/` | documento, texto, enlaces, disposición, teselas y caché (`include/kv.h`) |
 | `mac/`, `android/`, `linux/` | la interfaz de cada plataforma |
+| `docs/` | [arquitectura](docs/ARQUITECTURA.md) y [atajos](docs/ATAJOS.md) |
 
 ## Licencia
 

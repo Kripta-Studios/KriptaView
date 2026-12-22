@@ -26,7 +26,7 @@ static kv_doc *abrir(const hoja *h) {
              "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 6 0 R %s /Resources << /Font << /F1 4 0 R /F2 5 0 R >> %s >> >>",
              h->pagina ? h->pagina : "", h->recursos ? h->recursos : "");
     char *c = malloc(strlen(h->contenido) + 100);
-    sprintf(c, "<< /Length %zu >>\nstream\n%s\nendstream", strlen(h->contenido), h->contenido);
+    snprintf(c, strlen(h->contenido) + 100, "<< /Length %zu >>\nstream\n%s\nendstream", strlen(h->contenido), h->contenido);
     obj[5] = c;
     int n = 6;
     for (int i = 0; i < 8 && h->mas[i]; i++) obj[n++] = h->mas[i];

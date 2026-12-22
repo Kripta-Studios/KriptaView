@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Documento: abrir, tamaños de página, metadatos y dibujo (con el giro y el tema del usuario). */
-#include "kv_interno.h"
+#include "kv_ajeno.h"
 
 #include <time.h>
 #if defined(__APPLE__)
@@ -237,6 +237,7 @@ void kv_doc_cerrar(kv_doc *d) {
     if (d->hay_hilo_tam) pthread_join(d->hilo_tam, NULL);
     kv_textos_liberar(d);
     kv_nav_liberar(d);
+    kv_ajeno_cerrar(d->ajeno);
     if (d->bt) bp_close(d->bt);
     bp_close(d->bp);
     soltar_datos(d);
@@ -280,6 +281,7 @@ void kv_doc_soltar_memoria(kv_doc *d) {
     /* si hay un dibujo en marcha, ya soltará él lo suyo: aquí no se espera */
     if (pthread_mutex_trylock(&d->mu_bp) == 0) {
         bp_trim_caches(d->bp);
+        if (d->ajeno) kv_ajeno_recortar(d->ajeno);
         pthread_mutex_unlock(&d->mu_bp);
     }
     if (pthread_mutex_trylock(&d->mu_bt) == 0) {
@@ -387,7 +389,10 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     uint8_t *lienzo = px;
     if (giro != 0 || paso != justo) {
         lienzo = malloc(justo * (size_t)oh);
-        if (!lienzo) return -1;
+        if (!lienzo) { /* en blanco también aquí */
+            for (int y = 0; y < p->h; y++) memset(px + (size_t)y * paso, 255, (size_t)p->w * 4);
+            return -1;
+        }
     }
 
     bp_render_opts o;
@@ -404,7 +409,9 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
         o.vx1 = (ox + ow) / w;
         o.vy1 = (oy + oh) / h;
     }
-    int r = bp_render_page(d->bp, p->pagina, ow, oh, &o, lienzo);
+    int r = 0;
+    if (!d->ajeno || !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))
+        r = bp_render_page(d->bp, p->pagina, ow, oh, &o, lienzo);
     pthread_mutex_unlock(&d->mu_bp);
 
     size_t n = (size_t)ow * (size_t)oh;

@@ -249,6 +249,32 @@ kv_vista *kv_vista_nueva(kv_doc *d) {
     return v;
 }
 
+bool kv_vista_cambiar_doc(kv_vista *v, kv_doc *nuevo) {
+    int n = kv_doc_paginas(nuevo);
+    double *a = n > 0 ? malloc(((size_t)n + 2) * sizeof(double)) : NULL;
+    if (!a) return false;
+    double w, h, w2, h2, fy;
+    int f = fila_en(v, v->y);
+    tam_fila(v, f, &w, &h);
+    fy = (v->y - y_fila(v, f)) / (h * escala(v));
+    double dx = (v->x + v->vw / 2.0 - ancho_total(v) / 2.0) / escala(v);
+    free(v->arbol);
+    v->arbol = a;
+    v->d = nuevo;
+    v->n = n;
+    construir(v);
+    aplicar_ajuste(v);
+    v->zoom = limitar(v, v->zoom);
+    if (f >= v->filas) { f = v->filas - 1; fy = 0.0; }
+    tam_fila(v, f, &w2, &h2);
+    v->y = y_fila(v, f) + fy * h2 * escala(v);
+    v->x = ancho_total(v) / 2.0 + dx * escala(v) - v->vw / 2.0;
+    encajar(v);
+    for (int i = 0; i < v->h_n; i++)
+        if (v->hist[i].pagina >= n) v->hist[i] = (marca){n - 1, -1.0, 0.0, v->hist[i].zoom, v->hist[i].ajuste};
+    return true;
+}
+
 void kv_vista_liberar(kv_vista *v) {
     if (!v) return;
     free(v->arbol);

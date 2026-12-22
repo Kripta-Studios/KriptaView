@@ -68,8 +68,14 @@ typedef struct kv_pintar {
     kv_tema tema;
     int hilos;             /* 0 = todos los del equipo */
 } kv_pintar;
-/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien. */
+/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien;
+ * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
+
+/* Que las páginas las dibuje otro motor (kv_motor.h); NULL, vuelve a KriptaPDF. Texto, enlaces e índice los sigue dando
+ * KriptaPDF, que también dibuja las páginas que el otro no pueda o coloque de otra manera. Bloquea. */
+struct kv_motor;
+kv_err kv_doc_acoplar_motor(kv_doc *d, const struct kv_motor *motor, const char *contrasena);
 
 /* ==================== Índice, enlaces y formularios (kv_nav.c) ==================== */
 
@@ -143,6 +149,9 @@ typedef enum kv_ajuste { KV_LIBRE = 0, KV_AJUSTE_ANCHO, KV_AJUSTE_PAGINA, KV_AJU
 
 kv_vista *kv_vista_nueva(kv_doc *d);
 void kv_vista_liberar(kv_vista *v);
+/* El fichero ha cambiado y se ha vuelto a abrir: sigue en el mismo sitio, con el mismo zoom y el mismo historial, hasta
+ * donde lo permita el documento nuevo. false si no hay memoria (y se queda con el de antes). */
+bool kv_vista_cambiar_doc(kv_vista *v, kv_doc *nuevo);
 void kv_vista_ventana(kv_vista *v, int ancho, int alto, float densidad); /* densidad: píxeles por punto al 100 % */
 void kv_vista_modo(kv_vista *v, kv_modo modo, int columnas, bool portada); /* columnas 1 o 2; portada: la 1.ª, sola */
 void kv_vista_giro(kv_vista *v, int giro);

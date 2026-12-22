@@ -118,8 +118,30 @@ int main(void) {
     kv_vista_desplazar(v, 0, 100, NULL, &ry);
     COMPROBAR(cerca(ry, 100, 0.01), "ajustada, no se desplaza: %g", ry);
 
-    kv_vista_liberar(v);
+    /* recarga: el mismo documento, y otro más corto */
+    kv_vista_modo(v, KV_CONTINUO, 1, false);
+    kv_vista_zoom(v, 1.7f, 500, 0);
+    kv_vista_ir_pagina(v, 1500);
+    kv_vista_desplazar(v, 37, 421, NULL, NULL);
+    kv_vista_a_pagina(v, 500, 10, &p0, &ax, &ay); /* en puntos: los tamaños del nuevo pueden estar aún llegando */
+    kv_doc *d2 = kv_doc_abrir_memoria(pdf, n, &e);
+    COMPROBAR(d2 && kv_vista_cambiar_doc(v, d2), "recargar");
     kv_doc_cerrar(d);
+    kv_vista_a_pagina(v, 500, 10, &p1, &bx, &by);
+    COMPROBAR(p0 == p1 && cerca(ax, bx, 1) && cerca(ay, by, 1), "recargar mueve de %d (%g, %g) a %d (%g, %g)", p0, ax, ay, p1, bx, by);
+    const char *corto[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                           "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>"};
+    size_t n3;
+    uint8_t *pdf3 = pdf_de(corto, 3, &n3);
+    kv_doc *d3 = kv_doc_abrir_memoria(pdf3, n3, &e);
+    COMPROBAR(d3 && kv_vista_cambiar_doc(v, d3) && kv_vista_pagina(v) == 0, "recargar uno más corto");
+    kv_doc_cerrar(d2);
+    kv_vista_atras(v);
+    COMPROBAR(kv_vista_hojas(v, 0.0, h, 64) == 1, "el historial no sale del documento");
+
+    kv_vista_liberar(v);
+    kv_doc_cerrar(d3);
+    free(pdf3);
     free(pdf);
     for (int i = 0; i < N + 2; i++) free(obj[i]);
     free(obj);

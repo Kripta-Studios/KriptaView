@@ -1,0 +1,306 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Doble determinista del motor. El hilo de prueba decide cuándo puede terminar
+ * cada dibujo. No depende de que una máquina concreta tarde X milisegundos. */
+#include "kv.h"
+#include <limits.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define EXIGIR(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); abort(); } } while (0)
+#define MIB (1024u * 1024u)
+
+struct kv_doc {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    pthread_t ui;
+    kv_pintar dibujos[256];
+    int iniciados, listos, avisos, tomados, sueltos;
+    bool parar_motor, fallo, fallo_paso;
+};
+typedef struct textura {
+    int w, h;
+    bool cerrada;
+    uint8_t datos[];
+} textura;
+
+int kv_doc_paginas(const kv_doc *d) { (void)d; return 100; }
+
+void kv_doc_tam(kv_doc *d, int p, float *w, float *h) {
+    EXIGIR(!pthread_equal(pthread_self(), d->ui));
+    *w = 600;
+    *h = p == 10 ? 300 : 800;
+}
+
+static void *tomar(void *ctx, int w, int h, uint8_t **px, size_t *paso) {
+    kv_doc *d = ctx;
+    EXIGIR(!pthread_equal(pthread_self(), d->ui));
+    EXIGIR(w > 0 && h > 0 && (size_t)w * h <= 2500000);
+    pthread_mutex_lock(&d->mu);
+    d->tomados++;
+    bool fallo_paso = d->fallo_paso;
+    pthread_mutex_unlock(&d->mu);
+    *paso = (size_t)w * 4 + 16;
+    textura *tx = calloc(1, sizeof(*tx) + *paso * h);
+    EXIGIR(tx != NULL);
+    tx->w = w;
+    tx->h = h;
+    *px = tx->datos;
+    if (fallo_paso) *paso = 1;
+    return tx;
+}
+
+static void lista(void *ctx, void *t) {
+    kv_doc *d = ctx;
+    textura *tx = t;
+    EXIGIR(!tx->cerrada);
+    tx->cerrada = true;
+    pthread_mutex_lock(&d->mu);
+    d->listos++;
+    pthread_cond_broadcast(&d->cv);
+    pthread_mutex_unlock(&d->mu);
+}
+
+static void soltar(void *ctx, void *t) {
+    kv_doc *d = ctx;
+    textura *tx = t;
+    EXIGIR(tx->cerrada);
+    free(tx);
+    pthread_mutex_lock(&d->mu);
+    d->sueltos++;
+    pthread_cond_broadcast(&d->cv);
+    pthread_mutex_unlock(&d->mu);
+}
+
+static void avisar(void *ctx) {
+    kv_doc *d = ctx;
+    EXIGIR(!pthread_equal(pthread_self(), d->ui));
+    pthread_mutex_lock(&d->mu);
+    d->avisos++;
+    pthread_cond_broadcast(&d->cv);
+    pthread_mutex_unlock(&d->mu);
+}
+
+int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
+    EXIGIR(!pthread_equal(pthread_self(), d->ui));
+    EXIGIR(p->pixel == KV_BGRA && p->hilos > 0);
+    EXIGIR(paso == (size_t)p->w * 4 + 16);
+    EXIGIR(p->x >= 0 && p->x <= p->ancho - p->w && p->y >= 0 && p->y <= p->alto - p->h);
+    pthread_mutex_lock(&d->mu);
+    EXIGIR(d->iniciados < 256);
+    d->dibujos[d->iniciados++] = *p;
+    pthread_cond_broadcast(&d->cv);
+    while (d->parar_motor) pthread_cond_wait(&d->cv, &d->mu);
+    bool fallo = d->fallo;
+    pthread_mutex_unlock(&d->mu);
+    px[0] = (uint8_t)p->pagina;
+    px[paso * (p->h - 1) + 4 * (p->w - 1)] = 123;
+    return fallo ? -1 : 0;
+}
+
+static int leer(kv_doc *d, const int *contador) {
+    pthread_mutex_lock(&d->mu);
+    int valor = *contador;
+    pthread_mutex_unlock(&d->mu);
+    return valor;
+}
+
+static void esperar(kv_doc *d, const int *contador, int minimo) {
+    struct timespec fin = {time(NULL) + 10, 0};
+    pthread_mutex_lock(&d->mu);
+    while (*contador < minimo) {
+        if (pthread_cond_timedwait(&d->cv, &d->mu, &fin)) {
+            fprintf(stderr, "Esperaba %d. Llegaron %d. Iniciados %d, listos %d, avisos %d\n",
+                    minimo, *contador, d->iniciados, d->listos, d->avisos);
+            abort();
+        }
+    }
+    pthread_mutex_unlock(&d->mu);
+}
+
+static void pausa(kv_doc *d, bool parar) {
+    pthread_mutex_lock(&d->mu);
+    d->parar_motor = parar;
+    pthread_cond_broadcast(&d->cv);
+    pthread_mutex_unlock(&d->mu);
+}
+
+static kv_teselas *nuevo(kv_doc *d, size_t presupuesto) {
+    memset(d, 0, sizeof(*d));
+    d->ui = pthread_self();
+    EXIGIR(!pthread_mutex_init(&d->mu, NULL));
+    EXIGIR(!pthread_cond_init(&d->cv, NULL));
+    kv_plataforma p = { d, tomar, lista, soltar, avisar, KV_BGRA };
+    kv_teselas *t = kv_teselas_nuevas(d, &p, presupuesto);
+    EXIGIR(t);
+    return t;
+}
+
+static void cerrar(kv_doc *d, kv_teselas *t) {
+    kv_teselas_liberar(t);
+    EXIGIR(d->tomados == d->sueltos && d->tomados == d->listos);
+    pthread_cond_destroy(&d->cv);
+    pthread_mutex_destroy(&d->mu);
+}
+
+static kv_fotograma foto(kv_hoja *hojas) {
+    return (kv_fotograma){ .hojas = hojas, .n = 1, .n_visibles = 1, .ventana_w = 800, .ventana_h = 900 };
+}
+
+static void prioridad(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja hojas[] = {{4, 10, 10, 600, 800}, {3, 10, -900, 600, 800}, {5, 10, 930, 600, 800}};
+    kv_fotograma f = foto(hojas);
+    f.n = 3;
+    f.velocidad = 800;
+    kv_pieza piezas[8];
+    pausa(&d, true);
+    EXIGIR(!kv_teselas_fotograma(t, &f, piezas, 8));
+    esperar(&d, &d.iniciados, 1);
+    EXIGIR(d.dibujos[0].pagina == 4);
+    /* Un cambio de encuadre y 100 repintados no pueden esperar al motor ni
+     * repetir el pedido que ya está en curso. */
+    hojas[0].pagina = 8;
+    for (int i = 0; i < 100; i++) EXIGIR(!kv_teselas_fotograma(t, &f, piezas, 8));
+    int w, h;
+    for (int i = 0; i < 10; i++) EXIGIR(!kv_teselas_miniatura(t, 10, 120, &w, &h));
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(leer(&d, &d.iniciados) == 5);
+    EXIGIR(d.dibujos[1].pagina == 8 && d.dibujos[2].pagina == 5 && d.dibujos[3].pagina == 3);
+    EXIGIR(d.dibujos[4].pagina == 10 && d.dibujos[4].hilos <= 2);
+    EXIGIR(kv_teselas_fotograma(t, &f, piezas, 8) == 1 && piezas[0].nitida);
+    textura *mini = kv_teselas_miniatura(t, 10, 120, &w, &h);
+    EXIGIR(mini && w == 120 && h == 60 && mini->datos[0] == 10);
+    kv_teselas_tope(t, 0);
+    EXIGIR(mini->datos[0] == 10 && ((textura *)piezas[0].textura)->datos[0] == 8);
+    EXIGIR(kv_teselas_fotograma(t, &f, piezas, 8) == 0);
+    esperar(&d, &d.sueltos, 5);
+    cerrar(&d, t);
+}
+
+static void zoom(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja a = {1, 0, 0, 600, 800};
+    kv_fotograma f = foto(&a);
+    kv_pieza p[24];
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
+    esperar(&d, &d.avisos, 1);
+    f.en_gesto = true;
+    for (int i = 0; i < 20; i++) {
+        a.ancho += 60;
+        a.alto += 80;
+        EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1 && !p[0].nitida);
+        EXIGIR(p[0].w == a.ancho && p[0].h == a.alto);
+    }
+    EXIGIR(leer(&d, &d.iniciados) == 1);
+    f.en_gesto = false;
+    f.ventana_w = a.ancho;
+    f.ventana_h = a.alto;
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1 && !p[0].nitida);
+    esperar(&d, &d.avisos, 7);
+    int n = kv_teselas_fotograma(t, &f, p, 24);
+    EXIGIR(n == 6);
+    double area = 0;
+    for (int i = 0; i < n; i++) {
+        textura *tx = p[i].textura;
+        EXIGIR(p[i].nitida && tx->cerrada);
+        EXIGIR(p[i].u0 >= 0 && p[i].u1 <= 1 && p[i].v0 >= 0 && p[i].v1 <= 1);
+        EXIGIR(fabs((p[i].u1-p[i].u0)*tx->w - p[i].w) < .001);
+        EXIGIR(fabs((p[i].v1-p[i].v0)*tx->h - p[i].h) < .001);
+        area += p[i].w * p[i].h;
+        for (int j = 0; j < i; j++)
+            EXIGIR(p[i].x+p[i].w <= p[j].x || p[j].x+p[j].w <= p[i].x ||
+                   p[i].y+p[i].h <= p[j].y || p[j].y+p[j].h <= p[i].y);
+    }
+    EXIGIR(area == 1800 * 2400);
+    f.tema = KV_OSCURO;
+    f.giro = 90;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
+    esperar(&d, &d.avisos, 13);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 1) == 1);
+    EXIGIR(d.dibujos[7].tema == KV_OSCURO && d.dibujos[7].giro == 90);
+    cerrar(&d, t);
+}
+
+static void extremos(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 16 * MIB);
+    kv_hoja a = {99, -2147483547., -2147483447., INT_MAX, INT_MAX};
+    kv_fotograma f = foto(&a);
+    kv_pieza p[24];
+    EXIGIR(!kv_teselas_fotograma(NULL, &f, p, 24));
+    EXIGIR(!kv_teselas_miniatura(t, -1, 150, NULL, NULL));
+    EXIGIR(!kv_teselas_miniatura(t, 3, 0, NULL, NULL));
+    EXIGIR(!kv_teselas_fotograma(t, &f, NULL, 0));
+    esperar(&d, &d.avisos, 1);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1);
+    EXIGIR(p[0].x + p[0].w == 100 && p[0].y + p[0].h == 200);
+    a.x = NAN;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
+    a = (kv_hoja){1, 0, 0, 80, 120};
+    pthread_mutex_lock(&d.mu);
+    d.fallo_paso = true;
+    pthread_mutex_unlock(&d.mu);
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
+    esperar(&d, &d.sueltos, 1);
+    EXIGIR(leer(&d, &d.iniciados) == 1);
+    pthread_mutex_lock(&d.mu);
+    d.fallo_paso = false;
+    d.fallo = true;
+    pthread_mutex_unlock(&d.mu);
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1);
+    textura *blanco = p[0].textura;
+    EXIGIR(blanco->datos[0] == 255 && blanco->datos[3] == 255);
+    EXIGIR(leer(&d, &d.iniciados) == 2);
+    pthread_mutex_lock(&d.mu);
+    d.fallo = false;
+    pthread_mutex_unlock(&d.mu);
+    a.pagina++;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
+    esperar(&d, &d.avisos, 3);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1);
+    cerrar(&d, t);
+}
+
+static void al_alejar(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 32 * MIB);
+    kv_hoja a = {6, 0, 0, 1200, 1600};
+    kv_fotograma f = foto(&a);
+    kv_pieza p[8];
+    f.en_gesto = true;
+    pausa(&d, true);
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.iniciados, 1);
+    EXIGIR(d.dibujos[0].ancho == 384 && d.dibujos[0].alto == 512);
+    a.ancho = 900;
+    a.alto = 1200;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    for (int i = 1; i <= 3; i++) EXIGIR(!kv_teselas_miniatura(t, i, 80, NULL, NULL));
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 4);
+    EXIGIR(d.dibujos[1].pagina == 3 && d.dibujos[3].pagina == 1);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida);
+    f.en_gesto = false;
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida);
+    esperar(&d, &d.avisos, 5);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
+    cerrar(&d, t);
+}
+
+int main(void) {
+    prioridad();
+    zoom();
+    extremos();
+    al_alejar();
+    puts("Teselas: prioridad, descarte, geometría, gestos, préstamos, memoria y errores correctos.");
+    return 0;
+}
