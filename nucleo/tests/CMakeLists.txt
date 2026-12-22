@@ -14,6 +14,8 @@ endfunction()
 kv_prueba(vista)
 kv_prueba(dibujo)
 kv_prueba(hilos)
+kv_prueba(texto)
+kv_prueba(busqueda)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 
 # El planificador, con dobles de kv_doc_*: sin motor ni PDF
@@ -40,3 +42,7 @@ target_link_libraries(kv_mutar PRIVATE kriptaview)
 add_executable(kv_costuras ../herramientas/costuras.c)
 set_target_properties(kv_costuras PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_link_libraries(kv_costuras PRIVATE kriptaview)
+
+add_executable(kv_texto_volcar ../herramientas/texto.c)
+set_target_properties(kv_texto_volcar PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+target_link_libraries(kv_texto_volcar PRIVATE kriptaview)
