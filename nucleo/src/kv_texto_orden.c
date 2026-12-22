@@ -603,7 +603,12 @@ static bool escribir_linea(trabajo *w, const linea *l) {
             if (a && a->u != ' ' && b->u != ' ') {
                 float h = 0;
                 union_ r = relacion(a, b, &h);
-                if (r == NO_SIGUE || h > (i == t->a ? ESPACIO : limite) * fminf(a->tam, b->tam)) {
+                bool lejos = r == NO_SIGUE;
+                if (lejos && i == t->a && k > l->a) { /* latín en una línea de hebreo o árabe: se tocan por el otro extremo */
+                    const tramo *s = &w->t[w->orden[k - 1]];
+                    if ((s->rtl || t->rtl) && fmaxf(t->u0 - s->u1, s->u0 - t->u1) < ESPACIO * fminf(s->tam, t->tam)) lejos = false;
+                }
+                if (lejos || h > (i == t->a ? ESPACIO : limite) * fminf(a->tam, b->tam)) {
                     kv_cuad q = r == SIGUE_RTL || r == NO_SIGUE ? cuad_de(b, b->ancho, b->ancho + fmaxf(h, 0))
                                                                  : cuad_de(a, a->ancho, a->ancho + a->hueco + fmaxf(h, 0));
                     if (!poner_car(w, ' ', KV_CAR_INVENTADO, &q)) return false;

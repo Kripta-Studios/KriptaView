@@ -7,16 +7,17 @@
 /* Documento de una página de 600 x 800 con las fuentes F1 (Helvetica, WinAnsi), F2 (la del llamante) y los recursos y
  * objetos de más que se pidan; los suyos empiezan en el 7. */
 typedef struct hoja {
-    const char *contenido, *f2, *recursos, *pagina;
+    const char *contenido, *f2, *recursos, *pagina, *catalogo;
     const char *mas[8];
 } hoja;
 
 static uint8_t *pdf_vivo;
 
 static kv_doc *abrir(const hoja *h) {
-    static char pag[4096];
+    static char pag[4096], cat[512];
+    snprintf(cat, sizeof(cat), "<< /Type /Catalog /Pages 2 0 R %s >>", h->catalogo ? h->catalogo : "");
     const char *obj[16] = {
-        "<< /Type /Catalog /Pages 2 0 R >>",
+        cat,
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         pag,
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
@@ -110,6 +111,9 @@ static void contenido(void) {
     /* invisible (OCR), fuera de la página, negrita falsa y capa apagada */
     ESPERA("ocr", .contenido = "BT /F1 12 Tf 3 Tr 50 700 Td (ocr) Tj 0 200 Td (fuera) Tj ET");
     ESPERA("negrita", .contenido = "BT /F1 12 Tf 50 700 Td (negrita) Tj 0.3 0 Td (negrita) Tj ET");
+    ESPERA("se ve", .contenido = "BT /F1 12 Tf 50 700 Td /OC /P1 BDC (no) Tj EMC 0 -20 Td (se ve) Tj ET",
+           .recursos = "/Properties << /P1 7 0 R >>", .catalogo = "/OCProperties << /OCGs [7 0 R] /D << /OFF [7 0 R] >> >>",
+           .mas = {"<< /Type /OCG /Name (capa) >>"});
     /* /ActualText en línea y en /Properties, y vacío */
     ESPERA("fin de l\xc3\xadnea", .contenido = "BT /F1 12 Tf 50 700 Td /Span << /ActualText (fin) >> BDC (xx) Tj EMC ( de ) Tj "
                                               "/Span /P1 BDC (qqqqq) Tj EMC /Span << /ActualText () >> BDC (sobra) Tj EMC ET",
@@ -128,6 +132,15 @@ static void orden(void) {
            .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (Esta es una l\\355nea larga de texto con infor-) Tj T* (maci\\363n partida.) Tj T* (Otro.) Tj ET");
     ESPERA("Lleva guion la primera, pre- y posventa, y nada se parte.",
            .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (Lleva guion la primera, pre-) Tj T* (y posventa, y nada se parte.) Tj ET");
+#define HEBREO "<< /Type /Font /Subtype /Type1 /BaseFont /X /FirstChar 97 /Widths [500 500 500] /Encoding << /Differences [97 /uni05D0 /uni05D1 /uni05D2] >> >>"
+    /* hebreo pintado como se ve y como se lee, este con latín pegado */
+    ESPERA("\xd7\x90\xd7\x91 \xd7\x92", .contenido = "BT /F2 10 Tf 50 700 Td [(c) -300 (ba)] TJ ET", .f2 = HEBREO);
+    ESPERA("\xd7\x90\xd7\x91 \xd7\x92-ok", .f2 = HEBREO,
+           .contenido = "BT /F2 10 Tf 100 700 Td (a) Tj -5 0 Td (b) Tj -8 0 Td (c) Tj /F1 10 Tf -3.33 0 Td (-) Tj -10.56 0 Td (ok) Tj ET");
+    /* japonés en vertical, dos columnas de derecha a izquierda */
+    ESPERA("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e", .contenido = "BT /F2 10 Tf 500 700 Td <65E5672C> Tj -16 0 Td <8A9E> Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /UniJIS-UCS2-V /DescendantFonts [7 0 R] >>",
+           .mas = {"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X >>"});
     /* dos columnas pintadas fila a fila: se leen una y luego la otra */
     char c[4000];
     size_t n = 0;
