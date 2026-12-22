@@ -1,0 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <bool name="claro">false</bool>
+</resources>

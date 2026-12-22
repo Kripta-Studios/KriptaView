@@ -1,0 +1,14 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <color name="acento">#c0c2ff</color>
+    <color name="sobre_acento">#1b1f72</color>
+    <color name="acento_suave">#33378a</color>
+    <color name="sobre_acento_suave">#e1e0ff</color>
+    <color name="superficie">#131318</color>
+    <color name="superficie_alta">#1f1f25</color>
+    <color name="superficie_mas_alta">#2e2d35</color>
+    <color name="texto">#e5e1e9</color>
+    <color name="texto_suave">#b0adb9</color>
+    <color name="contorno">#47464f</color>
+    <color name="error">#ffb4ab</color>
+</resources>

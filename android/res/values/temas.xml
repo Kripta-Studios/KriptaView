@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <style name="Tema" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">@color/acento</item>
+        <item name="android:colorPrimary">@color/acento</item>
+        <item name="android:colorControlNormal">@color/texto_suave</item>
+        <item name="android:textColorPrimary">@color/texto</item>
+        <item name="android:textColorSecondary">@color/texto_suave</item>
+        <item name="android:windowBackground">@color/superficie</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:windowLightStatusBar">@bool/claro</item>
+        <item name="android:windowLightNavigationBar">@bool/claro</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:actionModeStyle">@android:style/Widget.DeviceDefault.ActionMode</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <bool name="claro">true</bool>
+</resources>

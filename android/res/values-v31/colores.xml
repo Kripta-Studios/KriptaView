@@ -1,0 +1,13 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <color name="acento">@android:color/system_accent1_600</color>
+    <color name="sobre_acento">@android:color/system_accent1_0</color>
+    <color name="acento_suave">@android:color/system_accent1_100</color>
+    <color name="sobre_acento_suave">@android:color/system_accent1_900</color>
+    <color name="superficie">@android:color/system_neutral1_10</color>
+    <color name="superficie_alta">@android:color/system_neutral1_50</color>
+    <color name="superficie_mas_alta">@android:color/system_neutral1_100</color>
+    <color name="texto">@android:color/system_neutral1_900</color>
+    <color name="texto_suave">@android:color/system_neutral2_600</color>
+    <color name="contorno">@android:color/system_neutral2_200</color>
+</resources>

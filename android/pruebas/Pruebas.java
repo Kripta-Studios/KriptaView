@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package com.kriptastudios.kriptaview;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+import java.util.Random;
+import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Pruebas en la JVM: la lógica sin Android y el puente JNI entero, con memoria normal en vez de texturas de la GPU. */
+final class Pruebas {
+    private static int hechas, fallos;
+
+    private static void comprobar(boolean bien, String que, Object... datos) {
+        hechas++;
+        if (bien) return;
+        fallos++;
+        StackTraceElement donde = new Throwable().getStackTrace()[1];
+        System.out.println("FALLO " + donde.getFileName() + ":" + donde.getLineNumber() + " " + String.format(que, datos));
+    }
+
+    private static void cerca(double a, double b, double e, String que) {
+        hechas++;
+        if (Math.abs(a - b) <= e) return;
+        fallos++;
+        StackTraceElement donde = new Throwable().getStackTrace()[1];
+        System.out.println("FALLO " + donde.getFileName() + ":" + donde.getLineNumber() + " " + que + ": " + a + " en vez de " + b);
+    }
+
+    public static void main(String[] a) throws Exception {
+        File raiz = new File(a[0]);
+        File tmp = Files.createTempDirectory("kv-pruebas").toFile();
+        try {
+            formato();
+            pinza();
+            seleccion();
+            movimiento();
+            hallazgos();
+            recientes(tmp);
+            System.loadLibrary("kriptaview_jni");
+            File pdf = new File(tmp, "prueba.pdf");
+            escribir(pdf, pdf(12, 612, 792));
+            encuadre(pdf);
+            modoPagina(pdf);
+            dibujo(pdf);
+            texto(pdf);
+            busqueda(pdf);
+            errores(raiz, tmp);
+            carreras(pdf);
+        } finally {
+            File[] f = tmp.listFiles();
+            if (f != null) for (File x : f) x.delete();
+            tmp.delete();
+        }
+        System.out.println(hechas + " comprobaciones, " + fallos + " fallos");
+        System.exit(fallos == 0 ? 0 : 1);
+    }
+
+    /* ---------- lógica ---------- */
+
+    private static void formato() {
+        Calendar c = Formato.fecha("D:20231105143000+02'00'");
+        c.setTimeZone(TimeZone.getTimeZone("GMT"));
+        comprobar(c.get(Calendar.HOUR_OF_DAY) == 12 && c.get(Calendar.DAY_OF_MONTH) == 5, "fecha con zona: %s", c.getTime());
+        comprobar(Formato.fecha("D:2023") != null && Formato.fecha("2023") != null, "solo el año");
+        comprobar(Formato.fecha("D:20231399") == null && Formato.fecha("ayer") == null && Formato.fecha("") == null, "fechas malas");
+        comprobar(Formato.fecha("D:20231105143000+") != null, "zona cortada");
+        comprobar(Formato.milimetros(595.276f) == 210 && Formato.milimetros(841.89f) == 297, "A4");
+        String[] et = {"i", "ii", "1", "2"};
+        comprobar(Formato.pagina("ii", 4, et) == 1 && Formato.pagina("1", 4, et) == 2, "por etiqueta");
+        comprobar(Formato.pagina("4", 4, null) == 3 && Formato.pagina("5", 4, null) == -1 && Formato.pagina("0", 4, null) == -1
+                && Formato.pagina("x", 4, null) == -1, "por número");
+        comprobar(Formato.enlaceSeguro(" HTTPS://a.b") && !Formato.enlaceSeguro("javascript:x") && !Formato.enlaceSeguro("file:///a")
+                && !Formato.enlaceSeguro("intent://x"), "enlaces");
+    }
+
+    private static void pinza() {
+        Pinza p = new Pinza(10, 20);
+        p.empezar(0, 0, 100, 0);
+        p.mover(5, 0, 105, 0);
+        comprobar(p.dx == 5 && p.factor == 1 && !p.ampliando(), "arrastre con dos dedos: %s %s", p.dx, p.factor);
+        p.mover(0, 0, 115, 0);
+        comprobar(p.ampliando() && p.factor == 1, "al pasar la holgura no hay tirón: %s", p.factor);
+        p.mover(0, 0, 230, 0);
+        cerca(p.factor, 2, 1e-6, "factor");
+        cerca(p.focoX, 115, 1e-6, "foco");
+        p.reanudar(0, 0, 50, 0);
+        p.mover(0, 0, 50, 0);
+        comprobar(p.factor == 1 && p.dx == 0, "cambiar de dedo no mueve nada");
+        p.mover(0, 0, 0, 0);
+        comprobar(p.factor > 0 && !Float.isInfinite(p.factor), "dedos juntos: %s", p.factor);
+    }
+
+    private static void seleccion() {
+        Seleccion s = new Seleccion();
+        comprobar(!s.hay(), "vacía");
+        s.empezar(3, 10, 15);
+        comprobar(s.extender(20, 25) && s.desde == 10 && s.hasta == 25, "hacia delante");
+        comprobar(s.extender(2, 6) && s.desde == 2 && s.hasta == 15, "hacia atrás conserva la primera palabra");
+        s.tomarTirador(true);
+        s.moverTirador(12, 100);
+        comprobar(s.desde == 12 && s.hasta == 15 && s.arrastraInicio(), "tirador de inicio");
+        s.moverTirador(30, 100);
+        comprobar(s.desde == 15 && s.hasta == 30 && !s.arrastraInicio(), "se cruzan");
+        comprobar(!s.moverTirador(15, 100) && s.hay(), "nunca vacía");
+        s.moverTirador(1000, 100);
+        comprobar(s.hasta == 100, "tope");
+    }
+
+    private static void movimiento() {
+        Movimiento m = new Movimiento();
+        m.empezar(10, 20, 100, 200);
+        cerca(m.valor(100), 10, 1e-9, "principio");
+        double antes = 10;
+        for (long t = 100; t < 300; t += 8) {
+            double v = m.valor(t);
+            comprobar(v >= antes, "no retrocede");
+            antes = v;
+        }
+        cerca(m.valor(300), 20, 0, "final");
+        comprobar(!m.activo(), "acaba");
+        double f = Movimiento.foco(100, 540, 2); /* x' = f + (x - f) k */
+        cerca(f + (100 - f) * 2, 540, 1e-9, "foco");
+    }
+
+    private static void hallazgos() {
+        Hallazgos h = new Hallazgos();
+        comprobar(!h.mover(1, 0), "sin resultados");
+        h.poner(new int[] {5, 0, 3, 5, 9, 12, 7, 1, 4}, 3);
+        h.mover(1, 6);
+        comprobar(h.actual == 2, "el primero desde la página actual: %s", h);
+        h.mover(1, 6);
+        comprobar(h.actual == 0, "da la vuelta: %s", h);
+        h.mover(1, 6);
+        h.poner(new int[] {1, 0, 3, 2, 0, 3, 5, 0, 3, 5, 9, 12, 7, 1, 4}, 5);
+        comprobar(h.actual == 3 && h.pagina(3) == 5 && h.desde(3) == 9, "sigue en el mismo aunque lleguen otros delante: %s", h);
+        h.actual = -1;
+        h.mover(-1, 5);
+        comprobar(h.actual == 1, "el anterior a la página: %s", h);
+    }
+
+    private static void recientes(File tmp) throws IOException {
+        File f = new File(tmp, "recientes");
+        Recientes r = new Recientes(f);
+        r.leer();
+        comprobar(r.visibles().isEmpty(), "sin fichero");
+        for (int i = 0; i < Recientes.TOPE + 5; i++) {
+            Recientes.Entrada x = new Recientes.Entrada();
+            x.uri = "content://a/" + i;
+            x.nombre = "Señal " + i + ".pdf";
+            x.tamano = 1000 + i;
+            x.reabrible = i % 2 == 0;
+            x.pagina = i;
+            r.apuntar(x);
+        }
+        comprobar(r.buscar("content://a/2", "", 0) == null, "caen los más viejos");
+        r.escribir();
+        Recientes q = new Recientes(f);
+        q.leer();
+        comprobar(q.visibles().size() == r.visibles().size() && q.visibles().get(0).nombre.equals("Señal 104.pdf"), "ida y vuelta");
+        comprobar(q.buscar("content://otro", "Señal 50.pdf", 1050).pagina == 50, "por nombre y tamaño");
+        Recientes.Entrada x = new Recientes.Entrada();
+        x.uri = "content://otro";
+        x.nombre = "Señal 50.pdf";
+        x.tamano = 1050;
+        q.apuntar(x);
+        comprobar(q.buscar("content://a/50", "", 0) != null, "uno sin permiso no echa al que sí se puede reabrir");
+        x.reabrible = true;
+        List<Recientes.Entrada> fuera = q.apuntar(x);
+        comprobar(fuera.size() == 1 && fuera.get(0).uri.equals("content://a/50"), "el mismo fichero por otro camino");
+        byte[] b = Files.readAllBytes(f.toPath());
+        try (FileOutputStream s = new FileOutputStream(f)) { s.write(b, 0, b.length / 2); }
+        q.leer();
+        comprobar(!q.visibles().isEmpty() && q.visibles().size() < 60, "fichero cortado: lo que haya");
+    }
+
+    /* ---------- puente ---------- */
+
+    private static final class Memoria implements Documento.Texturas {
+        final AtomicInteger vivas = new AtomicInteger(), hechas = new AtomicInteger();
+
+        @Override public Object crear(Object memoria, int w, int h) {
+            vivas.incrementAndGet();
+            hechas.incrementAndGet();
+            return memoria;
+        }
+        @Override public void quitar(Object t) { vivas.decrementAndGet(); }
+    }
+
+    private static Documento abrir(File f, String clave, Memoria m) throws Exception {
+        try (FileInputStream e = new FileInputStream(f)) {
+            Field c = FileDescriptor.class.getDeclaredField("fd");
+            c.setAccessible(true);
+            return Documento.abrir(c.getInt(e.getFD()), clave == null ? null : Nucleo.utf8(clave), m, 64 << 20);
+        }
+    }
+
+    private static void cerrar(Documento d, Memoria m) throws Exception {
+        CountDownLatch fin = new CountDownLatch(1);
+        d.alCerrar(fin::countDown);
+        d.cerrar();
+        comprobar(fin.await(20, TimeUnit.SECONDS), "se cierra");
+        comprobar(m.vivas.get() == 0, "texturas sin soltar: %d de %d", m.vivas.get(), m.hechas.get());
+        comprobar(!d.tomar(), "cerrado no se puede tomar");
+    }
+
+    private static final class Cuadro {
+        final int[] cuenta = new int[2], ids = new int[64], ranuras = new int[512];
+        final float[] hojas = new float[256], piezas = new float[4096];
+
+        void pedir(Documento d, int tema) {
+            Nucleo.fotograma(d.s, 0, false, tema, cuenta, ids, hojas, ranuras, piezas);
+        }
+
+        /** Hasta que todo lo que se ve esté nítido. */
+        boolean esperar(Documento d, int tema) throws InterruptedException {
+            for (int i = 0; i < 500; i++) {
+                pedir(d, tema);
+                boolean todo = cuenta[1] >= cuenta[0];
+                for (int k = 0; k < cuenta[1]; k++) todo &= ranuras[k] >= 0;
+                if (todo) return true;
+                Thread.sleep(10);
+            }
+            return false;
+        }
+    }
+
+    private static final int W = 1080, H = 2424, RS = 118, RI = 63;
+
+    private static void encuadre(File pdf) throws Exception {
+        Memoria m = new Memoria();
+        Documento d = abrir(pdf, null, m);
+        comprobar(d.paginas == 12, "páginas: %d", d.paginas);
+        long s = d.s;
+        Cuadro c = new Cuadro();
+        Nucleo.ventana(s, W, H, RS, RI);
+        double[] r = new double[4], q = new double[2];
+        c.pedir(d, 0);
+        comprobar(c.ids[0] == 0 && c.hojas[1] == 12 + RS, "la primera hoja empieza bajo la cámara: %s", c.hojas[1]);
+        comprobar(c.hojas[2] == W - 24, "ajustada al ancho: %s", c.hojas[2]);
+        Nucleo.recorrido(s, r);
+        cerca(r[0], 0, 1e-6, "principio del recorrido");
+        double total = r[1];
+        Nucleo.desplazar(s, 0, -50, q);
+        cerca(q[1], -50, 1e-6, "arriba no hay más");
+        Nucleo.desplazar(s, 0, 40, q);
+        cerca(q[1], 0, 1e-6, "se mueve entero");
+        c.pedir(d, 0);
+        cerca(c.hojas[1], 12 + RS - 40, 0.5, "primero se gasta el relleno");
+        Nucleo.desplazar(s, 0, 400, null);
+        c.pedir(d, 0);
+        cerca(c.hojas[1], 12 + RS - 440, 0.5, "y luego el documento, sin salto");
+        Nucleo.recorrido(s, r);
+        cerca(r[0], 440, 1e-6, "recorrido");
+        Nucleo.ponerRecorrido(s, total);
+        Nucleo.recorrido(s, r);
+        cerca(r[0], total, 1e-6, "final del recorrido");
+        c.pedir(d, 0);
+        int u = c.cuenta[0] - 1;
+        cerca(c.hojas[u * 4 + 1] + c.hojas[u * 4 + 3], H - RI - 12, 1.01, "la última acaba sobre la barra de gestos");
+        comprobar(c.ids[u] == 11 && Nucleo.pagina(s) == 11, "última página");
+        Nucleo.desplazar(s, 0, 1000, q);
+        cerca(q[1], 1000, 1e-6, "abajo no hay más");
+
+        /* al hacer zoom, lo que hay bajo los dedos no se mueve, también con el relleno a la vista */
+        float[] p = new float[2];
+        double[] z = new double[2];
+        Random azar = new Random(7);
+        for (double pos : new double[] {0, 30, 3000, total}) {
+            Nucleo.ajustar(s, Nucleo.AJUSTE_ANCHO);
+            Nucleo.ponerRecorrido(s, pos);
+            for (int i = 0; i < 20; i++) {
+                double x = 200 + azar.nextInt(600), y = 700 + azar.nextInt(900);
+                int g = Nucleo.aPagina(s, x, y, p);
+                if (g < 0) continue;
+                Nucleo.zoom(s, Nucleo.zoomActual(s) * (1 + azar.nextDouble() * 0.3), x, y);
+                Nucleo.aPantalla(s, g, p[0], p[1], z);
+                cerca(z[0], x, 1.5, "zoom anclado en x");
+                cerca(z[1], y, 1.5, "zoom anclado en y");
+            }
+        }
+        double ancho = Nucleo.zoomAjuste(s, Nucleo.AJUSTE_ANCHO), antes = Nucleo.zoomActual(s);
+        cerca(ancho, (W - 24) / 612.0, 1e-4, "zoom del ajuste");
+        comprobar(antes == Nucleo.zoomActual(s) && Nucleo.ajusteActual(s) == Nucleo.LIBRE, "preguntar no cambia nada");
+
+        /* ir a un sitio, volver, y guardar y restaurar la posición */
+        Nucleo.ajustar(s, Nucleo.AJUSTE_ANCHO);
+        Nucleo.irPagina(s, 4);
+        c.pedir(d, 0);
+        int k = c.ids[0] == 4 ? 0 : 1;
+        comprobar(c.ids[k] == 4 && c.hojas[k * 4 + 1] == 12 + RS, "la página 5, bajo la cámara: %s", c.hojas[k * 4 + 1]);
+        Nucleo.desplazar(s, 0, 321, null);
+        Nucleo.recorrido(s, r);
+        double donde = r[0];
+        Nucleo.ir(s, 9, Float.NaN, 100, 3);
+        comprobar(Nucleo.pagina(s) == 9, "enlace");
+        cerca(Nucleo.zoomActual(s), ancho, 1e-4, "el zoom del enlace no se aplica");
+        comprobar(Nucleo.atras(s), "vuelve");
+        Nucleo.recorrido(s, r);
+        cerca(r[0], donde, 1.5, "al sitio de antes");
+        comprobar(!Nucleo.atras(s), "y no hay más");
+        int g = Nucleo.aPagina(s, W / 2.0, RS, p);
+        g = g < 0 ? ~g : g;
+        Nucleo.irPagina(s, 0);
+        Nucleo.restaurar(s, g, p[1]);
+        Nucleo.recorrido(s, r);
+        cerca(r[0], donde, 1.5, "restaurar");
+        Nucleo.irPagina(s, 0);
+        comprobar(Nucleo.pagina(s) == 0, "principio");
+        Nucleo.recorrido(s, r);
+        cerca(r[0], 0, 1e-6, "con la cabecera a la vista");
+
+        /* girar el teléfono conserva la página */
+        Nucleo.irPagina(s, 6);
+        Nucleo.ventana(s, H, W, 63, 63);
+        comprobar(Nucleo.pagina(s) == 6 || Nucleo.pagina(s) == 5, "tras girar: %d", Nucleo.pagina(s));
+        Nucleo.modo(s, Nucleo.CONTINUO, 2, true);
+        c.pedir(d, 0);
+        comprobar(c.cuenta[0] >= 2, "dos columnas");
+        Nucleo.giro(s, 90);
+        c.pedir(d, 0);
+        comprobar(c.hojas[2] > c.hojas[3], "hojas giradas");
+        cerrar(d, m);
+    }
+
+    private static void modoPagina(File pdf) throws Exception {
+        Memoria m = new Memoria();
+        Documento d = abrir(pdf, null, m);
+        long s = d.s;
+        Cuadro c = new Cuadro();
+        double[] q = new double[2], r = new double[4];
+        Nucleo.ventana(s, W, H, RS, RI);
+        Nucleo.modo(s, Nucleo.PAGINA, 1, false);
+        Nucleo.ajustar(s, Nucleo.AJUSTE_PAGINA);
+        Nucleo.irPagina(s, 3);
+        c.pedir(d, 0);
+        comprobar(c.cuenta[0] == 1 && c.ids[0] == 3, "una sola: %d", c.cuenta[0]);
+        cerca(c.hojas[1] + c.hojas[3] / 2, H / 2.0, 1, "centrada");
+        Nucleo.desplazar(s, -30, 25, q);
+        comprobar(q[0] == -30 && q[1] == 25, "cabe entera: todo sobra (%s, %s)", q[0], q[1]);
+        Nucleo.lado(s, -200);
+        c.pedir(d, 0);
+        comprobar(c.cuenta[0] == 2 && c.ids[0] == 3 && c.ids[1] == 4, "asoma la siguiente");
+        cerca(c.hojas[4] - c.hojas[0], W, 1, "a una ventana de distancia");
+        float x4 = c.hojas[4], y4 = c.hojas[5];
+        Nucleo.irPagina(s, Nucleo.vecina(s, 1));
+        Nucleo.lado(s, W - 200);
+        c.pedir(d, 0);
+        int k = c.ids[0] == 4 ? 0 : 1;
+        cerca(c.hojas[k * 4], x4, 1, "al pasar de página nada salta en x");
+        cerca(c.hojas[k * 4 + 1], y4, 1, "ni en y");
+        Nucleo.lado(s, 0);
+        Nucleo.recorrido(s, r);
+        comprobar(r[0] == 4 && r[1] == 11, "recorrido por páginas");
+        Nucleo.ponerRecorrido(s, 7.4);
+        comprobar(Nucleo.pagina(s) == 7, "tirador");
+        comprobar(Nucleo.vecina(s, 5) == -1, "no hay más allá del final");
+        /* ampliada, se puede bajar por ella y el relleno se respeta */
+        Nucleo.zoom(s, Nucleo.zoomActual(s) * 3, W / 2.0, H / 2.0);
+        Nucleo.desplazar(s, 0, -1e6, q);
+        c.pedir(d, 0);
+        cerca(c.hojas[1], 12 + RS, 1, "cabecera ampliada, bajo la cámara");
+        comprobar(Nucleo.pagina(s) == 7, "sin cambiar de página");
+        cerrar(d, m);
+    }
+
+    private static void dibujo(File pdf) throws Exception {
+        Memoria m = new Memoria();
+        Documento d = abrir(pdf, null, m);
+        AtomicInteger avisos = new AtomicInteger();
+        d.receptor(new Documento.Receptor() {
+            @Override public void repintar() { avisos.incrementAndGet(); }
+            @Override public void busqueda(int g) {}
+        });
+        Nucleo.ventana(d.s, W, H, 0, 0);
+        Cuadro c = new Cuadro();
+        comprobar(c.esperar(d, Nucleo.CLARO), "llega lo nítido");
+        comprobar(avisos.get() > 0, "avisa de que hay que repintar");
+        ByteBuffer b = (ByteBuffer) d.tabla[c.ranuras[0]];
+        comprobar(b != null && (b.get(0) & 255) == 255 && (b.get(3) & 255) == 255, "blanco opaco");
+        for (int i = 0; i < 40; i++) { /* recorre el documento soltando y pidiendo */
+            Nucleo.ponerRecorrido(d.s, i * 400);
+            c.pedir(d, i % 3);
+            Thread.sleep(2);
+        }
+        int r = -1;
+        for (int i = 0; i < 300 && r < 0; i++) {
+            c.pedir(d, 0);
+            r = Nucleo.miniatura(d.s, 8, 160);
+            Thread.sleep(5);
+        }
+        comprobar(r >= 0 && d.tabla[r] != null, "miniatura");
+        Nucleo.tope(d.s, 0);
+        c.pedir(d, 0);
+        Nucleo.soltarMemoria(d.s);
+        Nucleo.tope(d.s, 64 << 20);
+        comprobar(c.esperar(d, Nucleo.OSCURO), "tras soltar memoria, vuelve");
+        ByteBuffer p = ByteBuffer.allocateDirect(200 * 260 * 4);
+        comprobar(Nucleo.pintar(d.s, 0, 200, 260, 0, Nucleo.SEPIA, p) == 0 && (p.get(0) & 255) == 244, "pintar a un búfer: %d", p.get(0) & 255);
+        comprobar(Nucleo.pintar(d.s, 0, 400, 260, 0, 0, p) != 0, "búfer corto");
+        cerrar(d, m);
+    }
+
+    private static void texto(File pdf) throws Exception {
+        Memoria m = new Memoria();
+        Documento d = abrir(pdf, null, m);
+        long t = Nucleo.texto(d.s, 2);
+        int n = Nucleo.textoN(t);
+        if (n == 0) {
+            System.out.println("(sin kv_texto.c: no se prueba el texto)");
+        } else {
+            String s = Nucleo.cadena(Nucleo.textoUtf8(t, 0, n));
+            comprobar(s.contains("columna izquierda") && s.contains("PAGINA 3"), "texto: %s", s);
+            float[] c = new float[4];
+            comprobar(Nucleo.columna(t, 100, 200, c), "hay columna");
+            comprobar(c[0] > 60 && c[0] < 80 && c[2] < 300 && c[3] - c[1] > 60, "columna izquierda: %s %s %s %s", c[0], c[1], c[2], c[3]);
+            comprobar(Nucleo.columna(t, 400, 200, c) && c[0] > 310, "columna derecha: %s", c[0]);
+            comprobar(!Nucleo.columna(t, 300, 700, c), "en blanco no hay columna");
+            int i = Nucleo.textoEnPunto(t, 80, 200, 10);
+            long w = Nucleo.textoPalabra(t, i);
+            int a = (int) (w >> 32), b = (int) w;
+            comprobar(a <= i && b > a && !Nucleo.cadena(Nucleo.textoUtf8(t, a, b)).contains(" "), "palabra");
+            int[] fin = new int[256];
+            int k = Nucleo.textoParrafos(t, 400, fin);
+            comprobar(k > 0 && fin[k - 1] == n, "los párrafos cubren todo: %d", k);
+            for (int q = 1; q < k; q++) comprobar(fin[q] > fin[q - 1], "crecen");
+            float[] cajas = new float[8 * 64];
+            Nucleo.ventana(d.s, W, H, RS, RI);
+            Nucleo.irPagina(d.s, 2);
+            comprobar(Nucleo.cajasPantalla(d.s, t, 2, a, b, cajas) >= 1, "cajas");
+            comprobar(cajas[1] > RS && cajas[1] < H, "en pantalla: %s", cajas[1]);
+        }
+        Nucleo.textoSoltar(t);
+        Object[] e = Nucleo.enlaces(d.s, 0), i = Nucleo.indice(d.s), q = Nucleo.notas(d.s, 0);
+        comprobar(e.length == 3 && i.length == 4 && q.length == 3, "formas de las listas");
+        cerrar(d, m);
+    }
+
+    private static void busqueda(File pdf) throws Exception {
+        Memoria m = new Memoria();
+        Documento d = abrir(pdf, null, m);
+        CountDownLatch aviso = new CountDownLatch(1);
+        d.receptor(new Documento.Receptor() {
+            @Override public void repintar() {}
+            @Override public void busqueda(int g) { if (g == 42) aviso.countDown(); }
+        });
+        long b = Nucleo.buscar(d.s, d.escucha(), Nucleo.utf8("izquierda"), 0, 6, 42);
+        if (b != 0) {
+            comprobar(aviso.await(20, TimeUnit.SECONDS), "avisa");
+            int[] e = new int[3];
+            for (int i = 0; i < 2000 && e[2] == 0; i++) { Nucleo.buscarEstado(b, e); Thread.sleep(2); }
+            comprobar(e[2] == 1 && e[1] == 12 && e[0] >= 12, "estado: %d hallazgos en %d páginas", e[0], e[1]);
+            Hallazgos h = new Hallazgos();
+            int[] v = h.hueco(e[0]);
+            h.poner(v, Nucleo.buscarLeer(b, 0, v));
+            comprobar(h.n == e[0] && h.pagina(0) == 0 && h.pagina(h.n - 1) == 11, "por orden de página: %s", h);
+            Nucleo.buscarCerrar(b);
+        }
+        cerrar(d, m);
+    }
+
+    private static void errores(File raiz, File tmp) throws Exception {
+        File basura = new File(tmp, "basura.pdf"), vacio = new File(tmp, "vacio.pdf");
+        escribir(basura, "esto no es un PDF, ni de lejos".getBytes(StandardCharsets.UTF_8));
+        escribir(vacio, new byte[0]);
+        comprobar(error(basura, null) != 0, "basura");
+        comprobar(error(vacio, null) != 0, "vacío");
+        File c = new File(raiz, "nucleo/tests/datos/aes_256.pdf");
+        comprobar(error(c, null) == Nucleo.E_CONTRASENA, "pide contraseña: %d", error(c, null));
+        comprobar(error(c, "no es esta, señor") == Nucleo.E_CONTRASENA, "contraseña mala");
+        comprobar(error(c, "clavé") == 0, "contraseña buena: %d", error(c, "clavé"));
+    }
+
+    private static int error(File f, String clave) throws Exception {
+        Memoria m = new Memoria();
+        try {
+            cerrar(abrir(f, clave, m), m);
+            return 0;
+        } catch (Documento.NoSeAbre e) {
+            return e.error;
+        }
+    }
+
+    /** Abrir, usar desde varios hilos y cerrar a medias: ni se cae, ni se queda colgado, ni pierde texturas. */
+    private static void carreras(File pdf) throws Exception {
+        for (int v = 0; v < 40; v++) {
+            Memoria m = new Memoria();
+            Documento d = abrir(pdf, null, m);
+            Nucleo.ventana(d.s, W / 2, H / 2, 0, 0);
+            AtomicInteger dentro = new AtomicInteger();
+            for (int i = 0; i < 12; i++) {
+                int p = i;
+                Runnable r = () -> {
+                    if (!d.tomar()) return;
+                    try {
+                        dentro.incrementAndGet();
+                        long t = Nucleo.texto(d.s, p);
+                        Nucleo.enlaces(d.s, p);
+                        Nucleo.textoSoltar(t);
+                    } finally {
+                        d.dejar();
+                    }
+                };
+                if (i % 2 == 0) Hilos.texto(r); else Hilos.fondo(r);
+            }
+            long b = Nucleo.buscar(d.s, d.escucha(), Nucleo.utf8("a"), 0, 0, 1);
+            Cuadro c = new Cuadro();
+            for (int i = 0; i < v % 7; i++) { c.pedir(d, 0); Thread.sleep(1); }
+            if (b != 0) {
+                comprobar(d.tomar(), "abierto");
+                Hilos.cierre(() -> { Nucleo.buscarCerrar(b); d.dejar(); });
+            }
+            cerrar(d, m);
+        }
+    }
+
+    /* ---------- PDF de prueba ---------- */
+
+    private static void escribir(File f, byte[] b) throws IOException {
+        try (FileOutputStream s = new FileOutputStream(f)) { s.write(b); }
+    }
+
+    private static byte[] pdf(int paginas, int w, int h) throws IOException {
+        List<String> obj = new ArrayList<>();
+        StringBuilder hijos = new StringBuilder();
+        obj.add("<< /Type /Catalog /Pages 2 0 R >>");
+        obj.add("");
+        obj.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        for (int i = 0; i < paginas; i++) {
+            StringBuilder t = new StringBuilder("BT /F1 24 Tf 72 720 Td (PAGINA " + (i + 1) + ") Tj ET\n");
+            for (int l = 0; l < 12; l++) {
+                t.append("BT /F1 11 Tf 72 ").append(620 - l * 14).append(" Td (Texto de la columna izquierda, ").append(l).append(") Tj ET\n");
+                t.append("BT /F1 11 Tf 330 ").append(620 - l * 14).append(" Td (Texto de la columna derecha, ").append(l).append(") Tj ET\n");
+            }
+            hijos.append(obj.size() + 1).append(" 0 R ");
+            obj.add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + w + " " + h + "] /Contents " + (obj.size() + 2)
+                    + " 0 R /Resources << /Font << /F1 3 0 R >> >> >>");
+            obj.add("<< /Length " + t.length() + " >>\nstream\n" + t + "\nendstream");
+        }
+        obj.set(1, "<< /Type /Pages /Kids [" + hijos + "] /Count " + paginas + " >>");
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        s.write("%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1));
+        int[] pos = new int[obj.size()];
+        for (int i = 0; i < obj.size(); i++) {
+            pos[i] = s.size();
+            s.write(((i + 1) + " 0 obj\n" + obj.get(i) + "\nendobj\n").getBytes(StandardCharsets.ISO_8859_1));
+        }
+        int x = s.size();
+        StringBuilder t = new StringBuilder("xref\n0 " + (obj.size() + 1) + "\n0000000000 65535 f \n");
+        for (int p : pos) t.append(String.format("%010d 00000 n \n", p));
+        t.append("trailer\n<< /Size ").append(obj.size() + 1).append(" /Root 1 0 R >>\nstartxref\n").append(x).append("\n%%EOF\n");
+        s.write(t.toString().getBytes(StandardCharsets.ISO_8859_1));
+        return s.toByteArray();
+    }
+}

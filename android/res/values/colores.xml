@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<resources>
+    <color name="acento">#4a4fa3</color>
+    <color name="sobre_acento">#ffffff</color>
+    <color name="acento_suave">#e1e0ff</color>
+    <color name="sobre_acento_suave">#1c1d4f</color>
+    <color name="superficie">#fbf8ff</color>
+    <color name="superficie_alta">#f0edf7</color>
+    <color name="superficie_mas_alta">#e4e1ec</color>
+    <color name="texto">#1b1b21</color>
+    <color name="texto_suave">#5c5b66</color>
+    <color name="contorno">#c8c5d0</color>
+    <color name="error">#ba1a1a</color>
+    <!-- mesa sobre la que van las hojas -->
+    <color name="mesa_claro">#e3e2e8</color>
+    <color name="mesa_sepia">#d9cfb8</color>
+    <color name="mesa_oscuro">#0e0e11</color>
+    <color name="papel_claro">#ffffff</color>
+    <color name="papel_sepia">#f4ecd8</color>
+    <color name="papel_oscuro">#181818</color>
+    <color name="hallazgo">#66ffc400</color>
+    <color name="hallazgo_actual">#99ff7a00</color>
+</resources>

@@ -1,0 +1,609 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Puente JNI: traduce Nucleo.java a kv.h. Sin estado global: cada documento abierto es una `sesion`.
+ * Qué hilo puede llamar a cada función lo dice Nucleo.java, y Documento.java cuida de que nadie use una sesión cerrada.
+ * Los textos cruzan como byte[] UTF-8: NewStringUTF espera otra cosa y aborta con lo que se encuentra en los PDF. */
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "encuadre.h"
+#include "texturas.h"
+
+#define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+enum { MAX_HOJAS = 128, MAX_PIEZAS = 512, MAX_CAJAS = 256 };
+
+typedef struct sesion {
+    kv_doc *d;
+    kva_encuadre *e;
+    kv_teselas *t;
+    kva_texturas tex;
+    atomic_bool avisado;      /* ya hay un aviso de repintar sin atender */
+    kv_hoja hojas[MAX_HOJAS]; /* del hilo de interfaz */
+    kv_pieza piezas[MAX_PIEZAS];
+} sesion;
+
+typedef struct busqueda { kv_busqueda *b; jobject escucha; jint gen; } busqueda;
+
+static jmethodID g_repintar, g_busqueda;
+static jclass g_bytes, g_objeto;
+
+static sesion *S(jlong p) { return (sesion *)(intptr_t)p; }
+static const kv_texto *T(jlong p) { return (const kv_texto *)(intptr_t)p; }
+
+static jbyteArray a_bytes(JNIEnv *j, const char *s) {
+    if (!s) return NULL;
+    jsize n = (jsize)strlen(s);
+    jbyteArray a = (*j)->NewByteArray(j, n);
+    if (a) (*j)->SetByteArrayRegion(j, a, 0, n, (const jbyte *)s);
+    return a;
+}
+
+static char *de_bytes(JNIEnv *j, jbyteArray a) {
+    if (!a) return NULL;
+    jsize n = (*j)->GetArrayLength(j, a);
+    char *s = malloc((size_t)n + 1);
+    if (!s) return NULL;
+    (*j)->GetByteArrayRegion(j, a, 0, n, (jbyte *)s);
+    s[n] = 0;
+    return s;
+}
+
+static void poner_bytes(JNIEnv *j, jobjectArray v, int i, const char *s) {
+    jbyteArray b = a_bytes(j, s);
+    if (!b) return;
+    (*j)->SetObjectArrayElement(j, v, i, b);
+    (*j)->DeleteLocalRef(j, b);
+}
+
+/* ---------- documento ---------- */
+
+/* memset que el compilador no puede quitar */
+static void borrar(char *s) {
+    volatile char *p = s;
+    while (p && *p) *p++ = 0;
+}
+
+static jlong f_abrir(JNIEnv *j, jclass k, jint fd, jbyteArray clave, jintArray err) {
+    (void)k;
+    kv_err e = KV_E_MEMORIA;
+    sesion *s = calloc(1, sizeof(*s));
+    if (s) {
+        char *c = de_bytes(j, clave);
+        s->d = c ? kv_doc_abrir_clave(NULL, fd, c, &e) : kv_doc_abrir_fd(fd, &e);
+        borrar(c);
+        free(c);
+        if (s->d && !(s->e = kva_nuevo(s->d))) {
+            kv_doc_cerrar(s->d);
+            s->d = NULL;
+            e = KV_E_MEMORIA;
+        }
+        if (!s->d) { free(s); s = NULL; }
+    }
+    jint v = s ? KV_OK : e;
+    (*j)->SetIntArrayRegion(j, err, 0, 1, &v);
+    return (jlong)(intptr_t)s;
+}
+
+static void al_repintar(void *ctx) {
+    sesion *s = (sesion *)((char *)ctx - offsetof(sesion, tex));
+    if (atomic_exchange(&s->avisado, true)) return;
+    JNIEnv *j = kva_entorno();
+    if (!j) return;
+    (*j)->CallVoidMethod(j, s->tex.escucha, g_repintar);
+    if ((*j)->ExceptionCheck(j)) (*j)->ExceptionClear(j);
+}
+
+static jboolean f_visor(JNIEnv *j, jclass k, jlong p, jobject escucha, jobjectArray tabla, jlong tope) {
+    (void)k;
+    sesion *s = S(p);
+    if (!kva_texturas_iniciar(&s->tex, j, escucha, tabla)) return JNI_FALSE;
+    kv_plataforma pl = {&s->tex, kva_tomar, kva_lista, kva_soltar, al_repintar, KV_RGBA};
+    s->t = kv_teselas_nuevas(s->d, &pl, (size_t)tope);
+    return s->t != NULL;
+}
+
+static void f_cerrar(JNIEnv *j, jclass k, jlong p) {
+    (void)k;
+    sesion *s = S(p);
+    if (!s) return;
+    if (s->t) kv_teselas_liberar(s->t);
+    kva_texturas_acabar(&s->tex, j);
+    kva_liberar(s->e);
+    kv_doc_cerrar(s->d);
+    free(s);
+}
+
+static jint f_paginas(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_paginas(S(p)->d); }
+
+static void f_tamano(JNIEnv *j, jclass k, jlong p, jint pagina, jfloatArray v) {
+    (void)k;
+    jfloat t[2];
+    kv_doc_tam(S(p)->d, pagina, &t[0], &t[1]);
+    (*j)->SetFloatArrayRegion(j, v, 0, 2, t);
+}
+
+static jbyteArray f_meta(JNIEnv *j, jclass k, jlong p, jbyteArray clave) {
+    (void)k;
+    char *c = de_bytes(j, clave), *r = c ? kv_doc_meta(S(p)->d, c) : NULL;
+    jbyteArray a = a_bytes(j, r);
+    free(r);
+    free(c);
+    return a;
+}
+
+static jbyteArray f_etiqueta(JNIEnv *j, jclass k, jlong p, jint pagina) {
+    (void)k;
+    char *r = kv_doc_etiqueta(S(p)->d, pagina);
+    jbyteArray a = a_bytes(j, r);
+    free(r);
+    return a;
+}
+
+static void f_soltar_memoria(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; kv_doc_soltar_memoria(S(p)->d); }
+
+static jint f_pintar(JNIEnv *j, jclass k, jlong p, jint pagina, jint ancho, jint alto, jint giro, jint tema,
+                     jobject destino) {
+    (void)k;
+    uint8_t *px = (*j)->GetDirectBufferAddress(j, destino);
+    if (!px || ancho <= 0 || alto <= 0 || (*j)->GetDirectBufferCapacity(j, destino) < (jlong)ancho * alto * 4) return -1;
+    kv_pintar q = {.pagina = pagina, .ancho = ancho, .alto = alto, .w = ancho, .h = alto, .giro = giro,
+                   .pixel = KV_RGBA, .tema = (kv_tema)tema, .hilos = 0};
+    return kv_doc_pintar(S(p)->d, &q, px, (size_t)ancho * 4);
+}
+
+/* ---------- índice, enlaces y notas ---------- */
+
+static jobjectArray f_indice(JNIEnv *j, jclass k, jlong p) {
+    (void)k;
+    kv_entrada *v = NULL;
+    int n = kv_doc_indice(S(p)->d, &v);
+    if (n < 0) n = 0;
+    jobjectArray r = (*j)->NewObjectArray(j, 4, g_objeto, NULL);
+    jintArray a = (*j)->NewIntArray(j, n * 3);
+    jfloatArray b = (*j)->NewFloatArray(j, n * 3);
+    jobjectArray t = (*j)->NewObjectArray(j, n, g_bytes, NULL), u = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    if (r && a && b && t && u) {
+        for (int i = 0; i < n; i++) {
+            jint x[3] = {v[i].nivel, v[i].abierta, v[i].destino.pagina};
+            jfloat y[3] = {v[i].destino.x, v[i].destino.y, v[i].destino.zoom};
+            (*j)->SetIntArrayRegion(j, a, i * 3, 3, x);
+            (*j)->SetFloatArrayRegion(j, b, i * 3, 3, y);
+            poner_bytes(j, t, i, v[i].titulo);
+            poner_bytes(j, u, i, v[i].uri);
+        }
+        (*j)->SetObjectArrayElement(j, r, 0, a);
+        (*j)->SetObjectArrayElement(j, r, 1, b);
+        (*j)->SetObjectArrayElement(j, r, 2, t);
+        (*j)->SetObjectArrayElement(j, r, 3, u);
+    } else {
+        r = NULL; /* con OutOfMemoryError pendiente */
+    }
+    kv_indice_liberar(v, n);
+    return r;
+}
+
+static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina) {
+    (void)k;
+    kv_enlace *v = NULL;
+    int n = kv_doc_enlaces(S(p)->d, pagina, &v);
+    if (n < 0) n = 0;
+    jobjectArray r = (*j)->NewObjectArray(j, 3, g_objeto, NULL);
+    jintArray a = (*j)->NewIntArray(j, n);
+    jfloatArray b = (*j)->NewFloatArray(j, n * 7);
+    jobjectArray u = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    if (r && a && b && u) {
+        for (int i = 0; i < n; i++) {
+            jint x = v[i].destino.pagina;
+            jfloat y[7] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1,
+                           v[i].destino.x, v[i].destino.y, v[i].destino.zoom};
+            (*j)->SetIntArrayRegion(j, a, i, 1, &x);
+            (*j)->SetFloatArrayRegion(j, b, i * 7, 7, y);
+            poner_bytes(j, u, i, v[i].uri);
+        }
+        (*j)->SetObjectArrayElement(j, r, 0, a);
+        (*j)->SetObjectArrayElement(j, r, 1, b);
+        (*j)->SetObjectArrayElement(j, r, 2, u);
+    } else {
+        r = NULL;
+    }
+    kv_enlaces_liberar(v, n);
+    return r;
+}
+
+static jobjectArray f_notas(JNIEnv *j, jclass k, jlong p, jint pagina) {
+    (void)k;
+    kv_nota *v = NULL;
+    int n = kv_doc_notas(S(p)->d, pagina, &v);
+    if (n < 0) n = 0;
+    jobjectArray r = (*j)->NewObjectArray(j, 3, g_objeto, NULL);
+    jfloatArray b = (*j)->NewFloatArray(j, n * 4);
+    jobjectArray t = (*j)->NewObjectArray(j, n, g_bytes, NULL), u = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    if (r && b && t && u) {
+        for (int i = 0; i < n; i++) {
+            jfloat y[4] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1};
+            (*j)->SetFloatArrayRegion(j, b, i * 4, 4, y);
+            poner_bytes(j, t, i, v[i].autor);
+            poner_bytes(j, u, i, v[i].texto);
+        }
+        (*j)->SetObjectArrayElement(j, r, 0, b);
+        (*j)->SetObjectArrayElement(j, r, 1, t);
+        (*j)->SetObjectArrayElement(j, r, 2, u);
+    } else {
+        r = NULL;
+    }
+    kv_notas_liberar(v, n);
+    return r;
+}
+
+/* ---------- texto ---------- */
+
+static jlong f_texto(JNIEnv *j, jclass k, jlong p, jint pagina) {
+    (void)j; (void)k;
+    return (jlong)(intptr_t)kv_doc_texto(S(p)->d, pagina);
+}
+static void f_texto_soltar(JNIEnv *j, jclass k, jlong t) { (void)j; (void)k; if (t) kv_texto_soltar(T(t)); }
+static jint f_texto_n(JNIEnv *j, jclass k, jlong t) { (void)j; (void)k; return kv_texto_n(T(t)); }
+
+static jint f_texto_punto(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jfloat margen) {
+    (void)j; (void)k;
+    return kv_texto_en_punto(T(t), x, y, margen);
+}
+
+static jlong tramo(int a, int b) { return ((jlong)a << 32) | (jlong)(uint32_t)b; }
+
+static jlong f_texto_palabra(JNIEnv *j, jclass k, jlong t, jint i) {
+    (void)j; (void)k;
+    int a = i, b = i;
+    kv_texto_palabra(T(t), i, &a, &b);
+    return tramo(a, b);
+}
+
+static jlong f_texto_linea(JNIEnv *j, jclass k, jlong t, jint i) {
+    (void)j; (void)k;
+    int a = i, b = i;
+    kv_texto_linea(T(t), i, &a, &b);
+    return tramo(a, b);
+}
+
+static jbyteArray f_texto_utf8(JNIEnv *j, jclass k, jlong t, jint a, jint b) {
+    (void)k;
+    char *s = kv_texto_utf8(T(t), a, b);
+    jbyteArray r = a_bytes(j, s);
+    free(s);
+    return r;
+}
+
+static jint f_texto_parrafos(JNIEnv *j, jclass k, jlong t, jint largo, jintArray fin) {
+    (void)k;
+    int v[1024], tope = (*j)->GetArrayLength(j, fin);
+    int n = kva_parrafos(T(t), largo, v, tope < N(v) ? tope : N(v));
+    (*j)->SetIntArrayRegion(j, fin, 0, n, (const jint *)v);
+    return n;
+}
+
+/* Caja que envuelve [a, b), en puntos de página. */
+static jboolean f_texto_caja(JNIEnv *j, jclass k, jlong t, jint a, jint b, jfloatArray r) {
+    (void)k;
+    kv_cuad q[MAX_CAJAS];
+    int n = kv_texto_cajas(T(t), a, b, q, MAX_CAJAS);
+    if (n > MAX_CAJAS) n = MAX_CAJAS;
+    if (n <= 0) return JNI_FALSE;
+    jfloat c[4] = {INFINITY, INFINITY, -INFINITY, -INFINITY};
+    for (int i = 0; i < n; i++) {
+        for (int l = 0; l < 4; l++) {
+            c[0] = fminf(c[0], q[i].x[l]);
+            c[1] = fminf(c[1], q[i].y[l]);
+            c[2] = fmaxf(c[2], q[i].x[l]);
+            c[3] = fmaxf(c[3], q[i].y[l]);
+        }
+    }
+    (*j)->SetFloatArrayRegion(j, r, 0, 4, c);
+    return JNI_TRUE;
+}
+
+static jboolean f_columna(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jfloatArray r) {
+    (void)k;
+    kv_rect c;
+    if (!kva_columna(T(t), x, y, &c)) return JNI_FALSE;
+    (*j)->SetFloatArrayRegion(j, r, 0, 4, (const jfloat *)&c);
+    return JNI_TRUE;
+}
+
+/* ---------- búsqueda ---------- */
+
+static void al_buscar(void *ctx) {
+    busqueda *b = ctx;
+    JNIEnv *j = kva_entorno();
+    if (!j) return;
+    (*j)->CallVoidMethod(j, b->escucha, g_busqueda, b->gen);
+    if ((*j)->ExceptionCheck(j)) (*j)->ExceptionClear(j);
+}
+
+static jlong f_buscar(JNIEnv *j, jclass k, jlong p, jobject escucha, jbyteArray consulta, jint opciones, jint pagina,
+                      jint gen) {
+    (void)k;
+    busqueda *b = calloc(1, sizeof(*b));
+    char *q = de_bytes(j, consulta);
+    if (b && q) {
+        b->gen = gen;
+        b->escucha = (*j)->NewGlobalRef(j, escucha);
+        b->b = kv_busqueda_nueva(S(p)->d, q, (unsigned)opciones, pagina, al_buscar, b);
+        if (!b->b) (*j)->DeleteGlobalRef(j, b->escucha);
+    }
+    free(q);
+    if (b && !b->b) { free(b); b = NULL; }
+    return (jlong)(intptr_t)b;
+}
+
+static jint f_buscar_leer(JNIEnv *j, jclass k, jlong p, jint desde, jintArray v) {
+    (void)k;
+    busqueda *b = (busqueda *)(intptr_t)p;
+    int tope = (*j)->GetArrayLength(j, v) / 3, total = 0;
+    kv_hallazgo h[256];
+    while (total < tope) {
+        int q = tope - total < N(h) ? tope - total : N(h);
+        int n = kv_busqueda_leer(b->b, desde + total, h, q);
+        if (n <= 0) break;
+        (*j)->SetIntArrayRegion(j, v, total * 3, n * 3, (const jint *)h);
+        total += n;
+        if (n < q) break;
+    }
+    return total;
+}
+
+static void f_buscar_estado(JNIEnv *j, jclass k, jlong p, jintArray v) {
+    (void)k;
+    int n = 0, vistas = 0;
+    bool fin = false;
+    kv_busqueda_estado(((busqueda *)(intptr_t)p)->b, &n, &vistas, &fin);
+    jint r[3] = {n, vistas, fin};
+    (*j)->SetIntArrayRegion(j, v, 0, 3, r);
+}
+
+static void f_buscar_cerrar(JNIEnv *j, jclass k, jlong p) {
+    (void)k;
+    busqueda *b = (busqueda *)(intptr_t)p;
+    if (!b) return;
+    kv_busqueda_cerrar(b->b);
+    (*j)->DeleteGlobalRef(j, b->escucha);
+    free(b);
+}
+
+/* ---------- encuadre (hilo de interfaz) ---------- */
+
+static void f_ventana(JNIEnv *j, jclass k, jlong p, jint w, jint h, jint rs, jint ri) {
+    (void)j; (void)k;
+    kva_ventana(S(p)->e, w, h, rs, ri);
+}
+static void f_modo(JNIEnv *j, jclass k, jlong p, jint modo, jint columnas, jboolean portada) {
+    (void)j; (void)k;
+    kva_modo(S(p)->e, (kv_modo)modo, columnas, portada);
+}
+static void f_giro(JNIEnv *j, jclass k, jlong p, jint g) { (void)j; (void)k; kva_giro(S(p)->e, g); }
+static void f_ajustar(JNIEnv *j, jclass k, jlong p, jint a) { (void)j; (void)k; kva_ajustar(S(p)->e, (kv_ajuste)a); }
+static jdouble f_zoom_ajuste(JNIEnv *j, jclass k, jlong p, jint a) {
+    (void)j; (void)k;
+    return kva_zoom_ajuste(S(p)->e, (kv_ajuste)a);
+}
+static void f_zoom(JNIEnv *j, jclass k, jlong p, jdouble z, jdouble cx, jdouble cy) {
+    (void)j; (void)k;
+    kva_zoom(S(p)->e, z, cx, cy);
+}
+static jdouble f_zoom_actual(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_vista_zoom_actual(S(p)->e->v); }
+static jint f_ajuste_actual(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_vista_ajuste_actual(S(p)->e->v); }
+
+static void f_desplazar(JNIEnv *j, jclass k, jlong p, jdouble dx, jdouble dy, jdoubleArray r) {
+    (void)k;
+    jdouble v[2] = {0.0, 0.0};
+    kva_desplazar(S(p)->e, dx, dy, &v[0], &v[1]);
+    if (r) (*j)->SetDoubleArrayRegion(j, r, 0, 2, v);
+}
+
+/* posición y total del recorrido vertical; posición y total del horizontal */
+static void f_recorrido(JNIEnv *j, jclass k, jlong p, jdoubleArray r) {
+    (void)k;
+    kva_encuadre *e = S(p)->e;
+    jdouble v[4], ancho;
+    kva_recorrido(e, &v[0], &v[1]);
+    kv_vista_posicion(e->v, &v[2], NULL, &ancho, NULL);
+    v[3] = fmax(0.0, ancho - e->vw);
+    (*j)->SetDoubleArrayRegion(j, r, 0, 4, v);
+}
+static void f_poner_recorrido(JNIEnv *j, jclass k, jlong p, jdouble x) {
+    (void)j; (void)k;
+    kva_poner_recorrido(S(p)->e, x);
+}
+static void f_lado(JNIEnv *j, jclass k, jlong p, jdouble x) { (void)j; (void)k; S(p)->e->lado = x; }
+static jint f_pagina(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_vista_pagina(S(p)->e->v); }
+static jint f_vecina(JNIEnv *j, jclass k, jlong p, jint pasos) { (void)j; (void)k; return kva_vecina(S(p)->e, pasos); }
+static void f_ir_pagina(JNIEnv *j, jclass k, jlong p, jint g) { (void)j; (void)k; kva_ir_pagina(S(p)->e, g); }
+static void f_restaurar(JNIEnv *j, jclass k, jlong p, jint g, jfloat y) { (void)j; (void)k; kva_restaurar(S(p)->e, g, y); }
+
+static void f_ir(JNIEnv *j, jclass k, jlong p, jint g, jfloat x, jfloat y, jfloat zoom) {
+    (void)j; (void)k;
+    /* un zoom fijo se pensó para un monitor: en el teléfono se conserva el que haya */
+    kv_destino d = {g, x, y, zoom > 0.0f ? 0.0f : zoom};
+    kva_ir(S(p)->e, &d);
+}
+static jboolean f_atras(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kva_atras(S(p)->e); }
+static jboolean f_adelante(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kva_adelante(S(p)->e); }
+static void f_mostrar(JNIEnv *j, jclass k, jlong p, jint g, jfloat x0, jfloat y0, jfloat x1, jfloat y1) {
+    (void)j; (void)k;
+    kva_mostrar(S(p)->e, g, (kv_rect){x0, y0, x1, y1});
+}
+
+/* La página del punto y el punto en ella; si cae fuera de toda hoja, ~página. */
+static jint f_a_pagina(JNIEnv *j, jclass k, jlong p, jdouble x, jdouble y, jfloatArray r) {
+    (void)k;
+    int g = 0;
+    jfloat v[2];
+    bool dentro = kva_a_pagina(S(p)->e, x, y, &g, &v[0], &v[1]);
+    (*j)->SetFloatArrayRegion(j, r, 0, 2, v);
+    return dentro ? g : ~g;
+}
+static void f_a_pantalla(JNIEnv *j, jclass k, jlong p, jint g, jfloat x, jfloat y, jdoubleArray r) {
+    (void)k;
+    jdouble v[2];
+    kva_a_pantalla(S(p)->e, g, x, y, &v[0], &v[1]);
+    (*j)->SetDoubleArrayRegion(j, r, 0, 2, v);
+}
+
+/* Cajas de [a, b) en pantalla: ocho números por cuadrilátero. Sin reservar memoria: se llama en cada fotograma. */
+static jint f_cajas_pantalla(JNIEnv *j, jclass k, jlong p, jlong t, jint g, jint a, jint b, jfloatArray r) {
+    (void)k;
+    kv_cuad q[MAX_CAJAS];
+    jfloat v[8 * MAX_CAJAS];
+    int tope = (*j)->GetArrayLength(j, r) / 8, n = kv_texto_cajas(T(t), a, b, q, MAX_CAJAS);
+    if (n > MAX_CAJAS) n = MAX_CAJAS;
+    if (n > tope) n = tope;
+    for (int i = 0; i < n; i++) {
+        for (int l = 0; l < 4; l++) {
+            double x, y;
+            kva_a_pantalla(S(p)->e, g, q[i].x[l], q[i].y[l], &x, &y);
+            v[i * 8 + l * 2] = (float)x;
+            v[i * 8 + l * 2 + 1] = (float)y;
+        }
+    }
+    if (n > 0) (*j)->SetFloatArrayRegion(j, r, 0, n * 8, v);
+    return n < 0 ? 0 : n;
+}
+
+/* ---------- fotograma (hilo de interfaz) ---------- */
+
+/* cuenta = {hojas visibles, piezas}; ids = página por hoja visible; hojas = x, y, ancho, alto;
+ * ranuras = sitio en la tabla, o su complemento si la pieza va estirada; piezas = x, y, w, h, u0, v0, u1, v1. */
+static void f_fotograma(JNIEnv *j, jclass k, jlong p, jdouble velocidad, jboolean gesto, jint tema, jintArray cuenta,
+                        jintArray ids, jfloatArray hojas, jintArray ranuras, jfloatArray piezas) {
+    (void)k;
+    sesion *s = S(p);
+    kva_encuadre *e = s->e;
+    atomic_store(&s->avisado, false); /* antes de mirar: lo que llegue desde ahora vuelve a avisar */
+    int vis = 0, n = kva_hojas(e, 1.5 * e->vh, velocidad, s->hojas, MAX_HOJAS, &vis);
+    kv_fotograma f = {.hojas = s->hojas, .n = n, .n_visibles = vis, .ventana_w = e->vw, .ventana_h = e->vh,
+                      .giro = kv_vista_giro_actual(e->v), .tema = (kv_tema)tema, .velocidad = velocidad,
+                      .en_gesto = gesto};
+    int m = s->t ? kv_teselas_fotograma(s->t, &f, s->piezas, MAX_PIEZAS) : 0;
+
+    jint c[2], ti[MAX_PIEZAS];
+    jfloat tf[MAX_PIEZAS * 8];
+    int tope_h = (*j)->GetArrayLength(j, ids), tope_p = (*j)->GetArrayLength(j, ranuras);
+    if (vis > tope_h) vis = tope_h;
+    if (m > tope_p) m = tope_p;
+    for (int i = 0; i < vis; i++) {
+        ti[i] = s->hojas[i].pagina;
+        tf[i * 4] = (float)s->hojas[i].x;
+        tf[i * 4 + 1] = (float)s->hojas[i].y;
+        tf[i * 4 + 2] = (float)s->hojas[i].ancho;
+        tf[i * 4 + 3] = (float)s->hojas[i].alto;
+    }
+    (*j)->SetIntArrayRegion(j, ids, 0, vis, ti);
+    (*j)->SetFloatArrayRegion(j, hojas, 0, vis * 4, tf);
+    int util = 0;
+    for (int i = 0; i < m; i++) {
+        const kv_pieza *q = &s->piezas[i];
+        const kva_textura *x = q->textura;
+        if (!x || x->ranura < 0) continue;
+        ti[util] = q->nitida ? x->ranura : ~x->ranura;
+        jfloat *v = tf + util++ * 8;
+        v[0] = (float)q->x; v[1] = (float)q->y; v[2] = (float)q->w; v[3] = (float)q->h;
+        v[4] = q->u0; v[5] = q->v0; v[6] = q->u1; v[7] = q->v1;
+    }
+    m = util;
+    (*j)->SetIntArrayRegion(j, ranuras, 0, m, ti);
+    (*j)->SetFloatArrayRegion(j, piezas, 0, m * 8, tf);
+    c[0] = vis;
+    c[1] = m;
+    (*j)->SetIntArrayRegion(j, cuenta, 0, 2, c);
+}
+
+static jint f_miniatura(JNIEnv *j, jclass k, jlong p, jint pagina, jint ancho) {
+    (void)j; (void)k;
+    sesion *s = S(p);
+    int w, h;
+    atomic_store(&s->avisado, false);
+    kva_textura *x = s->t ? kv_teselas_miniatura(s->t, pagina, ancho, &w, &h) : NULL;
+    return x ? x->ranura : -1;
+}
+
+static void f_tope(JNIEnv *j, jclass k, jlong p, jlong bytes) {
+    (void)j; (void)k;
+    if (S(p)->t) kv_teselas_tope(S(p)->t, (size_t)bytes);
+}
+
+/* ---------- registro ---------- */
+
+#define PAQUETE "com/kriptastudios/kriptaview/"
+#define ESCUCHA "L" PAQUETE "Nucleo$Escucha;"
+
+static const JNINativeMethod g_metodos[] = {
+    {"abrir", "(I[B[I)J", (void *)f_abrir},
+    {"visor", "(J" ESCUCHA "[Ljava/lang/Object;J)Z", (void *)f_visor},
+    {"cerrar", "(J)V", (void *)f_cerrar},
+    {"paginas", "(J)I", (void *)f_paginas},
+    {"tamano", "(JI[F)V", (void *)f_tamano},
+    {"meta", "(J[B)[B", (void *)f_meta},
+    {"etiqueta", "(JI)[B", (void *)f_etiqueta},
+    {"soltarMemoria", "(J)V", (void *)f_soltar_memoria},
+    {"pintar", "(JIIIIILjava/nio/ByteBuffer;)I", (void *)f_pintar},
+    {"indice", "(J)[Ljava/lang/Object;", (void *)f_indice},
+    {"enlaces", "(JI)[Ljava/lang/Object;", (void *)f_enlaces},
+    {"notas", "(JI)[Ljava/lang/Object;", (void *)f_notas},
+    {"texto", "(JI)J", (void *)f_texto},
+    {"textoSoltar", "(J)V", (void *)f_texto_soltar},
+    {"textoN", "(J)I", (void *)f_texto_n},
+    {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
+    {"textoPalabra", "(JI)J", (void *)f_texto_palabra},
+    {"textoLinea", "(JI)J", (void *)f_texto_linea},
+    {"textoUtf8", "(JII)[B", (void *)f_texto_utf8},
+    {"textoParrafos", "(JI[I)I", (void *)f_texto_parrafos},
+    {"textoCaja", "(JII[F)Z", (void *)f_texto_caja},
+    {"columna", "(JFF[F)Z", (void *)f_columna},
+    {"buscar", "(J" ESCUCHA "[BIII)J", (void *)f_buscar},
+    {"buscarLeer", "(JI[I)I", (void *)f_buscar_leer},
+    {"buscarEstado", "(J[I)V", (void *)f_buscar_estado},
+    {"buscarCerrar", "(J)V", (void *)f_buscar_cerrar},
+    {"ventana", "(JIIII)V", (void *)f_ventana},
+    {"modo", "(JIIZ)V", (void *)f_modo},
+    {"giro", "(JI)V", (void *)f_giro},
+    {"ajustar", "(JI)V", (void *)f_ajustar},
+    {"zoomAjuste", "(JI)D", (void *)f_zoom_ajuste},
+    {"zoom", "(JDDD)V", (void *)f_zoom},
+    {"zoomActual", "(J)D", (void *)f_zoom_actual},
+    {"ajusteActual", "(J)I", (void *)f_ajuste_actual},
+    {"desplazar", "(JDD[D)V", (void *)f_desplazar},
+    {"recorrido", "(J[D)V", (void *)f_recorrido},
+    {"ponerRecorrido", "(JD)V", (void *)f_poner_recorrido},
+    {"lado", "(JD)V", (void *)f_lado},
+    {"pagina", "(J)I", (void *)f_pagina},
+    {"vecina", "(JI)I", (void *)f_vecina},
+    {"irPagina", "(JI)V", (void *)f_ir_pagina},
+    {"restaurar", "(JIF)V", (void *)f_restaurar},
+    {"ir", "(JIFFF)V", (void *)f_ir},
+    {"atras", "(J)Z", (void *)f_atras},
+    {"adelante", "(J)Z", (void *)f_adelante},
+    {"mostrar", "(JIFFFF)V", (void *)f_mostrar},
+    {"aPagina", "(JDD[F)I", (void *)f_a_pagina},
+    {"aPantalla", "(JIFF[D)V", (void *)f_a_pantalla},
+    {"cajasPantalla", "(JJIII[F)I", (void *)f_cajas_pantalla},
+    {"fotograma", "(JDZI[I[I[F[I[F)V", (void *)f_fotograma},
+    {"miniatura", "(JII)I", (void *)f_miniatura},
+    {"tope", "(JJ)V", (void *)f_tope},
+};
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reservado) {
+    (void)reservado;
+    JNIEnv *j;
+    if ((*vm)->GetEnv(vm, (void **)&j, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    jclass n = (*j)->FindClass(j, PAQUETE "Nucleo");
+    if (!n || (*j)->RegisterNatives(j, n, g_metodos, N(g_metodos)) != 0) return JNI_ERR;
+    jclass e = (*j)->FindClass(j, PAQUETE "Nucleo$Escucha");
+    if (!e || !kva_texturas_cargar(vm, j, e)) return JNI_ERR;
+    g_repintar = (*j)->GetMethodID(j, e, "repintar", "()V");
+    g_busqueda = (*j)->GetMethodID(j, e, "busqueda", "(I)V");
+    jclass b = (*j)->FindClass(j, "[B"), o = (*j)->FindClass(j, "java/lang/Object");
+    if (!g_repintar || !g_busqueda || !b || !o) return JNI_ERR;
+    g_bytes = (*j)->NewGlobalRef(j, b);
+    g_objeto = (*j)->NewGlobalRef(j, o);
+    return JNI_VERSION_1_6;
+}

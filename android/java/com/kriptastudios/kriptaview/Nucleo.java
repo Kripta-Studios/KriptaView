@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package com.kriptastudios.kriptaview;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Funciones nativas (jni/puente.c). Los long son punteros: nadie los usa fuera de {@link Documento} y de quien tenga
+ * uno tomado. Los apartados dicen desde qué hilo se puede llamar a cada una.
+ */
+final class Nucleo {
+    static {
+        System.loadLibrary("kriptaview_jni");
+    }
+
+    private Nucleo() {}
+
+    /** Lo que el núcleo pide a la interfaz, siempre desde sus hilos. */
+    abstract static class Escucha {
+        /** Envuelve la memoria de una textura (HardwareBuffer en Android) en lo que se vaya a dibujar. */
+        abstract Object crearTextura(Object memoria, int ancho, int alto);
+        abstract void quitarTextura(Object textura);
+        abstract void repintar();
+        abstract void busqueda(int generacion);
+    }
+
+    static final int OK = 0, E_FICHERO = 1, E_FORMATO = 2, E_CONTRASENA = 3, E_MEMORIA = 4, E_ARGUMENTO = 5;
+    static final int CONTINUO = 0, PAGINA = 1;
+    static final int LIBRE = 0, AJUSTE_ANCHO = 1, AJUSTE_PAGINA = 2;
+    static final int CLARO = 0, SEPIA = 1, OSCURO = 2;
+    static final int BUSCAR_MAYUSCULAS = 1, BUSCAR_ACENTOS = 2, BUSCAR_PALABRA = 4;
+
+    /* ---- Bloquean: nunca en el hilo de interfaz ---- */
+    static native long abrir(int descriptor, byte[] clave, int[] error);
+    static native void cerrar(long s);
+    static native int pintar(long s, int pagina, int ancho, int alto, int giro, int tema, ByteBuffer destino);
+    static native byte[] meta(long s, byte[] clave);
+    static native byte[] etiqueta(long s, int pagina);
+    static native Object[] indice(long s);
+    static native Object[] enlaces(long s, int pagina);
+    static native Object[] notas(long s, int pagina);
+    static native long texto(long s, int pagina);
+    static native void soltarMemoria(long s);
+    static native void buscarCerrar(long b);
+
+    /* ---- De cualquier hilo ---- */
+    static native int paginas(long s);
+    static native void tamano(long s, int pagina, float[] anchoAlto);
+    static native void textoSoltar(long t);
+    static native int textoN(long t);
+    static native int textoEnPunto(long t, float x, float y, float margen);
+    static native long textoPalabra(long t, int i);
+    static native long textoLinea(long t, int i);
+    static native byte[] textoUtf8(long t, int desde, int hasta);
+    static native int textoParrafos(long t, int largo, int[] finales);
+    static native boolean textoCaja(long t, int desde, int hasta, float[] caja);
+    static native boolean columna(long t, float x, float y, float[] caja);
+    static native long buscar(long s, Escucha e, byte[] consulta, int opciones, int pagina, int generacion);
+    static native int buscarLeer(long b, int desde, int[] hallazgos);
+    static native void buscarEstado(long b, int[] hallazgosPaginasFin);
+
+    /* ---- Solo del hilo de interfaz ---- */
+    static native boolean visor(long s, Escucha e, Object[] tabla, long tope);
+    static native void ventana(long s, int ancho, int alto, int rellenoSup, int rellenoInf);
+    static native void modo(long s, int modo, int columnas, boolean portada);
+    static native void giro(long s, int grados);
+    static native void ajustar(long s, int ajuste);
+    static native double zoomAjuste(long s, int ajuste);
+    static native void zoom(long s, double zoom, double cx, double cy);
+    static native double zoomActual(long s);
+    static native int ajusteActual(long s);
+    static native void desplazar(long s, double dx, double dy, double[] resto);
+    /** Vertical: posición y recorrido; horizontal: posición y recorrido. */
+    static native void recorrido(long s, double[] r);
+    static native void ponerRecorrido(long s, double posicion);
+    static native void lado(long s, double x);
+    static native int pagina(long s);
+    static native int vecina(long s, int pasos);
+    static native void irPagina(long s, int pagina);
+    static native void restaurar(long s, int pagina, float y);
+    static native void ir(long s, int pagina, float x, float y, float zoom);
+    static native boolean atras(long s);
+    static native boolean adelante(long s);
+    static native void mostrar(long s, int pagina, float x0, float y0, float x1, float y1);
+    /** La página, o su complemento (~) si el punto cae fuera de toda hoja. */
+    static native int aPagina(long s, double x, double y, float[] punto);
+    static native void aPantalla(long s, int pagina, float x, float y, double[] punto);
+    static native int cajasPantalla(long s, long texto, int pagina, int desde, int hasta, float[] cuadrilateros);
+    static native void fotograma(long s, double velocidad, boolean gesto, int tema, int[] cuenta, int[] ids,
+            float[] hojas, int[] ranuras, float[] piezas);
+    static native int miniatura(long s, int pagina, int ancho);
+    static native void tope(long s, long bytes);
+
+    static byte[] utf8(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    static String cadena(byte[] b) {
+        return b == null ? null : new String(b, StandardCharsets.UTF_8);
+    }
+}
