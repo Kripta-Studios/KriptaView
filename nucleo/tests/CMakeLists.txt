@@ -13,6 +13,7 @@ endfunction()
 
 kv_prueba(vista)
 kv_prueba(dibujo)
+kv_prueba(nav)
 kv_prueba(hilos)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 
