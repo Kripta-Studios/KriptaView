@@ -370,7 +370,16 @@ static bool alfabetica(uint32_t u) { return kv_uni_es_letra(u) && !(u >= '0' && 
 bool kv_texto_guion_partido(const kv_car *c, int n, int i) {
     if (!(c[i].marcas & KV_CAR_FIN_LINEA) || (c[i].marcas & KV_CAR_FIN_PARRAFO) || !kv_uni_es_guion(c[i].u)) return false;
     if (i == 0 || i + 1 >= n || !alfabetica(c[i - 1].u) || !alfabetica(c[i + 1].u)) return false;
-    return kv_uni_minuscula(c[i + 1].u) == c[i + 1].u;
+    if (kv_uni_minuscula(c[i + 1].u) != c[i + 1].u) return false;
+    if (c[i].u == 0xAD) return true;
+    /* «pre- y posventa», «one- and two-sided»: ese guion no parte nada */
+    static const char *const nexos[] = {"y", "e", "o", "u", "and", "or", "to", "et", "ou", "und", "oder", "bis", "i"};
+    for (size_t k = 0; k < sizeof(nexos) / sizeof(nexos[0]); k++) {
+        int j = 0;
+        while (nexos[k][j] && i + 1 + j < n && c[i + 1 + j].u == (uint32_t)nexos[k][j]) j++;
+        if (!nexos[k][j] && (i + 1 + j >= n || !kv_uni_es_letra(c[i + 1 + j].u))) return false;
+    }
+    return true;
 }
 
 /* 0: ninguna; si no, los caracteres de la misma clase forman palabra. */

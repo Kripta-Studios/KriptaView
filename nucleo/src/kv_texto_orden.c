@@ -293,6 +293,31 @@ static int hacer_filas(const tramo *t, pieza *p, int n, fila *f) {
 
 enum { CALLES = 8, FILAS_COLUMNA = 3, LETRAS_COLUMNA = 15 };
 
+/* ¿Van las filas [f0, f1) a la par a los dos lados de x? En una tabla, una celda de la izquierda acompaña a varias líneas
+ * de la derecha; en dos columnas de texto hay más o menos las mismas en el tramo que comparten. */
+static bool a_la_par(const tramo *t, const pieza *p, const fila *f, int f0, int f1, float x) {
+    int primera[2] = {-1, -1}, ultima[2] = {-1, -1}, n[2] = {0, 0};
+    for (int vuelta = 0; vuelta < 2; vuelta++) {
+        int a = f0, b = f1 - 1;
+        if (vuelta) {
+            a = primera[0] > primera[1] ? primera[0] : primera[1];
+            b = ultima[0] < ultima[1] ? ultima[0] : ultima[1];
+        }
+        for (int i = a; i <= b; i++) {
+            bool hay[2] = {false, false};
+            for (int k = f[i].a; k < f[i].b; k++) hay[t[p[k].i].u0 >= x] = true;
+            for (int l = 0; l < 2; l++) {
+                if (!hay[l]) continue;
+                if (vuelta) { n[l]++; continue; }
+                if (primera[l] < 0) primera[l] = i;
+                ultima[l] = i;
+            }
+        }
+    }
+    int menos = n[0] < n[1] ? n[0] : n[1], mas = n[0] < n[1] ? n[1] : n[0];
+    return mas == 0 || menos * 10 >= mas * 6;
+}
+
 /* Busca la calle vertical que separa dos columnas de texto: su x y las filas [*f0, *f1) que parte. Una tabla no vale:
  * sus celdas son cortas. */
 static bool buscar_calle(const tramo *t, const pieza *p, const fila *f, int nf, float *x, int *f0, int *f1) {
@@ -334,7 +359,8 @@ static bool buscar_calle(const tramo *t, const pieza *p, const fila *f, int nf, 
             }
             if (cruza) {
                 int nota = li < ld ? li : ld;
-                if (ni >= FILAS_COLUMNA && nd >= FILAS_COLUMNA && li >= ni * LETRAS_COLUMNA && ld >= nd * LETRAS_COLUMNA && nota > mejor) {
+                if (ni >= FILAS_COLUMNA && nd >= FILAS_COLUMNA && li >= ni * LETRAS_COLUMNA && ld >= nd * LETRAS_COLUMNA && nota > mejor &&
+                    a_la_par(t, p, f, desde, i, z)) {
                     mejor = nota;
                     *x = z;
                     *f0 = desde;
@@ -667,7 +693,7 @@ static void marcar_finales(kv_car *c, medida *m, int n) {
                 float t = a->tam, sangria = b->u0 - a->u0;
                 parrafo = b->v - a->v > 1.25f * paso + 0.1f * t;
                 if (a->u1 + 0.25f * t + b->palabra < der - 0.7f * t) parrafo = true;
-                if (a->una && der - izq < 12 * t && !kv_uni_es_guion(ultimo) && !kv_uni_es_cjk(ultimo)) parrafo = true; /* una lista */
+                if (a->una && (b->una || der - izq < 12 * t) && !kv_uni_es_guion(ultimo) && !kv_uni_es_cjk(ultimo)) parrafo = true; /* una lista */
                 if (es_vineta(c + b->desde, b->hasta - b->desde)) parrafo = true;
                 if (sangria > 0.8f * t && k + 2 < j && m[k + 2].u0 < b->u0 - 0.8f * t) parrafo = true;
                 if (sangria < -0.8f * t && !empieza) parrafo = true;

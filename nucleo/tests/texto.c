@@ -126,6 +126,8 @@ static void orden(void) {
     /* párrafo con palabra partida y otro detrás */
     ESPERA("Esta es una línea larga de texto con información partida.\nOtro.",
            .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (Esta es una l\\355nea larga de texto con infor-) Tj T* (maci\\363n partida.) Tj T* (Otro.) Tj ET");
+    ESPERA("Lleva guion la primera, pre- y posventa, y nada se parte.",
+           .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (Lleva guion la primera, pre-) Tj T* (y posventa, y nada se parte.) Tj ET");
     /* dos columnas pintadas fila a fila: se leen una y luego la otra */
     char c[4000];
     size_t n = 0;
@@ -263,7 +265,7 @@ static void hostil(void) {
     }
     clock_gettime(CLOCK_MONOTONIC, &b);
     double s = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1e-9;
-    COMPROBAR(s < 60, "tarda %.1f s", s);
+    COMPROBAR(s < 20, "tarda %.1f s", s);
 }
 
 int main(void) {

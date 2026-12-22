@@ -643,7 +643,7 @@ static void unicode_del_programa(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp
     if (!ff) ff = bp_dict_get_resolved(b, a, desc, "FontFile3");
     uint8_t *d = kvm_leer_flujo(b, a, ff, MAX_PROGRAMA, &n), *m = NULL;
     kfp_fuente *p = d ? kfp_abrir(d, n, KFP_PISTA_AUTO) : NULL;
-    f->coste += n + (4u << 20);
+    f->coste += n + (1u << 20);
     int plat = 3, cod = 1;
     if (p && kfp_cmap(p, 3, 1, ' ') < 0) { plat = 0; cod = 3; }
     if (p && kfp_cmap(p, plat, cod, ' ') >= 0) {
