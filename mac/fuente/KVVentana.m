@@ -267,7 +267,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
         if (![self.window.subtitle isEqualToString:s]) self.window.subtitle = s;
     }
     if (_listo && v.vista) {
-        NSString *et = KVTexto(kv_doc_etiqueta(v.fichero.doc, p)), *num = @(p + 1).stringValue;
+        NSString *et = [v.fichero etiqueta:p], *num = @(p + 1).stringValue;
         if (et && ![et isEqualToString:num]) num = [NSString stringWithFormat:@"%@ (%@)", et, num];
         [self.indicador pagina:num de:n zoom:kv_vista_zoom_actual(v.vista) enseñar:YES];
     }

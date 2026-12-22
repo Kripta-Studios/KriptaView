@@ -5,6 +5,8 @@
 @interface KVFichero : NSObject
 @property (nonatomic, readonly) kv_doc *doc;
 @property (nonatomic, readonly) int paginas;
+/* Etiqueta de la página («iv», «A-3»); nil si no tiene o si aún no se han leído. No bloquea. */
+- (NSString *)etiqueta:(int)pagina;
 /* Bloquea. `clave` puede ser NULL; no se guarda. */
 + (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err;
 @end

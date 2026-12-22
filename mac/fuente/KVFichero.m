@@ -5,6 +5,7 @@
 
 #include <fcntl.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 
@@ -27,7 +28,11 @@ static void protegerDeTruncados(const char *ruta) {
     });
 }
 
-@implementation KVFichero
+@implementation KVFichero {
+    atomic_bool _etiquetas; /* leídas */
+}
+
+- (NSString *)etiqueta:(int)p { return atomic_load(&_etiquetas) ? KVTexto(kv_doc_etiqueta(_doc, p)) : nil; }
 
 + (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err {
     kv_err e = KV_E_FICHERO;
@@ -42,6 +47,10 @@ static void protegerDeTruncados(const char *ruta) {
     KVFichero *f = [self new];
     f->_doc = d;
     f->_paginas = kv_doc_paginas(d);
+    dispatch_async(KVFondo(), ^{ /* la primera lectura tarda; las demás, no */
+        free(kv_doc_etiqueta(f.doc, 0));
+        atomic_store(&f->_etiquetas, true);
+    });
     return f;
 }
 

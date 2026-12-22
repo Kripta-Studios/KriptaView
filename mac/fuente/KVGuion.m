@@ -202,6 +202,8 @@ static void seguir(void) {
         }
         espera = 0.03;
     }
+    else if ([k isEqual:@"orden"]) system(resto.UTF8String);
+    else if ([k isEqual:@"panelimprimir"]) [doc printDocument:nil];
     else if ([k isEqual:@"cerrar"]) [doc close];
     else decir([@"orden desconocida: " stringByAppendingString:o]);
     dentroDe(espera);

@@ -230,7 +230,7 @@
     c->imagen.contents = nil;
     c->imagen.backgroundColor = NSColor.whiteColor.CGColor;
     [CATransaction commit];
-    c->numero.stringValue = KVTexto(kv_doc_etiqueta(_f.doc, p)) ?: @(p + 1).stringValue;
+    c->numero.stringValue = [_f etiqueta:p] ?: @(p + 1).stringValue;
     c.accessibilityLabel = [NSString stringWithFormat:L(@"Página %@"), c->numero.stringValue];
     [c encajar];
     [self rellenar:c];
@@ -327,7 +327,7 @@
     c.textField.stringValue = x->titulo;
     c.toolTip = x->titulo;
     NSTextField *p = c.subviews.lastObject;
-    p.stringValue = x->destino.pagina >= 0 ? KVTexto(kv_doc_etiqueta(_f.doc, x->destino.pagina)) ?: @(x->destino.pagina + 1).stringValue : @"";
+    p.stringValue = x->destino.pagina >= 0 ? [_f etiqueta:x->destino.pagina] ?: @(x->destino.pagina + 1).stringValue : @"";
     return c;
 }
 

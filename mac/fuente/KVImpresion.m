@@ -81,7 +81,7 @@ static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
     kv_doc_pintar(f.doc, p, d.mutableBytes, paso);
     CGDataProviderRef pr = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
     CGColorSpaceRef e = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGImageRef im = CGImageCreate((size_t)p->w, (size_t)p->h, 8, 32, paso, e, kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaNoneSkipFirst, pr, NULL, false, kCGRenderingIntentDefault);
+    CGImageRef im = CGImageCreate((size_t)p->w, (size_t)p->h, 8, 32, paso, e, kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaNoneSkipFirst, pr, NULL, true, kCGRenderingIntentDefault);
     CGColorSpaceRelease(e);
     CGDataProviderRelease(pr);
     return im;

@@ -49,10 +49,6 @@ foreach(t ${TEXTOS})
     set_source_files_properties(${t} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/${d})
 endforeach()
 
-# Hasta que el núcleo traiga el texto
-if(NOT EXISTS "${PROJECT_SOURCE_DIR}/nucleo/src/kv_busqueda.c")
-endif()
-
 set(KV_MINIMO "${CMAKE_OSX_DEPLOYMENT_TARGET}")
 if(NOT KV_MINIMO)
     execute_process(COMMAND sw_vers -productVersion OUTPUT_VARIABLE KV_MINIMO OUTPUT_STRIP_TRAILING_WHITESPACE)

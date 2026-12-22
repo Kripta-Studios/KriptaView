@@ -1,16 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVPropiedades.h"
 
-static NSString *fecha(NSString *s) { /* D:AAAAMMDDhhmmss+hh'mm' */
-    if (!s) return nil;
-    NSString *d = [s hasPrefix:@"D:"] ? [s substringFromIndex:2] : s;
-    d = [[d stringByReplacingOccurrencesOfString:@"'" withString:@""] stringByReplacingOccurrencesOfString:@"Z0000" withString:@"Z"];
+static NSString *fecha(NSString *s) { /* ISO 8601, entera o hasta donde llegue */
     NSDateFormatter *f = [NSDateFormatter new];
     f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    for (NSString *p in @[@"yyyyMMddHHmmssX", @"yyyyMMddHHmmss", @"yyyyMMddHHmm", @"yyyyMMdd", @"yyyy-MM-dd'T'HH:mm:ssX", @"yyyy-MM-dd'T'HH:mm:ss", @"yyyy-MM-dd HH:mm:ss"]) {
+    for (NSString *p in @[@"yyyy-MM-dd'T'HH:mm:ssXXXXX", @"yyyy-MM-dd'T'HH:mm:ss", @"yyyy-MM-dd'T'HH:mm", @"yyyy-MM-dd"]) {
         f.dateFormat = p;
-        NSDate *x = [f dateFromString:d];
-        if (x) return [NSDateFormatter localizedStringFromDate:x dateStyle:NSDateFormatterLongStyle timeStyle:NSDateFormatterShortStyle];
+        NSDate *x = s ? [f dateFromString:s] : nil;
+        if (x) return [NSDateFormatter localizedStringFromDate:x dateStyle:NSDateFormatterLongStyle
+                                                     timeStyle:p.length > 10 ? NSDateFormatterShortStyle : NSDateFormatterNoStyle];
     }
     return s;
 }

@@ -368,7 +368,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     __weak KVLienzo *yo = self;
     [self datos:pag listos:^(KVDatos *d) {
         KVLienzo *s = yo;
-        int i = s && d.texto ? kv_texto_en_punto(d.texto, x, y, g == 1 ? -1.0f : 12.0f) : -1;
+        int i = !s || !d.texto ? -1 : g == 1 ? kv_texto_en_punto(d.texto, x, y, -1.0f) : kv_texto_car_en_punto(d.texto, x, y, 12.0f);
         if (i < 0) { [s quitarSeleccion]; return; }
         int a, b;
         grano(d.texto, g, i, &a, &b);
@@ -485,7 +485,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     NSURL *u = [NSURL URLWithString:@(l->uri) ?: @""];
     NSString *esq = u.scheme.lowercaseString;
     /* nada de file: ni de esquemas de otras aplicaciones: el PDF puede venir de cualquiera */
-    if ([@[@"http", @"https", @"mailto"] containsObject:esq ?: @""]) [NSWorkspace.sharedWorkspace openURL:u];
+    if ([@[@"http", @"https", @"ftp", @"mailto", @"tel"] containsObject:esq ?: @""]) [NSWorkspace.sharedWorkspace openURL:u];
     else [_visor.delegado visor:_visor aviso:L(@"Este enlace no se puede abrir")];
 }
 
@@ -513,7 +513,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
         [NSCursor.pointingHandCursor set];
         NSString *s = l->uri ? @(l->uri) : nil;
         if (!s && l->destino.pagina >= 0) {
-            NSString *et = KVTexto(kv_doc_etiqueta(_visor.fichero.doc, l->destino.pagina));
+            NSString *et = [_visor.fichero etiqueta:l->destino.pagina];
             s = [NSString stringWithFormat:L(@"Ir a la página %@"), et ?: @(l->destino.pagina + 1)];
         }
         [self avisar:s];
@@ -654,7 +654,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     float x, y;
     if (![_visor punto:p enPagina:&pag x:&x y:&y]) return;
     const kv_texto *t = _datos[@(pag)].texto;
-    int i = t ? kv_texto_en_punto(t, x, y, 4.0f) : -1;
+    int i = t ? kv_texto_car_en_punto(t, x, y, 4.0f) : -1;
     if (i < 0) return;
     kv_texto_palabra(t, i, &a, &b);
     NSString *s = KVTexto(kv_texto_utf8(t, a, b));
