@@ -1,0 +1,231 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Las coordenadas de la vista son píxeles físicos. Solo el límite con GTK
+ * convierte a unidades lógicas, también en HiDPI y en el zoom del puntero. */
+#include "lector.h"
+#include <math.h>
+#include <sys/resource.h>
+
+static void *reservar(void *ctx, int w, int h, uint8_t **px, size_t *paso) {
+    (void)ctx;
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+    if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(s);
+        return NULL;
+    }
+    cairo_surface_flush(s);
+    *px = cairo_image_surface_get_data(s);
+    *paso = (size_t)cairo_image_surface_get_stride(s);
+    return s;
+}
+
+static void terminar(void *ctx, void *tx) { (void)ctx; cairo_surface_mark_dirty(tx); }
+static void soltar(void *ctx, void *tx) { (void)ctx; cairo_surface_destroy(tx); }
+
+kv_plataforma plataforma_cairo(avisador *avisos) {
+    return (kv_plataforma){ avisos, reservar, terminar, soltar, avisar_interfaz, KV_BGRA };
+}
+
+static void dibujar_pieza(cairo_t *cr, const kv_pieza *p) {
+    cairo_surface_t *tx = p->textura;
+    double w = cairo_image_surface_get_width(tx), h = cairo_image_surface_get_height(tx);
+    double x = p->x, y = p->y;
+    if (p->nitida) { x = round(x); y = round(y); }
+    cairo_save(cr);
+    cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
+    cairo_rectangle(cr, x, y, p->w, p->h);
+    cairo_clip(cr);
+    cairo_translate(cr, x, y);
+    if (!p->nitida) cairo_scale(cr, p->w / (w * (p->u1-p->u0)), p->h / (h * (p->v1-p->v0)));
+    cairo_set_source_surface(cr, tx, -round(p->u0*w), -round(p->v0*h));
+    cairo_pattern_set_filter(cairo_get_source(cr), p->nitida ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_BILINEAR);
+    cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_paint(cr);
+    cairo_restore(cr);
+}
+
+static void papel(cairo_t *cr, const kv_hoja *a, kv_tema tema, int escala) {
+    double x = round(a->x), y = round(a->y);
+    cairo_set_source_rgba(cr, 0, 0, 0, .05);
+    for (int k = 3; k >= 1; k--) {
+        double borde = k * escala;
+        cairo_rectangle(cr, x-borde, y-borde+escala, a->ancho+2*borde, a->alto+2*borde);
+        cairo_fill(cr);
+    }
+    if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .094, .094, .094);
+    else if (tema == KV_SEPIA) cairo_set_source_rgb(cr, .957, .925, .847);
+    else cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_rectangle(cr, x, y, a->ancho, a->alto);
+    cairo_fill(cr);
+}
+
+static void primera_pieza(ventana *v) {
+    v->primera_pintura = false;
+    if (!medir()) return;
+    gint64 ahora = g_get_monotonic_time();
+    struct rusage ru;
+    getrusage(RUSAGE_SELF, &ru);
+    g_print("primera_pieza_ms=%.3f apertura_ms=%.3f rss_pico_kib=%ld\n",
+            (ahora-inicio_programa())/1000., (ahora-v->t_apertura)/1000., ru.ru_maxrss);
+}
+
+static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
+    (void)w;
+    documento *d = v->doc;
+    if (!d || v->ancho < 1 || v->alto < 1) return FALSE;
+    kv_hoja hojas[64], cercanas[64];
+    kv_pieza piezas[256];
+    int visibles = kv_vista_hojas(d->vista, 0, hojas, G_N_ELEMENTS(hojas));
+    int n = visibles;
+    if (d->modo == KV_CONTINUO && !v->en_gesto) {
+        int cerca = kv_vista_hojas(d->vista, v->alto * .9, cercanas, G_N_ELEMENTS(cercanas));
+        for (int i = 0; i < cerca && n < (int)G_N_ELEMENTS(hojas); i++) {
+            kv_hoja a = cercanas[i];
+            if (a.y >= v->alto || a.y + a.alto <= 0) hojas[n++] = a;
+        }
+    }
+    kv_fotograma f = { .hojas = hojas, .n = n, .n_visibles = visibles, .ventana_w = v->ancho,
+        .ventana_h = v->alto, .giro = kv_vista_giro_actual(d->vista), .tema = d->tema,
+        .velocidad = v->vy, .en_gesto = v->en_gesto };
+    int cantidad = kv_teselas_fotograma(d->teselas, &f, piezas, G_N_ELEMENTS(piezas));
+    cairo_save(cr);
+    cairo_scale(cr, 1./v->escala, 1./v->escala);
+    if (v->presentacion) cairo_set_source_rgb(cr, 0, 0, 0);
+    else if (d->tema == KV_OSCURO) cairo_set_source_rgb(cr, .045, .045, .055);
+    else if (d->tema == KV_SEPIA) cairo_set_source_rgb(cr, .80, .765, .695);
+    else cairo_set_source_rgb(cr, .835, .843, .871);
+    cairo_paint(cr);
+    for (int i = 0; i < visibles; i++) papel(cr, hojas+i, d->tema, v->escala);
+    for (int i = 0; i < cantidad; i++) dibujar_pieza(cr, piezas+i);
+    cairo_restore(cr);
+    if (cantidad && v->primera_pintura) primera_pieza(v);
+    return TRUE;
+}
+
+static void cambiar_barra(GtkAdjustment *ajuste, ventana *v) {
+    (void)ajuste;
+    if (v->actualizando || !v->doc) return;
+    kv_vista_poner(v->doc->vista, gtk_adjustment_get_value(v->x), gtk_adjustment_get_value(v->y));
+    actualizar(v);
+}
+
+static void dimensionar(GtkWidget *w, GtkAllocation *rect, ventana *v) {
+    int escala = gtk_widget_get_scale_factor(w);
+    int ancho = rect->width * escala, alto = rect->height * escala;
+    if (v->ancho == ancho && v->alto == alto && v->escala == escala) return;
+    v->ancho = ancho;
+    v->alto = alto;
+    v->escala = escala;
+    if (v->doc) {
+        kv_vista_ventana(v->doc->vista, ancho, alto, escala * (96.f/72.f));
+        actualizar(v);
+    }
+}
+
+static void cambiar_escala(GtkWidget *w, GParamSpec *propiedad, ventana *v) {
+    (void)propiedad;
+    GtkAllocation rect;
+    gtk_widget_get_allocation(w, &rect);
+    dimensionar(w, &rect, v);
+}
+
+void instalar_lienzo(ventana *v) {
+    GtkWidget *rejilla = gtk_grid_new();
+    v->hoja = gtk_drawing_area_new();
+    gtk_widget_set_can_focus(v->hoja, TRUE);
+    gtk_widget_set_hexpand(v->hoja, TRUE);
+    gtk_widget_set_vexpand(v->hoja, TRUE);
+    nombre_accesible(v->hoja, "Documento");
+    atk_object_set_role(gtk_widget_get_accessible(v->hoja), ATK_ROLE_DOCUMENT_FRAME);
+    v->x = gtk_adjustment_new(0, 0, 1, 10, 100, 1);
+    v->y = gtk_adjustment_new(0, 0, 1, 10, 100, 1);
+    v->horizontal = gtk_scrollbar_new(GTK_ORIENTATION_HORIZONTAL, v->x);
+    v->vertical = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL, v->y);
+    gtk_widget_set_no_show_all(v->horizontal, TRUE);
+    gtk_widget_set_no_show_all(v->vertical, TRUE);
+    gtk_grid_attach(GTK_GRID(rejilla), v->hoja, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(rejilla), v->vertical, 1, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(rejilla), v->horizontal, 0, 1, 1, 1);
+    gtk_stack_add_named(GTK_STACK(v->pila), rejilla, "documento");
+    g_signal_connect(v->x, "value-changed", G_CALLBACK(cambiar_barra), v);
+    g_signal_connect(v->y, "value-changed", G_CALLBACK(cambiar_barra), v);
+    g_signal_connect(v->hoja, "draw", G_CALLBACK(pintar), v);
+    g_signal_connect(v->hoja, "size-allocate", G_CALLBACK(dimensionar), v);
+    g_signal_connect(v->hoja, "notify::scale-factor", G_CALLBACK(cambiar_escala), v);
+}
+
+static void configurar_barra(GtkWidget *barra, GtkAdjustment *ajuste, double x,
+                            double ancho, int ventana_px, ventana *v) {
+    gtk_adjustment_configure(ajuste, x, 0, MAX(ancho, ventana_px),
+                             40 * v->escala, ventana_px * .9, ventana_px);
+    gtk_widget_set_visible(barra, !v->presentacion && ancho > ventana_px + 1.);
+}
+
+void actualizar(ventana *v) {
+    if (!v->doc || v->actualizando) return;
+    v->actualizando = true;
+    documento *d = v->doc;
+    double x, y, w, h;
+    kv_vista_posicion(d->vista, &x, &y, &w, &h);
+    configurar_barra(v->horizontal, v->x, x, w, v->ancho, v);
+    configurar_barra(v->vertical, v->y, y, h, v->alto, v);
+    int pagina = kv_vista_pagina(d->vista);
+    char texto[128];
+    if (!gtk_widget_has_focus(v->pagina)) {
+        g_snprintf(texto, sizeof(texto), "%d", pagina + 1);
+        if (strcmp(gtk_entry_get_text(GTK_ENTRY(v->pagina)), texto))
+            gtk_entry_set_text(GTK_ENTRY(v->pagina), texto);
+    }
+    if (pagina != v->pagina_anterior) {
+        g_snprintf(texto, sizeof(texto), "de %d", d->paginas);
+        gtk_label_set_text(GTK_LABEL(v->total), texto);
+        gtk_widget_set_sensitive(v->atras, pagina > 0);
+        gtk_widget_set_sensitive(v->adelante, pagina + 1 < d->paginas);
+        g_snprintf(texto, sizeof(texto), "Página %d de %d", pagina + 1, d->paginas);
+        nombre_accesible(v->hoja, texto);
+        v->pagina_anterior = pagina;
+    }
+    g_snprintf(texto, sizeof(texto), "%.0f %%", kv_vista_zoom_actual(d->vista) * 100.);
+    if (g_strcmp0(gtk_label_get_text(GTK_LABEL(v->zoom)), texto))
+        gtk_label_set_text(GTK_LABEL(v->zoom), texto);
+    v->actualizando = false;
+    gtk_widget_queue_draw(v->hoja);
+}
+
+void ajustar(ventana *v, kv_ajuste a) {
+    if (!v->doc) return;
+    kv_vista_ajustar(v->doc->vista, a);
+    actualizar(v);
+}
+
+void ir_a(ventana *v, int pagina) {
+    if (!v->doc) return;
+    kv_destino destino = { .pagina = CLAMP(pagina, 0, v->doc->paginas-1), .x = NAN, .y = 0 };
+    kv_vista_ir(v->doc->vista, &destino);
+    actualizar(v);
+}
+
+void paso(ventana *v, int n) {
+    if (!v->doc) return;
+    documento *d = v->doc;
+    int actual = kv_vista_pagina(d->vista);
+    int saltar = d->columnas == 2 ? (actual == 0 && n > 0 ? 1 : 2) : 1;
+    ir_a(v, actual + n * saltar);
+}
+
+void desplazar(ventana *v, double dx, double dy, bool pasar) {
+    if (!v->doc) return;
+    documento *d = v->doc;
+    double ry = 0;
+    kv_vista_desplazar(d->vista, dx, dy, NULL, &ry);
+    if (pasar && d->modo == KV_PAGINA && fabs(ry) > .5 && fabs(ry-dy) < .5) {
+        int p = kv_vista_pagina(d->vista);
+        paso(v, dy > 0 ? 1 : -1);
+        if (dy < 0 && p != kv_vista_pagina(d->vista)) {
+            double x, alto;
+            kv_vista_posicion(d->vista, &x, NULL, NULL, &alto);
+            kv_vista_poner(d->vista, x, alto);
+        }
+    }
+    actualizar(v);
+}
