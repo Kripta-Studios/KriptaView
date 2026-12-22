@@ -1,12 +1,61 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Vista: disposición, zoom anclado, giro, historial y conversión de coordenadas con páginas de tamaños distintos. */
+#include <unistd.h>
+
 #include "prueba.h"
 
 enum { N = 2000 };
 
 static bool cerca(double a, double b, double tol) { return fabs(a - b) <= tol; }
 
+/* Una lámina ancha entre cuarenta páginas no cambia el zoom de las demás, y solo con ella a la vista hay adónde ir en
+ * horizontal. */
+static void lamina(void) {
+    enum { M = 40, L = 20 };
+    const char *obj[M + 2];
+    char kids[1024];
+    size_t k = (size_t)snprintf(kids, sizeof(kids), "<< /Type /Pages /Count %d /Kids [", M), n;
+    for (int i = 0; i < M; i++) k += (size_t)snprintf(kids + k, sizeof(kids) - k, "%d 0 R ", i + 3);
+    snprintf(kids + k, sizeof(kids) - k, "] >>");
+    obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+    obj[1] = kids;
+    for (int i = 0; i < M; i++)
+        obj[i + 2] = i == L ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 500] >>"
+                            : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>";
+    uint8_t *pdf = pdf_de(obj, M + 2, &n);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    kv_vista *v = kv_vista_nueva(d);
+    kv_hoja h[8];
+    double rx, x0, x1;
+    kv_vista_ventana(v, 1000, 1400, 1.0f);
+    kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
+    for (int vuelta = 0; vuelta < 200; vuelta++) { /* mientras llegan los tamaños, y después */
+        kv_vista_hojas(v, 0.0, h, 8);
+        COMPROBAR(h[0].ancho > 950 && h[0].ancho <= 1000, "la lámina encoge la primera página: %d", h[0].ancho);
+        usleep(500);
+    }
+    kv_vista_desplazar(v, 80, 0, &rx, NULL);
+    COMPROBAR(cerca(rx, 80, 0.01), "la página cabe y aun así se mueve %g", 80 - rx);
+    kv_vista_ir_pagina(v, L);
+    kv_vista_posicion(v, &x0, NULL, NULL, NULL);
+    kv_vista_desplazar(v, 80, 0, &rx, NULL);
+    COMPROBAR(cerca(rx, 0, 0.01), "la lámina no se puede recorrer: sobran %g", rx);
+    kv_vista_desplazar(v, 0, 5000, NULL, NULL);
+    kv_vista_posicion(v, &x1, NULL, NULL, NULL);
+    COMPROBAR(cerca(x1, x0 + 80, 0.01), "salto lateral al dejar la lámina");
+    kv_vista_desplazar(v, 10, 0, &rx, NULL);
+    COMPROBAR(cerca(rx, 10, 0.01), "se aleja más del centro");
+    kv_vista_desplazar(v, -500, 0, NULL, NULL);
+    kv_vista_posicion(v, &x1, NULL, NULL, NULL);
+    COMPROBAR(cerca(x1, x0, 0.01), "vuelve al centro, no más allá: %g", x1 - x0);
+    kv_vista_liberar(v);
+    kv_doc_cerrar(d);
+    free(pdf);
+}
+
 int main(void) {
+    lamina();
     /* páginas de 600 x 800, y cada quinta apaisada de 900 x 500 */
     enum { CAP = N * 12 + 64 };
     char **obj = calloc(N + 2, sizeof(*obj)), *kids = malloc(CAP);
