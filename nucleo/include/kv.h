@@ -34,7 +34,7 @@ typedef enum kv_err {
     KV_OK = 0,
     KV_E_FICHERO,      /* no existe o no se puede leer */
     KV_E_FORMATO,      /* no es un PDF o está demasiado dañado */
-    KV_E_CONTRASENA,   /* cifrado con una contraseña que no es la vacía */
+    KV_E_CONTRASENA,   /* cifrado: falta la contraseña o no es esa (o usa un cifrado que no conocemos) */
     KV_E_MEMORIA,
     KV_E_ARGUMENTO
 } kv_err;
@@ -42,6 +42,8 @@ typedef enum kv_err {
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /* bloquea */
 /* Desde un descriptor (Android). Se queda con un duplicado: quien llama cierra el suyo. */
 kv_doc *kv_doc_abrir_fd(int fd, kv_err *err);                                 /* bloquea */
+/* Con la contraseña, de usuario o de propietario, tras un KV_E_CONTRASENA. Si `ruta` es NULL, desde `fd`. */
+kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err); /* bloquea */
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 int kv_doc_paginas(const kv_doc *d);

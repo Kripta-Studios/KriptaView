@@ -74,11 +74,17 @@ static bool pide_contrasena(const bp_doc *b) {
 #endif
 }
 
+static void soltar_datos(kv_doc *d) {
+    if (d->proyectado) munmap((void *)(uintptr_t)d->datos, d->n_datos);
+    if (d->en_claro) free((void *)(uintptr_t)d->datos);
+    d->proyectado = d->en_claro = false;
+}
+
 static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     if (err) *err = e;
     if (d) {
         if (d->bp) bp_close(d->bp);
-        if (d->proyectado) munmap((void *)d->datos, d->n_datos);
+        soltar_datos(d);
         if (d->fd >= 0) close(d->fd);
         free(d->tam);
         free(d);
@@ -86,9 +92,30 @@ static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     return NULL;
 }
 
+/* Las dos aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
+static bp_doc *abrir_motor(kv_doc *d) {
+    if (!d->datos) {
+        char ruta[40];
+        snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
+        return bp_open_file(ruta, NULL, 0);
+    }
+    return bp_open_memory(d->datos, d->n_datos, NULL, 0);
+}
+
 /* `d->bp` ya está abierto. */
-static kv_doc *preparar(kv_doc *d, kv_err *err) {
-    if (pide_contrasena(d->bp)) return fallo(d, err, KV_E_CONTRASENA);
+static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
+    if (pide_contrasena(d->bp)) {
+        uint8_t *claro;
+        size_t n;
+        if (!contrasena || !kv_descifrar(d->bp, contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
+        bp_close(d->bp);
+        soltar_datos(d);
+        d->datos = claro;
+        d->n_datos = n;
+        d->en_claro = true;
+        d->bp = abrir_motor(d);
+        if (!d->bp) return fallo(d, err, KV_E_FORMATO);
+    }
     d->n = bp_page_count(d->bp);
     if (d->n <= 0) return fallo(d, err, KV_E_FORMATO);
     d->tam = malloc((size_t)d->n * 2 * sizeof(float));
@@ -113,18 +140,8 @@ static kv_doc *preparar(kv_doc *d, kv_err *err) {
     return d;
 }
 
-/* Las dos aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
-static bp_doc *abrir_motor(kv_doc *d) {
-    if (d->fd >= 0 && !d->proyectado) {
-        char ruta[40];
-        snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
-        return bp_open_file(ruta, NULL, 0);
-    }
-    return bp_open_memory(d->datos, d->n_datos, NULL, 0);
-}
-
 /* `fd` pasa a ser del documento. */
-static kv_doc *abrir_descriptor(int fd, kv_err *err) {
+static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) {
         close(fd);
@@ -145,21 +162,18 @@ static kv_doc *abrir_descriptor(int fd, kv_err *err) {
         d->bp = abrir_motor(d);
     }
     if (!d->bp) return fallo(d, err, KV_E_FORMATO);
-    return preparar(d, err);
+    return preparar(d, contrasena, err);
 }
 
-kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) {
-    if (!ruta) return fallo(NULL, err, KV_E_ARGUMENTO);
-    int fd = open(ruta, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return fallo(NULL, err, KV_E_FICHERO);
-    return abrir_descriptor(fd, err);
+kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err) {
+    if (!ruta && fd < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
+    int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
+    return abrir_descriptor(mio, contrasena, err);
 }
 
-kv_doc *kv_doc_abrir_fd(int fd, kv_err *err) {
-    int mio = fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, 0) : -1;
-    if (mio < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
-    return abrir_descriptor(mio, err);
-}
+kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) { return kv_doc_abrir_clave(ruta, -1, NULL, err); }
+kv_doc *kv_doc_abrir_fd(int fd, kv_err *err) { return kv_doc_abrir_clave(NULL, fd, NULL, err); }
 
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     if (!datos || n == 0) return fallo(NULL, err, KV_E_ARGUMENTO);
@@ -170,7 +184,7 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     d->n_datos = n;
     d->bp = abrir_motor(d);
     if (!d->bp) return fallo(d, err, KV_E_FORMATO);
-    return preparar(d, err);
+    return preparar(d, NULL, err);
 }
 
 void kv_doc_cerrar(kv_doc *d) {
@@ -181,7 +195,7 @@ void kv_doc_cerrar(kv_doc *d) {
     kv_nav_liberar(d);
     if (d->bt) bp_close(d->bt);
     bp_close(d->bp);
-    if (d->proyectado) munmap((void *)d->datos, d->n_datos);
+    soltar_datos(d);
     if (d->fd >= 0) close(d->fd);
     pthread_mutex_destroy(&d->mu_bp);
     pthread_mutex_destroy(&d->mu_bt);

@@ -7,11 +7,13 @@ function(kv_prueba nombre)
         target_compile_definitions(kv_prueba_${nombre} PRIVATE _GNU_SOURCE)
     endif()
     target_link_libraries(kv_prueba_${nombre} PRIVATE kriptaview)
-    add_test(NAME ${nombre} COMMAND kv_prueba_${nombre})
+    add_test(NAME ${nombre} COMMAND kv_prueba_${nombre} ${ARGN})
+    set_tests_properties(${nombre} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
 
 kv_prueba(vista)
 kv_prueba(dibujo)
+kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 
 # El planificador, con dobles de kv_doc_*: sin motor ni PDF
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/teselas.c")

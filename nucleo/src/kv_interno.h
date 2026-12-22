@@ -24,7 +24,8 @@ struct kv_doc {
     int fd;                    /* propio, para reabrir el mismo fichero aunque lo hayan sustituido; -1 en memoria */
     const uint8_t *datos;      /* kv_doc_abrir_memoria, o el fichero proyectado si no se deja reabrir */
     size_t n_datos;
-    bool proyectado;
+    bool proyectado;           /* `datos` es una proyección propia */
+    bool en_claro;             /* `datos` es una copia descifrada, de malloc */
 
     bp_doc *bp;
     pthread_mutex_t mu_bp;     /* un dibujo a la vez */
@@ -48,6 +49,10 @@ struct kv_doc {
 /* Documento de lectura con su cerrojo tomado (NULL, y sin cerrojo, si no se puede abrir). */
 bp_doc *kv_lectura_tomar(kv_doc *d);
 void kv_lectura_dejar(kv_doc *d);
+
+/* Documento cifrado que el motor no ha podido abrir: lo escribe en claro en *datos (free). false si la contraseña no
+ * vale. kv_cifrado.c */
+bool kv_descifrar(bp_doc *b, const char *contrasena, uint8_t **datos, size_t *n);
 
 /* Caja que se ve de la página, igual que la calcula el dibujo del motor. */
 void kv_caja_visible(const bp_page_resolved *p, double caja[4]);
