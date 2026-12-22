@@ -8,10 +8,11 @@ static bool cerca(double a, double b, double tol) { return fabs(a - b) <= tol; }
 
 int main(void) {
     /* páginas de 600 x 800, y cada quinta apaisada de 900 x 500 */
-    char **obj = calloc(N + 2, sizeof(*obj)), *kids = malloc(N * 12 + 64);
-    size_t k = (size_t)sprintf(kids, "<< /Type /Pages /Count %d /Kids [", N);
-    for (int i = 0; i < N; i++) k += (size_t)sprintf(kids + k, "%d 0 R ", i + 3);
-    sprintf(kids + k, "] >>");
+    enum { CAP = N * 12 + 64 };
+    char **obj = calloc(N + 2, sizeof(*obj)), *kids = malloc(CAP);
+    size_t k = (size_t)snprintf(kids, CAP, "<< /Type /Pages /Count %d /Kids [", N);
+    for (int i = 0; i < N; i++) k += (size_t)snprintf(kids + k, CAP - k, "%d 0 R ", i + 3);
+    snprintf(kids + k, CAP - k, "] >>");
     obj[0] = strdup("<< /Type /Catalog /Pages 2 0 R >>");
     obj[1] = kids;
     for (int i = 0; i < N; i++)

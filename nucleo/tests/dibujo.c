@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Dibujo: la página entera y a trozos, con los cuatro giros, el orden de los canales y los temas. */
+#include <unistd.h>
+
 #include "prueba.h"
 
 enum { W = 120, H = 80 };
@@ -72,6 +74,21 @@ int main(void) {
     p.w = 40;
     COMPROBAR(kv_doc_pintar(d, &p, px, W * 4) != 0, "un recorte que se sale debe fallar");
     kv_doc_cerrar(d);
+
+    /* desde un fichero borrado nada más abrirlo, por ruta y por descriptor: el documento sigue entero */
+    for (int via = 0; via < 2; via++) {
+        char ruta[] = "/tmp/kv_dibujo_XXXXXX";
+        int fd = mkstemp(ruta);
+        COMPROBAR(fd >= 0 && write(fd, pdf, n) == (ssize_t)n, "fichero temporal");
+        d = via ? kv_doc_abrir_fd(fd, &e) : kv_doc_abrir(ruta, &e);
+        close(fd);
+        unlink(ruta);
+        COMPROBAR(d && e == KV_OK, "abrir por vía %d: %d", via, e);
+        if (!d) continue;
+        kv_pintar f = {.pagina = 0, .ancho = W, .alto = H, .w = W, .h = H};
+        COMPROBAR(kv_doc_pintar(d, &f, px, W * 4) == 0 && punto(px, W, 10, 10) == 0xFF0000, "pintar por vía %d", via);
+        kv_doc_cerrar(d);
+    }
     COMPROBAR(!kv_doc_abrir_memoria((const uint8_t *)"esto no es un pdf", 17, &e) && e == KV_E_FORMATO, "basura: %d", e);
     COMPROBAR(!kv_doc_abrir("/no/existe.pdf", &e) && e == KV_E_FICHERO, "no existe: %d", e);
     free(pdf);

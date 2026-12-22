@@ -40,6 +40,8 @@ typedef enum kv_err {
 } kv_err;
 
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /* bloquea */
+/* Desde un descriptor (Android). Se queda con un duplicado: quien llama cierra el suyo. */
+kv_doc *kv_doc_abrir_fd(int fd, kv_err *err);                                 /* bloquea */
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 int kv_doc_paginas(const kv_doc *d);

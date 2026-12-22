@@ -78,6 +78,7 @@ static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     if (err) *err = e;
     if (d) {
         if (d->bp) bp_close(d->bp);
+        if (d->proyectado) munmap((void *)d->datos, d->n_datos);
         if (d->fd >= 0) close(d->fd);
         free(d->tam);
         free(d);
@@ -112,17 +113,52 @@ static kv_doc *preparar(kv_doc *d, kv_err *err) {
     return d;
 }
 
-kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) {
-    if (!ruta) return fallo(NULL, err, KV_E_ARGUMENTO);
+/* Las dos aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
+static bp_doc *abrir_motor(kv_doc *d) {
+    if (d->fd >= 0 && !d->proyectado) {
+        char ruta[40];
+        snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
+        return bp_open_file(ruta, NULL, 0);
+    }
+    return bp_open_memory(d->datos, d->n_datos, NULL, 0);
+}
+
+/* `fd` pasa a ser del documento. */
+static kv_doc *abrir_descriptor(int fd, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
-    if (!d) return fallo(NULL, err, KV_E_MEMORIA);
-    d->fd = open(ruta, O_RDONLY | O_CLOEXEC);
-    if (d->fd < 0) return fallo(d, err, KV_E_FICHERO);
+    if (!d) {
+        close(fd);
+        return fallo(NULL, err, KV_E_MEMORIA);
+    }
+    d->fd = fd;
     struct stat st;
-    if (fstat(d->fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
-    d->bp = bp_open_file(ruta, NULL, 0);
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
+    if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
+    d->bp = abrir_motor(d);
+    if (!d->bp) {
+        /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
+        void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (m == MAP_FAILED) return fallo(d, err, KV_E_FICHERO);
+        d->datos = m;
+        d->n_datos = (size_t)st.st_size;
+        d->proyectado = true;
+        d->bp = abrir_motor(d);
+    }
     if (!d->bp) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, err);
+}
+
+kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) {
+    if (!ruta) return fallo(NULL, err, KV_E_ARGUMENTO);
+    int fd = open(ruta, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return fallo(NULL, err, KV_E_FICHERO);
+    return abrir_descriptor(fd, err);
+}
+
+kv_doc *kv_doc_abrir_fd(int fd, kv_err *err) {
+    int mio = fd >= 0 ? fcntl(fd, F_DUPFD_CLOEXEC, 0) : -1;
+    if (mio < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
+    return abrir_descriptor(mio, err);
 }
 
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
@@ -132,7 +168,7 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     d->fd = -1;
     d->datos = datos;
     d->n_datos = n;
-    d->bp = bp_open_memory(datos, n, NULL, 0);
+    d->bp = abrir_motor(d);
     if (!d->bp) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, err);
 }
@@ -145,6 +181,7 @@ void kv_doc_cerrar(kv_doc *d) {
     kv_nav_liberar(d);
     if (d->bt) bp_close(d->bt);
     bp_close(d->bp);
+    if (d->proyectado) munmap((void *)d->datos, d->n_datos);
     if (d->fd >= 0) close(d->fd);
     pthread_mutex_destroy(&d->mu_bp);
     pthread_mutex_destroy(&d->mu_bt);
@@ -156,13 +193,7 @@ void kv_doc_cerrar(kv_doc *d) {
 bp_doc *kv_lectura_tomar(kv_doc *d) {
     pthread_mutex_lock(&d->mu_bt);
     if (!d->bt && !d->bt_fallo) {
-        if (d->fd >= 0) {
-            char ruta[40];
-            snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
-            d->bt = bp_open_file(ruta, NULL, 0);
-        } else {
-            d->bt = bp_open_memory(d->datos, d->n_datos, NULL, 0);
-        }
+        d->bt = abrir_motor(d);
         d->bt_fallo = !d->bt;
     }
     if (d->bt) return d->bt;
