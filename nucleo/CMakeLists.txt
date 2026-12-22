@@ -1,5 +1,6 @@
 # Núcleo común del lector. Todo lo que toca las tripas del motor pasa por kv_interno.h.
 add_library(kriptaview STATIC
+    src/kv_ajeno.c
     src/kv_cifrado.c
     src/kv_doc.c
     src/kv_nav.c
@@ -25,6 +26,11 @@ else()
 endif()
 target_compile_options(kriptaview PRIVATE -Wall -Wextra)
 target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine)
+
+if(KV_MODULOS)
+    target_compile_definitions(kriptaview PRIVATE KV_MODULOS)
+    target_link_libraries(kriptaview PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 if(KV_PRUEBAS)
     add_subdirectory(tests)

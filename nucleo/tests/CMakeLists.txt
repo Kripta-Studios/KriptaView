@@ -14,6 +14,7 @@ endfunction()
 kv_prueba(vista)
 kv_prueba(dibujo)
 kv_prueba(hilos)
+kv_prueba(motor)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 
 # El planificador, con dobles de kv_doc_*: sin motor ni PDF

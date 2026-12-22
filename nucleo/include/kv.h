@@ -72,6 +72,11 @@ typedef struct kv_pintar {
  * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 
+/* Que las páginas las dibuje otro motor (kv_motor.h); NULL, vuelve a KriptaPDF. Texto, enlaces e índice los sigue dando
+ * KriptaPDF, que también dibuja las páginas que el otro no pueda o coloque de otra manera. Bloquea. */
+struct kv_motor;
+kv_err kv_doc_acoplar_motor(kv_doc *d, const struct kv_motor *motor, const char *contrasena);
+
 /* ==================== Índice, enlaces y formularios (kv_nav.c) ==================== */
 
 typedef struct kv_destino {

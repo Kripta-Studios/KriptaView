@@ -29,6 +29,7 @@ struct kv_doc {
 
     bp_doc *bp;
     pthread_mutex_t mu_bp;     /* un dibujo a la vez */
+    struct kv_ajeno *ajeno;    /* otro motor que dibuja en lugar de `bp`; casi siempre NULL. Bajo mu_bp */
     bp_doc *bt;                /* se abre la primera vez que hace falta */
     bool bt_fallo;
     pthread_mutex_t mu_bt;
