@@ -23,11 +23,6 @@ set_target_properties(kriptaview_jni PROPERTIES
     C_VISIBILITY_PRESET hidden
 )
 target_compile_options(kriptaview_jni PRIVATE -Wall -Wextra)
-# Mientras kv_texto.c sea un esqueleto, el sustituto de esta carpeta.
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../nucleo/src/kv_texto.c" KV_HAY_TEXTO REGEX "kv_busqueda_nueva")
-if(NOT KV_HAY_TEXTO)
-    target_sources(kriptaview_jni PRIVATE jni/texto_minimo.c)
-endif()
 target_link_libraries(kriptaview_jni PRIVATE kriptaview)
 
 if(ANDROID)
