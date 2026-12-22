@@ -65,8 +65,6 @@ struct kv_texto {
 
 /* Se queda con `cars` (malloc), también si falla (NULL: sin memoria). */
 kv_texto *kv_texto_de_cars(kv_car *cars, int n);
-/* Carácter bajo el punto, o -1 si no hay ninguno a menos de `margen`: el que se pasa a kv_texto_palabra. */
-int kv_texto_car_en_punto(const kv_texto *t, float x, float y, float margen);
 /* ¿Se parte aquí una palabra? cars[i] es el guion con que acaba la línea y la palabra sigue en la siguiente. */
 bool kv_texto_guion_partido(const kv_car *cars, int n, int i);
 

@@ -1,0 +1,310 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Apertura y cierre se hacen en el pool de GLib. La interfaz nunca espera a
+ * que termine el motor, ni siquiera al sustituir un documento por otro. */
+#include "lector.h"
+#include <string.h>
+
+struct avisador {
+    gint refs, pendiente;
+    ventana *v;  /* solo lo consulta y lo desconecta el hilo de GTK */
+};
+
+typedef struct encargo {
+    ventana *v;
+    documento *d;
+    gpointer datos;
+    trabajo_fn ejecutar;
+    fin_fn fin;
+    GDestroyNotify limpiar;
+} encargo;
+
+void dejar_ventana(ventana *v) {
+    if (v && --v->refs == 0) g_free(v);
+}
+
+static void en_fondo(GTask *t, gpointer origen, gpointer datos, GCancellable *cancelar) {
+    (void)origen; (void)cancelar;
+    encargo *e = datos;
+    e->ejecutar(e->d, e->datos);
+    g_task_return_boolean(t, TRUE);
+}
+
+static void en_interfaz(GObject *origen, GAsyncResult *r, gpointer datos) {
+    (void)origen; (void)r;
+    encargo *e = datos;
+    ventana *v = e->v;
+    if (e->fin && v && v->marco && (!e->d || e->d == v->doc)) e->fin(v, e->d, e->datos);
+    if (e->limpiar) e->limpiar(e->datos);
+    dejar_documento(e->d);
+    dejar_ventana(v);
+    g_free(e);
+    g_application_release(g_application_get_default());
+}
+
+void tarea(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar) {
+    encargo *e = g_new(encargo, 1);
+    *e = (encargo){ v, d, datos, ejecutar, fin, limpiar };
+    if (v) v->refs++;
+    if (d) d->refs++;
+    g_application_hold(g_application_get_default());
+    GTask *t = g_task_new(NULL, NULL, en_interfaz, e);
+    g_task_set_task_data(t, e, NULL);
+    g_task_run_in_thread(t, en_fondo);
+    g_object_unref(t);
+}
+
+static void dejar_aviso(gpointer datos) {
+    avisador *a = datos;
+    if (g_atomic_int_dec_and_test(&a->refs)) g_free(a);
+}
+
+static gboolean repintar(gpointer datos) {
+    avisador *a = datos;
+    g_atomic_int_set(&a->pendiente, 0);
+    if (a->v) gtk_widget_queue_draw(a->v->hoja);
+    return G_SOURCE_REMOVE;
+}
+
+/* Puede llegar en medio de un cierre. Se retiene solo el buzón y se agrupan
+ * todas las entregas que vayan a entrar en el mismo fotograma. */
+void avisar_interfaz(void *ctx) {
+    avisador *a = ctx;
+    if (g_atomic_int_compare_and_exchange(&a->pendiente, 0, 1)) {
+        g_atomic_int_inc(&a->refs);
+        g_idle_add_full(G_PRIORITY_HIGH_IDLE, repintar, a, dejar_aviso);
+    }
+}
+
+static void destruir(documento *ignorado, gpointer datos) {
+    (void)ignorado;
+    documento *d = datos;
+    kv_teselas_liberar(d->teselas);
+    if (d->vista) kv_vista_liberar(d->vista);
+    if (d->pdf) kv_doc_cerrar(d->pdf);
+    dejar_aviso(d->avisos);
+    g_free(d->ruta);
+    g_free(d);
+}
+
+void dejar_documento(documento *d) {
+    if (d && --d->refs == 0) tarea(NULL, NULL, d, destruir, NULL, NULL);
+}
+
+void desconectar(ventana *v) {
+    detener_gestos(v);
+    if (!v->doc) return;
+    v->doc->avisos->v = NULL;
+    dejar_documento(v->doc);
+    v->doc = NULL;
+}
+
+typedef struct apertura {
+    guint id;
+    documento *nuevo;
+    char *clave;
+    kv_err error;
+    gint64 inicio;
+} apertura;
+
+static void liberar_apertura(gpointer datos) {
+    apertura *a = datos;
+    dejar_documento(a->nuevo);
+    if (a->clave) {
+        size_t n = strlen(a->clave);
+        volatile char *s = a->clave;
+        while (n) s[--n] = 0;
+        g_free(a->clave);
+    }
+    g_free(a);
+}
+
+static void cargar(documento *ignorado, gpointer datos) {
+    (void)ignorado;
+    apertura *a = datos;
+    documento *d = a->nuevo;
+    d->pdf = a->clave ? kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error) : kv_doc_abrir(d->ruta, &a->error);
+    if (!d->pdf) return;
+    d->paginas = kv_doc_paginas(d->pdf);
+    d->vista = kv_vista_nueva(d->pdf);
+    if (!d->vista) { a->error = KV_E_MEMORIA; return; }
+    kv_plataforma p = plataforma_cairo(d->avisos);
+    d->teselas = kv_teselas_nuevas(d->pdf, &p, 96 * MIB);
+    if (!d->teselas) a->error = KV_E_MEMORIA;
+}
+
+static void contestar_clave(GtkDialog *dlg, int respuesta, ventana *v) {
+    GtkWidget *entrada = g_object_get_data(G_OBJECT(dlg), "entrada");
+    const char *ruta = g_object_get_data(G_OBJECT(dlg), "ruta");
+    if (respuesta == GTK_RESPONSE_OK) abrir(v, ruta, gtk_entry_get_text(GTK_ENTRY(entrada)));
+    gtk_widget_destroy(GTK_WIDGET(dlg));
+}
+
+static void pedir_clave(ventana *v, apertura *a) {
+    GtkWidget *dlg = gtk_dialog_new_with_buttons("Documento protegido", GTK_WINDOW(v->marco),
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "_Cancelar", GTK_RESPONSE_CANCEL, "_Abrir", GTK_RESPONSE_OK, NULL);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
+    GtkWidget *caja = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(caja), 18);
+    gtk_box_set_spacing(GTK_BOX(caja), 10);
+    char *nombre = g_filename_display_basename(a->nuevo->ruta);
+    char *texto = g_strdup_printf(a->clave ? "Contraseña incorrecta o cifrado no compatible.\n%s" :
+                                             "Introduce la contraseña de «%s».", nombre);
+    GtkWidget *etiqueta = gtk_label_new(texto);
+    gtk_label_set_line_wrap(GTK_LABEL(etiqueta), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(etiqueta), 44);
+    gtk_container_add(GTK_CONTAINER(caja), etiqueta);
+    GtkWidget *entrada = gtk_entry_new();
+    gtk_entry_set_visibility(GTK_ENTRY(entrada), FALSE);
+    gtk_entry_set_input_purpose(GTK_ENTRY(entrada), GTK_INPUT_PURPOSE_PASSWORD);
+    gtk_entry_set_activates_default(GTK_ENTRY(entrada), TRUE);
+    nombre_accesible(entrada, "Contraseña del documento");
+    gtk_container_add(GTK_CONTAINER(caja), entrada);
+    g_object_set_data(G_OBJECT(dlg), "entrada", entrada);
+    g_object_set_data_full(G_OBJECT(dlg), "ruta", g_strdup(a->nuevo->ruta), g_free);
+    g_signal_connect(dlg, "response", G_CALLBACK(contestar_clave), v);
+    gtk_widget_show_all(dlg);
+    gtk_widget_grab_focus(entrada);
+    g_free(texto);
+    g_free(nombre);
+}
+
+static void recordar(const char *ruta) {
+    char *uri = g_filename_to_uri(ruta, NULL, NULL);
+    if (!uri) return;
+    char *grupos[] = { "KriptaView", NULL };
+    GtkRecentData meta = { .mime_type = "application/pdf", .app_name = "KriptaView",
+        .app_exec = "kriptaview %u", .groups = grupos };
+    gtk_recent_manager_add_full(gtk_recent_manager_get_default(), uri, &meta);
+    g_free(uri);
+}
+
+static void listo(ventana *v, documento *ignorado, gpointer datos) {
+    (void)ignorado;
+    apertura *a = datos;
+    if (a->id != v->abrir_id) return;
+    gtk_spinner_stop(GTK_SPINNER(v->espera));
+    gtk_widget_hide(v->espera);
+    if (a->error == KV_E_CONTRASENA) { pedir_clave(v, a); return; }
+    if (a->error != KV_OK || !a->nuevo->teselas) {
+        const char *razon = a->error == KV_E_MEMORIA ? "No hay suficiente memoria para abrir este documento." :
+                            a->error == KV_E_FICHERO ? "No se puede leer el archivo. Comprueba la ruta y sus permisos." :
+                            "No se pudo abrir el documento. Comprueba que sea un PDF válido.";
+        aviso(v, razon);
+        return;
+    }
+    if (v->presentacion) presentar(v, false);
+    desconectar(v);
+    documento *d = v->doc = a->nuevo;
+    a->nuevo = NULL;
+    d->avisos->v = v;
+    v->primera_pintura = true;
+    v->t_apertura = a->inicio;
+    v->pagina_anterior = -1;
+    v->zoom_doble = 0;
+    gtk_widget_hide(v->aviso);
+    char *nombre = g_filename_display_basename(d->ruta);
+    char *titulo = g_strdup_printf("%s — KriptaView", nombre);
+    gtk_window_set_title(GTK_WINDOW(v->marco), titulo);
+    gtk_widget_set_tooltip_text(v->herramientas, nombre);
+    g_free(titulo);
+    g_free(nombre);
+    gtk_stack_set_visible_child_name(GTK_STACK(v->pila), "documento");
+    gtk_widget_show(v->herramientas);
+    gtk_widget_set_sensitive(v->menu, TRUE);
+    kv_vista_ventana(d->vista, v->ancho, v->alto, v->escala * (96.f/72.f));
+    kv_vista_ajustar(d->vista, KV_AJUSTE_AUTO);
+    actualizar(v);
+    gtk_widget_grab_focus(v->hoja);
+    recordar(d->ruta);
+}
+
+void abrir(ventana *v, const char *ruta, const char *clave) {
+    if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
+    apertura *a = g_new0(apertura, 1);
+    a->inicio = g_get_monotonic_time();
+    a->id = ++v->abrir_id;
+    a->clave = g_strdup(clave);
+    a->nuevo = g_new0(documento, 1);
+    a->nuevo->refs = 1;
+    a->nuevo->columnas = 1;
+    a->nuevo->ruta = g_canonicalize_filename(ruta, NULL);
+    a->nuevo->avisos = g_new0(avisador, 1);
+    a->nuevo->avisos->refs = 1;
+    gtk_widget_show(v->espera);
+    gtk_spinner_start(GTK_SPINNER(v->espera));
+    tarea(v, NULL, a, cargar, listo, liberar_apertura);
+}
+
+static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {
+    if (respuesta == GTK_RESPONSE_ACCEPT) {
+        char *ruta = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+        abrir(v, ruta, NULL);
+        g_free(ruta);
+    }
+    gtk_widget_destroy(GTK_WIDGET(dlg));
+}
+
+void elegir(ventana *v) {
+    GtkWidget *dlg = gtk_file_chooser_dialog_new("Abrir un PDF", GTK_WINDOW(v->marco),
+        GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancelar", GTK_RESPONSE_CANCEL, "_Abrir", GTK_RESPONSE_ACCEPT, NULL);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
+    gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
+    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+    if (v->doc) {
+        char *carpeta = g_path_get_dirname(v->doc->ruta);
+        gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dlg), carpeta);
+        g_free(carpeta);
+    }
+    GtkFileFilter *pdf = gtk_file_filter_new();
+    gtk_file_filter_set_name(pdf, "Documentos PDF");
+    gtk_file_filter_add_mime_type(pdf, "application/pdf");
+    gtk_file_filter_add_pattern(pdf, "*.[Pp][Dd][Ff]");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), pdf);
+    GtkFileFilter *todos = gtk_file_filter_new();
+    gtk_file_filter_set_name(todos, "Todos los archivos");
+    gtk_file_filter_add_pattern(todos, "*");
+    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), todos);
+    g_signal_connect(dlg, "response", G_CALLBACK(elegido), v);
+    gtk_widget_show(dlg);
+}
+
+static void reciente(GtkButton *boton, ventana *v) {
+    abrir(v, g_object_get_data(G_OBJECT(boton), "ruta"), NULL);
+}
+
+static gint mas_reciente(gconstpointer a, gconstpointer b) {
+    time_t ta = gtk_recent_info_get_modified((GtkRecentInfo *)a);
+    time_t tb = gtk_recent_info_get_modified((GtkRecentInfo *)b);
+    return ta < tb ? 1 : ta > tb ? -1 : 0;
+}
+
+void cargar_recientes(ventana *v) {
+    GList *items = gtk_recent_manager_get_items(gtk_recent_manager_get_default());
+    items = g_list_sort(items, mas_reciente);
+    int cantidad = 0;
+    for (GList *it = items; it && cantidad < 5; it = it->next) {
+        GtkRecentInfo *info = it->data;
+        if (!gtk_recent_info_is_local(info) || !gtk_recent_info_has_application(info, "KriptaView")) continue;
+        char *ruta = g_filename_from_uri(gtk_recent_info_get_uri(info), NULL, NULL);
+        if (!ruta) continue;
+        if (!cantidad++) {
+            GtkWidget *titulo = gtk_label_new("Recientes");
+            gtk_widget_set_halign(titulo, GTK_ALIGN_START);
+            gtk_style_context_add_class(gtk_widget_get_style_context(titulo), "kv-seccion");
+            gtk_box_pack_start(GTK_BOX(v->recientes), titulo, FALSE, FALSE, 4);
+        }
+        char *nombre = g_filename_display_basename(ruta);
+        GtkWidget *b = gtk_button_new_with_label(nombre);
+        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+        gtk_button_set_image(GTK_BUTTON(b), gtk_image_new_from_icon_name("application-pdf-symbolic", GTK_ICON_SIZE_BUTTON));
+        gtk_button_set_always_show_image(GTK_BUTTON(b), TRUE);
+        gtk_widget_set_tooltip_text(b, gtk_recent_info_get_display_name(info));
+        g_object_set_data_full(G_OBJECT(b), "ruta", ruta, g_free);
+        g_signal_connect(b, "clicked", G_CALLBACK(reciente), v);
+        gtk_box_pack_start(GTK_BOX(v->recientes), b, FALSE, FALSE, 0);
+        g_free(nombre);
+    }
+    g_list_free_full(items, (GDestroyNotify)gtk_recent_info_unref);
+    gtk_widget_show_all(v->recientes);
+}

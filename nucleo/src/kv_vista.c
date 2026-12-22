@@ -31,6 +31,7 @@ struct kv_vista {
     double *arbol;           /* Fenwick (1..filas) con el alto de cada fila en puntos */
     double ancho_max;        /* de la fila más ancha, en puntos */
     int hojas_ancho_max;
+    double ancho_usual;      /* el que basta para nueve de cada diez filas: a él se ajusta el zoom */
     int medidas;             /* páginas ya metidas en el árbol con su tamaño real */
 
     double x, y;             /* esquina de la ventana en el documento, en píxeles */
@@ -110,6 +111,23 @@ static int fila_en(const kv_vista *v, double y) {
 
 /* ---------- disposición ---------- */
 
+/* Una lámina apaisada no debe encoger las otras mil páginas. */
+static double ancho_usual(const kv_vista *v) {
+    enum { TRAMOS = 2048 }; /* de 4 puntos */
+    int cuantas[TRAMOS] = {0};
+    float ancho[TRAMOS] = {0};
+    for (int f = 0; f < v->filas; f++) {
+        double w, h;
+        tam_fila(v, f, &w, &h);
+        int k = (int)fmin(w / 4.0, TRAMOS - 1);
+        cuantas[k]++;
+        ancho[k] = fmaxf(ancho[k], (float)w);
+    }
+    int k = TRAMOS - 1, sobran = v->filas / 10; /* filas que pueden no caber */
+    while (k > 0 && cuantas[k] <= sobran) sobran -= cuantas[k--];
+    return fmax(ancho[k], 1.0);
+}
+
 static void construir(kv_vista *v) {
     v->filas = fila_de(v, v->n - 1) + 1;
     v->medidas = kv_doc_tam_sabidos(v->d);
@@ -126,6 +144,7 @@ static void construir(kv_vista *v) {
         int j = i + (i & -i);
         if (j <= v->filas) v->arbol[j] += v->arbol[i];
     }
+    v->ancho_usual = ancho_usual(v);
 }
 
 static double ancho_total(const kv_vista *v) {
@@ -181,6 +200,20 @@ static void volver(kv_vista *v, const ancla *a) {
     encajar(v);
 }
 
+/* Dónde puede ir la ventana en horizontal con lo que hay a la vista: centrada si cabe, aunque más allá haya filas más
+ * anchas. */
+static void rango_x(const kv_vista *v, int f0, int f1, double *a, double *b) {
+    double ancho = 0.0, centro = (ancho_total(v) - v->vw) / 2.0;
+    for (int f = f0; f <= f1; f++) {
+        double w, h;
+        tam_fila(v, f, &w, &h);
+        ancho = fmax(ancho, w * escala(v) + hueco(v) * (hojas_en(v, f) + 1));
+    }
+    double medio = fmax(ancho - v->vw, 0.0) / 2.0;
+    *a = centro - medio;
+    *b = centro + medio;
+}
+
 static double limitar(const kv_vista *v, double z) {
     double lado = fmax(v->ancho_max, 1.0) * v->dens;
     z = fmin(fmax(z, ZOOM_MIN), ZOOM_MAX);
@@ -195,9 +228,9 @@ static void aplicar_ajuste(kv_vista *v) {
     int f = fila_actual(v);
     tam_fila(v, f, &w, &h);
     double g = hueco(v);
-    /* al ancho, manda la fila más ancha en continuo: si no, el zoom iría saltando al desplazarse */
-    double wa = v->modo == KV_CONTINUO ? v->ancho_max : w;
-    int nh = v->modo == KV_CONTINUO ? v->hojas_ancho_max : hojas_en(v, f);
+    /* en continuo, el zoom es el mismo para todas: el que conviene a casi todas, y a la que se está leyendo */
+    double wa = v->modo == KV_CONTINUO ? fmax(v->ancho_usual, w) : w;
+    int nh = v->modo == KV_CONTINUO && v->filas > 1 ? v->columnas : hojas_en(v, f);
     double za = fmax(v->vw - g * (nh + 1), 16.0) / (wa * v->dens);
     double zp = fmin(fmax(v->vw - g * (hojas_en(v, f) + 1), 16.0) / (w * v->dens),
                      fmax(v->vh - 2.0 * g, 16.0) / (h * v->dens));
@@ -213,7 +246,7 @@ static void poner_al_dia(kv_vista *v) {
     if (k <= v->medidas) return;
     ancla a = anclar(v, v->vw / 2.0, 0.0);
     int f0 = fila_de(v, v->medidas), f1 = fila_de(v, k - 1);
-    double antes = v->ancho_max;
+    double antes = v->ancho_usual;
     /* cuesta menos rehacerlo entero que corregir muchas filas una a una */
     if (f1 - f0 > v->filas / 16) {
         construir(v);
@@ -227,7 +260,10 @@ static void poner_al_dia(kv_vista *v) {
             if (w > v->ancho_max) { v->ancho_max = w; v->hojas_ancho_max = hojas_en(v, f); }
         }
     }
-    if (v->ancho_max != antes) aplicar_ajuste(v);
+    /* el zoom se corrige una vez, cuando ya se saben todos: cada cambio obliga a dibujar de nuevo lo que se ve */
+    if (k == v->n) v->ancho_usual = ancho_usual(v);
+    else v->ancho_usual = antes;
+    if (v->ancho_usual != antes) aplicar_ajuste(v);
     volver(v, &a);
 }
 
@@ -385,7 +421,11 @@ void kv_vista_desplazar(kv_vista *v, double dx, double dy, double *resto_x, doub
     double qx = v->x + dx, qy = v->y + dy, a, b;
     tramo(v, &a, &b); /* antes de mover: en modo página depende de la fila en curso */
     v->y = fmin(fmax(qy, a), b);
-    v->x = fmin(fmax(qx, 0.0), ancho_total(v) - v->vw);
+    /* lo que ya estuviera fuera del rango (viene de una fila más ancha) no salta: solo puede volver */
+    double c, d;
+    rango_x(v, v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y),
+            v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y + v->vh), &c, &d);
+    v->x = dx < 0.0 ? fmax(qx, fmin(v->x, c)) : fmin(qx, fmax(v->x, d));
     if (resto_x) *resto_x = qx - v->x;
     if (resto_y) *resto_y = qy - v->y;
 }
@@ -440,6 +480,10 @@ static void ir_a(kv_vista *v, int pagina, double fx, double fy) { /* fx < 0: hor
             x += aw * escala(v) + hueco(v);
         }
         v->x = x + fx * pw * escala(v) - hueco(v);
+    } else {
+        double a, b;
+        rango_x(v, f, f, &a, &b);
+        v->x = fmin(fmax(v->x, a), b);
     }
     encajar(v);
 }
@@ -547,6 +591,36 @@ int kv_vista_hojas(kv_vista *v, double margen, kv_hoja *h, int tope) {
             if (t[i].y + t[i].alto > -margen && t[i].y < v->vh + margen) h[n++] = t[i];
         }
     }
+    return n;
+}
+
+/* Lo que falta para que asome: 0 si se ve; lo que queda a contramarcha cuenta como un margen más lejos. */
+static double lejania(const kv_vista *v, const kv_hoja *h, double margen, double velocidad) {
+    if (h->x < v->vw && h->x + h->ancho > 0.0 && h->y < v->vh && h->y + h->alto > 0.0) return 0.0;
+    bool abajo = h->y + h->alto / 2.0 >= v->vh / 2.0;
+    double d = abajo ? h->y - v->vh : -(h->y + h->alto);
+    return 1.0 + fmax(d, 0.0) + (abajo == (velocidad >= 0.0) ? 0.0 : margen);
+}
+
+int kv_vista_fotograma(kv_vista *v, double margen, double velocidad, kv_hoja *h, int tope, int *visibles) {
+    int n = 0, vis = 0;
+    if (v->modo == KV_PAGINA) { /* la fila que se lee, siempre entera aunque las cercanas llenen la tabla */
+        n = vis = kv_vista_hojas(v, 0.0, h, tope);
+    }
+    int m = kv_vista_hojas(v, margen, h + n, tope - n);
+    for (int i = n, fin = n + m; i < fin; i++) {
+        kv_hoja t = h[i];
+        bool repetida = false;
+        for (int j = 0; j < vis && v->modo == KV_PAGINA; j++) repetida |= h[j].pagina == t.pagina;
+        if (repetida) continue;
+        double d = lejania(v, &t, margen, velocidad);
+        if (v->modo == KV_PAGINA) d = fmax(d, 1.0);
+        int j = n++;
+        for (; j > 0 && lejania(v, &h[j - 1], margen, velocidad) > d; j--) h[j] = h[j - 1];
+        h[j] = t;
+        if (d <= 0.0) vis++;
+    }
+    if (visibles) *visibles = vis;
     return n;
 }
 

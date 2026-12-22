@@ -51,9 +51,10 @@ void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto); /* en puntos;
 void kv_doc_soltar_memoria(kv_doc *d); /* aviso de poca memoria */
 
 /* Metadatos: "Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate" y, del
- * fichero, "Version". NULL si no está. Se libera con free(). */
+ * fichero, "Version" («1.7»). De /Info y, lo que falte, de XMP. Las fechas, en ISO 8601 («2024-01-31T12:34:56+01:00», o
+ * hasta donde diga: «2024»); si no se entienden, como estén escritas. NULL si no está. free(). Bloquea. */
 char *kv_doc_meta(kv_doc *d, const char *clave);
-/* Etiqueta de la página (/PageLabels: «iv», «A-3»...); NULL si no tiene. free(). */
+/* Etiqueta de la página (/PageLabels: «iv», «A-3»...); NULL si no tiene. free(). Bloquea la primera vez; después, no. */
 char *kv_doc_etiqueta(kv_doc *d, int pagina);
 
 typedef enum kv_pixel { KV_RGBA = 0, KV_BGRA } kv_pixel;           /* orden de los bytes en memoria; alfa = 255 */
@@ -79,21 +80,29 @@ kv_err kv_doc_acoplar_motor(kv_doc *d, const struct kv_motor *motor, const char 
 
 /* ==================== Índice, enlaces y formularios (kv_nav.c) ==================== */
 
+/* Los destinos salen ya resueltos: con nombre (/Dests y /Names) o por acción GoTo. NextPage y PrevPage dan la página de al
+ * lado de la del enlace; FirstPage y LastPage, la primera y la última. Lo demás (otros ficheros, programas, JavaScript,
+ * envío de formularios) no se ofrece: ese enlace no sale en la lista, y en el índice queda sin destino.
+ * /FitB* se trata como /Fit*; /FitV, como ajustar página; /FitR da la esquina del rectángulo sin cambiar el zoom.
+ * Las URI son absolutas, en ASCII (lo demás, como %XX) y solo http, https, ftp, mailto o tel. */
 typedef struct kv_destino {
     int pagina;            /* -1: sin destino dentro del documento */
-    float x, y;            /* punto que va arriba a la izquierda; NAN = no cambiar */
+    float x, y;            /* punto que va arriba a la izquierda, dentro de la página; NAN = no cambiar */
     float zoom;            /* 1 = 100 %; 0 = no cambiar; -1 = ajustar página; -2 = ajustar ancho */
 } kv_destino;
 
+/* `titulo` nunca es NULL (puede ser ""); una sola línea. Nivel, desde 0 y como mucho 64. */
 typedef struct kv_entrada { char *titulo; int nivel; bool abierta; kv_destino destino; char *uri; } kv_entrada;
 int kv_doc_indice(kv_doc *d, kv_entrada **lista);  /* bloquea; devuelve cuántas; en orden de lectura */
 void kv_indice_liberar(kv_entrada *lista, int n);
 
+/* Un enlace de varias líneas (/QuadPoints) sale como varios. Si dos se tapan, manda el último. */
 typedef struct kv_enlace { kv_rect caja; kv_destino destino; char *uri; } kv_enlace; /* uri NULL: enlace interno */
 int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista); /* bloquea */
 void kv_enlaces_liberar(kv_enlace *lista, int n);
 
 typedef struct kv_nota { kv_rect caja; char *tipo, *autor, *texto; } kv_nota; /* anotaciones con texto que leer */
+/* `tipo` es el /Subtype («Text», «Highlight»...); `autor` puede ser NULL; `caja`, toda a 0 si no se ve en la página. */
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);
 
@@ -116,6 +125,8 @@ const kv_car *kv_texto_cars(const kv_texto *t);
 /* Posición de cursor (0..n) más cercana al punto; -1 si queda a más de `margen` puntos de cualquier texto
  * (margen < 0: sin límite, para arrastrar una selección). */
 int kv_texto_en_punto(const kv_texto *t, float x, float y, float margen);
+/* Carácter bajo el punto, o -1 si no hay ninguno a menos de `margen`: el que se pasa a kv_texto_palabra y kv_texto_linea (doble y triple clic). */
+int kv_texto_car_en_punto(const kv_texto *t, float x, float y, float margen);
 void kv_texto_palabra(const kv_texto *t, int i, int *desde, int *hasta);
 void kv_texto_linea(const kv_texto *t, int i, int *desde, int *hasta);
 /* Cajas de [desde, hasta), unidas por líneas. Devuelve cuántas hay aunque no quepan en `tope`. */
@@ -177,6 +188,9 @@ bool kv_vista_adelante(kv_vista *v);
 typedef struct kv_hoja { int pagina; double x, y; int ancho, alto; } kv_hoja;
 /* Hojas que tocan la ventana agrandada en `margen` píxeles por arriba y por abajo. */
 int kv_vista_hojas(kv_vista *v, double margen, kv_hoja *h, int tope);
+/* Lo mismo, en el orden que espera kv_teselas_fotograma: primero las `*visibles` y, detrás, las cercanas, antes las del
+ * sentido de `velocidad` (píxeles/s, con signo). */
+int kv_vista_fotograma(kv_vista *v, double margen, double velocidad, kv_hoja *h, int tope, int *visibles);
 bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, float *py); /* false: fuera de toda hoja (da la más cercana) */
 void kv_vista_a_pantalla(kv_vista *v, int pagina, float px, float py, double *x, double *y);
 int kv_vista_giro_actual(const kv_vista *v);
