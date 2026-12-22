@@ -137,10 +137,12 @@ kv_err kv_doc_acoplar_motor(kv_doc *d, const kv_motor *motor, const char *contra
             return e;
         }
     }
-    pthread_mutex_lock(&d->mu_bp);
+    kv_dibujo_tomar(d, true);
+    pthread_mutex_lock(&d->mu_bp); /* también lo mira quien elige instancia */
     viejo = d->ajeno;
     d->ajeno = a;
     pthread_mutex_unlock(&d->mu_bp);
+    kv_dibujo_dejar(d, 0);
     kv_ajeno_cerrar(viejo);
     return KV_OK;
 }
@@ -157,7 +159,7 @@ static bool casa(kv_doc *d, kv_ajeno *a, int pagina) {
     bp_arena ar;
     bp_arena_init(&ar, 4096);
     bp_page_resolved p;
-    if (bp_resolve_page(d->bp, &ar, pagina, &p) == 0) {
+    if (bp_resolve_page(d->bp[0], &ar, pagina, &p) == 0) {
         double c[4], t = 0.0;
         bp_mat m = kv_matriz_pagina(&p);
         kv_caja_visible(&p, c);
@@ -188,7 +190,7 @@ static bool dibujo(kv_ajeno *a, llamada *l) {
     return r == KV_ME_OK;
 }
 
-/* Recorte (x, y, w, h) de la página sin girar, de W x H, empaquetado en `px`. Con mu_bp tomado. false: que lo haga
+/* Recorte (x, y, w, h) de la página sin girar, de W x H, empaquetado en `px`. Con bp[0] tomado. false: que lo haga
  * KriptaPDF. */
 bool kv_ajeno_dibujar(kv_doc *d, int pagina, int W, int H, int x, int y, int w, int h, int hilos, uint8_t *px) {
     kv_ajeno *a = d->ajeno;

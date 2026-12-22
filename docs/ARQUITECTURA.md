@@ -20,7 +20,7 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 ## Decisiones
 
-**El fichero se abre dos veces en el motor**: una para dibujar y otra para leer texto, enlaces e índice. El motor lleva la cuenta de lo gastado en cada página dentro del documento; compartirlo haría que buscar texto quitase presupuesto al dibujo. Además, sus cachés no están pensadas para varios dibujos a la vez.
+**El fichero se abre hasta tres veces en el motor**: una para leer texto, enlaces e índice, y una o dos para dibujar. El motor lleva la cuenta de lo gastado en cada página dentro del documento; compartirlo haría que buscar texto quitase presupuesto al dibujo. Tampoco admite dos dibujos a la vez sobre el mismo documento, ni interrumpir uno: si una página tarda segundos, la segunda instancia de dibujo, que se abre solo entonces, sigue con las demás.
 
 **Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue.
 

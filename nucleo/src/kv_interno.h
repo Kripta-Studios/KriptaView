@@ -17,9 +17,10 @@
 #endif
 #endif
 
-/* Un kv_doc abre el fichero en el motor hasta dos veces: `bp` solo dibuja y `bt` lee texto, enlaces e índice. Los
- * topes por página del motor son del documento, no de la llamada, así que mezclarlos en uno haría que sacar texto
- * gastase el presupuesto del dibujo. El fichero se proyecta en memoria: la segunda apertura casi no ocupa. */
+/* Un kv_doc abre el fichero en el motor hasta tres veces: `bp[0]` y `bp[1]` solo dibujan y `bt` lee texto, enlaces e
+ * índice. Los topes por página del motor son del documento, no de la llamada, así que mezclarlos en uno haría que sacar
+ * texto gastase el presupuesto del dibujo. `bp[1]` se abre si piden un dibujo con otro en marcha: el motor no se puede
+ * interrumpir, y sin ella una página que tarda segundos dejaría en blanco a las demás. */
 struct kv_doc {
     int fd;                    /* propio, para reabrir el mismo fichero aunque lo hayan sustituido; -1 en memoria */
     const uint8_t *datos;      /* si no es NULL, el motor lee de aquí y no de `fd` */
@@ -27,9 +28,12 @@ struct kv_doc {
     bool proyectado;           /* `datos` es una proyección propia */
     bool copiado;             /* `datos` es una copia propia, de malloc (fichero pequeño o descifrado) */
 
-    bp_doc *bp;
-    pthread_mutex_t mu_bp;     /* un dibujo a la vez */
-    struct kv_ajeno *ajeno;    /* otro motor que dibuja en lugar de `bp`; casi siempre NULL. Bajo mu_bp */
+    bp_doc *bp[2];
+    bool ocupado[2];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */
+    bool bp1_fallo;
+    pthread_mutex_t mu_bp;
+    pthread_cond_t cv_bp;      /* ha quedado uno libre */
+    struct kv_ajeno *ajeno;    /* otro motor que dibuja en lugar de `bp`; casi siempre NULL. De quien ocupa bp[0] */
     bp_doc *bt;                /* se abre la primera vez que hace falta */
     bool bt_fallo;
     pthread_mutex_t mu_bt;
@@ -51,6 +55,10 @@ struct kv_doc {
 /* Documento de lectura con su cerrojo tomado (NULL, y sin cerrojo, si no se puede abrir). */
 bp_doc *kv_lectura_tomar(kv_doc *d);
 void kv_lectura_dejar(kv_doc *d);
+
+/* Ocupa una de las instancias de dibujo y da cuál; `primera`: tiene que ser bp[0]. Espera si no hay ninguna libre. */
+int kv_dibujo_tomar(kv_doc *d, bool primera);
+void kv_dibujo_dejar(kv_doc *d, int i);
 
 /* Documento cifrado que el motor no ha podido abrir: lo escribe en claro en *datos (free). false si la contraseña no
  * vale. kv_cifrado.c */

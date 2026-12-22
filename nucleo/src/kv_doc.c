@@ -96,7 +96,7 @@ static void soltar_datos(kv_doc *d) {
 static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     if (err) *err = e;
     if (d) {
-        if (d->bp) bp_close(d->bp);
+        if (d->bp[0]) bp_close(d->bp[0]);
         soltar_datos(d);
         if (d->fd >= 0) close(d->fd);
         free(d->tam);
@@ -105,7 +105,7 @@ static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     return NULL;
 }
 
-/* Las dos aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
+/* Todas las aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
 static bp_doc *abrir_motor(kv_doc *d) {
     if (!d->datos) {
         char ruta[40];
@@ -115,26 +115,27 @@ static bp_doc *abrir_motor(kv_doc *d) {
     return bp_open_memory(d->datos, d->n_datos, NULL, 0);
 }
 
-/* `d->bp` ya está abierto. */
+/* `d->bp[0]` ya está abierto. */
 static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
-    if (pide_contrasena(d->bp)) {
+    if (pide_contrasena(d->bp[0])) {
         uint8_t *claro;
         size_t n;
-        if (!contrasena || !kv_descifrar(d->bp, contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
-        bp_close(d->bp);
+        if (!contrasena || !kv_descifrar(d->bp[0], contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
+        bp_close(d->bp[0]);
         soltar_datos(d);
         d->datos = claro;
         d->n_datos = n;
         d->copiado = true;
-        d->bp = abrir_motor(d);
-        if (!d->bp) return fallo(d, err, KV_E_FORMATO);
+        d->bp[0] = abrir_motor(d);
+        if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     }
-    d->n = bp_page_count(d->bp);
+    d->n = bp_page_count(d->bp[0]);
     if (d->n <= 0) return fallo(d, err, KV_E_FORMATO);
     d->tam = malloc((size_t)d->n * 2 * sizeof(float));
     if (!d->tam) return fallo(d, err, KV_E_MEMORIA);
 
     pthread_mutex_init(&d->mu_bp, NULL);
+    pthread_cond_init(&d->cv_bp, NULL);
     pthread_mutex_init(&d->mu_bt, NULL);
     pthread_mutex_init(&d->mu_textos, NULL);
 
@@ -142,7 +143,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
     double limite = ahora_ms() + 2.0;
     int i = 0;
     do {
-        medir(d->bp, i, d->tam + 2 * (size_t)i);
+        medir(d->bp[0], i, d->tam + 2 * (size_t)i);
         i++;
     } while (i < d->n && ((i & 7) != 0 || ahora_ms() < limite));
     d->tam0[0] = d->tam[0];
@@ -205,17 +206,17 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
     if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
     fijar(d, (size_t)st.st_size);
-    d->bp = abrir_motor(d);
-    if (!d->bp && !d->datos) {
+    d->bp[0] = abrir_motor(d);
+    if (!d->bp[0] && !d->datos) {
         /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
         void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
         if (m == MAP_FAILED) return fallo(d, err, KV_E_FICHERO);
         d->datos = m;
         d->n_datos = (size_t)st.st_size;
         d->proyectado = true;
-        d->bp = abrir_motor(d);
+        d->bp[0] = abrir_motor(d);
     }
-    if (!d->bp) return fallo(d, err, KV_E_FORMATO);
+    if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, contrasena, err);
 }
 
@@ -236,8 +237,8 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     d->fd = -1;
     d->datos = datos;
     d->n_datos = n;
-    d->bp = abrir_motor(d);
-    if (!d->bp) return fallo(d, err, KV_E_FORMATO);
+    d->bp[0] = abrir_motor(d);
+    if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, NULL, err);
 }
 
@@ -249,9 +250,11 @@ void kv_doc_cerrar(kv_doc *d) {
     kv_nav_liberar(d);
     kv_ajeno_cerrar(d->ajeno);
     if (d->bt) bp_close(d->bt);
-    bp_close(d->bp);
+    if (d->bp[1]) bp_close(d->bp[1]);
+    bp_close(d->bp[0]);
     soltar_datos(d);
     if (d->fd >= 0) close(d->fd);
+    pthread_cond_destroy(&d->cv_bp);
     pthread_mutex_destroy(&d->mu_bp);
     pthread_mutex_destroy(&d->mu_bt);
     pthread_mutex_destroy(&d->mu_textos);
@@ -274,6 +277,33 @@ bp_doc *kv_lectura_tomar(kv_doc *d) {
 
 void kv_lectura_dejar(kv_doc *d) { pthread_mutex_unlock(&d->mu_bt); }
 
+int kv_dibujo_tomar(kv_doc *d, bool primera) {
+    pthread_mutex_lock(&d->mu_bp);
+    int i;
+    for (;;) {
+        /* un motor ajeno va con bp[0]: si parte de las teselas las hiciera KriptaPDF, no casarían */
+        bool solo0 = primera || d->ajeno || d->bp1_fallo;
+        i = !d->ocupado[0] ? 0 : !solo0 && !d->ocupado[1] ? 1 : -1;
+        if (i >= 0) break;
+        pthread_cond_wait(&d->cv_bp, &d->mu_bp);
+    }
+    d->ocupado[i] = true;
+    pthread_mutex_unlock(&d->mu_bp);
+    if (i == 0 || d->bp[1] || (d->bp[1] = abrir_motor(d))) return i;
+    pthread_mutex_lock(&d->mu_bp);
+    d->bp1_fallo = true;
+    pthread_mutex_unlock(&d->mu_bp);
+    kv_dibujo_dejar(d, 1);
+    return kv_dibujo_tomar(d, true);
+}
+
+void kv_dibujo_dejar(kv_doc *d, int i) {
+    pthread_mutex_lock(&d->mu_bp);
+    d->ocupado[i] = false;
+    pthread_cond_broadcast(&d->cv_bp);
+    pthread_mutex_unlock(&d->mu_bp);
+}
+
 int kv_doc_paginas(const kv_doc *d) { return d ? d->n : 0; }
 
 int kv_doc_tam_sabidos(const kv_doc *d) {
@@ -291,11 +321,16 @@ void kv_doc_soltar_memoria(kv_doc *d) {
     if (!d) return;
     kv_textos_recortar(d);
     /* si hay un dibujo en marcha, ya soltará él lo suyo: aquí no se espera */
-    if (pthread_mutex_trylock(&d->mu_bp) == 0) {
-        bp_trim_caches(d->bp);
+    pthread_mutex_lock(&d->mu_bp);
+    if (!d->ocupado[0]) {
+        bp_trim_caches(d->bp[0]);
         if (d->ajeno) kv_ajeno_recortar(d->ajeno);
-        pthread_mutex_unlock(&d->mu_bp);
     }
+    if (!d->ocupado[1] && d->bp[1]) {
+        bp_close(d->bp[1]);
+        d->bp[1] = NULL;
+    }
+    pthread_mutex_unlock(&d->mu_bp);
     if (pthread_mutex_trylock(&d->mu_bt) == 0) {
         if (d->bt) bp_trim_caches(d->bt);
         pthread_mutex_unlock(&d->mu_bt);
@@ -411,10 +446,11 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     memset(&o, 0, sizeof(o));
     o.num_threads = p->hilos;
     o.bg_rgba = 0xFFFFFFFFu;
-    pthread_mutex_lock(&d->mu_bp);
+    int cual = kv_dibujo_tomar(d, false);
+    bp_doc *b = d->bp[cual];
     if (ox != 0 || oy != 0 || ow != W || oh != H) {
         double w, h;
-        medidas_motor(d->bp, p->pagina, W, H, &w, &h);
+        medidas_motor(b, p->pagina, W, H, &w, &h);
         o.use_viewport = 1;
         o.vx0 = ox / w;
         o.vy0 = oy / h;
@@ -422,9 +458,9 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
         o.vy1 = (oy + oh) / h;
     }
     int r = 0;
-    if (!d->ajeno || !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))
-        r = bp_render_page(d->bp, p->pagina, ow, oh, &o, lienzo);
-    pthread_mutex_unlock(&d->mu_bp);
+    if (cual != 0 || !d->ajeno || !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))
+        r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo);
+    kv_dibujo_dejar(d, cual);
 
     size_t n = (size_t)ow * (size_t)oh;
     if (r != 0) memset(lienzo, 255, n * 4); /* página ilegible: en blanco, y quien llama lo sabe por el valor devuelto */
