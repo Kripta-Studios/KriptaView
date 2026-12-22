@@ -255,14 +255,44 @@ static void extremos(void) {
     d.fallo = true;
     pthread_mutex_unlock(&d.mu);
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
-    esperar(&d, &d.sueltos, 2);
-    EXIGIR(leer(&d, &d.avisos) == 1);
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1);
+    textura *blanco = p[0].textura;
+    EXIGIR(blanco->datos[0] == 255 && blanco->datos[3] == 255);
+    EXIGIR(leer(&d, &d.iniciados) == 2);
     pthread_mutex_lock(&d.mu);
     d.fallo = false;
     pthread_mutex_unlock(&d.mu);
+    a.pagina++;
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
-    esperar(&d, &d.avisos, 2);
+    esperar(&d, &d.avisos, 3);
     EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1);
+    cerrar(&d, t);
+}
+
+static void al_alejar(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 32 * MIB);
+    kv_hoja a = {6, 0, 0, 1200, 1600};
+    kv_fotograma f = foto(&a);
+    kv_pieza p[8];
+    f.en_gesto = true;
+    pausa(&d, true);
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.iniciados, 1);
+    EXIGIR(d.dibujos[0].ancho == 384 && d.dibujos[0].alto == 512);
+    a.ancho = 900;
+    a.alto = 1200;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    for (int i = 1; i <= 3; i++) EXIGIR(!kv_teselas_miniatura(t, i, 80, NULL, NULL));
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 4);
+    EXIGIR(d.dibujos[1].pagina == 3 && d.dibujos[3].pagina == 1);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida);
+    f.en_gesto = false;
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida);
+    esperar(&d, &d.avisos, 5);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
     cerrar(&d, t);
 }
 
@@ -270,6 +300,7 @@ int main(void) {
     prioridad();
     zoom();
     extremos();
+    al_alejar();
     puts("Teselas: prioridad, descarte, geometría, gestos, préstamos, memoria y errores correctos.");
     return 0;
 }
