@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=KriptaView
+GenericName=PDF Reader
+GenericName[es]=Lector de PDF
+Comment=Read PDF documents with KriptaPDF
+Comment[es]=Lee documentos PDF con KriptaPDF
+Exec=kriptaview %F
+Icon=com.kriptastudios.KriptaView
+Terminal=false
+StartupNotify=true
+Categories=Office;Viewer;
+MimeType=application/pdf;
+Keywords=PDF;Document;Reader;
+Keywords[es]=PDF;Documento;Lectura;Visor;

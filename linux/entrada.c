@@ -1,0 +1,366 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#include "lector.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void completa(ventana *v, bool si) {
+    v->completa = si;
+    if (si) gtk_window_fullscreen(GTK_WINDOW(v->marco));
+    else gtk_window_unfullscreen(GTK_WINDOW(v->marco));
+    gtk_widget_set_visible(v->barra, !si && !v->barra_oculta);
+}
+
+void presentar(ventana *v, bool si) {
+    documento *d = v->doc;
+    if (!d || v->presentacion == si) return;
+    v->presentacion = si;
+    int p = kv_vista_pagina(d->vista);
+    if (si) {
+        v->modo_antes = d->modo;
+        v->columnas_antes = d->columnas;
+        v->ajuste_antes = kv_vista_ajuste_actual(d->vista);
+        v->zoom_antes = kv_vista_zoom_actual(d->vista);
+        v->completa_antes = v->completa;
+        d->modo = KV_PAGINA;
+        d->columnas = 1;
+    } else {
+        d->modo = v->modo_antes;
+        d->columnas = v->columnas_antes;
+    }
+    completa(v, si || v->completa_antes);
+    kv_vista_modo(d->vista, d->modo, d->columnas, true);
+    if (si || v->ajuste_antes != KV_LIBRE) kv_vista_ajustar(d->vista, si ? KV_AJUSTE_PAGINA : v->ajuste_antes);
+    else kv_vista_zoom(d->vista, v->zoom_antes, v->ancho/2.f, v->alto/2.f);
+    kv_vista_ir_pagina(d->vista, p);
+    gtk_widget_grab_focus(v->hoja);
+    actualizar(v);
+}
+
+void activar(ventana *v, const char *accion) {
+    if (!strcmp(accion, "abrir")) { elegir(v); return; }
+    if (!g_strcmp0(accion, "cerrar")) { gtk_window_close(GTK_WINDOW(v->marco)); return; }
+    documento *d = v->doc;
+    if (!d) return;
+    kv_vista *a = d->vista;
+    float x = v->ancho/2.f, y = v->alto/2.f;
+    if (!strcmp(accion, "anterior")) paso(v, -1);
+    else if (!strcmp(accion, "siguiente")) paso(v, 1);
+    else if (!strcmp(accion, "mas")) kv_vista_zoom_paso(a, 1, x, y);
+    else if (!strcmp(accion, "menos")) kv_vista_zoom_paso(a, -1, x, y);
+    else if (!strcmp(accion, "ancho")) ajustar(v, KV_AJUSTE_ANCHO);
+    else if (!strcmp(accion, "pagina")) ajustar(v, KV_AJUSTE_PAGINA);
+    else if (!strcmp(accion, "auto")) ajustar(v, KV_AJUSTE_AUTO);
+    else if (*accion == 'z') kv_vista_zoom(a, atoi(accion+1)/100.f, x, y);
+    else if (!strcmp(accion, "girar")) kv_vista_giro(a, (kv_vista_giro_actual(a)+90)%360);
+    else if (!strcmp(accion, "antigiro")) kv_vista_giro(a, (kv_vista_giro_actual(a)+270)%360);
+    else if (!strcmp(accion, "modo") || !strcmp(accion, "doble")) {
+        if (v->presentacion) presentar(v, false);
+        if (!strcmp(accion, "modo")) d->modo = d->modo == KV_PAGINA ? KV_CONTINUO : KV_PAGINA;
+        else d->columnas = 3 - d->columnas;
+        kv_vista_modo(a, d->modo, d->columnas, true);
+    } else if (!strcmp(accion, "tema")) d->tema = (kv_tema)((d->tema + 1) % 3);
+    else if (!strcmp(accion, "completa")) {
+        if (v->presentacion) presentar(v, false);
+        else completa(v, !v->completa);
+    } else if (!strcmp(accion, "presentar")) presentar(v, !v->presentacion);
+    else if (!strcmp(accion, "recargar")) abrir(v, d->ruta, NULL);
+    actualizar(v);
+}
+
+static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
+    (void)w;
+    guint k = gdk_keyval_to_lower(ev->keyval);
+    bool ctrl = ev->state & GDK_CONTROL_MASK, alt = ev->state & GDK_MOD1_MASK, may = ev->state & GDK_SHIFT_MASK;
+    GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
+    if (ctrl && k == GDK_KEY_o) { elegir(v); return TRUE; }
+    if (ctrl && k == GDK_KEY_w) { activar(v, "cerrar"); return TRUE; }
+    if (!v->doc) return FALSE;
+    documento *d = v->doc;
+    if (k == GDK_KEY_Escape) {
+        if (GTK_IS_EDITABLE(foco)) gtk_widget_grab_focus(v->hoja);
+        else if (v->presentacion) presentar(v, false);
+        else if (v->completa) completa(v, false);
+        else if (v->barra_oculta) { v->barra_oculta = false; gtk_widget_show(v->barra); }
+        else return FALSE;
+        return TRUE;
+    }
+    if (ctrl && alt && k == GDK_KEY_g) {
+        gtk_widget_show(v->barra);
+        gtk_widget_grab_focus(v->pagina);
+        gtk_editable_select_region(GTK_EDITABLE(v->pagina), 0, -1);
+        return TRUE;
+    }
+    if (GTK_IS_EDITABLE(foco) || GTK_IS_TEXT_VIEW(foco)) return FALSE;
+    if (alt) {
+        if (k == GDK_KEY_Left) kv_vista_atras(d->vista);
+        else if (k == GDK_KEY_Right) kv_vista_adelante(d->vista);
+        else return FALSE;
+        actualizar(v);
+        return TRUE;
+    }
+    const char *accion = NULL;
+    if (ctrl) {
+        switch (k) {
+        case GDK_KEY_plus: case GDK_KEY_equal: case GDK_KEY_KP_Add: accion = "mas"; break;
+        case GDK_KEY_minus: case GDK_KEY_KP_Subtract: accion = "menos"; break;
+        case GDK_KEY_0: case GDK_KEY_KP_0: accion = "z100"; break;
+        case GDK_KEY_9: accion = "ancho"; break;
+        case GDK_KEY_8: accion = "pagina"; break;
+        case GDK_KEY_r: accion = "recargar"; break;
+        case GDK_KEY_Page_Down: accion = "siguiente"; break;
+        case GDK_KEY_Page_Up: accion = "anterior"; break;
+        case GDK_KEY_Home: ir_a(v, 0); break;
+        case GDK_KEY_End: ir_a(v, d->paginas-1); break;
+        default: return FALSE;
+        }
+    } else if (k == GDK_KEY_F11) accion = "completa";
+    else if (k == GDK_KEY_F5) accion = "presentar";
+    else if (foco != v->hoja) return FALSE;
+    else {
+        bool gg = v->dos_g && k == GDK_KEY_g && g_get_monotonic_time() - v->t_pulsado < 1000000;
+        v->dos_g = false;
+        int linea = 48 * v->escala;
+        switch (k) {
+        case GDK_KEY_g:
+            if (may || gg) ir_a(v, may ? d->paginas-1 : 0);
+            else { v->dos_g = true; v->t_pulsado = g_get_monotonic_time(); }
+            break;
+        case GDK_KEY_Home: ir_a(v, 0); break;
+        case GDK_KEY_End: ir_a(v, d->paginas-1); break;
+        case GDK_KEY_r: accion = may ? "antigiro" : "girar"; break;
+        case GDK_KEY_i: accion = "tema"; break;
+        case GDK_KEY_c: accion = "modo"; break;
+        case GDK_KEY_d: accion = "doble"; break;
+        case GDK_KEY_s: v->mano = false; break;
+        case GDK_KEY_h: v->mano = true; break;
+        case GDK_KEY_n: accion = "siguiente"; break;
+        case GDK_KEY_p: accion = "anterior"; break;
+        case GDK_KEY_w: accion = "ancho"; break;
+        case GDK_KEY_Left: case GDK_KEY_Right: {
+            double ancho;
+            kv_vista_posicion(d->vista, NULL, NULL, &ancho, NULL);
+            int signo = k == GDK_KEY_Left ? -1 : 1;
+            if (ancho <= v->ancho || v->presentacion) paso(v, signo);
+            else desplazar(v, signo * linea, 0, false);
+            break;
+        }
+        case GDK_KEY_Up: case GDK_KEY_Down: case GDK_KEY_k: case GDK_KEY_j: {
+            int signo = k == GDK_KEY_Up || k == GDK_KEY_k ? -1 : 1;
+            if (v->presentacion) paso(v, signo);
+            else desplazar(v, 0, signo * linea, true);
+            break;
+        }
+        case GDK_KEY_Page_Down: case GDK_KEY_Page_Up: case GDK_KEY_space: {
+            int signo = k == GDK_KEY_Page_Up || (k == GDK_KEY_space && may) ? -1 : 1;
+            if (v->presentacion) paso(v, signo);
+            else desplazar(v, 0, signo * v->alto * .9, true);
+            break;
+        }
+        default: return FALSE;
+        }
+    }
+    if (accion) activar(v, accion);
+    return TRUE;
+}
+
+static gboolean avanzar(GtkWidget *w, GdkFrameClock *reloj, ventana *v) {
+    (void)w;
+    gint64 ahora = gdk_frame_clock_get_frame_time(reloj);
+    double dt = CLAMP((ahora-v->ultimo)/1e6, 0., .05);
+    v->ultimo = ahora;
+    if (!v->doc || hypot(v->vx, v->vy) < 12.) {
+        v->inercia = 0;
+        v->vx = v->vy = 0;
+        return G_SOURCE_REMOVE;
+    }
+    double dx = v->vx * dt, dy = v->vy * dt, rx, ry;
+    kv_vista_desplazar(v->doc->vista, dx, dy, &rx, &ry);
+    double freno = exp(-6.5*dt);
+    v->vx = fabs(rx) > .01 ? 0 : v->vx * freno;
+    v->vy = fabs(ry) > .01 ? 0 : v->vy * freno;
+    actualizar(v);
+    return G_SOURCE_CONTINUE;
+}
+
+static void frenar(ventana *v) {
+    if (v->inercia) gtk_widget_remove_tick_callback(v->hoja, v->inercia);
+    v->inercia = 0;
+    v->vx = v->vy = 0;
+}
+
+void detener_gestos(ventana *v) {
+    frenar(v);
+    if (v->fin_gesto) g_source_remove(v->fin_gesto);
+    v->fin_gesto = 0;
+    v->en_gesto = v->arrastre = false;
+}
+
+static void iniciar_arrastre(ventana *v, double x, double y) {
+    frenar(v);
+    v->px = x;
+    v->py = y;
+    v->arrastre = true;
+    v->ultimo = g_get_monotonic_time();
+}
+
+static void arrastrar(ventana *v, double x, double y) {
+    if (!v->arrastre || !v->doc || v->en_gesto) return;
+    double dx = (v->px-x)*v->escala, dy = (v->py-y)*v->escala;
+    gint64 ahora = g_get_monotonic_time();
+    double dt = MAX(0.004, (ahora-v->ultimo) / 1e6);
+    v->vx = .4*v->vx + .6*dx/dt;
+    v->vy = .4*v->vy + .6*dy/dt;
+    v->px = x;
+    v->py = y;
+    v->ultimo = ahora;
+    desplazar(v, dx, dy, false);
+}
+
+static void iniciar_tacto(GtkGestureDrag *g, double x, double y, ventana *v) {
+    (void)g;
+    iniciar_arrastre(v, x, y);
+}
+
+static void tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
+    double x, y;
+    if (gtk_gesture_drag_get_start_point(g, &x, &y)) arrastrar(v, x+dx, y+dy);
+}
+
+static void soltar_tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
+    (void)g; (void)dx; (void)dy;
+    if (!v->arrastre) return;
+    v->arrastre = false;
+    gint64 ahora = g_get_monotonic_time();
+    if (!v->en_gesto && ahora-v->ultimo < 85000 && hypot(v->vx, v->vy) > 90) {
+        v->ultimo = ahora;
+        v->inercia = gtk_widget_add_tick_callback(v->hoja, (GtkTickCallback)avanzar, v, NULL);
+    } else frenar(v);
+}
+
+static gboolean rueda(GtkWidget *w, GdkEventScroll *e, ventana *v) {
+    (void)w;
+    if (!v->doc) return FALSE;
+    double dx = 0, dy = 0;
+    bool suave = gdk_event_get_scroll_deltas((GdkEvent *)e, &dx, &dy);
+    if (!suave) {
+        dx = (e->direction == GDK_SCROLL_RIGHT) - (e->direction == GDK_SCROLL_LEFT);
+        dy = (e->direction == GDK_SCROLL_DOWN) - (e->direction == GDK_SCROLL_UP);
+    }
+    frenar(v);
+    if ((e->state & GDK_CONTROL_MASK) && dy) {
+        double x = e->x*v->escala, y = e->y*v->escala;
+        if (suave) {
+            double z = kv_vista_zoom_actual(v->doc->vista) * exp(-.16*dy);
+            kv_vista_zoom(v->doc->vista, z, x, y);
+        } else kv_vista_zoom_paso(v->doc->vista, dy < 0 ? 1 : -1, x, y);
+        actualizar(v);
+    } else if (v->presentacion) {
+        gint64 ahora = g_get_monotonic_time();
+        if (dy && ahora-v->t_pulsado > 250000) { paso(v, dy < 0 ? -1 : 1); v->t_pulsado = ahora; }
+    } else {
+        if (e->state & GDK_SHIFT_MASK) { dx += dy; dy = 0; }
+        double unidad = v->escala * (suave ? 44. : 68.);
+        v->vy = dy * unidad * 15.;
+        desplazar(v, dx*unidad, dy*unidad, !suave);
+    }
+    return TRUE;
+}
+
+static void pinza_iniciar(GtkGesture *g, GdkEventSequence *seq, ventana *v) {
+    (void)seq;
+    if (!v->doc) return;
+    detener_gestos(v);
+    v->en_gesto = true;
+    v->inicio_zoom = kv_vista_zoom_actual(v->doc->vista);
+    kv_vista_posicion(v->doc->vista, &v->x_gesto, &v->y_gesto, NULL, NULL);
+    gtk_gesture_get_bounding_box_center(g, &v->px, &v->py);
+}
+
+static void pinza_cambiar(GtkGestureZoom *g, double escala, ventana *v) {
+    if (!v->doc || !v->en_gesto || !isfinite(escala) || escala <= 0.) return;
+    double x = v->px, y = v->py;
+    gtk_gesture_get_bounding_box_center(GTK_GESTURE(g), &x, &y);
+    kv_vista_zoom(v->doc->vista, v->inicio_zoom * escala, v->px*v->escala, v->py*v->escala);
+    desplazar(v, (v->px-x)*v->escala, (v->py-y)*v->escala, false);
+    v->px = x;
+    v->py = y;
+}
+
+static void pinza_fin(GtkGesture *g, GdkEventSequence *seq, ventana *v) {
+    (void)g; (void)seq;
+    v->en_gesto = false;
+    actualizar(v);
+}
+
+static void pinza_cancelar(GtkGesture *g, GdkEventSequence *seq, ventana *v) {
+    if (v->doc && v->en_gesto) {
+        kv_vista_zoom(v->doc->vista, v->inicio_zoom, 0, 0);
+        kv_vista_poner(v->doc->vista, v->x_gesto, v->y_gesto);
+    }
+    pinza_fin(g, seq, v);
+}
+
+static void tocar(GtkGestureMultiPress *g, int veces, double x, double y, ventana *v) {
+    (void)g;
+    if (!v->doc || v->en_gesto || veces != 2) return;
+    kv_vista *a = v->doc->vista;
+    float z = kv_vista_zoom_actual(a);
+    float nuevo = v->zoom_doble > 0 ? v->zoom_doble : z*2;
+    v->zoom_doble = v->zoom_doble > 0 ? 0 : z;
+    kv_vista_zoom(a, nuevo, x*v->escala, y*v->escala);
+    actualizar(v);
+}
+
+static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
+    if (!v->doc || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    gtk_widget_grab_focus(w);
+    frenar(v);
+    if (v->presentacion && (e->button == 1 || e->button == 3)) {
+        paso(v, e->button == 1 ? 1 : -1);
+        return TRUE;
+    }
+    if (e->button == 2 || (e->button == 1 && v->mano)) {
+        iniciar_arrastre(v, e->x, e->y);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean movimiento(GtkWidget *w, GdkEventMotion *e, ventana *v) {
+    (void)w;
+    if (!v->arrastre || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    arrastrar(v, e->x, e->y);
+    return TRUE;
+}
+
+static gboolean soltar(GtkWidget *w, GdkEventButton *e, ventana *v) {
+    (void)w;
+    if (!v->arrastre || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    v->arrastre = false;
+    frenar(v);
+    return TRUE;
+}
+
+void configurar_entrada(ventana *v) {
+    gtk_widget_add_events(v->hoja, GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_BUTTON_PRESS_MASK |
+        GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK | GDK_TOUCH_MASK | GDK_TOUCHPAD_GESTURE_MASK);
+    g_signal_connect(v->marco, "key-press-event", G_CALLBACK(tecla), v);
+    g_signal_connect(v->hoja, "scroll-event", G_CALLBACK(rueda), v);
+    g_signal_connect(v->hoja, "button-press-event", G_CALLBACK(presionar), v);
+    g_signal_connect(v->hoja, "button-release-event", G_CALLBACK(soltar), v);
+    g_signal_connect(v->hoja, "motion-notify-event", G_CALLBACK(movimiento), v);
+    v->pinza = gtk_gesture_zoom_new(v->hoja);
+    g_signal_connect(v->pinza, "begin", G_CALLBACK(pinza_iniciar), v);
+    g_signal_connect(v->pinza, "scale-changed", G_CALLBACK(pinza_cambiar), v);
+    g_signal_connect(v->pinza, "end", G_CALLBACK(pinza_fin), v);
+    g_signal_connect(v->pinza, "cancel", G_CALLBACK(pinza_cancelar), v);
+    v->toque = gtk_gesture_multi_press_new(v->hoja);
+    gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(v->toque), TRUE);
+    g_signal_connect(v->toque, "pressed", G_CALLBACK(tocar), v);
+    v->deslizar = gtk_gesture_drag_new(v->hoja);
+    gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(v->deslizar), TRUE);
+    g_signal_connect(v->deslizar, "drag-begin", G_CALLBACK(iniciar_tacto), v);
+    g_signal_connect(v->deslizar, "drag-update", G_CALLBACK(tacto), v);
+    g_signal_connect(v->deslizar, "drag-end", G_CALLBACK(soltar_tacto), v);
+}
