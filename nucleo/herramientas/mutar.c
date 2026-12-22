@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Estropea PDF al azar y los abre como haría el lector. Para compilar con saneadores:
+ *   mutar semilla segundos contraseña fichero.pdf... */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "kv.h"
+
+static uint64_t s;
+static uint32_t azar(uint32_t n) {
+    s ^= s << 13;
+    s ^= s >> 7;
+    s ^= s << 17;
+    return (uint32_t)((s >> 16) % (n ? n : 1));
+}
+
+int main(int argc, char **argv) {
+    if (argc < 5) return 2;
+    s = strtoull(argv[1], NULL, 10) * 0x9E3779B97F4A7C15ull + 1;
+    time_t fin = time(NULL) + atoi(argv[2]);
+    const char *guarda = getenv("KV_MUTAR_GUARDA"); /* aquí queda el último caso, por si falla */
+    char *ruta = malloc(4096);
+    snprintf(ruta, 4096, "%s/kv_mutar_%s.pdf", guarda ? guarda : "/tmp", argv[1]);
+    unsigned long casos = 0, abiertos = 0;
+    static uint8_t px[64 * 64 * 4];
+    while (time(NULL) < fin) {
+        FILE *f = fopen(argv[4 + azar((uint32_t)(argc - 4))], "rb");
+        if (!f) return 2;
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        rewind(f);
+        uint8_t *b = malloc((size_t)n + 1);
+        n = (long)fread(b, 1, (size_t)n, f);
+        fclose(f);
+        for (uint32_t i = 1 + azar(8); n > 8 && i > 0; i--) {
+            uint32_t p = azar((uint32_t)n);
+            switch (azar(5)) {
+            case 0: b[p] = (uint8_t)azar(256); break;
+            case 1: b[p] ^= (uint8_t)(1u << azar(8)); break;
+            case 2: b[p] = (uint8_t)"0123456789<>[]()/ R"[azar(19)]; break;
+            case 3: { uint32_t q = azar((uint32_t)n), l = azar(32); if (p + l < n && q + l < n) memmove(b + p, b + q, l); break; }
+            default: if (azar(20) == 0) n = p + 8 < n ? (long)p + 8 : n; break;
+            }
+        }
+        f = fopen(ruta, "wb");
+        if (!f) return 2;
+        fwrite(b, 1, (size_t)n, f);
+        fclose(f);
+        free(b);
+        kv_err e;
+        kv_doc *d = kv_doc_abrir_clave(ruta, -1, argv[3], &e);
+        casos++;
+        if (!d) continue;
+        abiertos++;
+        for (int i = 0; i < kv_doc_paginas(d) && i < 3; i++) {
+            kv_pintar p = {.pagina = i, .ancho = 64, .alto = 64, .w = 64, .h = 64, .hilos = 1};
+            kv_doc_pintar(d, &p, px, 256);
+            kv_enlace *en;
+            int k = kv_doc_enlaces(d, i, &en);
+            kv_enlaces_liberar(en, k);
+            kv_nota *no;
+            k = kv_doc_notas(d, i, &no);
+            kv_notas_liberar(no, k);
+            kv_texto_soltar(kv_doc_texto(d, i));
+            free(kv_doc_etiqueta(d, i));
+        }
+        free(kv_doc_meta(d, "Title"));
+        kv_entrada *in;
+        int k = kv_doc_indice(d, &in);
+        kv_indice_liberar(in, k);
+        kv_doc_cerrar(d);
+    }
+    remove(ruta);
+    printf("semilla %s: %lu casos, %lu abiertos\n", argv[1], casos, abiertos);
+    return 0;
+}

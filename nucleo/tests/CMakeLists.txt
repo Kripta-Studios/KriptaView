@@ -31,3 +31,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/teselas.c")
     endif()
     add_test(NAME teselas COMMAND kv_prueba_teselas)
 endif()
+
+add_executable(kv_mutar ../herramientas/mutar.c)
+set_target_properties(kv_mutar PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+target_link_libraries(kv_mutar PRIVATE kriptaview)
