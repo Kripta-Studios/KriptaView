@@ -12,14 +12,26 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 - Pesar poco: un núcleo en C11 común a las tres plataformas y una capa fina de interfaz nativa en cada una (AppKit, vistas de Android, GTK 3).
 - Lo que se espera de un lector, sin ruido: miniaturas, índice, búsqueda, selección y copia, enlaces, modos de página, oscuro y sepia, y atajos de teclado y gestos estándar.
 
+## Qué hace ya
+
+Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · claro, sepia y oscuro · PDF con contraseña · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
+
+Faltan los formularios. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
+
 ## Compilar
 
 ```sh
 git clone --recurse-submodules https://github.com/Kripta-Studios/KriptaView
 cd KriptaView
-cmake -B build && cmake --build build --parallel
-ctest --test-dir build
 ```
+
+| Plataforma | Hace falta | Órdenes | Resultado |
+|---|---|---|---|
+| macOS | herramientas de línea de órdenes de Xcode, CMake | `cmake -B build && cmake --build build --parallel` | `build/mac/KriptaView.app` |
+| Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin` | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
+| Android | SDK con NDK, JDK 17 o posterior, CMake y Ninja; sin Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
+
+Pruebas del núcleo: `ctest --test-dir build`. Las de Android, sin teléfono: `android/compilar.sh pruebas`.
 
 ## Organización
 

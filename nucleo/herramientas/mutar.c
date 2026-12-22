@@ -16,6 +16,8 @@ static uint32_t azar(uint32_t n) {
     return (uint32_t)((s >> 16) % (n ? n : 1));
 }
 
+static void nada(void *ctx) { (void)ctx; }
+
 int main(int argc, char **argv) {
     if (argc < 5) return 2;
     s = strtoull(argv[1], NULL, 10) * 0x9E3779B97F4A7C15ull + 1;
@@ -67,6 +69,13 @@ int main(int argc, char **argv) {
             free(kv_doc_etiqueta(d, i));
         }
         free(kv_doc_meta(d, "Title"));
+        kv_busqueda *bus = kv_busqueda_nueva(d, "e", 0, 0, nada, NULL);
+        bool acabada = false;
+        for (int i = 0; bus && !acabada && i < 50; i++) { /* a veces acaba y a veces se cierra a medias */
+            nanosleep(&(struct timespec){0, 1000000}, NULL);
+            kv_busqueda_estado(bus, NULL, NULL, &acabada);
+        }
+        if (bus) kv_busqueda_cerrar(bus);
         kv_entrada *in;
         int k = kv_doc_indice(d, &in);
         kv_indice_liberar(in, k);

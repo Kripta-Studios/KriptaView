@@ -9,27 +9,65 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  nucleo:
+  escritorio:
     strategy:
       fail-fast: false
       matrix:
         sistema: [ubuntu-24.04, macos-15]
         modo: [normal, saneadores]
     runs-on: ${{ matrix.sistema }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
+      - name: Dependencias
+        if: runner.os == 'Linux' && matrix.modo == 'normal'
+        run: sudo apt-get update -q && sudo apt-get install -qy libgtk-3-dev libglib2.0-dev-bin desktop-file-utils
       - name: Compilar
         run: |
           if [ "${{ matrix.modo }}" = saneadores ]; then
             export CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g"
-            tipo=Debug
+            cmake -B build -DCMAKE_BUILD_TYPE=Debug -DKV_APLICACION=OFF
           else
-            tipo=Release
+            cmake -B build
           fi
-          cmake -B build -DCMAKE_BUILD_TYPE=$tipo -DKV_APLICACION=OFF
           cmake --build build --parallel 4
       - name: Probar
         run: ctest --test-dir build --output-on-failure --parallel 4
+      - name: Empaquetar
+        if: matrix.modo == 'normal'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            ditto -c -k --keepParent build/mac/KriptaView.app KriptaView-macos-arm64.zip
+          else
+            desktop-file-validate linux/*.desktop
+            DESTDIR="$PWD/raiz" cmake --install build --prefix /usr
+            tar czf KriptaView-linux-x86_64.tar.gz -C raiz usr
+          fi
+      - uses: actions/upload-artifact@v5
+        if: matrix.modo == 'normal'
+        with:
+          name: KriptaView-${{ runner.os }}
+          path: KriptaView-*
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Probar en la JVM
+        run: |
+          command -v ninja || sudo apt-get install -qy ninja-build
+          android/compilar.sh pruebas
+      - name: Compilar
+        run: android/compilar.sh
+      - uses: actions/upload-artifact@v5
+        with:
+          name: KriptaView-Android
+          path: android/build/KriptaView.apk

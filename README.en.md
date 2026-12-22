@@ -12,14 +12,26 @@ A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. 
 - Stay small: one C11 core shared by the three platforms, with a thin native interface on each (AppKit, Android views, GTK 3).
 - Do what a good reader does, quietly: thumbnails, outline, search, selection and copy, links, page modes, dark and sepia themes, and standard shortcuts and gestures.
 
+## What works today
+
+Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light, sepia and dark · password-protected PDFs · automatic reload when the file changes on disk (macOS) · printing · recent files.
+
+Forms are still missing. The Android app asks for no permissions, and no platform connects to the network.
+
 ## Build
 
 ```sh
 git clone --recurse-submodules https://github.com/Kripta-Studios/KriptaView
 cd KriptaView
-cmake -B build && cmake --build build --parallel
-ctest --test-dir build
 ```
+
+| Platform | You need | Commands | Result |
+|---|---|---|---|
+| macOS | Xcode command line tools, CMake | `cmake -B build && cmake --build build --parallel` | `build/mac/KriptaView.app` |
+| Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin` | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
+| Android | SDK with NDK, JDK 17 or later, CMake and Ninja; no Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
+
+Core tests: `ctest --test-dir build`. Android tests, without a phone: `android/compilar.sh pruebas`.
 
 ## Layout
 
