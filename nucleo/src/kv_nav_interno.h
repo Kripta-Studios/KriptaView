@@ -60,6 +60,7 @@ bool kv_lector_abrir(kv_lector *l, kv_doc *d); /* false: nada que cerrar */
 void kv_lector_cerrar(kv_lector *l);
 bool kv_paso(kv_lector *l); /* entre elementos: vacía `t`; false si el presupuesto está agotado */
 
+bp_val *kv_objeto(kv_lector *l, bp_arena *ar, int num);
 bp_val *kv_res(kv_lector *l, bp_arena *ar, bp_val *v);                       /* sigue las referencias */
 bp_val *kv_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k); /* valor ya resuelto; admite flujos */
 bool kv_rect_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, double r[4]);
@@ -73,11 +74,18 @@ static inline const bp_val *kv_dic(const bp_val *v) {
 }
 static inline bool kv_es(const bp_val *v, bp_val_type tipo) { return v && v->type == tipo; }
 
+/* Posición de la última tabla XRef, y el diccionario del tráiler de la que está en `pos` (`flujo`: es un flujo XRef). */
+int64_t kv_ultimo_xref(kv_lector *l);
+const bp_val *kv_trailer(kv_lector *l, bp_arena *ar, int64_t pos, bool *flujo);
+
 /* La página `i` y lo que hereda (sin /Resources). false si no está en el árbol. */
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p);
 /* Rectángulo del espacio de usuario a los puntos de kv.h, recortado a la página. false si no queda nada. */
 bool kv_caja(const bp_page_resolved *p, const double r[4], kv_rect *c);
 /* false: anotación oculta (/F, contenido opcional). */
 bool kv_anotacion_visible(kv_lector *l, bp_arena *ar, const bp_val *an);
+
+/* Sitio para uno más en un vector. NULL sin memoria, y el vector queda como estaba. */
+void *kv_crecer(void *v, int n, int *cap, size_t tam);
 
 #endif /* KV_NAV_INTERNO_H */
