@@ -169,7 +169,8 @@ typedef struct kv_teselas kv_teselas;
 
 typedef struct kv_plataforma {
     void *ctx;
-    /* Desde hilos de dibujo. Reserva una textura de w x h y da su memoria (así se pinta en ella sin copias). */
+    /* Ninguna de estas funciones se llama con un cerrojo del núcleo tomado; `repintar` solo debe avisar a la interfaz.
+     * Desde hilos de dibujo. Reserva una textura de w x h y da su memoria (así se pinta en ella sin copias). */
     void *(*tomar)(void *ctx, int w, int h, uint8_t **px, size_t *paso);
     void (*lista)(void *ctx, void *textura);   /* ya está pintada: último retoque antes de usarla (puede ser NULL) */
     void (*soltar)(void *ctx, void *textura);  /* desde cualquier hilo */
@@ -178,7 +179,7 @@ typedef struct kv_plataforma {
 } kv_plataforma;
 
 kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_bytes);
-void kv_teselas_liberar(kv_teselas *t);         /* espera a los hilos */
+void kv_teselas_liberar(kv_teselas *t);         /* espera al dibujo en curso: fuera del hilo de interfaz */
 void kv_teselas_tope(kv_teselas *t, size_t tope_bytes);
 
 typedef struct kv_fotograma {
@@ -199,7 +200,8 @@ typedef struct kv_pieza {         /* un rectángulo que dibujar, en orden */
 } kv_pieza;
 
 /* Un fotograma: no bloquea. Pide lo que falte, descarta lo que ya no haga falta y da lo que hay que dibujar. Las
- * texturas devueltas siguen vivas hasta la llamada siguiente. */
+ * texturas devueltas, también las de kv_teselas_miniatura, siguen vivas hasta la llamada siguiente. Una textura puede
+ * llevar uno o dos píxeles de más en los bordes: hay que respetar u0..v1. */
 int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope);
 /* Miniatura (ancho en píxeles): la textura si está; si no, la pide con la prioridad más baja y devuelve NULL. */
 void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h);
