@@ -116,10 +116,15 @@ const kv_car *kv_texto_cars(const kv_texto *t);
 /* Posición de cursor (0..n) más cercana al punto; -1 si queda a más de `margen` puntos de cualquier texto
  * (margen < 0: sin límite, para arrastrar una selección). */
 int kv_texto_en_punto(const kv_texto *t, float x, float y, float margen);
+/* Carácter bajo el punto, o -1 si no hay ninguno a menos de `margen`: el que se pasa a kv_texto_palabra y kv_texto_linea (doble y triple clic). */
+int kv_texto_car_en_punto(const kv_texto *t, float x, float y, float margen);
 void kv_texto_palabra(const kv_texto *t, int i, int *desde, int *hasta);
 void kv_texto_linea(const kv_texto *t, int i, int *desde, int *hasta);
 /* Cajas de [desde, hasta), unidas por líneas. Devuelve cuántas hay aunque no quepan en `tope`. */
 int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int tope);
+/* Caja del bloque de texto que hay bajo el punto: párrafos seguidos con el mismo margen y ancho parecido, es decir, una
+ * columna. false si no hay ninguno. */
+bool kv_texto_bloque(const kv_texto *t, float x, float y, kv_rect *caja);
 char *kv_texto_utf8(const kv_texto *t, int desde, int hasta); /* free() */
 
 enum { KV_BUSCAR_MAYUSCULAS = 1, KV_BUSCAR_ACENTOS = 2, KV_BUSCAR_PALABRA = 4 }; /* distinguir / palabra entera */

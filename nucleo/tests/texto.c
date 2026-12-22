@@ -1,0 +1,277 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Texto de una página: Unicode, orden, espacios, selección y copia. */
+#include <time.h>
+
+#include "prueba.h"
+
+/* Documento de una página de 600 x 800 con las fuentes F1 (Helvetica, WinAnsi), F2 (la del llamante) y los recursos y
+ * objetos de más que se pidan; los suyos empiezan en el 7. */
+typedef struct hoja {
+    const char *contenido, *f2, *recursos, *pagina;
+    const char *mas[8];
+} hoja;
+
+static uint8_t *pdf_vivo;
+
+static kv_doc *abrir(const hoja *h) {
+    static char pag[4096];
+    const char *obj[16] = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        pag,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        h->f2 ? h->f2 : "null",
+    };
+    snprintf(pag, sizeof(pag),
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 6 0 R %s /Resources << /Font << /F1 4 0 R /F2 5 0 R >> %s >> >>",
+             h->pagina ? h->pagina : "", h->recursos ? h->recursos : "");
+    char *c = malloc(strlen(h->contenido) + 100);
+    sprintf(c, "<< /Length %zu >>\nstream\n%s\nendstream", strlen(h->contenido), h->contenido);
+    obj[5] = c;
+    int n = 6;
+    for (int i = 0; i < 8 && h->mas[i]; i++) obj[n++] = h->mas[i];
+    size_t largo;
+    pdf_vivo = pdf_de(obj, n, &largo);
+    free(c);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf_vivo, largo, &e);
+    if (!d) {
+        fprintf(stderr, "no se abre: %d\n", (int)e);
+        exit(1);
+    }
+    return d;
+}
+
+static void cerrar(kv_doc *d, const kv_texto *t) {
+    kv_texto_soltar(t);
+    kv_doc_cerrar(d);
+    free(pdf_vivo);
+}
+
+static void espera_(int linea, const hoja *h, const char *texto) {
+    kv_doc *d = abrir(h);
+    const kv_texto *t = kv_doc_texto(d, 0);
+    char *s = kv_texto_utf8(t, 0, kv_texto_n(t));
+    COMPROBAR(strcmp(s, texto) == 0, "línea %d:\n  sale   «%s»\n  espera «%s»", linea, s, texto);
+    free(s);
+    cerrar(d, t);
+}
+#define ESPERA(texto, ...) espera_(__LINE__, &(hoja){__VA_ARGS__}, texto)
+
+#define FLUJO(cabeza, cuerpo) "<< " cabeza " /Length " LARGO(cuerpo) " >>\nstream\n" cuerpo "\nendstream"
+#define LARGO(s) "4000" /* el motor corrige una /Length que no cuadra buscando endstream */
+
+static void unicode(void) {
+    ESPERA("Año \xe2\x80\x9cpingüino\xe2\x80\x9d", .contenido = "BT /F1 12 Tf 50 700 Td (A\\361o \\223ping\\374ino\\224) Tj ET");
+    ESPERA("fin y office", .contenido = "BT /F2 12 Tf 50 700 Td (\\001n y o\\002ce) Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [1 /fi /f_f_i] >> >>");
+    ESPERA("\xce\xa9" "B\xe2\x82\xac", .contenido = "BT /F2 12 Tf 50 700 Td (abc) Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /X /Encoding << /Differences [97 /uni03A9 /u0042 /Euro] >> >>");
+    /* /ToUnicode: bfchar, bfrange con incremento y con lista, varios caracteres y un par sustituto */
+    ESPERA("ABxyzffi\xf0\x9d\x84\x9e", .contenido = "BT /F2 12 Tf 50 700 Td <0001000200100011001200200030> Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /ToUnicode 8 0 R /DescendantFonts [7 0 R] >>",
+           .mas = {"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /DW 500 /W [1 [600 600] 16 18 400] >>",
+                   "<< /Length 230 >>\nstream\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n1 beginbfrange <0001> <0002> <0041> "
+                   "<0010> <0012> [<0078> <0079> <007A>] endbfrange 2 beginbfchar <0020> <006600660069> <0030> <D834DD1E> endbfchar"
+                   "                          \nendstream"});
+    /* CMap incrustado de uno y dos bytes, y predefinido UCS-2 */
+    ESPERA("ab", .contenido = "BT /F2 12 Tf 50 700 Td <418142> Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding 8 0 R /ToUnicode 9 0 R /DescendantFonts [7 0 R] >>",
+           .mas = {"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X >>",
+                   "<< /Length 160 >>\nstream\n2 begincodespacerange <00> <7F> <8100> <9FFF> endcodespacerange 2 begincidchar <41> 5 <8142> 6 endcidchar"
+                   "                                              \nendstream",
+                   "<< /Length 80 >>\nstream\n2 beginbfchar <41> <0061> <8142> <0062> endbfchar                              \nendstream"});
+    ESPERA("\xe6\x97\xa5\xe6\x9c\xac", .contenido = "BT /F2 12 Tf 50 700 Td <65E5672C> Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /UniJIS-UCS2-H /DescendantFonts [7 0 R] >>",
+           .mas = {"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X >>"});
+    /* Type3: ancho con su /FontMatrix */
+    ESPERA("aa a", .contenido = "BT /F2 10 Tf 50 700 Td (aa) Tj 16 0 Td (a) Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [0.1 0 0 0.1 0 0] /FirstChar 97 /LastChar 97 /Widths [6] "
+                 "/CharProcs << /a 7 0 R >> /Encoding << /Differences [97 /a] >> >>",
+           .mas = {"<< /Length 20 >>\nstream\n6 0 d0 0 0 6 6 re f \nendstream"});
+    /* TeX: el acento suelto encima de la letra */
+    ESPERA("canci\xc3\xb3n", .contenido = "BT /F1 12 Tf 50 700 Td [(canci) -112 (\\264) 445 (on)] TJ ET");
+    ESPERA("a\xef\xbf\xbd", .contenido = "BT /F2 12 Tf 50 700 Td (a\\001) Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /X /FirstChar 1 /Widths [500] /Encoding << /Differences [1 /raro] >> >>");
+}
+
+static void contenido(void) {
+    ESPERA("Hola mundo", .contenido = "BT /F1 12 Tf 50 700 Td [(Hola) -300 (mun) 20 (do)] TJ ET");
+    ESPERA("Hola mundo", .contenido = "BT /F1 12 Tf 1 0 0 1 50 700 Tm (Hola) Tj 1 0 0 1 79 700 Tm (mundo) Tj ET");
+    ESPERA("TITULO", .contenido = "BT /F1 12 Tf 3 Tc 50 700 Td (TITULO) Tj ET");
+    ESPERA("TITULO", .contenido = "BT /F1 12 Tf 50 700 Td [(T) -300 (I) -300 (T) -300 (U) -300 (L) -300 (O)] TJ ET");
+    /* líneas con T*, comillas y TD */
+    ESPERA("uno\ndos\ntres\ncuatro", .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (uno) Tj T* (dos) Tj (tres) ' 1 0 (cuatro) \" ET");
+    /* q/Q, cm, gs con /Font, formularios con /Matrix y uno que se llama a sí mismo */
+    ESPERA("dentro\nfuera", .contenido = "q 1 0 0 1 0 100 cm /X1 Do Q /G1 gs BT 50 500 Td (fuera) Tj ET",
+           .recursos = "/XObject << /X1 7 0 R >> /ExtGState << /G1 << /Font [4 0 R 12] >> >>",
+           .mas = {"<< /Type /XObject /Subtype /Form /BBox [0 0 600 800] /Matrix [1 0 0 1 10 10] /Resources << /Font << /F1 4 0 R >> /XObject << /X1 7 0 R >> >> "
+                   "/Length 50 >>\nstream\nBT /F1 12 Tf 50 500 Td (dentro) Tj ET /X1 Do      \nendstream"});
+    /* invisible (OCR), fuera de la página, negrita falsa y capa apagada */
+    ESPERA("ocr", .contenido = "BT /F1 12 Tf 3 Tr 50 700 Td (ocr) Tj 0 200 Td (fuera) Tj ET");
+    ESPERA("negrita", .contenido = "BT /F1 12 Tf 50 700 Td (negrita) Tj 0.3 0 Td (negrita) Tj ET");
+    /* /ActualText en línea y en /Properties, y vacío */
+    ESPERA("fin de l\xc3\xadnea", .contenido = "BT /F1 12 Tf 50 700 Td /Span << /ActualText (fin) >> BDC (xx) Tj EMC ( de ) Tj "
+                                              "/Span /P1 BDC (qqqqq) Tj EMC /Span << /ActualText () >> BDC (sobra) Tj EMC ET",
+           .recursos = "/Properties << /P1 << /ActualText <FEFF006C00ED006E00650061> >> >>");
+    /* imagen en línea con un falso EI y paréntesis sueltos */
+    ESPERA("antes\ndespu\xc3\xa9s", .contenido = "BT /F1 12 Tf 50 700 Td (antes) Tj ET BI /W 4 /H 3 /BPC 8 /CS /G ID a EI ((( )xx EI "
+                                                "BT /F1 12 Tf 50 600 Td (despu\\351s) Tj ET");
+    /* cadenas: escapes, octal, paréntesis anidados, hexadecimal impar */
+    ESPERA("a(b)c\\ A0", .contenido = "BT /F1 12 Tf 50 700 Td (a(b)c\\\\\\040\\\n) Tj <4130> Tj ET");
+    ESPERA("", .contenido = "BT 50 700 Td (sin fuente) Tj ET");
+}
+
+static void orden(void) {
+    /* párrafo con palabra partida y otro detrás */
+    ESPERA("Esta es una línea larga de texto con información partida.\nOtro.",
+           .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (Esta es una l\\355nea larga de texto con infor-) Tj T* (maci\\363n partida.) Tj T* (Otro.) Tj ET");
+    /* dos columnas pintadas fila a fila: se leen una y luego la otra */
+    char c[4000];
+    size_t n = 0;
+    static const char *const izq[] = {"primera columna una linea", "que sigue en la segunda li", "nea y en la tercera de la", "columna izquierda entera."};
+    static const char *const der[] = {"Segunda columna una linea", "que sigue en la segunda li", "nea y en la tercera de la", "columna derecha completa."};
+    n += (size_t)snprintf(c + n, sizeof(c) - n, "BT /F1 10 Tf ");
+    for (int i = 0; i < 4; i++)
+        n += (size_t)snprintf(c + n, sizeof(c) - n, "1 0 0 1 50 %d Tm (%s) Tj 1 0 0 1 320 %d Tm (%s) Tj ", 700 - 12 * i, izq[i], 700 - 12 * i, der[i]);
+    snprintf(c + n, sizeof(c) - n, "ET");
+    ESPERA("primera columna una linea que sigue en la segunda li nea y en la tercera de la columna izquierda entera.\n"
+           "Segunda columna una linea que sigue en la segunda li nea y en la tercera de la columna derecha completa.", .contenido = c);
+    /* una tabla pintada por filas se queda como está */
+    n = (size_t)snprintf(c, sizeof(c), "BT /F1 10 Tf ");
+    for (int i = 0; i < 5; i++)
+        n += (size_t)snprintf(c + n, sizeof(c) - n, "1 0 0 1 50 %d Tm (dato %d) Tj 1 0 0 1 320 %d Tm (%d) Tj ", 700 - 30 * i, i, 700 - 30 * i, i * 11);
+    snprintf(c + n, sizeof(c) - n, "ET");
+    ESPERA("dato 0 0\ndato 1 11\ndato 2 22\ndato 3 33\ndato 4 44", .contenido = c);
+    /* líneas pintadas de abajo arriba */
+    n = (size_t)snprintf(c, sizeof(c), "BT /F1 10 Tf ");
+    for (int i = 7; i >= 0; i--) n += (size_t)snprintf(c + n, sizeof(c) - n, "1 0 0 1 50 %d Tm (l%d) Tj ", 700 - 40 * i, i);
+    snprintf(c + n, sizeof(c) - n, "ET");
+    ESPERA("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7", .contenido = c);
+}
+
+static bool cerca(float a, float b, float tol) { return fabsf(a - b) <= tol; }
+
+static void cajas(void) {
+    /* texto girado 90 grados y página con /Rotate: las cajas siguen a las letras */
+    kv_doc *d = abrir(&(hoja){.contenido = "BT /F1 10 Tf 0 1 -1 0 100 200 Tm (Mi) Tj ET"});
+    const kv_texto *t = kv_doc_texto(d, 0);
+    kv_cuad q[4];
+    COMPROBAR(kv_texto_cajas(t, 0, 2, q, 4) == 1, "una caja");
+    /* M (8,33) e i (2,22) hacia arriba desde y = 600 */
+    COMPROBAR(cerca(q[0].y[3], 600, 0.01f) && cerca(q[0].y[2], 589.45f, 0.1f), "girado: y %g a %g", q[0].y[3], q[0].y[2]);
+    COMPROBAR(q[0].x[0] < 100 && q[0].x[3] > 100, "girado: x %g a %g", q[0].x[0], q[0].x[3]);
+    COMPROBAR(kv_texto_en_punto(t, 98, 593, 2) == 1, "punto en la M");
+    cerrar(d, t);
+
+    d = abrir(&(hoja){.contenido = "BT /F1 10 Tf 50 700 Td (Mi) Tj ET", .pagina = "/Rotate 90 /UserUnit 2"});
+    t = kv_doc_texto(d, 0);
+    kv_texto_cajas(t, 0, 2, q, 4);
+    COMPROBAR(cerca(q[0].y[3], 100, 0.01f) && q[0].y[2] > q[0].y[3], "con /Rotate 90 baja: %g a %g", q[0].y[3], q[0].y[2]);
+    cerrar(d, t);
+}
+
+static int cuantos(const kv_texto *t, int desde, int hasta) { return kv_texto_cajas(t, desde, hasta, NULL, 0); }
+
+static void seleccion(void) {
+    /* dos columnas: la izquierda acaba con una línea corta */
+    kv_doc *d = abrir(&(hoja){.contenido =
+        "BT /F1 12 Tf 14 TL 50 700 Td (la columna izquierda, ancha) Tj T* (sigue hasta el mismo borde) Tj T* (y acaba.) Tj ET "
+        "BT /F1 12 Tf 14 TL 330 700 Td (La columna derecha, ancha) Tj T* (don't 3.14 de punta a pu) Tj T* (y acaba igual de larga) Tj ET"});
+    const kv_texto *t = kv_doc_texto(d, 0);
+    const kv_car *c = kv_texto_cars(t);
+    int n = kv_texto_n(t), a, b, col = 0;
+    while (col < n && c[col].u != 'L') col++;
+    COMPROBAR(kv_texto_en_punto(t, 50.5f, 97, 2) == 0, "principio: %d", kv_texto_en_punto(t, 50.5f, 97, 2));
+    COMPROBAR(kv_texto_en_punto(t, 300, 400, 5) == -1, "lejos de todo");
+    /* a la derecha de la línea corta, dentro de su columna: el final de esa línea y no la otra columna */
+    int p = kv_texto_en_punto(t, 190, 125, -1);
+    COMPROBAR(p == col, "final de la línea corta: %d y no %d", p, col);
+    p = kv_texto_en_punto(t, 10, 97, -1);
+    COMPROBAR(p == 0, "margen izquierdo: %d", p);
+    p = kv_texto_en_punto(t, 590, 97, -1);
+    COMPROBAR(p == col + 25, "margen derecho: %d y no %d", p, col + 25);
+    p = kv_texto_en_punto(t, 328, 97, -1);
+    COMPROBAR(p == col, "entre columnas, junto a la derecha: %d", p);
+    kv_texto_linea(t, 3, &a, &b);
+    COMPROBAR(a == 0 && b == 27, "línea [%d, %d)", a, b);
+    kv_texto_palabra(t, 5, &a, &b);
+    COMPROBAR(a == 3 && b == 10, "palabra [%d, %d)", a, b);
+    kv_texto_palabra(t, 10, &a, &b);
+    COMPROBAR(a == 3 && b == 10, "al final de la palabra [%d, %d)", a, b);
+    for (int k = 0; k < 2; k++) {
+        const char *busca = k ? "3.14" : "don't";
+        int i = col;
+        while (i < n && c[i].u != (k ? 0x2E : 0x27)) i++;
+        kv_texto_palabra(t, i, &a, &b);
+        char *s = kv_texto_utf8(t, a, b);
+        COMPROBAR(strcmp(s, busca) == 0, "palabra «%s»", s);
+        free(s);
+    }
+    COMPROBAR(cuantos(t, 0, n) == 6 && cuantos(t, 5, 5) == 0 && cuantos(t, -5, 3) == 1 && cuantos(t, 30, 3) == 2, "cajas por línea");
+    kv_cuad q[6];
+    kv_texto_cajas(t, 0, n, q, 6);
+    COMPROBAR(q[0].y[2] <= q[1].y[0] + 0.01f, "las cajas de líneas seguidas no se pisan");
+    kv_rect r;
+    COMPROBAR(kv_texto_bloque(t, 100, 112, &r) && r.x0 < 51 && r.x1 < 250 && r.y0 < 95 && r.y1 > 125, "bloque izquierdo: %g %g %g %g", r.x0, r.y0, r.x1, r.y1);
+    COMPROBAR(kv_texto_bloque(t, 400, 112, &r) && r.x0 > 325, "bloque derecho");
+    COMPROBAR(!kv_texto_bloque(t, 300, 500, &r), "sin bloque");
+    cerrar(d, t);
+
+    d = abrir(&(hoja){.contenido = "0 0 10 10 re f"});
+    t = kv_doc_texto(d, 0);
+    COMPROBAR(t && kv_texto_n(t) == 0 && kv_texto_en_punto(t, 5, 5, -1) == -1, "página sin texto");
+    kv_texto_palabra(t, 0, &a, &b);
+    COMPROBAR(a == 0 && b == 0, "palabra en una página sin texto");
+    const kv_texto *u = kv_doc_texto(d, 7);
+    COMPROBAR(u && kv_texto_n(u) == 0, "página que no existe");
+    kv_texto_soltar(u);
+    u = kv_doc_texto_si_esta(d, 0);
+    COMPROBAR(u == t, "en la caché");
+    kv_texto_soltar(u);
+    kv_doc_soltar_memoria(d);
+    COMPROBAR(!kv_doc_texto_si_esta(d, 0), "fuera de la caché");
+    cerrar(d, t);
+}
+
+static void hostil(void) {
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    /* cada formulario llama diez veces al siguiente: 10^7 en total */
+    char f[8][400];
+    hoja h = {.contenido = "/X Do BT /F1 12 Tf 50 700 Td (fin) Tj ET", .recursos = "/XObject << /X 7 0 R >>"};
+    for (int i = 0; i < 7; i++) {
+        snprintf(f[i], sizeof(f[i]), "<< /Subtype /Form /BBox [0 0 1 1] /Resources << /Font << /F1 4 0 R >> /XObject << /X %d 0 R >> >> /Length 90 >>\nstream\n"
+                 "/X Do /X Do /X Do /X Do /X Do /X Do /X Do /X Do /X Do /X Do BT /F1 1 Tf (a) Tj ET        \nendstream", i < 6 ? 8 + i : 7);
+        h.mas[i] = f[i];
+    }
+    kv_doc *d = abrir(&h);
+    const kv_texto *t = kv_doc_texto(d, 0);
+    COMPROBAR(t != NULL, "formularios anidados");
+    cerrar(d, t);
+    /* pilas sin cerrar, cadenas sin acabar, números absurdos */
+    static const char *const malos[] = {
+        "BT /F1 12 Tf 50 700 Td (sin cerrar", "BT /F1 12 Tf 50 700 Td [(a) (b", "BT /F1 1e99 Tf 99999999999999999999999999999999999999999999 0 Td (a) Tj ET",
+        "q q q Q Q Q Q Q Q cm Tm Td TJ Tj ' \" Do gs BDC EMC EMC", "BI /W 99999 /H 99999 /BPC 8 /CS /RGB ID xx", "<< << << [ [ [ <", "BT /F1 -12 Tf -1 0 0 1 50 700 Tm (al reves) Tj ET",
+        "BT /F1 0 Tf 50 700 Td (cero) Tj ET BT /F1 12 Tf 0 0 0 0 50 700 Tm (nula) Tj ET", "/F1 12 Tf 99999999999999999999 Tc 50 700 Td (muy separado) Tj"};
+    for (size_t i = 0; i < sizeof(malos) / sizeof(malos[0]); i++) {
+        d = abrir(&(hoja){.contenido = malos[i]});
+        t = kv_doc_texto(d, 0);
+        COMPROBAR(t != NULL, "contenido malo %zu", i);
+        free(kv_texto_utf8(t, 0, kv_texto_n(t)));
+        cerrar(d, t);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    double s = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1e-9;
+    COMPROBAR(s < 60, "tarda %.1f s", s);
+}
+
+int main(void) {
+    unicode();
+    contenido();
+    orden();
+    cajas();
+    seleccion();
+    hostil();
+    return fallos != 0;
+}
