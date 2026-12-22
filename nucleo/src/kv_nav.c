@@ -58,7 +58,7 @@ struct kv_nav {
 };
 
 /* Sitio para uno más en un vector. NULL sin memoria, y el vector queda como estaba. */
-static void *crecer(void *v, int n, int *cap, size_t tam) {
+void *kv_crecer(void *v, int n, int *cap, size_t tam) {
     if (n < *cap) return v;
     if (*cap > INT32_MAX / 2) return NULL;
     int c = *cap ? *cap * 2 : 32;
@@ -99,7 +99,7 @@ bp_val *kv_res(kv_lector *l, bp_arena *ar, bp_val *v) {
     return v;
 }
 
-static bp_val *objeto(kv_lector *l, bp_arena *ar, int num) {
+bp_val *kv_objeto(kv_lector *l, bp_arena *ar, int num) {
     bp_val r;
     memset(&r, 0, sizeof(r));
     r.type = BP_VAL_REF;
@@ -193,7 +193,7 @@ bool kv_lector_abrir(kv_lector *l, kv_doc *d) {
     l->limite = ahora_ms() + TOPE_MS;
     bp_arena_init(&l->a, 16 * 1024);
     bp_arena_init(&l->t, 16 * 1024);
-    l->catalogo = kv_dic(objeto(l, &l->a, l->b->root_obj_num));
+    l->catalogo = kv_dic(kv_objeto(l, &l->a, l->b->root_obj_num));
     return true;
 }
 
@@ -247,7 +247,7 @@ static void recorrer_paginas(kv_lector *l) {
             (void)bp_resolve_page(b, &x, n.base, &p);
             if (b->tree_idx.built || n.prof > PROFUNDIDAD) break;
         }
-        const bp_val *dic = kv_dic(objeto(l, &x, n.obj));
+        const bp_val *dic = kv_dic(kv_objeto(l, &x, n.obj));
         if (!dic) continue;
         herencia h = v->herencias[n.her];
         const bp_val *giro = kv_de(l, &x, dic, "Rotate");
@@ -255,7 +255,7 @@ static void recorrer_paginas(kv_lector *l) {
         if (giro) h.giro = (int)(bp_val_int(giro, 0) % 360);
         if (caja || giro) {
             if (!caja) memcpy(h.caja, v->herencias[n.her].caja, sizeof(h.caja));
-            herencia *nh = crecer(v->herencias, v->n_her, &v->cap_her, sizeof(herencia));
+            herencia *nh = kv_crecer(v->herencias, v->n_her, &v->cap_her, sizeof(herencia));
             if (!nh) break;
             v->herencias = nh;
             n.her = v->n_her;
@@ -271,7 +271,7 @@ static void recorrer_paginas(kv_lector *l) {
             const bp_val *r = hijos->u.arr.items[i];
             if (!kv_es(r, BP_VAL_REF)) continue;
             vaciar(&y);
-            const bp_val *hijo = objeto(l, &y, r->u.ref.num);
+            const bp_val *hijo = kv_objeto(l, &y, r->u.ref.num);
             if (!kv_es(hijo, BP_VAL_DICT)) continue;
             if (!bp_val_is_name(bp_dict_get(hijo, "Type"), "Pages") && !bp_dict_get(hijo, "Kids")) {
                 poner_pagina(v, pos++, r->u.ref.num, n.her);
@@ -280,7 +280,7 @@ static void recorrer_paginas(kv_lector *l) {
             int64_t cuantas = bp_val_int(kv_de(l, &y, hijo, "Count"), 0);
             if (cuantas <= 0) continue;
             int tope = cuantas < n.tope - pos ? pos + (int)cuantas : n.tope;
-            nodo *np_ = crecer(pila, np, &cap, sizeof(nodo));
+            nodo *np_ = kv_crecer(pila, np, &cap, sizeof(nodo));
             if (!np_) break;
             pila = np_;
             pila[np++] = (nodo){r->u.ref.num, pos, tope, n.her, n.prof + 1};
@@ -326,7 +326,7 @@ bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
     if (v->del_motor) return bp_resolve_page(l->b, ar, i, p) == 0;
     memset(p, 0, sizeof(*p));
     if (v->obj[i] == 0) return false;
-    bp_val *dic = objeto(l, ar, v->obj[i]);
+    bp_val *dic = kv_objeto(l, ar, v->obj[i]);
     if (!kv_es(dic, BP_VAL_DICT)) return false;
     const herencia *h = &v->herencias[v->her[i]];
     p->page_obj_num = v->obj[i];
@@ -370,33 +370,44 @@ static bool empieza_en(const bp_doc *b, size_t p, const char *que) {
     return p <= b->data_len && b->data_len - p >= n && memcmp(b->data + p, que, n) == 0;
 }
 
-/* El motor no guarda el tráiler: se repasa la cadena de tablas XRef, de la más nueva a la más vieja. */
-static int buscar_info(kv_lector *l) {
+int64_t kv_ultimo_xref(kv_lector *l) {
     const bp_doc *b = l->b;
     size_t largo = b->data_len, suelo = largo > 16384 ? largo - 16384 : 0, p = largo;
     while (p > suelo && !empieza_en(b, p, "startxref")) p--;
-    if (!empieza_en(b, p, "startxref")) return 0;
+    if (!empieza_en(b, p, "startxref")) return -1;
     p += 9;
-    const bp_val *v = bp_parse_obj_at(l->b, &l->t, b->data, largo, &p);
-    int64_t pos = bp_val_int(v, -1);
-    for (int i = 0; i < 128 && pos >= 0 && (uint64_t)pos < largo; i++) {
-        vaciar(&l->t);
-        p = (size_t)pos;
+    return bp_val_int(bp_parse_obj_at(l->b, &l->t, b->data, largo, &p), -1);
+}
+
+const bp_val *kv_trailer(kv_lector *l, bp_arena *ar, int64_t pos, bool *flujo) {
+    const bp_doc *b = l->b;
+    size_t largo = b->data_len, p = (size_t)pos;
+    if (pos < 0 || (uint64_t)pos >= largo) return NULL;
+    while (p < largo && b->data[p] <= ' ') p++;
+    *flujo = !empieza_en(b, p, "xref");
+    if (!*flujo) {
+        const uint8_t *t = memmem(b->data + p, largo - p, "trailer", 7);
+        if (!t) return NULL;
+        p = (size_t)(t - b->data) + 7;
+    } else {
+        if (!kv_es(bp_parse_obj_at(l->b, ar, b->data, largo, &p), BP_VAL_INT) ||
+            !kv_es(bp_parse_obj_at(l->b, ar, b->data, largo, &p), BP_VAL_INT))
+            return NULL;
         while (p < largo && b->data[p] <= ' ') p++;
-        if (empieza_en(b, p, "xref")) {
-            const uint8_t *t = memmem(b->data + p, largo - p, "trailer", 7);
-            if (!t) return 0;
-            p = (size_t)(t - b->data) + 7;
-        } else {
-            if (!kv_es(bp_parse_obj_at(l->b, &l->t, b->data, largo, &p), BP_VAL_INT) ||
-                !kv_es(bp_parse_obj_at(l->b, &l->t, b->data, largo, &p), BP_VAL_INT))
-                return 0;
-            while (p < largo && b->data[p] <= ' ') p++;
-            if (!empieza_en(b, p, "obj")) return 0;
-            p += 3;
-        }
-        const bp_val *dic = kv_dic(bp_parse_obj_at(l->b, &l->t, b->data, largo, &p));
-        const bp_val *info = bp_dict_get(dic, "Info");
+        if (!empieza_en(b, p, "obj")) return NULL;
+        p += 3;
+    }
+    return kv_dic(bp_parse_obj_at(l->b, ar, b->data, largo, &p));
+}
+
+/* El motor no guarda el tráiler: se repasa la cadena de tablas XRef, de la más nueva a la más vieja. */
+static int buscar_info(kv_lector *l) {
+    int64_t pos = kv_ultimo_xref(l);
+    for (int i = 0; i < 128; i++) {
+        bool flujo;
+        vaciar(&l->t);
+        const bp_val *dic = kv_trailer(l, &l->t, pos, &flujo), *info = bp_dict_get(dic, "Info");
+        if (!dic) return 0;
         if (kv_es(info, BP_VAL_REF)) return info->u.ref.num;
         pos = bp_val_int(bp_dict_get(dic, "Prev"), -1);
     }
@@ -432,7 +443,7 @@ char *kv_doc_meta(kv_doc *d, const char *clave) {
             l.nav->info_buscada = true;
             kv_paso(&l);
         }
-        if (l.nav->info > 0) r = kv_texto_de(&l, &l.t, objeto(&l, &l.t, l.nav->info), clave, KV_LINEA);
+        if (l.nav->info > 0) r = kv_texto_de(&l, &l.t, kv_objeto(&l, &l.t, l.nav->info), clave, KV_LINEA);
         if (!r) {
             size_t n;
             uint8_t *x = kv_flujo(&l, &l.t, kv_de(&l, &l.t, l.catalogo, "Metadata"), TOPE_XMP, &n);
@@ -467,7 +478,7 @@ static void recorrer_arbol(kv_lector *l, const bp_val *raiz, const char *lista, 
                 const bp_val *h = v->u.arr.items[i];
                 int o = kv_es(h, BP_VAL_REF) ? h->u.ref.num : 0;
                 if (o <= 0 || o >= n_obj || (vistos[o >> 3] >> (o & 7) & 1)) continue;
-                int *p = crecer(pila, np, &cap, sizeof(int));
+                int *p = kv_crecer(pila, np, &cap, sizeof(int));
                 if (!p) break;
                 pila = p;
                 pila[np++] = o;
@@ -476,7 +487,7 @@ static void recorrer_arbol(kv_lector *l, const bp_val *raiz, const char *lista, 
         }
         if (np == 0) break;
         vaciar(&x);
-        nodo = objeto(l, &x, pila[--np]);
+        nodo = kv_objeto(l, &x, pila[--np]);
     }
     bp_arena_free(&x);
     free(pila);
@@ -493,7 +504,7 @@ static void nuevo_rotulo(kv_lector *l, bp_arena *ar, void *ctx, bp_val *clave, b
     const bp_val *dic = kv_dic(kv_res(l, ar, valor));
     int64_t desde = kv_es(clave, BP_VAL_INT) ? clave->u.i : -1;
     if (!dic || desde < 0 || desde >= l->b->page_count) return;
-    rotulo *v = crecer(r->v, r->n, &h->cap, sizeof(rotulo));
+    rotulo *v = kv_crecer(r->v, r->n, &h->cap, sizeof(rotulo));
     if (!v) return;
     r->v = v;
     const bp_val *s = kv_de(l, ar, dic, "S");
@@ -604,13 +615,13 @@ static void nuevo_nombre(kv_lector *l, bp_arena *ar, struct kv_nav *v, const cha
     } else {
         crudo c;
         if (!leer_destino(l, ar, valor, &c, PROFUNDIDAD)) return;
-        crudo *w = crecer(v->directos, v->n_directos, &v->cap_directos, sizeof(crudo));
+        crudo *w = kv_crecer(v->directos, v->n_directos, &v->cap_directos, sizeof(crudo));
         if (!w) return;
         v->directos = w;
         e.directo = v->n_directos;
         w[v->n_directos++] = c;
     }
-    nombre *w = crecer(v->nombres, v->n_nombres, &v->cap_nombres, sizeof(nombre));
+    nombre *w = kv_crecer(v->nombres, v->n_nombres, &v->cap_nombres, sizeof(nombre));
     if (!w) return;
     v->nombres = w;
     w[v->n_nombres++] = e;
@@ -661,7 +672,7 @@ static bool destino_nombre(kv_lector *l, bp_arena *ar, const bp_val *clave, crud
         else hi = m;
     }
     if (lo >= v->n_nombres || v->nombres[lo].h != h) return false;
-    if (v->nombres[lo].directo < 0) return leer_destino(l, ar, objeto(l, ar, v->nombres[lo].obj), c, prof);
+    if (v->nombres[lo].directo < 0) return leer_destino(l, ar, kv_objeto(l, ar, v->nombres[lo].obj), c, prof);
     *c = v->directos[v->nombres[lo].directo];
     return true;
 }
@@ -803,10 +814,10 @@ int kv_doc_indice(kv_doc *d, kv_entrada **lista) {
         }
         vistos[obj >> 3] |= (uint8_t)(1u << (obj & 7));
         if (!kv_paso(&l)) break;
-        const bp_val *e = kv_dic(objeto(&l, &l.t, obj));
+        const bp_val *e = kv_dic(kv_objeto(&l, &l.t, obj));
         obj = 0;
         if (!e) continue;
-        kv_entrada *w = crecer(v, n, &cap, sizeof(kv_entrada));
+        kv_entrada *w = kv_crecer(v, n, &cap, sizeof(kv_entrada));
         if (!w) break;
         v = w;
         char *titulo = kv_texto_de(&l, &l.t, e, "Title", KV_LINEA);
@@ -819,7 +830,7 @@ int kv_doc_indice(kv_doc *d, kv_entrada **lista) {
         const bp_val *dentro = bp_dict_get(e, "First");
         sig = bp_dict_get(e, "Next");
         if (kv_es(sig, BP_VAL_REF)) {
-            pendiente *p = crecer(pila, np, &cap_p, sizeof(pendiente));
+            pendiente *p = kv_crecer(pila, np, &cap_p, sizeof(pendiente));
             if (!p) break;
             pila = p;
             pila[np++] = (pendiente){sig->u.ref.num, nivel};
@@ -908,7 +919,7 @@ int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista) {
         for (int k = 0; k < nc; k++) {
             kv_rect caja;
             if (!kv_caja(&p, c[k], &caja)) continue;
-            kv_enlace *w = crecer(v, n, &cap, sizeof(kv_enlace));
+            kv_enlace *w = kv_crecer(v, n, &cap, sizeof(kv_enlace));
             if (!w) break;
             v = w;
             char *copia = uri ? strdup(uri) : NULL;
@@ -964,7 +975,7 @@ int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
         if (!vale || bp_dict_get(an, "StateModel") || !kv_anotacion_visible(&l, &l.t, an)) continue;
         char *texto = texto_nota(&l, an);
         if (!texto) continue;
-        kv_nota *w = crecer(v, n, &cap, sizeof(kv_nota));
+        kv_nota *w = kv_crecer(v, n, &cap, sizeof(kv_nota));
         if (!w) {
             free(texto);
             break;

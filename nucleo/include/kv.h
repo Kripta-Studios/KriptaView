@@ -106,6 +106,44 @@ typedef struct kv_nota { kv_rect caja; char *tipo, *autor, *texto; } kv_nota; /*
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);
 
+/* ==================== Formularios (kv_formularios.c) ==================== */
+
+typedef enum kv_campo_tipo {
+    KV_CAMPO_TEXTO = 0, KV_CAMPO_CASILLA, KV_CAMPO_RADIO, KV_CAMPO_DESPLEGABLE, KV_CAMPO_LISTA, KV_CAMPO_BOTON,
+    KV_CAMPO_FIRMA
+} kv_campo_tipo;
+enum {
+    KV_CAMPO_SOLO_LECTURA = 1, KV_CAMPO_OBLIGATORIO = 2, KV_CAMPO_VARIAS_LINEAS = 4, KV_CAMPO_CONTRASENA = 8,
+    KV_CAMPO_EDITABLE = 16,    /* desplegable en el que también se puede escribir */
+    KV_CAMPO_VARIOS = 32       /* lista con varias elegidas; aquí solo se da y se cambia la primera */
+};
+
+typedef struct kv_campo {
+    kv_rect caja;
+    kv_campo_tipo tipo;
+    unsigned marcas;
+    int id;                    /* para kv_cambio; 0: no se puede rellenar */
+    char *nombre;              /* completo («cliente.calle»); nunca NULL */
+    char *rotulo;              /* descripción para quien lo rellena; puede ser NULL */
+    char *valor;               /* texto u opción elegida; en casillas y radios, el valor que representan; puede ser NULL */
+    bool marcado;              /* casilla o radio; en una firma, si está firmado */
+    char **opciones; int n_opciones, elegida; /* desplegable y lista; elegida: -1 si ninguna */
+    int largo;                 /* máximo de caracteres del texto; 0 = sin tope */
+} kv_campo;
+int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista); /* bloquea; los visibles */
+void kv_campos_liberar(kv_campo *lista, int n);
+
+/* Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es editable). Casilla y
+ * radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
+typedef struct kv_cambio { int id; const char *valor; } kv_cambio;
+/* Escribe un documento nuevo, que se abre como cualquier otro, con esos campos rellenos: el original intacto y detrás una
+ * actualización incremental. En `ruta`, que se sustituye de una vez al acabar, o, si es NULL, en `fd` (que no puede ser
+ * el fichero abierto). O se aplican todos los cambios o no se escribe nada: KV_E_ARGUMENTO si alguno no vale (campo de
+ * solo lectura o de contraseña, opción que no existe, texto demasiado largo), KV_E_CONTRASENA si va cifrado y
+ * KV_E_FORMATO si el formulario está dañado. No ejecuta el JavaScript del formulario, y una firma anterior deja de
+ * cubrir el documento entero. Bloquea. */
+kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *cambios, int n, const char *ruta, int fd);
+
 /* ==================== Texto (kv_texto.c) ==================== */
 
 typedef struct kv_texto kv_texto;   /* texto de una página, inmutable y con cuenta de referencias */
