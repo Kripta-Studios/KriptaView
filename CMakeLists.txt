@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.22)
+project(KriptaView VERSION 0.1.0 LANGUAGES C)
+
+# El motor va como submódulo en motor/. Para probar otra copia: -DKV_MOTOR_DIR=/ruta/KriptaPDF
+set(KV_MOTOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/motor" CACHE PATH "Carpeta del motor KriptaPDF")
+option(KV_NATIVO "Compilar solo para la CPU de este equipo" OFF)
+option(KV_PRUEBAS "Compilar las pruebas del núcleo" ${PROJECT_IS_TOP_LEVEL})
+option(KV_APLICACION "Compilar la aplicación de esta plataforma" ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+if(NOT EXISTS "${KV_MOTOR_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "Falta el motor: git submodule update --init")
+endif()
+
+set(KRET_PDF_NATIVE_ARCH ${KV_NATIVO} CACHE BOOL "" FORCE)
+set(KRET_PDF_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory("${KV_MOTOR_DIR}" motor EXCLUDE_FROM_ALL)
+add_subdirectory(nucleo)
+
+if(KV_APLICACION)
+    if(ANDROID)
+        add_subdirectory(android)
+    elseif(APPLE)
+        add_subdirectory(mac)
+    elseif(UNIX)
+        add_subdirectory(linux)
+    endif()
+endif()

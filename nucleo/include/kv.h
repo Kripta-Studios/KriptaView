@@ -1,0 +1,210 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* KriptaView: núcleo común del lector (C11, sin más dependencias que el motor KriptaPDF).
+ *
+ * Reglas de la interfaz
+ *  - Coordenadas de página: puntos (1/72"), origen arriba a la izquierda, con el /Rotate y el /UserUnit de la página
+ *    ya aplicados. El giro que pide el usuario NO está incluido: lo aplica kv_vista.
+ *  - Coordenadas de pantalla: píxeles físicos, origen arriba a la izquierda de la ventana del documento.
+ *  - Páginas: índices desde 0.
+ *  - kv_doc se puede usar desde varios hilos a la vez. kv_vista es aritmética pura, no llama nunca al motor de
+ *    dibujo y es solo del hilo de interfaz. Todo lo marcado «bloquea» puede tardar: nunca desde ese hilo.
+ *  - Los textos son UTF-8. Lo que devuelve memoria dice con qué función se libera. */
+#ifndef KV_H
+#define KV_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define KV_VERSION "0.1.0"
+
+typedef struct kv_rect { float x0, y0, x1, y1; } kv_rect;
+/* Cuadrilátero (el texto puede ir girado): inicio-arriba, fin-arriba, fin-abajo, inicio-abajo. */
+typedef struct kv_cuad { float x[4], y[4]; } kv_cuad;
+
+/* ==================== Documento (kv_doc.c) ==================== */
+
+typedef struct kv_doc kv_doc;
+
+typedef enum kv_err {
+    KV_OK = 0,
+    KV_E_FICHERO,      /* no existe o no se puede leer */
+    KV_E_FORMATO,      /* no es un PDF o está demasiado dañado */
+    KV_E_CONTRASENA,   /* cifrado con una contraseña que no es la vacía */
+    KV_E_MEMORIA,
+    KV_E_ARGUMENTO
+} kv_err;
+
+kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /* bloquea */
+kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
+void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
+int kv_doc_paginas(const kv_doc *d);
+void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto); /* en puntos; nunca 0 */
+void kv_doc_soltar_memoria(kv_doc *d); /* aviso de poca memoria */
+
+/* Metadatos: "Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate" y, del
+ * fichero, "Version". NULL si no está. Se libera con free(). */
+char *kv_doc_meta(kv_doc *d, const char *clave);
+/* Etiqueta de la página (/PageLabels: «iv», «A-3»...); NULL si no tiene. free(). */
+char *kv_doc_etiqueta(kv_doc *d, int pagina);
+
+typedef enum kv_pixel { KV_RGBA = 0, KV_BGRA } kv_pixel;           /* orden de los bytes en memoria; alfa = 255 */
+typedef enum kv_tema { KV_CLARO = 0, KV_SEPIA, KV_OSCURO } kv_tema;
+
+typedef struct kv_pintar {
+    int pagina;
+    int ancho, alto;       /* tamaño en píxeles de la página entera, ya girada */
+    int x, y, w, h;        /* recorte que se pinta, en esos píxeles */
+    int giro;              /* 0, 90, 180 o 270: giro del usuario, en sentido horario */
+    kv_pixel pixel;
+    kv_tema tema;
+    int hilos;             /* 0 = todos los del equipo */
+} kv_pintar;
+/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien. */
+int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
+
+/* ==================== Índice, enlaces y formularios (kv_nav.c) ==================== */
+
+typedef struct kv_destino {
+    int pagina;            /* -1: sin destino dentro del documento */
+    float x, y;            /* punto que va arriba a la izquierda; NAN = no cambiar */
+    float zoom;            /* 1 = 100 %; 0 = no cambiar; -1 = ajustar página; -2 = ajustar ancho */
+} kv_destino;
+
+typedef struct kv_entrada { char *titulo; int nivel; bool abierta; kv_destino destino; char *uri; } kv_entrada;
+int kv_doc_indice(kv_doc *d, kv_entrada **lista);  /* bloquea; devuelve cuántas; en orden de lectura */
+void kv_indice_liberar(kv_entrada *lista, int n);
+
+typedef struct kv_enlace { kv_rect caja; kv_destino destino; char *uri; } kv_enlace; /* uri NULL: enlace interno */
+int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista); /* bloquea */
+void kv_enlaces_liberar(kv_enlace *lista, int n);
+
+typedef struct kv_nota { kv_rect caja; char *tipo, *autor, *texto; } kv_nota; /* anotaciones con texto que leer */
+int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
+void kv_notas_liberar(kv_nota *lista, int n);
+
+/* ==================== Texto (kv_texto.c) ==================== */
+
+typedef struct kv_texto kv_texto;   /* texto de una página, inmutable y con cuenta de referencias */
+
+enum {
+    KV_CAR_FIN_LINEA = 1,   /* tras este carácter acaba una línea visual */
+    KV_CAR_FIN_PARRAFO = 2,
+    KV_CAR_INVENTADO = 4    /* espacio que no está en el PDF y se deduce del hueco */
+};
+typedef struct kv_car { uint32_t u; uint32_t marcas; kv_cuad caja; } kv_car;
+
+const kv_texto *kv_doc_texto(kv_doc *d, int pagina);      /* bloquea; nunca NULL salvo sin memoria */
+const kv_texto *kv_doc_texto_si_esta(kv_doc *d, int pagina); /* no bloquea; NULL si no está ya sacado */
+void kv_texto_soltar(const kv_texto *t);
+int kv_texto_n(const kv_texto *t);
+const kv_car *kv_texto_cars(const kv_texto *t);
+/* Posición de cursor (0..n) más cercana al punto; -1 si queda a más de `margen` puntos de cualquier texto
+ * (margen < 0: sin límite, para arrastrar una selección). */
+int kv_texto_en_punto(const kv_texto *t, float x, float y, float margen);
+void kv_texto_palabra(const kv_texto *t, int i, int *desde, int *hasta);
+void kv_texto_linea(const kv_texto *t, int i, int *desde, int *hasta);
+/* Cajas de [desde, hasta), unidas por líneas. Devuelve cuántas hay aunque no quepan en `tope`. */
+int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int tope);
+char *kv_texto_utf8(const kv_texto *t, int desde, int hasta); /* free() */
+
+enum { KV_BUSCAR_MAYUSCULAS = 1, KV_BUSCAR_ACENTOS = 2, KV_BUSCAR_PALABRA = 4 }; /* distinguir / palabra entera */
+typedef struct kv_hallazgo { int pagina, desde, hasta; } kv_hallazgo;
+/* Todas las apariciones en una página; devuelve cuántas (tope incluido). No bloquea. */
+int kv_texto_buscar(const kv_texto *t, int pagina, const char *consulta, unsigned opciones, kv_hallazgo *v, int tope);
+
+/* Búsqueda en todo el documento, en su propio hilo, desde `pagina` hacia delante y dando la vuelta. */
+typedef struct kv_busqueda kv_busqueda;
+typedef void (*kv_busqueda_aviso)(void *ctx); /* desde el hilo de búsqueda; hay hallazgos nuevos o ha terminado */
+kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opciones, int pagina,
+                               kv_busqueda_aviso aviso, void *ctx);
+void kv_busqueda_cerrar(kv_busqueda *b); /* la corta y espera a su hilo */
+/* Copia los hallazgos desde el número `desde`, por orden de página. Devuelve cuántos ha copiado. */
+int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope);
+void kv_busqueda_estado(kv_busqueda *b, int *hallazgos, int *paginas_vistas, bool *terminada);
+
+/* ==================== Vista: disposición, zoom y desplazamiento (kv_vista.c) ==================== */
+
+typedef struct kv_vista kv_vista;
+
+typedef enum kv_modo { KV_CONTINUO = 0, KV_PAGINA } kv_modo;
+typedef enum kv_ajuste { KV_LIBRE = 0, KV_AJUSTE_ANCHO, KV_AJUSTE_PAGINA, KV_AJUSTE_AUTO } kv_ajuste;
+
+kv_vista *kv_vista_nueva(kv_doc *d);
+void kv_vista_liberar(kv_vista *v);
+void kv_vista_ventana(kv_vista *v, int ancho, int alto, float densidad); /* densidad: píxeles por punto al 100 % */
+void kv_vista_modo(kv_vista *v, kv_modo modo, int columnas, bool portada); /* columnas 1 o 2; portada: la 1.ª, sola */
+void kv_vista_giro(kv_vista *v, int giro);
+void kv_vista_ajustar(kv_vista *v, kv_ajuste a);
+void kv_vista_zoom(kv_vista *v, float zoom, float cx, float cy); /* 1 = 100 %; (cx, cy) no se mueve de sitio */
+void kv_vista_zoom_paso(kv_vista *v, int pasos, float cx, float cy);
+float kv_vista_zoom_actual(const kv_vista *v);
+kv_ajuste kv_vista_ajuste_actual(const kv_vista *v);
+/* Desplaza y devuelve lo que no se ha podido mover (para el rebote o para pasar de página). */
+void kv_vista_desplazar(kv_vista *v, double dx, double dy, double *resto_x, double *resto_y);
+void kv_vista_posicion(const kv_vista *v, double *x, double *y, double *ancho_total, double *alto_total);
+void kv_vista_poner(kv_vista *v, double x, double y);
+int kv_vista_pagina(const kv_vista *v);                 /* la que se está leyendo */
+void kv_vista_ir_pagina(kv_vista *v, int pagina);
+void kv_vista_ir(kv_vista *v, const kv_destino *dst);   /* apunta la posición anterior en el historial */
+void kv_vista_mostrar(kv_vista *v, int pagina, kv_rect caja); /* lo mínimo para que `caja` se vea */
+bool kv_vista_atras(kv_vista *v);
+bool kv_vista_adelante(kv_vista *v);
+
+/* Una página en pantalla: su caja en píxeles (x, y pueden ser negativos) y su tamaño entero. */
+typedef struct kv_hoja { int pagina; double x, y; int ancho, alto; } kv_hoja;
+/* Hojas que tocan la ventana agrandada en `margen` píxeles por arriba y por abajo. */
+int kv_vista_hojas(kv_vista *v, double margen, kv_hoja *h, int tope);
+bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, float *py); /* false: fuera de toda hoja (da la más cercana) */
+void kv_vista_a_pantalla(kv_vista *v, int pagina, float px, float py, double *x, double *y);
+int kv_vista_giro_actual(const kv_vista *v);
+
+/* ==================== Teselas: dibujo en segundo plano y caché (kv_teselas.c) ==================== */
+
+typedef struct kv_teselas kv_teselas;
+
+typedef struct kv_plataforma {
+    void *ctx;
+    /* Desde hilos de dibujo. Reserva una textura de w x h y da su memoria (así se pinta en ella sin copias). */
+    void *(*tomar)(void *ctx, int w, int h, uint8_t **px, size_t *paso);
+    void (*lista)(void *ctx, void *textura);   /* ya está pintada: último retoque antes de usarla (puede ser NULL) */
+    void (*soltar)(void *ctx, void *textura);  /* desde cualquier hilo */
+    void (*repintar)(void *ctx);               /* desde un hilo de dibujo: hay algo nuevo que enseñar */
+    kv_pixel pixel;
+} kv_plataforma;
+
+kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_bytes);
+void kv_teselas_liberar(kv_teselas *t);         /* espera a los hilos */
+void kv_teselas_tope(kv_teselas *t, size_t tope_bytes);
+
+typedef struct kv_fotograma {
+    const kv_hoja *hojas; int n;  /* visibles primero y, detrás, las cercanas para adelantar trabajo */
+    int n_visibles;
+    int ventana_w, ventana_h;
+    int giro;
+    kv_tema tema;
+    double velocidad;             /* píxeles/s del desplazamiento vertical, con signo: orienta lo que se adelanta */
+    bool en_gesto;                /* zoom en curso: no pedir tamaños intermedios */
+} kv_fotograma;
+
+typedef struct kv_pieza {         /* un rectángulo que dibujar, en orden */
+    void *textura;
+    float u0, v0, u1, v1;         /* parte de la textura, 0..1 */
+    double x, y, w, h;            /* en pantalla */
+    bool nitida;                  /* false: de otro tamaño, estirada mientras llega la buena */
+} kv_pieza;
+
+/* Un fotograma: no bloquea. Pide lo que falte, descarta lo que ya no haga falta y da lo que hay que dibujar. Las
+ * texturas devueltas siguen vivas hasta la llamada siguiente. */
+int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope);
+/* Miniatura (ancho en píxeles): la textura si está; si no, la pide con la prioridad más baja y devuelve NULL. */
+void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* KV_H */

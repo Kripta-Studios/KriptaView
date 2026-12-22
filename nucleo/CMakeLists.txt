@@ -1,0 +1,31 @@
+# Núcleo común del lector. Todo lo que toca las tripas del motor pasa por kv_interno.h.
+add_library(kriptaview STATIC
+    src/kv_doc.c
+    src/kv_nav.c
+    src/kv_teselas.c
+    src/kv_texto.c
+    src/kv_vista.c
+)
+set_target_properties(kriptaview PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+    C_VISIBILITY_PRESET hidden
+    POSITION_INDEPENDENT_CODE ON
+)
+target_include_directories(kriptaview
+    PUBLIC include
+    PRIVATE src "${KV_MOTOR_DIR}/src" "${KV_MOTOR_DIR}/third_party"
+)
+if(APPLE)
+    target_compile_definitions(kriptaview PRIVATE _DARWIN_C_SOURCE)
+else()
+    target_compile_definitions(kriptaview PRIVATE _GNU_SOURCE)
+endif()
+target_compile_options(kriptaview PRIVATE -Wall -Wextra)
+target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine)
+
+if(KV_PRUEBAS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

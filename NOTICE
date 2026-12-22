@@ -1,0 +1,8 @@
+KriptaView: lector de PDF de Kripta Studios
+Copyright (C) 2026 Kripta Studios. AGPL-3.0-only (LICENSE).
+
+1. KriptaPDF (motor/, submódulo)
+   - https://github.com/Kripta-Studios/KriptaPDF, (c) Kripta Studios, AGPL-3.0-only.
+   - Obra derivada de kret-pdf-engine, (c) no0bie, AGPL-3.0-only: https://github.com/no0bie/kret-pdf-engine
+   - Incluye código de terceros (libdeflate, stb_image, tablas de fontTools y Adobe, entre otros). El detalle y las
+     licencias están en motor/NOTICE, y se aplican también a los binarios de KriptaView.
