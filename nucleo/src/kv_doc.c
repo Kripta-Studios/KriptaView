@@ -3,6 +3,9 @@
 #include "kv_interno.h"
 
 #include <time.h>
+#if defined(__APPLE__)
+#include <sys/clonefile.h>
+#endif
 
 /* ==================== Abrir y cerrar ==================== */
 
@@ -76,8 +79,8 @@ static bool pide_contrasena(const bp_doc *b) {
 
 static void soltar_datos(kv_doc *d) {
     if (d->proyectado) munmap((void *)(uintptr_t)d->datos, d->n_datos);
-    if (d->en_claro) free((void *)(uintptr_t)d->datos);
-    d->proyectado = d->en_claro = false;
+    if (d->copiado) free((void *)(uintptr_t)d->datos);
+    d->proyectado = d->copiado = false;
 }
 
 static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
@@ -112,7 +115,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
         soltar_datos(d);
         d->datos = claro;
         d->n_datos = n;
-        d->en_claro = true;
+        d->copiado = true;
         d->bp = abrir_motor(d);
         if (!d->bp) return fallo(d, err, KV_E_FORMATO);
     }
@@ -140,6 +143,46 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
     return d;
 }
 
+/* Si otro programa trunca un fichero proyectado en memoria (LaTeX al recompilar), leerlo mata el proceso con SIGBUS. Así
+ * que se lee de una foto fija: en APFS, un clon anónimo, que no copia nada; en lo demás, los ficheros de hasta
+ * KV_COPIA_MAX se leen a memoria. Los mayores se proyectan tal cual y ahí queda el riesgo. */
+#define KV_COPIA_MAX (32 * 1024 * 1024)
+
+static void fijar(kv_doc *d, size_t n) {
+#if defined(__APPLE__)
+    const char *tmp = getenv("TMPDIR");
+    char ruta[1024];
+    static atomic_uint serie;
+    int l = snprintf(ruta, sizeof(ruta), "%s/kriptaview-%d-%u.pdf", tmp && *tmp ? tmp : "/tmp", (int)getpid(),
+                     atomic_fetch_add(&serie, 1));
+    if (l > 0 && (size_t)l < sizeof(ruta) && fclonefileat(d->fd, AT_FDCWD, ruta, CLONE_NOOWNERCOPY) == 0) {
+        int fd = open(ruta, O_RDONLY | O_CLOEXEC);
+        unlink(ruta);
+        if (fd >= 0) {
+            close(d->fd);
+            d->fd = fd;
+            return;
+        }
+    }
+#endif
+    if (n > KV_COPIA_MAX) return;
+    uint8_t *m = malloc(n);
+    size_t k = 0;
+    while (m && k < n) {
+        ssize_t r = pread(d->fd, m + k, n - k, (off_t)k);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        k += (size_t)r;
+    }
+    if (k == 0) {
+        free(m);
+        return;
+    }
+    d->datos = m;
+    d->n_datos = k;
+    d->copiado = true;
+}
+
 /* `fd` pasa a ser del documento. */
 static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
@@ -151,8 +194,9 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
     if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
+    fijar(d, (size_t)st.st_size);
     d->bp = abrir_motor(d);
-    if (!d->bp) {
+    if (!d->bp && !d->datos) {
         /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
         void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
         if (m == MAP_FAILED) return fallo(d, err, KV_E_FICHERO);

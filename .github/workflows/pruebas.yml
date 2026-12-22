@@ -1,0 +1,32 @@
+name: pruebas
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  nucleo:
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: [ubuntu-24.04, macos-15]
+        modo: [normal, saneadores]
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Compilar
+        run: |
+          if [ "${{ matrix.modo }}" = saneadores ]; then
+            export CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g"
+            tipo=Debug
+          else
+            tipo=Release
+          fi
+          cmake -B build -DCMAKE_BUILD_TYPE=$tipo -DKV_APLICACION=OFF
+          cmake --build build --parallel 4
+      - name: Probar
+        run: ctest --test-dir build --output-on-failure --parallel 4

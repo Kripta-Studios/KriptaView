@@ -22,10 +22,10 @@
  * gastase el presupuesto del dibujo. El fichero se proyecta en memoria: la segunda apertura casi no ocupa. */
 struct kv_doc {
     int fd;                    /* propio, para reabrir el mismo fichero aunque lo hayan sustituido; -1 en memoria */
-    const uint8_t *datos;      /* kv_doc_abrir_memoria, o el fichero proyectado si no se deja reabrir */
+    const uint8_t *datos;      /* si no es NULL, el motor lee de aquí y no de `fd` */
     size_t n_datos;
     bool proyectado;           /* `datos` es una proyección propia */
-    bool en_claro;             /* `datos` es una copia descifrada, de malloc */
+    bool copiado;             /* `datos` es una copia propia, de malloc (fichero pequeño o descifrado) */
 
     bp_doc *bp;
     pthread_mutex_t mu_bp;     /* un dibujo a la vez */
