@@ -146,7 +146,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
 /* Si otro programa trunca un fichero proyectado en memoria (LaTeX al recompilar), leerlo mata el proceso con SIGBUS. Así
  * que se lee de una foto fija: en APFS, un clon anónimo, que no copia nada; en lo demás, los ficheros de hasta
  * KV_COPIA_MAX se leen a memoria. Los mayores se proyectan tal cual y ahí queda el riesgo. */
-#define KV_COPIA_MAX (32 * 1024 * 1024)
+#define KV_COPIA_MAX (16 * 1024 * 1024)
 
 static void fijar(kv_doc *d, size_t n) {
 #if defined(__APPLE__)
@@ -348,6 +348,26 @@ static void girar(const uint32_t *o, int ow, int oh, int giro, uint8_t *px, size
     }
 }
 
+/* Tamaño con decimales que da el motor a una página entera de W x H píxeles. Al redondear, uno de los lados no guarda la
+ * proporción exacta; el motor la recupera, y un recorte tiene que usar la misma escala o no casaría con la página. */
+static void medidas_motor(bp_doc *b, int pagina, int W, int H, double *w, double *h) {
+    *w = W;
+    *h = H;
+#if defined(KV_MOTOR_CIFRA) /* las versiones anteriores estiran hasta el tamaño entero */
+    bp_page_box c;
+    if (bp_page_info(b, pagina, &c) != 0) return;
+    double a = fabs(c.x1 - c.x0), l = fabs(c.y1 - c.y0);
+    double pw = c.rotate % 180 != 0 ? l : a, ph = c.rotate % 180 != 0 ? a : l;
+    if (!(pw > 1e-9 && ph > 1e-9)) return;
+    double *menor = pw >= ph ? h : w;
+    double justo = pw >= ph ? W * ph / pw : H * pw / ph;
+    if (fabs(justo - *menor) < 1.0) *menor = justo;
+#else
+    (void)b;
+    (void)pagina;
+#endif
+}
+
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     if (!d || !p || !px || p->pagina < 0 || p->pagina >= d->n || p->w <= 0 || p->h <= 0 || p->ancho <= 0 ||
         p->alto <= 0 || p->x < 0 || p->y < 0 || p->w > p->ancho - p->x || p->h > p->alto - p->y ||
@@ -374,14 +394,16 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     memset(&o, 0, sizeof(o));
     o.num_threads = p->hilos;
     o.bg_rgba = 0xFFFFFFFFu;
-    if (ox != 0 || oy != 0 || ow != W || oh != H) {
-        o.use_viewport = 1;
-        o.vx0 = (double)ox / W;
-        o.vy0 = (double)oy / H;
-        o.vx1 = (double)(ox + ow) / W;
-        o.vy1 = (double)(oy + oh) / H;
-    }
     pthread_mutex_lock(&d->mu_bp);
+    if (ox != 0 || oy != 0 || ow != W || oh != H) {
+        double w, h;
+        medidas_motor(d->bp, p->pagina, W, H, &w, &h);
+        o.use_viewport = 1;
+        o.vx0 = ox / w;
+        o.vy0 = oy / h;
+        o.vx1 = (ox + ow) / w;
+        o.vy1 = (oy + oh) / h;
+    }
     int r = bp_render_page(d->bp, p->pagina, ow, oh, &o, lienzo);
     pthread_mutex_unlock(&d->mu_bp);
 

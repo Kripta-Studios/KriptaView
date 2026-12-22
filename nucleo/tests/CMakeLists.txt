@@ -36,3 +36,7 @@ endif()
 add_executable(kv_mutar ../herramientas/mutar.c)
 set_target_properties(kv_mutar PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
 target_link_libraries(kv_mutar PRIVATE kriptaview)
+
+add_executable(kv_costuras ../herramientas/costuras.c)
+set_target_properties(kv_costuras PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+target_link_libraries(kv_costuras PRIVATE kriptaview)
