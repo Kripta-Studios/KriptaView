@@ -174,6 +174,9 @@ bool kv_vista_adelante(kv_vista *v);
 typedef struct kv_hoja { int pagina; double x, y; int ancho, alto; } kv_hoja;
 /* Hojas que tocan la ventana agrandada en `margen` píxeles por arriba y por abajo. */
 int kv_vista_hojas(kv_vista *v, double margen, kv_hoja *h, int tope);
+/* Lo mismo, en el orden que espera kv_teselas_fotograma: primero las `*visibles` y, detrás, las cercanas, antes las del
+ * sentido de `velocidad` (píxeles/s, con signo). */
+int kv_vista_fotograma(kv_vista *v, double margen, double velocidad, kv_hoja *h, int tope, int *visibles);
 bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, float *py); /* false: fuera de toda hoja (da la más cercana) */
 void kv_vista_a_pantalla(kv_vista *v, int pagina, float px, float py, double *x, double *y);
 int kv_vista_giro_actual(const kv_vista *v);

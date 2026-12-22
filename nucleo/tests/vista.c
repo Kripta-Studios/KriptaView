@@ -110,6 +110,20 @@ int main(void) {
     kv_vista_a_pantalla(v, 700, 540, 300, &der, &y);
     COMPROBAR(izq >= 0 && izq < 60 && der > 940 && der <= 1000 && cerca(y, z0, 2), "encuadre: %g a %g, y %g (era %g)", izq, der, y, z0);
 
+    /* orden para el dibujo: lo visible delante; detrás, por cercanía y antes hacia donde se va */
+    kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
+    for (int m = 0; m < 2; m++) {
+        kv_vista_modo(v, m ? KV_PAGINA : KV_CONTINUO, 1, false);
+        kv_vista_ir_pagina(v, 700);
+        for (int s = -1; s <= 1; s += 2) {
+            int vis = -1, c = kv_vista_fotograma(v, 4000.0, s * 900.0, h, 64, &vis), nv = kv_vista_hojas(v, 0.0, h + 32, 32);
+            COMPROBAR(vis == nv && c > vis + 2 && h[0].pagina == 700, "visibles %d (de %d), total %d, la primera %d", vis, nv, c, h[0].pagina);
+            COMPROBAR(h[vis].pagina == (s > 0 ? h[vis - 1].pagina + 1 : 699), "tras lo visible, la %d (sentido %d)", h[vis].pagina, s);
+            for (int j = 0; j < c; j++)
+                for (int i = 0; i < j; i++) COMPROBAR(h[i].pagina != h[j].pagina, "la %d, repetida", h[j].pagina);
+        }
+    }
+
     /* página a página: una sola en pantalla */
     kv_vista_modo(v, KV_PAGINA, 1, false);
     kv_vista_ajustar(v, KV_AJUSTE_PAGINA);

@@ -550,6 +550,36 @@ int kv_vista_hojas(kv_vista *v, double margen, kv_hoja *h, int tope) {
     return n;
 }
 
+/* Lo que falta para que asome: 0 si se ve; lo que queda a contramarcha cuenta como un margen más lejos. */
+static double lejania(const kv_vista *v, const kv_hoja *h, double margen, double velocidad) {
+    if (h->x < v->vw && h->x + h->ancho > 0.0 && h->y < v->vh && h->y + h->alto > 0.0) return 0.0;
+    bool abajo = h->y + h->alto / 2.0 >= v->vh / 2.0;
+    double d = abajo ? h->y - v->vh : -(h->y + h->alto);
+    return 1.0 + fmax(d, 0.0) + (abajo == (velocidad >= 0.0) ? 0.0 : margen);
+}
+
+int kv_vista_fotograma(kv_vista *v, double margen, double velocidad, kv_hoja *h, int tope, int *visibles) {
+    int n = 0, vis = 0;
+    if (v->modo == KV_PAGINA) { /* la fila que se lee, siempre entera aunque las cercanas llenen la tabla */
+        n = vis = kv_vista_hojas(v, 0.0, h, tope);
+    }
+    int m = kv_vista_hojas(v, margen, h + n, tope - n);
+    for (int i = n, fin = n + m; i < fin; i++) {
+        kv_hoja t = h[i];
+        bool repetida = false;
+        for (int j = 0; j < vis && v->modo == KV_PAGINA; j++) repetida |= h[j].pagina == t.pagina;
+        if (repetida) continue;
+        double d = lejania(v, &t, margen, velocidad);
+        if (v->modo == KV_PAGINA) d = fmax(d, 1.0);
+        int j = n++;
+        for (; j > 0 && lejania(v, &h[j - 1], margen, velocidad) > d; j--) h[j] = h[j - 1];
+        h[j] = t;
+        if (d <= 0.0) vis++;
+    }
+    if (visibles) *visibles = vis;
+    return n;
+}
+
 bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, float *py) {
     kv_hoja h[2], *m = NULL;
     int f = v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y + y);
