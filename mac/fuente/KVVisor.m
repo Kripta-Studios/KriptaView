@@ -26,6 +26,16 @@ static double densidad(NSScreen *s, double escala) {
     return escala * ppp / 72.0;
 }
 
+@interface KVVisor ()
+- (NSRect)limitar:(NSRect)r;
+@end
+
+/* Las filas más anchas que la ventana se pueden recorrer de lado; las demás no, aunque el lienzo sea tan ancho como la mayor. */
+@interface KVRecorte : NSClipView { @public __weak KVVisor *visor; } @end
+@implementation KVRecorte
+- (NSRect)constrainBoundsRect:(NSRect)r { return [visor limitar:[super constrainBoundsRect:r]]; }
+@end
+
 @implementation KVVisor {
     CALayer *_capaPapel, *_capaTeselas;
     NSMutableArray<KVTesela *> *_teselas;
@@ -35,6 +45,7 @@ static double densidad(NSScreen *s, double escala) {
 
     double _origen;            /* píxeles: altura del documento que cae en y = 0 del lienzo */
     double _alto;              /* píxeles: lo que mide el lienzo */
+    double _x0, _x1;           /* píxeles: entre dónde puede ir de lado con lo que hay a la vista */
     double _margen;            /* píxeles que tapa la barra de la ventana */
     int _vw, _vh;
     BOOL _colocando, _pintando;
@@ -68,6 +79,9 @@ static double densidad(NSScreen *s, double escala) {
     _portada = YES;
     _dichaPagina = -1;
 
+    KVRecorte *recorte = [[KVRecorte alloc] initWithFrame:self.bounds];
+    recorte->visor = self;
+    self.contentView = recorte;
     _lienzo = [[KVLienzo alloc] initConVisor:self];
     self.documentView = _lienzo;
     _capaPapel = [CALayer layer];
@@ -293,12 +307,38 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     _origen = b - a >= 1.0 ? ceil(a) : a;
     _alto = (b - a >= 1.0 ? floor(b) - _origen : 0.0) + _vh;
 
+    [self medirLado];
+
     _colocando = YES;
     NSSize t = NSMakeSize(floor(ancho) / _escala, _alto / _escala);
     if (!NSEqualSizes(_lienzo.frame.size, t)) [_lienzo setFrameSize:t];
     [self recolocar];
     _colocando = NO;
     [self fotograma];
+}
+
+- (void)medirLado {
+    double x, y, a, b;
+    kv_vista_posicion(_vista, &x, &y, NULL, NULL);
+    kv_vista_desplazar(_vista, -1e15, 0, NULL, NULL);
+    kv_vista_posicion(_vista, &a, NULL, NULL, NULL);
+    kv_vista_poner(_vista, x, y);
+    kv_vista_desplazar(_vista, 1e15, 0, NULL, NULL);
+    kv_vista_posicion(_vista, &b, NULL, NULL, NULL);
+    kv_vista_poner(_vista, x, y);
+    _x0 = ceil(a - 1e-6);
+    _x1 = floor(b + 1e-6);
+    BOOL fijo = _x1 - _x0 < 1.0;
+    if (fijo) _x0 = _x1 = round(x);
+    if (self.hasHorizontalScroller != !fijo) {
+        self.hasHorizontalScroller = !fijo;
+        self.horizontalScrollElasticity = fijo ? NSScrollElasticityNone : NSScrollElasticityAutomatic;
+    }
+}
+
+- (NSRect)limitar:(NSRect)r {
+    if (_vista && _vw > 0 && !_colocando) r.origin.x = fmin(fmax(r.origin.x, _x0 / _escala), _x1 / _escala);
+    return r;
 }
 
 - (void)recolocar {
@@ -327,11 +367,21 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     if (_colocando || !_vista || _vw == 0) return;
     if ([self mirarTamano]) return;
     NSPoint o = self.contentView.bounds.origin;
+    /* la rueda no pasa por constrainBoundsRect; más allá del lienzo, en cambio, es el rebote del sistema */
+    double izq = _x0 > 0.0 ? _x0 / _escala : -INFINITY;
+    double der = _x1 / _escala < _lienzo.frame.size.width - _vw / _escala - 1.0 ? _x1 / _escala : INFINITY;
+    if (o.x < izq || o.x > der) {
+        o.x = fmin(fmax(o.x, izq), der);
+        _colocando = YES;
+        [self.contentView setBoundsOrigin:o];
+        _colocando = NO;
+    }
     double x, y;
     kv_vista_posicion(_vista, &x, &y, NULL, NULL);
     double qx = round(o.x * _escala), qy = round(o.y * _escala + _margen + _origen);
     if (_alto <= _vh) qy = y;
     kv_vista_desplazar(_vista, qx - x, fmin(fmax(qy, _origen), _origen + _alto - _vh) - y, NULL, NULL);
+    [self medirLado];
     double ahora = CACurrentMediaTime(), dt = ahora - _antesT;
     kv_vista_posicion(_vista, NULL, &y, NULL, NULL);
     if (dt > 0.0) _velocidad = dt < 0.1 ? _velocidad * 0.6 + (y - _antesY) / dt * 0.4 : 0.0;
@@ -380,7 +430,8 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     kv_hoja h[HOJAS], cerca[HOJAS];
     double x, y;
     int n = kv_vista_hojas(_vista, _modo == KV_PAGINA ? 0.0 : _margen, h, HOJAS), nv = n;
-    int nc = kv_vista_hojas(_vista, _vh * 1.5, cerca, HOJAS);
+    double v = CACurrentMediaTime() - _antesT < 0.1 ? _velocidad : 0.0;
+    int nc = kv_vista_fotograma(_vista, _vh * 1.5, v, cerca, HOJAS, NULL);
     for (int i = 0; i < nc && n < HOJAS; i++) {
         BOOL esta = NO;
         for (int j = 0; j < nv && !esta; j++) esta = h[j].pagina == cerca[i].pagina;
@@ -399,7 +450,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     kv_fotograma f = {
         .hojas = h, .n = n, .n_visibles = nv, .ventana_w = _vw, .ventana_h = _vh + (int)_margen,
         .giro = kv_vista_giro_actual(_vista), .tema = _tema,
-        .velocidad = CACurrentMediaTime() - _antesT < 0.1 ? _velocidad : 0.0, .en_gesto = !quieta,
+        .velocidad = v, .en_gesto = !quieta,
     };
     int k = kv_teselas_fotograma(_pintor.teselas, &f, _piezas, PIEZAS);
     if (_vieja == 0 || CACurrentMediaTime() > _vieja || [self cubre:h n:nv piezas:k]) {
@@ -560,11 +611,25 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     [self irA:&d];
 }
 
-- (void)mostrarPagina:(int)p caja:(kv_rect)c {
-    if (!_vista) return;
+- (NSRect)mostrarPagina:(int)p caja:(kv_rect)c tapa:(NSRect)tapa {
+    if (!_vista || _vw == 0) return NSZeroRect;
     [self pararAnimacion];
     kv_vista_mostrar(_vista, p, c);
+    NSRect r = [self caja:c dePagina:p];
+    if (NSIntersectsRect(r, tapa)) { /* se ve, pero debajo de lo que flota: al tercio de arriba, como hace kv_vista_mostrar */
+        kv_vista_desplazar(_vista, 0, r.origin.y * _escala - _vh / 3.0, NULL, NULL);
+        r = [self caja:c dePagina:p];
+    }
     [self vistaCambio];
+    return r;
+}
+
+/* En puntos de la ventana, sin contar lo que tapa la barra. */
+- (NSRect)caja:(kv_rect)c dePagina:(int)p {
+    double x0, y0, x1, y1;
+    kv_vista_a_pantalla(_vista, p, c.x0, c.y0, &x0, &y0);
+    kv_vista_a_pantalla(_vista, p, c.x1, c.y1, &x1, &y1);
+    return NSMakeRect(fmin(x0, x1) / _escala, fmin(y0, y1) / _escala, fabs(x1 - x0) / _escala, fabs(y1 - y0) / _escala);
 }
 
 - (void)pasarPagina:(int)n {

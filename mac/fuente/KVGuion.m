@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Prueba sin interacción: KV_GUION=«orden; orden; ...» (o la ruta de un fichero con una por línea).
- * La aplicación no se activa ni sale en el Dock, la ventana queda detrás de todas y no se guarda nada. */
+ * Solo se compila con -DKV_GUION=ON. La aplicación no se activa ni sale en el Dock, la ventana queda detrás de todas y no se guarda nada. */
 #import "KVGuion.h"
 #import "KVBienvenida.h"
 #import "KVBuscador.h"
@@ -10,11 +10,31 @@
 #import "KVVentana.h"
 
 #include <dlfcn.h>
+#include <sys/sysctl.h>
 
 BOOL KVEnPrueba(void) {
     static int si = -1;
     if (si < 0) si = getenv("KV_GUION") != NULL;
     return si;
+}
+
+BOOL KVSinGuardar(void) { return KVEnPrueba() && !getenv("KV_GUARDAR"); }
+
+/* Milisegundos desde que se creó el proceso, no desde main(): cuenta también lo que tarda dyld. */
+void KVMarca(const char *que) {
+    static int activa = -1;
+    static struct timeval nace;
+    if (activa < 0) {
+        activa = getenv("KV_TIEMPOS") != NULL;
+        struct kinfo_proc p;
+        size_t n = sizeof(p);
+        int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+        if (activa && sysctl(mib, 4, &p, &n, NULL, 0) == 0) nace = p.kp_proc.p_starttime;
+    }
+    if (!activa) return;
+    struct timeval t;
+    gettimeofday(&t, NULL);
+    fprintf(stderr, "%8.1f ms  %s\n", (double)(t.tv_sec - nace.tv_sec) * 1e3 + (double)(t.tv_usec - nace.tv_usec) / 1e3, que);
 }
 
 /* AppKit no deja fabricar gestos de trackpad. */
@@ -73,7 +93,7 @@ static NSTextField *campoDe(NSView *x, Class c, BOOL activo) {
 
 static void medirRodar(int n, double paso) {
     NSClipView *c = visor().contentView;
-    double total = 0, peor = 0;
+    double total = 0, peor = 0, tarde = 0;
     for (int i = 0; i < n; i++) {
         double a = CACurrentMediaTime();
         NSRect b = c.bounds;
@@ -84,9 +104,12 @@ static void medirRodar(int n, double paso) {
         double d = (CACurrentMediaTime() - a) * 1e3;
         total += d;
         peor = fmax(peor, d);
+        /* lo que se atienda entre medias también puede hacer perder un fotograma */
+        a = CACurrentMediaTime();
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1 / 120.0]];
+        tarde = fmax(tarde, (CACurrentMediaTime() - a) * 1e3 - 1e3 / 120);
     }
-    decir([NSString stringWithFormat:@"desplazar: %d fotogramas, media %.3f ms, peor %.3f ms del hilo principal", n, total / n, peor]);
+    decir([NSString stringWithFormat:@"desplazar: %d fotogramas, media %.3f ms, peor %.3f ms del hilo principal; entre fotogramas, peor retraso %.3f ms", n, total / n, peor, tarde]);
 }
 
 static void imprimir(NSString *ruta, int a, int b) {
@@ -180,7 +203,7 @@ static void seguir(void) {
         if (n(4)) [visor() gestoZoom:e];
     }
     else if ([k isEqual:@"rueda"]) {
-        CGEventRef c = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, (int32_t)-n(1));
+        CGEventRef c = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, (int32_t)-n(1), (int32_t)-n(2));
         [visor() scrollWheel:[NSEvent eventWithCGEvent:c]];
         CFRelease(c);
     }
@@ -188,10 +211,10 @@ static void seguir(void) {
     else if ([k isEqual:@"imprimir"]) imprimir(p[1], (int)n(2), (int)n(3));
     else if ([k isEqual:@"bienvenida"]) KVEnsenarBienvenida();
     else if ([k isEqual:@"decir"]) {
-        double y;
-        if (visor().vista) kv_vista_posicion(visor().vista, NULL, &y, NULL, NULL);
-        decir([NSString stringWithFormat:@"página %d de %d, zoom %.3f, y %.1f, búsqueda «%@», selección «%@»", visor().pagina + 1, visor().fichero.paginas,
-               visor().vista ? kv_vista_zoom_actual(visor().vista) : 0, visor().vista ? y : 0, v().buscador.resumen ?: @"", visor().lienzo.textoSeleccionadoYa ?: @""]);
+        double x, y;
+        if (visor().vista) kv_vista_posicion(visor().vista, &x, &y, NULL, NULL);
+        decir([NSString stringWithFormat:@"página %d de %d, zoom %.3f, en %.1f %.1f (recorte %.1f, %d de lado), búsqueda «%@», selección «%@»", visor().pagina + 1, visor().fichero.paginas,
+               visor().vista ? kv_vista_zoom_actual(visor().vista) : 0, visor().vista ? x : 0, visor().vista ? y : 0, visor().contentView.bounds.origin.x, visor().hasHorizontalScroller, v().buscador.resumen ?: @"", visor().lienzo.textoSeleccionadoYa ?: @""]);
     }
     else if ([k isEqual:@"copiar"]) [visor().lienzo textoSeleccionado:^(NSString *s) { decir([NSString stringWithFormat:@"copiado %lu: %@", s.length, [s substringToIndex:MIN(s.length, 300u)]]); }];
     else if ([k isEqual:@"voz"]) {

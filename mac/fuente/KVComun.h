@@ -9,9 +9,17 @@
 #define L(s) NSLocalizedString(s, nil)
 
 /* Prueba sin interacción (KVGuion.m): no se guarda nada y no se roba el foco. */
+#ifdef KV_GUION
 BOOL KVEnPrueba(void);
+/* Prueba que sí guarda la posición (KV_GUARDAR=1). */
+BOOL KVSinGuardar(void);
 /* Con KV_TIEMPOS=1, escribe en stderr los milisegundos desde que nació el proceso. */
 void KVMarca(const char *que);
+#else
+#define KVEnPrueba() NO
+#define KVSinGuardar() NO
+#define KVMarca(que) ((void)0)
+#endif
 
 static inline dispatch_queue_t KVFondo(void) { return dispatch_get_global_queue(QOS_CLASS_UTILITY, 0); }
 

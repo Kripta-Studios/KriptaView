@@ -131,7 +131,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 /* ---------- última posición ---------- */
 
 - (NSDictionary *)posicionGuardada {
-    if (KVEnPrueba() || !self.fileURL.path) return nil;
+    if (KVSinGuardar() || !self.fileURL.path) return nil;
     NSDictionary *d = [NSUserDefaults.standardUserDefaults dictionaryForKey:KVPosiciones][self.fileURL.path];
     return [d isKindOfClass:NSDictionary.class] ? d : nil;
 }
@@ -139,7 +139,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 - (void)guardarPosicion {
     NSMutableDictionary *e = [self.ventana.estado mutableCopy];
     NSString *ruta = self.fileURL.path;
-    if (!e || !ruta || KVEnPrueba()) return;
+    if (!e || !ruta || KVSinGuardar()) return;
     e[@"fecha"] = NSDate.date;
     NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
     NSMutableDictionary *t = [[u dictionaryForKey:KVPosiciones] mutableCopy] ?: [NSMutableDictionary new];

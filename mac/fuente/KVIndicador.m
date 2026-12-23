@@ -32,8 +32,7 @@
     [NSLayoutConstraint activateConstraints:@[
         [_fondo.leadingAnchor constraintEqualToAnchor:self.leadingAnchor], [_fondo.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [_fondo.topAnchor constraintEqualToAnchor:self.topAnchor], [_fondo.bottomAnchor constraintEqualToAnchor:self.bottomAnchor]]];
-    self.alphaValue = 0;
-    self.hidden = YES;
+    self.alphaValue = 0; /* y no oculto: volver a colocarlo costaría un fotograma */
     self.toolTip = L(@"Ir a la página");
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
         options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil]];
@@ -55,12 +54,11 @@
 }
 
 - (void)ver:(BOOL)si {
-    if (si) self.hidden = NO;
     BOOL quieto = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
         c.duration = quieto ? 0 : si ? 0.12 : 0.35;
         self.animator.alphaValue = si;
-    } completionHandler:^{ if (!si && self.alphaValue == 0) self.hidden = YES; }];
+    } completionHandler:^{ [self.window invalidateCursorRectsForView:self]; }];
 }
 
 - (void)pagina:(NSString *)p de:(int)n zoom:(double)z enseñar:(BOOL)si {
@@ -71,7 +69,7 @@
     _total.stringValue = [NSString stringWithFormat:@"/ %d", n];
     _zoom.stringValue = [NSString stringWithFormat:@"%.0f %%", z * 100];
     if (!si) return;
-    if (self.hidden || self.alphaValue < 1) [self ver:YES];
+    if (self.alphaValue < 1) [self ver:YES];
     [self irseEn:1.3];
 }
 
@@ -114,11 +112,11 @@
 - (void)controlTextDidEndEditing:(NSNotification *)n { (void)n; [self acabar:nil]; }
 
 - (void)mouseEntered:(NSEvent *)e { (void)e; _encima = YES; }
-- (void)mouseExited:(NSEvent *)e { (void)e; _encima = NO; if (!self.hidden) [self irseEn:0.6]; }
+- (void)mouseExited:(NSEvent *)e { (void)e; _encima = NO; if (self.alphaValue > 0) [self irseEn:0.6]; }
 - (void)mouseDown:(NSEvent *)e { (void)e; [self escribir]; }
-- (void)resetCursorRects { if (!_escribiendo) [self addCursorRect:self.bounds cursor:NSCursor.pointingHandCursor]; }
+- (void)resetCursorRects { if (!_escribiendo && self.alphaValue > 0.2) [self addCursorRect:self.bounds cursor:NSCursor.pointingHandCursor]; }
 - (NSView *)hitTest:(NSPoint)p {
-    if (self.hidden || self.alphaValue < 0.2) return nil;
+    if (self.alphaValue < 0.2) return nil;
     NSView *v = [super hitTest:p];
     return v && !_escribiendo ? self : v;
 }

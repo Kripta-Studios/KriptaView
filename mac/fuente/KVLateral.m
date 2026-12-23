@@ -133,6 +133,9 @@
     if (_pestana == KVMiniaturas && !_rolloMini) [self crearMiniaturas];
     if (_pestana == KVIndice && !_rolloIndice) [self crearIndice];
     if (_pestana == KVIndice && !_raiz) [self leerIndice];
+    [self.view layoutSubtreeIfNeeded];
+    [_mini sizeLastColumnToFit];
+    [_indice sizeLastColumnToFit];
     _rolloMini.hidden = _pestana != KVMiniaturas;
     _rolloIndice.hidden = _pestana != KVIndice;
     _vacio.hidden = _pestana != KVIndice || !_raiz || _raiz.count > 0;
@@ -181,7 +184,9 @@
 
 - (void)viewDidLayout {
     [super viewDidLayout];
-    if (!_mini || !_visible) return;
+    if (!_visible) return;
+    [_indice sizeLastColumnToFit];
+    if (!_mini) return;
     double a = _alto;
     [self altura];
     [_mini sizeLastColumnToFit];

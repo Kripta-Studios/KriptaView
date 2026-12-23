@@ -3,6 +3,7 @@
 
 /* La barra de búsqueda y lo que encuentra. */
 @interface KVBuscador : NSObject <NSSearchFieldDelegate>
+@property (nonatomic, strong) NSLayoutConstraint *arriba; /* su sitio: baja si no hay otra forma de no tapar el hallazgo */
 @property (nonatomic, readonly) NSView *vista;
 @property (nonatomic, readonly) BOOL abierto;
 - (instancetype)initConVisor:(KVVisor *)v;

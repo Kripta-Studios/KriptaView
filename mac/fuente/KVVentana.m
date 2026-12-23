@@ -48,7 +48,8 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     KVIndicador *_indicador;
     NSView *_aviso;
     NSTextField *_avisoTexto;
-    NSUInteger _turnoAviso, _turnoTapada;
+    NSUInteger _turnoAviso, _turnoTapada, _turnoSubtitulo;
+    BOOL _numerosPedidos;
     BOOL _listo;                 /* el indicador no sale al abrir, solo al moverse */
     id _vigilaTeclas;
 
@@ -129,7 +130,10 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
 /* Lo que no hace falta para el primer fotograma. */
 - (void)despuesDelPrimero {
     if (!KVEnPrueba() && [NSUserDefaults.standardUserDefaults boolForKey:@"lateral"]) _parteLateral.collapsed = NO;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ self->_listo = YES; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        self->_listo = YES;
+        [self numeros:NO]; /* deja hecho el indicador: su cristal cuesta unos milisegundos la primera vez */
+    });
 }
 
 - (void)documentoListo:(BOOL)recarga {
@@ -182,7 +186,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     [_contenido addSubview:b];
     NSLayoutConstraint *ancho = [b.leadingAnchor constraintGreaterThanOrEqualToAnchor:_contenido.leadingAnchor constant:12];
     [NSLayoutConstraint activateConstraints:@[
-        [b.topAnchor constraintEqualToAnchor:_contenido.safeAreaLayoutGuide.topAnchor constant:10],
+        _buscador.arriba = [b.topAnchor constraintEqualToAnchor:_contenido.safeAreaLayoutGuide.topAnchor constant:10],
         [b.trailingAnchor constraintEqualToAnchor:_contenido.trailingAnchor constant:-16], ancho]];
     return _buscador;
 }
@@ -236,7 +240,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
         _avisoTexto.font = [NSFont systemFontOfSize:11.5];
         _avisoTexto.lineBreakMode = NSLineBreakByTruncatingMiddle;
         _avisoTexto.translatesAutoresizingMaskIntoConstraints = NO;
-        [_avisoTexto setContentCompressionResistancePriority:200 forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [_avisoTexto setContentCompressionResistancePriority:490 forOrientation:NSLayoutConstraintOrientationHorizontal];
         NSView *c = [NSView new];
         [c addSubview:_avisoTexto];
         _aviso = KVCristal(c, 11);
@@ -260,16 +264,40 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
 
 /* ---------- del visor ---------- */
 
+/* Cambiar un texto obliga a AppKit a recolocar media ventana (de 2 a 8 ms): nunca dentro de un fotograma del
+ * desplazamiento, ni más de unas pocas veces por segundo. El subtítulo, cuando ya se ha parado. */
 - (void)visorCambio:(KVVisor *)v {
+    if (!self.window.subtitle.length) { [self subtitulo]; [self numeros:NO]; return; }
+    __weak KVVentana *yo = self;
+    NSUInteger t = ++_turnoSubtitulo;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        KVVentana *y = yo;
+        if (y && y->_turnoSubtitulo == t) [y subtitulo];
+    });
+    if (_numerosPedidos) return;
+    _numerosPedidos = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 70 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        KVVentana *y = yo;
+        if (!y) return;
+        y->_numerosPedidos = NO;
+        [y numeros:YES];
+    });
+}
+
+- (void)subtitulo {
+    int n = _visor.fichero.paginas;
+    if (n <= 0) return;
+    NSString *s = [NSString stringWithFormat:L(@"Página %d de %d"), _visor.pagina + 1, n];
+    if (![self.window.subtitle isEqualToString:s]) self.window.subtitle = s;
+}
+
+- (void)numeros:(BOOL)si {
+    KVVisor *v = _visor;
     int n = v.fichero.paginas, p = v.pagina;
-    if (n > 0) {
-        NSString *s = [NSString stringWithFormat:L(@"Página %d de %d"), p + 1, n];
-        if (![self.window.subtitle isEqualToString:s]) self.window.subtitle = s;
-    }
     if (_listo && v.vista) {
         NSString *et = [v.fichero etiqueta:p], *num = @(p + 1).stringValue;
         if (et && ![et isEqualToString:num]) num = [NSString stringWithFormat:@"%@ (%@)", et, num];
-        [self.indicador pagina:num de:n zoom:kv_vista_zoom_actual(v.vista) enseñar:YES];
+        [self.indicador pagina:num de:n zoom:kv_vista_zoom_actual(v.vista) enseñar:si];
     }
     [_lateral paginaCambiada];
 }

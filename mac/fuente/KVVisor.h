@@ -45,7 +45,8 @@ typedef struct KVHoja { int pagina; CGRect caja; } KVHoja;
 
 - (void)irAPagina:(int)p;                  /* apunta en el historial */
 - (void)irA:(const kv_destino *)d;
-- (void)mostrarPagina:(int)p caja:(kv_rect)c;
+/* Que se vea `c` sin que lo tape `tapa` (en puntos, desde la esquina de arriba de lo visible). Devuelve dónde ha quedado. */
+- (NSRect)mostrarPagina:(int)p caja:(kv_rect)c tapa:(NSRect)tapa;
 - (void)pasarPagina:(int)n;                /* +1, -1: por filas */
 - (void)atras;
 - (void)adelante;

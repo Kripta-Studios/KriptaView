@@ -1,7 +1,7 @@
 # KriptaView para macOS. Solo hacen falta las herramientas de línea de órdenes: ni Xcode, ni actool, ni storyboards.
 enable_language(OBJC)
 
-set(KV_APP "${CMAKE_CURRENT_BINARY_DIR}/KriptaView.app")
+option(KV_GUION "Prueba sin interacción, con guion y capturas (fuente/KVGuion.m); nunca en lo que se distribuye" OFF)
 set(ICONO "${CMAKE_CURRENT_BINARY_DIR}/KriptaView.icns")
 
 # El icono, desde el PNG común
@@ -30,7 +30,7 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/KVBuscador.m
     fuente/KVDocumento.m
     fuente/KVFichero.m
-    fuente/KVGuion.m
+    $<$<BOOL:${KV_GUION}>:fuente/KVGuion.m>
     fuente/KVImpresion.m
     fuente/KVIndicador.m
     fuente/KVLateral.m
@@ -61,7 +61,7 @@ set_target_properties(KriptaViewApp PROPERTIES
     OBJC_EXTENSIONS ON
     OBJC_VISIBILITY_PRESET hidden
 )
-target_compile_definitions(KriptaViewApp PRIVATE NS_BLOCK_ASSERTIONS)
+target_compile_definitions(KriptaViewApp PRIVATE NS_BLOCK_ASSERTIONS $<$<BOOL:${KV_GUION}>:KV_GUION>)
 target_compile_options(KriptaViewApp PRIVATE -fobjc-arc -Wall -Wextra -Wno-unused-parameter $<$<NOT:$<CONFIG:Debug>>:-Os>)
 target_link_libraries(KriptaViewApp PRIVATE kriptaview
     "-framework AppKit" "-framework QuartzCore" "-framework IOSurface" "-framework ApplicationServices")

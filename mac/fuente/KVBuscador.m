@@ -104,6 +104,7 @@ static BOOL sinMovimiento(void) { return NSWorkspace.sharedWorkspace.accessibili
     if (!_abierto) {
         _abierto = YES;
         _vista.hidden = NO;
+        _arriba.constant = ARRIBA;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
             c.duration = sinMovimiento() ? 0 : 0.16;
             self->_vista.animator.alphaValue = 1;
@@ -255,7 +256,22 @@ static int orden(const kv_hallazgo *a, const kv_hallazgo *b) {
             r.x0 = fminf(r.x0, c.x[k]); r.x1 = fmaxf(r.x1, c.x[k]);
             r.y0 = fminf(r.y0, c.y[k]); r.y1 = fmaxf(r.y1, c.y[k]);
         }
-        [b->_visor mostrarPagina:h.pagina caja:r];
+        [b mostrarCaja:r pagina:h.pagina];
+    }];
+}
+
+enum { ARRIBA = 10, AIRE = 8 };
+
+- (void)mostrarCaja:(kv_rect)r pagina:(int)p {
+    [_vista.superview layoutSubtreeIfNeeded];
+    NSRect mia = _vista.frame, tapa = NSMakeRect(mia.origin.x - AIRE, 0, mia.size.width + 2 * AIRE, ARRIBA + mia.size.height + AIRE);
+    NSRect d = [_visor mostrarPagina:p caja:r tapa:tapa];
+    /* al principio del documento no se puede subir más: se aparta la barra */
+    double y = NSIntersectsRect(d, tapa) ? NSMaxY(d) + AIRE : ARRIBA;
+    if (_arriba.constant == y) return;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+        c.duration = sinMovimiento() ? 0 : 0.16;
+        self->_arriba.animator.constant = y;
     }];
 }
 

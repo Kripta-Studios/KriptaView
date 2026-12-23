@@ -1,28 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVBienvenida.h"
 #import "KVDocumento.h"
+#ifdef KV_GUION
 #import "KVGuion.h"
+#endif
 #import "KVMenus.h"
 #import "KVVentana.h"
-
-#include <sys/sysctl.h>
-
-/* Milisegundos desde que se creó el proceso, no desde main(): cuenta también lo que tarda dyld. */
-void KVMarca(const char *que) {
-    static int activa = -1;
-    static struct timeval nace;
-    if (activa < 0) {
-        activa = getenv("KV_TIEMPOS") != NULL;
-        struct kinfo_proc p;
-        size_t n = sizeof(p);
-        int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
-        if (activa && sysctl(mib, 4, &p, &n, NULL, 0) == 0) nace = p.kp_proc.p_starttime;
-    }
-    if (!activa) return;
-    struct timeval t;
-    gettimeofday(&t, NULL);
-    fprintf(stderr, "%8.1f ms  %s\n", (double)(t.tv_sec - nace.tv_sec) * 1e3 + (double)(t.tv_usec - nace.tv_usec) / 1e3, que);
-}
 
 @interface KVAplicacion : NSObject <NSApplicationDelegate>
 @end
@@ -38,7 +21,9 @@ void KVMarca(const char *que) {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     KVMarca("arranque terminado");
+#ifdef KV_GUION
     if (KVEnPrueba()) KVEmpezarGuion();
+#endif
     _memoria = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
         DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_main_queue());
     dispatch_source_set_event_handler(_memoria, ^{
