@@ -18,10 +18,17 @@ typedef struct sitio { uint64_t pos; int stm, orden; } sitio; /* `stm`: el objec
 typedef struct fuente {
     kv_lector l;
     bool abierta;
-    bool *queda, *hecha;   /* por página: si pasa y si ya ha salido */
+    bool *queda, *hecha, *repe; /* por página: si pasa, si ya ha salido y si sale más de una vez */
     bool quita;            /* falta alguna */
     int *nuevo;            /* por objeto: su número en la copia; 0 si aún no ha salido y -1 si no pasa */
+    int *recuadros;        /* por campo: su primer `recuadro`, desde 1; NULL si no hay */
+    uint8_t *clase;        /* por objeto que hace de campo, lo que se sabe de él (`clase_campo`) */
+    uint8_t *firmas;       /* por objeto: visto, y si es un widget del que solo pasa su dibujo; NULL si no hay firmas */
 } fuente;
+
+/* Al repetir una página, sus campos se ven también en la otra, con el mismo valor: son otro widget del mismo campo. Si el
+ * campo y su widget eran un solo objeto, hay que separarlos (`parte`). */
+typedef struct recuadro { fuente *f; int viejo, campo, num, sig; bool parte; } recuadro;
 
 typedef struct copia {
     fuente *fs, *f;        /* todas y la que se está copiando; la primera es la principal */
@@ -30,6 +37,10 @@ typedef struct copia {
     int n;
     struct pendiente { fuente *f; int num; } *cola; /* objetos por copiar */
     int de, hasta, cap_cola;
+    recuadro *r;
+    int n_r, cap_r, *r_pagina; /* por página de la copia: el primero de los suyos; NULL si no se repite ninguna */
+    enum { TODO, DEL_CAMPO, DEL_RECUADRO, DIBUJO } solo; /* qué copia la próxima `claves` */
+    bool sin_kids;
     kv_buf formulario;     /* /AcroForm */
     sitio *x;              /* por número nuevo */
     int sig, cap_x;
@@ -156,6 +167,13 @@ static int pasar(copia *c, int num) {
     return c->f->nuevo[num] = numero_nuevo(c);
 }
 
+enum { VISTO = 1, SOLO_DIBUJO = 2 };
+
+/* Como campo, no como anotación. */
+static int pasar_campo(copia *c, int num) {
+    return num > 0 && num < c->f->l.b->xref_cap && c->f->firmas && (c->f->firmas[num] & SOLO_DIBUJO) ? 0 : pasar(c, num);
+}
+
 static bool sin_estructura(const copia *c) { return c->f->quita || c->f != c->fs; }
 
 static bool esta_en(const char *k, const char *const *lista) {
@@ -183,14 +201,29 @@ static void destino(copia *c, kv_buf *b, const bp_val *v) {
 /* Las claves del diccionario menos las de `sin`. */
 static void claves(copia *c, kv_buf *b, const bp_val *dic, const char *const *sin) {
     static const char *const nada[] = {NULL};
+    static const char *const de_campo[] = {"FT", "Parent", "T", "TU", "TM", "Ff", "V", "DV", "DA", "Q", "DS", "RV", "MaxLen", "Opt", "TI", "I", "AA", NULL},
+                             *const de_los_dos[] = {"AA", "DA", "Q", NULL}, *const de_dibujo[] = {"Rect", "AP", "F", NULL};
+    int solo = c->solo;
+    bool sin_kids = c->sin_kids;
+    c->solo = TODO;
+    c->sin_kids = false;
     /* una firma solo vale para el fichero que se firmó: queda lo que se ve de ella */
     bool firma = bp_val_is_name(bp_dict_get(dic, "FT"), "Sig");
     for (int i = 0; i < dic->u.dict.len; i++) {
         const char *k = dic->u.dict.kvs[i].key;
         if (esta_en(k, sin ? sin : nada) || (firma && strcmp(k, "V") == 0) || (sin_estructura(c) && strcmp(k, "StructParent") == 0)) continue;
+        if ((sin_kids && strcmp(k, "Kids") == 0) || (solo == DEL_CAMPO && !esta_en(k, de_campo)) || (solo == DIBUJO && !esta_en(k, de_dibujo)) ||
+            (solo == DEL_RECUADRO && esta_en(k, de_campo) && !esta_en(k, de_los_dos))) continue;
         kv_esc_nombre(b, k);
         kv_buf_car(b, ' ');
         const bp_val *d = dic->u.dict.kvs[i].val;
+        if (c->f->recuadros && strcmp(k, "Obj") == 0 && kv_es(d, BP_VAL_REF) && d->u.ref.num > 0 && d->u.ref.num < c->f->l.b->xref_cap) {
+            int j = c->f->recuadros[d->u.ref.num]; /* la estructura para accesibilidad señala el widget, no el campo */
+            if (j && c->r[j - 1].parte) {
+                kv_buf_f(b, "%d 0 R", c->r[j - 1].num);
+                continue;
+            }
+        }
         if (c->f != c->fs && (strcmp(k, "Dest") == 0 || (strcmp(k, "D") == 0 && bp_val_is_name(bp_dict_get(dic, "S"), "GoTo")))) {
             d = kv_res(&c->f->l, &c->f->l.t, dic->u.dict.kvs[i].val);
             if (kv_es(d, BP_VAL_STR) || kv_es(d, BP_VAL_NAME)) {
@@ -209,11 +242,11 @@ static void valor(copia *c, kv_buf *b, const bp_val *v, const char *clave) {
         if (num) kv_buf_f(b, "%d 0 R", num);
         else kv_buf_f(b, "null");
     } else if (kv_es(v, BP_VAL_ARRAY)) {
-        bool salta = clave && esta_en(clave, sin_huecos);
+        bool salta = clave && esta_en(clave, sin_huecos), notas = salta && strcmp(clave, "Annots") == 0;
         kv_buf_car(b, '[');
         for (int i = 0; i < v->u.arr.len; i++) {
             const bp_val *e = v->u.arr.items[i];
-            if (salta && (!e || e->type == BP_VAL_NULL || (e->type == BP_VAL_REF && !pasar(c, e->u.ref.num)))) continue;
+            if (salta && (!e || e->type == BP_VAL_NULL || (e->type == BP_VAL_REF && !(notas ? pasar : pasar_campo)(c, e->u.ref.num)))) continue;
             valor(c, b, e, NULL);
             kv_buf_car(b, ' ');
         }
@@ -225,6 +258,34 @@ static void valor(copia *c, kv_buf *b, const bp_val *v, const char *clave) {
     } else {
         kv_esc_valor(b, v);
     }
+}
+
+/* Las claves de un objeto, que puede ser un campo con más widgets que en el original. */
+static void claves_campo(copia *c, kv_buf *b, int viejo, const bp_val *d, const char *const *sin) {
+    int h = c->f->recuadros ? c->f->recuadros[viejo] : 0;
+    bool parte = false;
+    for (int j = h; j; j = c->r[j - 1].sig) parte |= c->r[j - 1].parte;
+    c->sin_kids = h != 0;
+    c->solo = parte ? DEL_CAMPO : TODO;
+    claves(c, b, d, sin);
+    if (!h) return;
+    const bp_val *kids = kv_de(&c->f->l, &c->f->l.t, d, "Kids");
+    kv_buf_f(b, "/Kids[");
+    for (int i = 0; kv_es(kids, BP_VAL_ARRAY) && i < kids->u.arr.len; i++) {
+        const bp_val *e = kids->u.arr.items[i];
+        int num = kv_es(e, BP_VAL_REF) ? pasar_campo(c, e->u.ref.num) : 0;
+        if (num) kv_buf_f(b, "%d 0 R ", num);
+    }
+    for (int j = h; j; j = c->r[j - 1].sig) kv_buf_f(b, "%d 0 R ", c->r[j - 1].num);
+    kv_buf_car(b, ']');
+}
+
+/* Lo que se ve de un widget, como un sello. */
+static void un_dibujo(copia *c, kv_buf *b, const bp_val *widget) {
+    c->solo = DIBUJO;
+    kv_buf_f(b, "<</Type/Annot/Subtype/Stamp");
+    claves(c, b, widget, NULL);
+    kv_buf_f(b, ">>");
 }
 
 static void copiar_objeto(copia *c, int viejo) {
@@ -257,8 +318,17 @@ static void copiar_objeto(copia *c, int viejo) {
         int m = c->protegido ? kv_metodo_flujo(l->b, &l->t, c->cifrado, &c->llave, d) : 0;
         if (!c->mal) suelto(c, num, &b, l->b->data + v->u.stream.data_off, v->u.stream.data_len, m);
     } else {
-        if (raro || kv_es(v, BP_VAL_STREAM)) kv_buf_f(&b, "null");
-        else valor(c, &b, v, NULL);
+        if (raro || kv_es(v, BP_VAL_STREAM)) {
+            kv_buf_f(&b, "null");
+        } else if (c->f->firmas && (c->f->firmas[viejo] & SOLO_DIBUJO)) {
+            un_dibujo(c, &b, v);
+        } else if (kv_es(v, BP_VAL_DICT)) {
+            kv_buf_f(&b, "<<");
+            claves_campo(c, &b, viejo, v, NULL);
+            kv_buf_f(&b, ">>");
+        } else {
+            valor(c, &b, v, NULL);
+        }
         agrupar(c, num, &b);
     }
     free(b.s);
@@ -276,20 +346,115 @@ static const bp_val *heredado(kv_lector *l, const bp_val *dic, const char *k) {
     return NULL;
 }
 
-/* Las anotaciones de una página que ya ha salido: cada una es de una sola página, así que van copias. Los campos no se
- * repiten, que tendrían que cambiar a la vez. */
-static void repetir_anotaciones(copia *c, kv_buf *b, const bp_val *lista) {
-    static const char *const sin[] = {"P", "Popup", "IRT", "RT", "NM", "StructParent", "Parent", NULL};
+enum { NO_ES_CAMPO = 1, CAMPO, CAMPO_FIRMA };
+
+/* Se recuerda: puede tener miles de widgets y su lista es larga de leer. */
+static int clase_campo(copia *c, const bp_val *ref, int hondo) {
     kv_lector *l = &c->f->l;
+    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    if (num <= 0 || num >= l->b->xref_cap || c->f->nuevo[num] < 0 || hondo > HONDO) return NO_ES_CAMPO;
+    if (c->f->clase[num]) return c->f->clase[num];
+    bp_arena a;
+    bp_arena_init(&a, 4096);
+    const bp_val *d = kv_objeto(l, &a, num), *t = kv_de(l, &a, d, "FT");
+    int k = !kv_es(d, BP_VAL_DICT) ? NO_ES_CAMPO : bp_val_is_name(t, "Sig") ? CAMPO_FIRMA : CAMPO;
+    if (k == CAMPO && !t && clase_campo(c, bp_dict_get(d, "Parent"), hondo + 1) == CAMPO_FIRMA) k = CAMPO_FIRMA;
+    bp_arena_free(&a);
+    return c->f->clase[num] = (uint8_t)k;
+}
+
+static bool es_firma(copia *c, const bp_val *widget) {
+    const bp_val *t = kv_de(&c->f->l, &c->f->l.t, widget, "FT");
+    return t ? bp_val_is_name(t, "Sig") : clase_campo(c, bp_dict_get(widget, "Parent"), 0) == CAMPO_FIRMA;
+}
+
+/* Numera los widgets de más que piden las páginas repetidas. Antes que nada: cambian cómo sale su campo. */
+static void apartar_recuadros(copia *c) {
+    bool hay = false;
+    for (int i = 0; i < c->n; i++) {
+        fuente *f = &c->fs[c->v[i].doc];
+        hay |= f->repe[c->v[i].pagina] = f->hecha[c->v[i].pagina];
+        f->hecha[c->v[i].pagina] = true;
+    }
+    for (int k = 0; k < c->n_f; k++) memset(c->fs[k].hecha, 0, (size_t)kv_doc_paginas(c->fs[k].l.d));
+    if (!hay) return;
+    if (!(c->r_pagina = calloc((size_t)c->n + 1, sizeof(int)))) c->mal = true;
+    for (int i = 0; i < c->n && !c->mal; i++) {
+        fuente *f = c->f = &c->fs[c->v[i].doc];
+        kv_lector *l = &f->l;
+        bp_page_resolved p;
+        int pagina = c->v[i].pagina;
+        bool primera = !f->hecha[pagina];
+        f->hecha[pagina] = true;
+        c->r_pagina[i] = c->n_r;
+        kv_sin_prisa(l);
+        if (f->repe[pagina] && !f->clase) {
+            f->clase = calloc((size_t)l->b->xref_cap + 1, 1);
+            f->recuadros = calloc((size_t)l->b->xref_cap + 1, sizeof(int));
+            if (!f->clase || !f->recuadros) {
+                c->mal = true;
+                break;
+            }
+        }
+        const bp_val *an = f->repe[pagina] && kv_pagina(l, &l->t, pagina, &p) ? kv_de(l, &l->t, p.page_dict, "Annots") : NULL;
+        for (int k = 0; kv_es(an, BP_VAL_ARRAY) && k < an->u.arr.len && !c->mal; k++) {
+            const bp_val *ref = an->u.arr.items[k], *w = kv_res(l, &l->t, an->u.arr.items[k]);
+            if (!kv_es(ref, BP_VAL_REF) || ref->u.ref.num <= 0 || ref->u.ref.num >= l->b->xref_cap || f->nuevo[ref->u.ref.num] < 0 ||
+                !kv_es(w, BP_VAL_DICT) || !bp_val_is_name(kv_de(l, &l->t, w, "Subtype"), "Widget") || es_firma(c, w)) continue;
+            const bp_val *padre = bp_dict_get(w, "Parent");
+            int campo = bp_dict_get(w, "T") ? ref->u.ref.num : clase_campo(c, padre, 0) == NO_ES_CAMPO ? 0 : padre->u.ref.num;
+            bool parte = campo == ref->u.ref.num;
+            if (primera && !parte) continue; /* el suyo ya vale */
+            recuadro *r = kv_crecer(c->r, c->n_r, &c->cap_r, sizeof(*r));
+            if (!r) {
+                c->mal = true;
+                break;
+            }
+            c->r = r;
+            r[c->n_r++] = (recuadro){f, ref->u.ref.num, campo, numero_nuevo(c), 0, parte};
+        }
+    }
+    if (!c->mal) c->r_pagina[c->n] = c->n_r;
+    for (int j = c->n_r - 1; j >= 0 && !c->mal; j--) { /* cada campo, los suyos en orden */
+        recuadro *r = &c->r[j];
+        if (!r->campo) continue;
+        r->sig = r->f->recuadros[r->campo];
+        r->f->recuadros[r->campo] = j + 1;
+    }
+    for (int k = 0; k < c->n_f; k++) memset(c->fs[k].hecha, 0, (size_t)kv_doc_paginas(c->fs[k].l.d));
+    c->f = c->fs;
+}
+
+/* Las anotaciones de la página `i` de la copia, que sale varias veces: cada una es de una sola página, así que van copias. De
+ * una firma, su dibujo. */
+static void repetir_anotaciones(copia *c, kv_buf *b, const bp_val *lista, int i, bool primera) {
+    static const char *const sin[] = {"P", "Popup", "IRT", "RT", "NM", "StructParent", "Parent", NULL}, *const sin_pagina[] = {"P", "Parent", NULL};
+    kv_lector *l = &c->f->l;
+    int j = c->r_pagina[i], fin = c->r_pagina[i + 1];
     kv_buf_f(b, "/Annots[");
-    for (int i = 0; i < lista->u.arr.len; i++) {
-        const bp_val *an = kv_res(l, &l->t, lista->u.arr.items[i]), *t = kv_de(l, &l->t, an, "Subtype");
-        if (!kv_es(an, BP_VAL_DICT) || bp_val_is_name(t, "Widget") || bp_val_is_name(t, "Popup")) continue;
+    for (int k = 0; k < lista->u.arr.len; k++) {
+        const bp_val *ref = lista->u.arr.items[k], *an = kv_res(l, &l->t, lista->u.arr.items[k]), *t = kv_de(l, &l->t, an, "Subtype");
+        const recuadro *r = j < fin && kv_es(ref, BP_VAL_REF) && ref->u.ref.num == c->r[j].viejo ? &c->r[j++] : NULL;
+        bool widget = bp_val_is_name(t, "Widget"), firma = !r && widget && !primera && bp_dict_get(an, "AP") && es_firma(c, an);
+        if (!r && primera) {
+            if (!kv_es(ref, BP_VAL_REF) ? !kv_es(ref, BP_VAL_DICT) : !pasar(c, ref->u.ref.num)) continue;
+            valor(c, b, ref, NULL);
+            kv_buf_car(b, ' ');
+            continue;
+        }
+        if (!kv_es(an, BP_VAL_DICT) || (widget && !r && !firma) || bp_val_is_name(t, "Popup")) continue;
         kv_buf a = {0};
-        int num = numero_nuevo(c);
-        kv_buf_f(&a, "<<");
-        claves(c, &a, an, sin);
-        kv_buf_f(&a, ">>");
+        int num = r ? r->num : numero_nuevo(c);
+        if (firma) {
+            un_dibujo(c, &a, an);
+        } else {
+            kv_buf_f(&a, "<<");
+            c->solo = r && r->parte ? DEL_RECUADRO : TODO;
+            claves(c, &a, an, primera ? sin_pagina : sin);
+            if (r && r->campo) kv_buf_f(&a, "/Parent %d 0 R", pasar(c, r->campo));
+            if (r) kv_buf_f(&a, "/P %d 0 R", 3 + i);
+            kv_buf_f(&a, ">>");
+        }
         if (num) agrupar(c, num, &a);
         free(a.s);
         kv_buf_f(b, "%d 0 R ", num);
@@ -322,11 +487,11 @@ static bool copiar_pagina(copia *c, int i, int num, int rama) {
         valor(c, &b, sp, NULL);
     }
     if (kv_es(an, BP_VAL_ARRAY) && an->u.arr.len > 0) {
-        if (primera) {
+        if (primera && (!c->r_pagina || c->r_pagina[i] == c->r_pagina[i + 1])) {
             kv_buf_f(&b, "/Annots ");
             valor(c, &b, an, "Annots");
         } else {
-            repetir_anotaciones(c, &b, an);
+            repetir_anotaciones(c, &b, an, i, primera);
         }
     }
     kv_buf_f(&b, ">>");
@@ -380,6 +545,38 @@ static bool campo_vive(copia *c, const bp_val *ref, int hondo) {
     return vive;
 }
 
+/* Una firma puesta ya no vale en la copia: pasa su dibujo, pero no el campo, que otros programas taparían con un «firme
+ * aquí». Si no tiene dibujo, queda el campo vacío. */
+static void apartar_firmas(copia *c, const bp_val *ref, const bp_val *tipo, int hondo) {
+    kv_lector *l = &c->f->l;
+    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    if (num <= 0 || num >= l->b->xref_cap || hondo > HONDO || c->f->nuevo[num] < 0 || c->mal) return;
+    if (!c->f->firmas && !(c->f->firmas = calloc((size_t)l->b->xref_cap + 1, 1))) {
+        c->mal = true;
+        return;
+    }
+    if (c->f->firmas[num]) return;
+    c->f->firmas[num] = VISTO;
+    kv_sin_prisa(l);
+    bp_arena a;
+    bp_arena_init(&a, 4096);
+    const bp_val *d = kv_dic(kv_objeto(l, &a, num)), *t = kv_de(l, &a, d, "FT"), *kids = kv_de(l, &a, d, "Kids");
+    if (!t) t = tipo;
+    int n = kv_es(kids, BP_VAL_ARRAY) ? kids->u.arr.len : 0;
+    bool puesta = bp_val_is_name(t, "Sig") && kv_es(kv_de(l, &a, d, "V"), BP_VAL_DICT), dibujo = false;
+    if (puesta && n == 0 && bp_dict_get(d, "AP")) c->f->firmas[num] |= SOLO_DIBUJO;
+    for (int i = 0; i < n; i++) {
+        const bp_val *k = kids->u.arr.items[i];
+        int hijo = puesta && kv_es(k, BP_VAL_REF) ? k->u.ref.num : 0;
+        if (!puesta) apartar_firmas(c, k, t, hondo + 1);
+        if (hijo <= 0 || hijo >= l->b->xref_cap || c->f->nuevo[hijo] < 0 || !bp_dict_get(kv_dic(kv_objeto(l, &a, hijo)), "AP")) continue;
+        c->f->firmas[hijo] |= SOLO_DIBUJO;
+        dibujo = true;
+    }
+    bp_arena_free(&a);
+    if (dibujo) c->f->nuevo[num] = -1;
+}
+
 /* Decide qué objetos no pasan: las páginas quitadas, sus anotaciones y los campos que solo estaban en ellas. */
 static bool descartar(copia *c) {
     kv_lector *l = &c->f->l;
@@ -405,9 +602,10 @@ static bool descartar(copia *c) {
         kv_sin_prisa(l);
         if (kv_pagina(l, &l->t, c->v[i].pagina, &p) && p.page_obj_num > 0) c->f->nuevo[p.page_obj_num] = 3 + i;
     }
-    if (c->f->quita) {
-        const bp_val *f = kv_de(l, &l->t, kv_de(l, &l->t, l->catalogo, "AcroForm"), "Fields");
-        for (int i = 0; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len; i++) (void)campo_vive(c, f->u.arr.items[i], 0);
+    const bp_val *f = kv_de(l, &l->a, kv_de(l, &l->a, l->catalogo, "AcroForm"), "Fields");
+    for (int i = 0; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len; i++) {
+        if (c->f->quita) (void)campo_vive(c, f->u.arr.items[i], 0);
+        apartar_firmas(c, f->u.arr.items[i], NULL, 0);
     }
     return true;
 }
@@ -750,7 +948,7 @@ static void otro_campo(copia *c, int num, const bp_val *form, const char *nombre
     const bp_val *d = kv_dic(kv_objeto(l, &l->t, num));
     if (!d) return;
     kv_buf_f(&b, "<<");
-    claves(c, &b, d, nombre ? sin : nada);
+    claves_campo(c, &b, num, d, nombre ? sin : nada);
     if (nombre) {
         kv_buf_f(&b, "/T");
         kv_esc_texto(&b, nombre);
@@ -788,7 +986,7 @@ static void copiar_formulario(copia *c) {
         for (int i = 0, antes = n; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len && !c->mal; i++) {
             const bp_val *r = f->u.arr.items[i];
             int num = kv_es(r, BP_VAL_REF) ? r->u.ref.num : 0;
-            if (num > 0 && (num >= l->b->xref_cap || c->f->nuevo[num] < 0)) continue;
+            if (num > 0 && (num >= l->b->xref_cap || c->f->nuevo[num] < 0 || (c->f->firmas && (c->f->firmas[num] & SOLO_DIBUJO)))) continue;
             if (c->n_f > 1 && num > 0 && c->f->nuevo[num] == 0) {
                 kv_sin_prisa(l);
                 char *t = kv_texto_de(l, &l->t, kv_dic(kv_objeto(l, &l->t, num)), "T", KV_LINEA), *otro = NULL;
@@ -815,7 +1013,7 @@ static void copiar_formulario(copia *c) {
         const bp_val *co = kv_de(l, &l->a, form, "CO"), *dr = kv_dic(kv_de(l, &l->a, form, "DR")), *lt = kv_dic(kv_de(l, &l->a, dr, "Font")),
                      *na = kv_de(l, &l->a, form, "NeedAppearances");
         for (int i = 0; kv_es(co, BP_VAL_ARRAY) && i < co->u.arr.len; i++) {
-            int num = kv_es(co->u.arr.items[i], BP_VAL_REF) ? pasar(c, co->u.arr.items[i]->u.ref.num) : 0;
+            int num = kv_es(co->u.arr.items[i], BP_VAL_REF) ? pasar_campo(c, co->u.arr.items[i]->u.ref.num) : 0;
             if (num) kv_buf_f(&orden, "%d 0 R ", num);
         }
         dibujar |= kv_es(na, BP_VAL_BOOL) && na->u.b;
@@ -949,6 +1147,7 @@ static bool escribir_copia(void *ctx, int fd) {
     c->fd = fd;
     kv_buf_f(&c->s, "%%PDF-1.7\n%%\xE2\xE3\xCF\xD3\n");
     for (int i = 0; i < c->n + 3 && !c->mal; i++) (void)numero_nuevo(c); /* el 0, el catálogo, la raíz y las páginas */
+    if (!c->mal) apartar_recuadros(c);
     if (c->mal) return false;
     copiar_formulario(c);
     if (!c->mal && !copiar_paginas(c)) q->raro = true;
@@ -1000,8 +1199,9 @@ static kv_err preparar(fuente *f, bool *etiquetas) {
     size_t total = (size_t)kv_doc_paginas(f->l.d);
     f->queda = calloc(total, 1);
     f->hecha = calloc(total, 1);
+    f->repe = calloc(total, 1);
     f->nuevo = calloc((size_t)f->l.b->xref_cap + 1, sizeof(int));
-    if (!f->queda || !f->hecha || !f->nuevo) return KV_E_MEMORIA;
+    if (!f->queda || !f->hecha || !f->repe || !f->nuevo) return KV_E_MEMORIA;
     if (!f->l.catalogo) return KV_E_FORMATO;
     *etiquetas |= bp_dict_get(f->l.catalogo, "PageLabels") != NULL;
     return KV_OK;
@@ -1051,11 +1251,17 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
     for (int k = 0; k < n_docs; k++) {
         free(fs[k].queda);
         free(fs[k].hecha);
+        free(fs[k].repe);
         free(fs[k].nuevo);
+        free(fs[k].recuadros);
+        free(fs[k].clase);
+        free(fs[k].firmas);
         if (fs[k].abierta) kv_lector_cerrar(&fs[k].l);
     }
     free(fs);
     free(c.cola);
+    free(c.r);
+    free(c.r_pagina);
     free(c.x);
     free(c.grupo.s);
     free(c.indice.s);

@@ -44,7 +44,7 @@ static const char *const LIBRO[] = {
     "<< /Type /Annot /Subtype /Widget /FT /Tx /T (dos) /V (ZZdos) /Rect [0 0 50 20] /P 5 0 R >>",
     "<< /Type /Annot /Subtype /Widget /Parent 18 0 R /Rect [60 0 90 20] >>",
     "<< /FT /Tx /T (tres) /V (valor tres) /Kids [17 0 R 29 0 R] >>",
-    "<< /Type /Annot /Subtype /Widget /FT /Sig /T (firma) /V << /Type /Sig /Contents <00> >> /Rect [0 50 50 70] >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Sig /T (firma) /V << /Type /Sig /Contents <00> >> /Rect [0 50 50 70] /AP << /N 31 0 R >> >>",
     "<< /Type /Outlines /First 21 0 R /Last 24 0 R /Count 3 >>",
     "<< /Title (Primera) /Parent 20 0 R /Next 22 0 R /Dest [3 0 R /Fit] >>",
     "<< /Title (Tercera) /Parent 20 0 R /Prev 21 0 R /Next 24 0 R /First 23 0 R /Last 23 0 R /Count -1 /Dest [5 0 R /Fit] >>",
@@ -56,6 +56,7 @@ static const char *const LIBRO[] = {
     "<< /T 30 0 R /P 7 0 R /N 28 0 R /V 28 0 R >>",
     "<< /Type /Annot /Subtype /Widget /Parent 18 0 R /Rect [0 0 30 20] >>",
     "<< /F 28 0 R /I << /Title (ZZ hilo) >> >>",
+    "<< /Type /XObject /Subtype /Form /BBox [0 0 50 20] /Length 25 >>\nstream\n0 0 1 rg 0 0 50 20 re f  \nendstream",
 };
 enum { N_LIBRO = sizeof(LIBRO) / sizeof(*LIBRO) };
 
@@ -83,6 +84,13 @@ static int campos(kv_doc *d, int pagina, const char *valor) {
     return n;
 }
 
+static int notas(kv_doc *d, int pagina) {
+    kv_nota *v;
+    int n = kv_doc_notas(d, pagina, &v);
+    kv_notas_liberar(v, n);
+    return n;
+}
+
 static void todas(kv_doc *d) {
     static const kv_copiada v[] = {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}};
     kv_doc *g = copiar(d, v, 5);
@@ -99,7 +107,7 @@ static void todas(kv_doc *d) {
     int n = kv_doc_indice(g, &e);
     COMPROBAR(n == 4 && e[2].destino.pagina == 3 && e[2].nivel == 1, "índice de %d", n);
     kv_indice_liberar(e, n);
-    COMPROBAR(campos(g, 1, NULL) == 2 && campos(g, 2, "ZZdos") == 1 && campos(g, 3, NULL) == 2, "faltan campos");
+    COMPROBAR(campos(g, 1, NULL) == 2 && campos(g, 2, "ZZdos") == 1 && campos(g, 3, NULL) == 1 && notas(g, 3) == 1, "faltan campos o el dibujo de la firma");
     COMPROBAR(kv_doc_rasgos(d) == (KV_DOC_FIRMADO | KV_DOC_ETIQUETADO) && kv_doc_rasgos(g) == KV_DOC_ETIQUETADO, "rasgos %d y %d",
               kv_doc_rasgos(d), kv_doc_rasgos(g));
     kv_doc_cerrar(g);
@@ -133,7 +141,7 @@ static void quitar(kv_doc *d) {
     for (int i = 0; i < n; i++) van += l[i].destino.pagina == 0;
     COMPROBAR(van == 1, "%d enlaces a la cuarta", van);
     kv_enlaces_liberar(l, n);
-    COMPROBAR(campos(g, 1, NULL) == 2 && campos(g, 0, NULL) == 2, "faltan campos");
+    COMPROBAR(campos(g, 1, NULL) == 2 && campos(g, 0, NULL) == 1 && notas(g, 0) == 1, "faltan campos o el dibujo de la firma");
     kv_campo *c;
     n = kv_doc_campos(g, 1, &c);
     if (n == 2) COMPROBAR(kv_doc_guardar(g, &(kv_edicion){.campos = &(kv_cambio){c[0].id, "nuevo"}, .n_campos = 1}, sale, -1) == KV_OK, "rellenar la copia");
@@ -158,7 +166,21 @@ static void repetir(kv_doc *d) {
     kv_doc *g = copiar(d, v, 4);
     if (!g) return;
     COMPROBAR(rojo(g, 2) == 0 && rojo(g, 3) == 51, "repetidas: %d %d", rojo(g, 2), rojo(g, 3));
-    COMPROBAR(campos(g, 1, NULL) == 2 && campos(g, 3, NULL) == 0, "campos repetidos");
+    COMPROBAR(campos(g, 1, NULL) == 2 && campos(g, 3, NULL) == 2, "campos repetidos");
+    kv_campo *c1, *c3;
+    int n1 = kv_doc_campos(g, 1, &c1), n3 = kv_doc_campos(g, 3, &c3);
+    for (int i = 0; i < 2 && n1 == 2 && n3 == 2; i++)
+        COMPROBAR(strcmp(c1[i].nombre, c3[i].nombre) == 0 && strcmp(c1[i].valor, c3[i].valor) == 0 && memcmp(&c1[i].caja, &c3[i].caja, sizeof(kv_rect)) == 0,
+                  "campo %d: «%s» con «%s» y «%s» con «%s»", i, c1[i].nombre, c1[i].valor, c3[i].nombre, c3[i].valor);
+    if (n3 == 2) { /* se rellena uno y cambian los dos */
+        kv_cambio x[] = {{c3[0].id, "otro"}, {c3[1].id, "otro"}};
+        COMPROBAR(kv_doc_guardar(g, &(kv_edicion){.campos = x, .n_campos = 2}, sale, -1) == KV_OK, "rellenar la repetida");
+        kv_doc *h = kv_doc_abrir(sale, NULL);
+        COMPROBAR(h && campos(h, 1, "otro") == 2 && campos(h, 3, "otro") == 2, "no cambian a la vez");
+        kv_doc_cerrar(h);
+    }
+    kv_campos_liberar(c1, n1);
+    kv_campos_liberar(c3, n3);
     kv_nota *a, *b;
     int n = kv_doc_notas(g, 0, &a), m = kv_doc_notas(g, 2, &b);
     COMPROBAR(n == 1 && m == 1 && a[0].id != b[0].id && strcmp(b[0].texto, "nota") == 0, "%d y %d notas, %d y %d, «%s»", n, m, n ? a[0].id : 0, m ? b[0].id : 0, m ? b[0].texto : "");

@@ -82,6 +82,11 @@ static bool paginas(kv_doc *d, const char *original, const char *ruta, const cha
     } else if (kv_doc_copiar_paginas(d, v, n, ruta, -1) != KV_OK) return true;
     kv_doc *otro = kv_doc_abrir_clave(ruta, -1, clave, NULL);
     bool bien = otro && kv_doc_paginas(otro) == n;
+    for (int i = 0; i < n && bien; i++) {
+        kv_campo *c;
+        int m = kv_doc_campos(otro, i, &c);
+        kv_campos_liberar(c, m);
+    }
     if (otro) kv_doc_cerrar(otro);
     return bien;
 }

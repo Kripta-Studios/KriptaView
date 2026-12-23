@@ -333,9 +333,9 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd);
 kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd);
 /* Un PDF nuevo con esas páginas, en ese orden: para quitar, extraer, reordenar, repetir o girar. `giro`: grados en sentido
  * horario que se suman a los que tenga, múltiplo de 90. No es una actualización: de lo que no pasa no queda nada dentro.
- * Pasan también las anotaciones y los campos de esas páginas (sus valores guardados, no los que estén a medias; en una
- * repetida, los campos solo en la primera), las entradas del índice y los destinos que llevan a ellas, sus etiquetas, los
- * adjuntos y las capas. No pasan las firmas digitales, que ya no valdrían (sí su dibujo), ni, al quitar páginas, la
+ * Pasan también las anotaciones y los campos de esas páginas (sus valores guardados, no los que estén a medias; al
+ * repetir una, sus campos se ven en todas y cambian a la vez), las entradas del índice y los destinos que llevan a ellas, sus etiquetas, los
+ * adjuntos y las capas. No pasan las firmas digitales, que ya no valdrían (sí su dibujo, como un sello), ni, al quitar páginas, la
  * estructura para accesibilidad (en una repetida, solo la primera). Uno protegido sigue protegido, con las mismas
  * contraseñas. En `ruta` o `fd`, y con los errores de kv_doc_guardar; vale también con documentos dañados que solo se pueden
  * leer. Bloquea. */
