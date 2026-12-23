@@ -29,7 +29,7 @@ typedef struct marcado {
     kv_nota_clase clase;
     int color;
     char *comentario;
-    GArray *notas;
+    GArray *notas, *cuadros;
     GCancellable *cancelar;
     const char *error;
     gsize ocupado;
@@ -43,11 +43,12 @@ static void marcar_pagina_texto(marcado *m, int p, const kv_texto *t) {
     if (n <= 0) return;
     m->ocupado += (gsize)n*sizeof(kv_cuad) + (m->comentario ? strlen(m->comentario) : 0);
     if (m->ocupado > 32*MIB) { m->error = "La selección es muy extensa. Prueba con menos páginas."; return; }
-    kv_cuad *q = g_new(kv_cuad, n);
-    kv_texto_cajas(t, desde, hasta, q, n);
+    guint inicio = m->cuadros->len;
+    g_array_set_size(m->cuadros, inicio + (guint)n);
+    kv_texto_cajas(t, desde, hasta, &g_array_index(m->cuadros, kv_cuad, inicio), n);
     kv_nota_nueva nota = {.pagina=p, .clase=m->clase, .color=m->color,
                           .opacidad=m->clase == KV_NOTA_RESALTADO ? .45f : 1.f,
-                          .cuadros=q, .n_cuadros=n, .texto=m->comentario};
+                          .n_cuadros=n, .texto=m->comentario};
     g_array_append_val(m->notas, nota);
 }
 
@@ -96,7 +97,14 @@ static void aceptar_marcas(ventana *v, documento *d, gpointer datos) {
     terminar_anotacion(v);
     if (m->error) { aviso(v, m->error); return; }
     if (!m->notas->len) { aviso(v, "La selección no contiene texto que se pueda marcar."); return; }
-    agregar_notas(v, (kv_nota_nueva *)m->notas->data, (int)m->notas->len);
+    /* Fijar las vistas cuando el vector de cuadros ya no va a crecer. */
+    const kv_cuad *cuadros = (const kv_cuad *)m->cuadros->data;
+    kv_nota_nueva *notas = (kv_nota_nueva *)m->notas->data;
+    for (guint i = 0; i < m->notas->len; i++) {
+        notas[i].cuadros = cuadros;
+        cuadros += notas[i].n_cuadros;
+    }
+    agregar_notas(v, notas, (int)m->notas->len);
     cursor a, b;
     if (limites_seleccion(v, &a, &b) && a.pagina == m->a.pagina && a.posicion == m->a.posicion &&
         b.pagina == m->b.pagina && b.posicion == m->b.posicion) quitar_seleccion(v);
@@ -105,7 +113,7 @@ static void aceptar_marcas(ventana *v, documento *d, gpointer datos) {
 
 static void soltar_marcas(gpointer datos) {
     marcado *m = datos;
-    for (guint i = 0; i < m->notas->len; i++) g_free((kv_cuad *)g_array_index(m->notas, kv_nota_nueva, i).cuadros);
+    g_array_unref(m->cuadros);
     g_array_unref(m->notas);
     g_clear_object(&m->cancelar);
     g_free(m->comentario);
@@ -122,6 +130,7 @@ void marcar_seleccion(ventana *v, kv_nota_clase clase, int color, const char *co
     m->color = color;
     m->comentario = g_strdup(comentario);
     m->notas = g_array_new(FALSE, FALSE, sizeof(kv_nota_nueva));
+    m->cuadros = g_array_new(FALSE, FALSE, sizeof(kv_cuad));
     capa *c = a.pagina == b.pagina ? capa_de(v->doc, a.pagina) : NULL;
     if (c && c->texto && kv_texto_n(c->texto) < 50000) {
         marcar_pagina_texto(m, a.pagina, c->texto);
