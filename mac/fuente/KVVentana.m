@@ -5,6 +5,7 @@
 #import "KVDocumento.h"
 #import "KVIndicador.h"
 #import "KVLateral.h"
+#import "KVMenus.h"
 #import "KVLienzo.h"
 #import "KVPropiedades.h"
 
@@ -39,6 +40,11 @@ NSView *KVCristal(NSView *dentro, CGFloat radio) {
 static const double MIN_LATERAL = 170, MAX_LATERAL = 460;
 static KVVentana *adelantada;
 static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspecto", BarraBuscar = @"buscar", BarraCompartir = @"compartir";
+
+static kv_tema temaElegido(void) {
+    NSInteger t = [NSUserDefaults.standardUserDefaults integerForKey:@"tema"];
+    return t > KV_INVERTIR ? kv_tema_fondo_propio((uint32_t)t) : (kv_tema)MAX(t, KV_CLARO);
+}
 
 @interface KVVentana () <NSSharingServicePickerToolbarItemDelegate, NSMenuDelegate>
 @end
@@ -99,12 +105,11 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
 
     _visor = [[KVVisor alloc] initWithFrame:NSMakeRect(0, 0, ancho, alto - 28)];
     _visor.delegado = self;
-    _visor.tema = (kv_tema)MIN(MAX([NSUserDefaults.standardUserDefaults integerForKey:@"tema"], 0), 2);
+    _visor.tema = temaElegido();
     _visor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _contenido = [[NSView alloc] initWithFrame:_visor.frame];
     [_contenido addSubview:_visor];
     w.contentView = _contenido;
-    [self aparienciaDeTema];
     if (!KVEnPrueba()) {
         [w setFrameUsingName:@"documento"];
         w.frameAutosaveName = @"documento";
@@ -480,10 +485,6 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 
 - (IBAction)newWindowForTab:(id)s { [NSDocumentController.sharedDocumentController openDocument:s]; }
 
-- (void)aparienciaDeTema { /* con las páginas oscuras, la barra clara deslumbra */
-    self.window.appearance = _visor.tema == KV_OSCURO ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
-}
-
 /* ---------- barra ---------- */
 
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)t {
@@ -544,12 +545,7 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     [m addItemWithTitle:L(@"Dos páginas") action:@selector(dosPaginas:) keyEquivalent:@""].image = simbolo(@"book", nil);
     [m addItemWithTitle:L(@"Portada aparte") action:@selector(portada:) keyEquivalent:@""];
     [m addItem:NSMenuItem.separatorItem];
-    NSArray *t = @[L(@"Páginas claras"), L(@"Páginas en sepia"), L(@"Páginas oscuras")], *s = @[@"sun.max", @"cup.and.saucer", @"moon"];
-    for (NSInteger i = 0; i < 3; i++) {
-        NSMenuItem *x = [m addItemWithTitle:t[(NSUInteger)i] action:@selector(ponerTema:) keyEquivalent:@""];
-        x.tag = i;
-        x.image = simbolo(s[(NSUInteger)i], nil);
-    }
+    KVMenusDeColor(m);
     [m addItem:NSMenuItem.separatorItem];
     [m addItemWithTitle:L(@"Ajustar al ancho") action:@selector(ajustarAncho:) keyEquivalent:@""].image = simbolo(@"arrow.left.and.right", nil);
     [m addItemWithTitle:L(@"Ajustar a la página") action:@selector(ajustarPagina:) keyEquivalent:@""].image = simbolo(@"arrow.up.left.and.arrow.down.right", nil);
@@ -583,14 +579,28 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
 - (void)portada:(id)s { (void)s; [_visor modo:_visor.modo columnas:2 portada:!_visor.portada]; }
 
 - (void)ponerTema:(NSMenuItem *)i { [self tema:(kv_tema)i.tag]; }
-- (void)otroTema:(id)s { (void)s; [self tema:(kv_tema)((_visor.tema + 1) % 3)]; }
+- (void)otroTema:(id)s { (void)s; [self tema:_visor.tema < KV_INVERTIR ? _visor.tema + 1 : KV_CLARO]; }
 - (void)tema:(kv_tema)t {
     if (!KVEnPrueba()) [NSUserDefaults.standardUserDefaults setInteger:t forKey:@"tema"];
     for (NSDocument *d in NSDocumentController.sharedDocumentController.documents)
-        for (KVVentana *v in d.windowControllers) {
-            v.visor.tema = t;
-            [v aparienciaDeTema];
-        }
+        for (KVVentana *v in d.windowControllers) v.visor.tema = t;
+}
+- (void)otroFondo:(id)s {
+    (void)s;
+    if (_visor.tema < KV_FONDO_PROPIO) {
+        NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:@"fondo"];
+        [self tema:kv_tema_fondo_propio(n ? n.unsignedIntValue : 0xC7EDCC)];
+    }
+    NSColorPanel *p = NSColorPanel.sharedColorPanel;
+    p.color = KVColor(kv_tema_color(_visor.tema, 0xFFFFFF));
+    [p orderFront:nil];
+}
+- (void)changeColor:(NSColorPanel *)p { /* la envía el panel a la ventana principal */
+    NSColor *c = [p.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!c || _visor.tema < KV_FONDO_PROPIO) return;
+    uint32_t rgb = (uint32_t)lround(c.redComponent * 255) << 16 | (uint32_t)lround(c.greenComponent * 255) << 8 | (uint32_t)lround(c.blueComponent * 255);
+    if (!KVEnPrueba()) [NSUserDefaults.standardUserDefaults setInteger:rgb forKey:@"fondo"];
+    [self tema:kv_tema_fondo_propio(rgb)];
 }
 
 - (void)paginaSiguiente:(id)s { (void)s; [_visor pasarPagina:1]; }
@@ -654,6 +664,7 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     else if (a == @selector(dosPaginas:)) i.state = _visor.columnas == 2;
     else if (a == @selector(portada:)) { i.state = _visor.portada; return _visor.columnas == 2; }
     else if (a == @selector(ponerTema:)) i.state = i.tag == (NSInteger)_visor.tema;
+    else if (a == @selector(otroFondo:)) i.state = _visor.tema >= KV_FONDO_PROPIO;
     else if (a == @selector(ajustarAncho:)) i.state = kv_vista_ajuste_actual(_visor.vista) == KV_AJUSTE_ANCHO;
     else if (a == @selector(ajustarPagina:)) i.state = kv_vista_ajuste_actual(_visor.vista) == KV_AJUSTE_PAGINA;
     else if (a == @selector(verMiniaturas:)) i.state = !_parteLateral.collapsed && _lateral.pestana == KVMiniaturas;

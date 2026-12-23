@@ -400,9 +400,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
                      @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
         NSColor *c;
         if (self->_presentacion) c = NSColor.blackColor;
-        else if (self->_tema == KV_OSCURO) c = [NSColor colorWithSRGBRed:.055 green:.055 blue:.06 alpha:1];
         else if (osc) c = [NSColor colorWithSRGBRed:.13 green:.13 blue:.14 alpha:1];
-        else if (self->_tema == KV_SEPIA) c = [NSColor colorWithSRGBRed:.875 green:.845 blue:.775 alpha:1];
         else c = [NSColor colorWithSRGBRed:.915 green:.915 blue:.925 alpha:1];
         self.backgroundColor = c;
     }];
@@ -413,11 +411,9 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
 - (KVPapel *)papelNuevo:(int)p {
     KVPapel *c = [KVPapel layer];
     c->pagina = p;
-    if (_tema == KV_OSCURO) c.backgroundColor = gris(24 / 255.0);
-    else if (_tema == KV_SEPIA) c.backgroundColor = [NSColor colorWithSRGBRed:244 / 255.0 green:236 / 255.0 blue:216 / 255.0 alpha:1].CGColor;
-    else c.backgroundColor = gris(1);
+    c.backgroundColor = KVColor(kv_tema_color(_tema, 0xFFFFFF)).CGColor;
     if (!_presentacion) {
-        c.shadowOpacity = _tema == KV_OSCURO ? .6f : .16f;
+        c.shadowOpacity = kv_tema_es_oscuro(_tema) ? .6f : .16f;
         c.shadowRadius = 5;
         c.shadowOffset = CGSizeMake(0, 1.5);
         c.shadowColor = gris(0);

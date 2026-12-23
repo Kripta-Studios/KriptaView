@@ -21,6 +21,7 @@
 - (void)portada:(id)s;
 - (void)ponerTema:(id)s;
 - (void)otroTema:(id)s;
+- (void)otroFondo:(id)s;
 - (void)girarIzquierda:(id)s;
 - (void)girarDerecha:(id)s;
 - (void)verMiniaturas:(id)s;
@@ -35,6 +36,10 @@
 - (void)irAtras:(id)s;
 - (void)irAdelante:(id)s;
 - (void)marcar:(id)s;
+@end
+
+@protocol KVOrdenesAplicacion
+- (void)ponerAspecto:(id)s;
 @end
 
 @protocol KVOrdenesLienzo

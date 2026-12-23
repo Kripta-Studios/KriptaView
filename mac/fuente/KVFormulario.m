@@ -48,11 +48,8 @@
 
 /* ---------- aspecto ---------- */
 
-static NSColor *papel(kv_tema t) {
-    return t == KV_OSCURO ? [NSColor colorWithSRGBRed:24 / 255.0 green:24 / 255.0 blue:24 / 255.0 alpha:1]
-         : t == KV_SEPIA ? [NSColor colorWithSRGBRed:244 / 255.0 green:236 / 255.0 blue:216 / 255.0 alpha:1] : NSColor.whiteColor;
-}
-static NSColor *tinta(kv_tema t) { return t == KV_OSCURO ? [NSColor colorWithSRGBRed:.88 green:.88 blue:.88 alpha:1] : [NSColor colorWithSRGBRed:0 green:0 blue:0 alpha:1]; }
+static NSColor *papel(kv_tema t) { return KVColor(kv_tema_color(t, 0xFFFFFF)); }
+static NSColor *tinta(kv_tema t) { return KVColor(kv_tema_color(t, 0)); }
 
 /* El núcleo no dice qué letra pide el campo: la que cabe, sin pasar de la corriente. Al guardar se dibuja con la suya. */
 static NSFont *letra(const kv_campo *c) {
@@ -62,7 +59,7 @@ static NSFont *letra(const kv_campo *c) {
     return [NSFont fontWithName:@"Helvetica" size:t] ?: [NSFont systemFontOfSize:t];
 }
 
-static double velo(kv_tema t) { return t == KV_OSCURO ? .16 : .10; }
+static double velo(kv_tema t) { return kv_tema_es_oscuro(t) ? .16 : .10; }
 
 /* Un renglón centrado en alto, donde lo pone también el editor de texto. */
 static void renglon(NSString *s, KVCampo *c, NSRect r, double x) {
@@ -360,7 +357,7 @@ static BOOL tabula(KVCampo *c, NSEvent *e) {
 
 /* Los controles van con el color de la página, no con el de la ventana. */
 - (void)vestir:(KVHojaCampos *)h {
-    h.appearance = [NSAppearance appearanceNamed:self.tema == KV_OSCURO ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    h.appearance = [NSAppearance appearanceNamed:kv_tema_es_oscuro(self.tema) ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     [h.effectiveAppearance performAsCurrentDrawingAppearance:^{
         h->velo.fillColor = [NSColor.controlAccentColor colorWithAlphaComponent:velo(self.tema)].CGColor;
         h->flechas.strokeColor = NSColor.controlAccentColor.CGColor;

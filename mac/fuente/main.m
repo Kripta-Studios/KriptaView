@@ -5,6 +5,7 @@
 #import "KVGuion.h"
 #endif
 #import "KVMenus.h"
+#import "KVOrdenes.h"
 #import "KVVentana.h"
 
 static NSMutableArray<void (^)(void)> *esperan;
@@ -29,7 +30,7 @@ void KVPrimerFotogramaListo(void) {
 - (void)updateWindows { if (yaHay) [super updateWindows]; }
 @end
 
-@interface KVAplicacion : NSObject <NSApplicationDelegate>
+@interface KVAplicacion : NSObject <NSApplicationDelegate, NSMenuItemValidation, KVOrdenesAplicacion>
 @end
 
 @implementation KVAplicacion {
@@ -39,6 +40,7 @@ void KVPrimerFotogramaListo(void) {
 - (void)applicationWillFinishLaunching:(NSNotification *)n {
     NSApplication *a = n.object;
     KVMarca("AppKit listo");
+    if (!KVEnPrueba()) [self vestir];
     /* con los menús ya puestos, AppKit carga aquí las herramientas de escritura, el dictado… antes de abrir nada */
     KVTrasPrimerFotograma(^{
         KVPonerMenus();
@@ -61,6 +63,23 @@ void KVPrimerFotogramaListo(void) {
             if (d.fichero) kv_doc_soltar_memoria(d.fichero.doc);
     });
     dispatch_resume(_memoria);
+}
+
+/* El aspecto de la aplicación, que no cambia el de las páginas: 0, el del sistema; 1, claro; 2, oscuro. */
+- (void)vestir {
+    NSInteger a = [NSUserDefaults.standardUserDefaults integerForKey:@"aspecto"];
+    NSApp.appearance = a == 1 ? [NSAppearance appearanceNamed:NSAppearanceNameAqua]
+                     : a == 2 ? [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] : nil;
+}
+
+- (void)ponerAspecto:(NSMenuItem *)i {
+    [NSUserDefaults.standardUserDefaults setInteger:i.tag forKey:@"aspecto"];
+    [self vestir];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)i {
+    if (i.action == @selector(ponerAspecto:)) i.state = i.tag == [NSUserDefaults.standardUserDefaults integerForKey:@"aspecto"];
+    return YES;
 }
 
 /* Por el camino de siempre, AppKit carga otro marco para abrir varios documentos a la vez con su animación. */

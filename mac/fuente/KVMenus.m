@@ -43,6 +43,17 @@ enum : NSUInteger {
     CMD = NSEventModifierFlagCommand, MAY = NSEventModifierFlagShift | CMD, OPC = NSEventModifierFlagOption | CMD, CTL = NSEventModifierFlagControl | CMD
 };
 
+static void opciones(NSMenu *m, NSArray<NSString *> *t, SEL a) {
+    for (NSUInteger k = 0; k < t.count; k++) cosa(m, t[k], a, @"", 0).tag = (NSInteger)k;
+}
+
+void KVMenusDeColor(NSMenu *m) {
+    NSMenu *p = menu(m, L(@"Colores de la página"));
+    opciones(p, @[L(@"Originales"), L(@"Sepia"), L(@"Gris oscuro"), L(@"Invertidos")], @selector(ponerTema:));
+    cosa(p, L(@"Otro fondo…"), @selector(otroFondo:), @"", 0);
+    opciones(menu(m, L(@"Aspecto")), @[L(@"Del sistema"), L(@"Claro"), L(@"Oscuro")], @selector(ponerAspecto:));
+}
+
 void KVPonerMenus(void) {
     static KVRecientes *recientes;
     recientes = [KVRecientes new];
@@ -106,8 +117,7 @@ void KVPonerMenus(void) {
     cosa(m, L(@"Dos páginas"), @selector(dosPaginas:), @"3", CMD);
     cosa(m, L(@"Portada aparte"), @selector(portada:), @"", 0);
     raya(m);
-    NSArray *t = @[L(@"Páginas claras"), L(@"Páginas en sepia"), L(@"Páginas oscuras")];
-    for (NSUInteger k = 0; k < 3; k++) cosa(m, t[k], @selector(ponerTema:), @"", 0).tag = (NSInteger)k;
+    KVMenusDeColor(m);
     raya(m);
     cosa(m, L(@"Girar a la izquierda"), @selector(girarIzquierda:), @"l", CMD);
     cosa(m, L(@"Girar a la derecha"), @selector(girarDerecha:), @"r", CMD);

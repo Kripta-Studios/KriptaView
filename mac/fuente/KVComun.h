@@ -35,6 +35,10 @@ static inline unichar KVTecla(NSEvent *e) {
 
 static inline dispatch_queue_t KVFondo(void) { return dispatch_get_global_queue(QOS_CLASS_UTILITY, 0); }
 
+static inline NSColor *KVColor(uint32_t rgb) { /* 0xRRGGBB, como en kv.h */
+    return [NSColor colorWithSRGBRed:(rgb >> 16 & 255) / 255.0 green:(rgb >> 8 & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+}
+
 static inline NSString *KVTexto(char *utf8) { /* y libera */
     if (!utf8) return nil;
     NSString *s = [NSString stringWithUTF8String:utf8];
