@@ -194,6 +194,20 @@ void kv_busqueda_cerrar(kv_busqueda *b); /* la corta y espera a su hilo */
 int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope);
 void kv_busqueda_estado(kv_busqueda *b, int *hallazgos, int *paginas_vistas, bool *terminada);
 
+/* El hallazgo más cercano a un sitio, con su número (desde 0, en el orden de kv_busqueda_leer) y cuántos hay, todo del
+ * mismo instante: mientras se busca entran hallazgos por delante y los números cambian, así que no hay que guardarlos ni
+ * encadenar llamadas a kv_busqueda_leer.
+ *
+ * sentido >= 0: el primero que empieza en el carácter `car` de `pagina` o después. sentido < 0: el último que empieza
+ * antes. Los dos dan la vuelta al documento. Desde el hallazgo h en que se está: el siguiente, con h.desde + 1; el
+ * anterior, con h.desde; y él mismo, para saber qué número tiene ahora, con h.desde y sentido 0. */
+typedef enum kv_cerca {
+    KV_CERCA_NO_HAY = 0,   /* ninguno en todo el documento */
+    KV_CERCA_SEGURO,       /* es ese, y lo seguirá siendo */
+    KV_CERCA_SIN_SABER     /* falta por mirar alguna página de en medio: da el mejor hasta ahora (pagina -1 si ninguno) */
+} kv_cerca;
+kv_cerca kv_busqueda_cercano(kv_busqueda *b, int pagina, int car, int sentido, kv_hallazgo *h, int *numero, int *total);
+
 /* ==================== Vista: disposición, zoom y desplazamiento (kv_vista.c) ==================== */
 
 typedef struct kv_vista kv_vista;
