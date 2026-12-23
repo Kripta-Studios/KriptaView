@@ -40,8 +40,8 @@ if(KV_PRUEBAS)
     target_compile_options(kv_prueba_orden PRIVATE -Wall -Wextra -Wformat=2)
     add_test(NAME orden COMMAND kv_prueba_orden)
 
-    # Primero el lector sin biblioteca en tiempo de ejecución. La prueba
-    # cruzada crea certificados de ensayo en memoria con otra biblioteca.
+    # Probar también el caso de ejecutar el visor sin la biblioteca.
+    # Los certificados de ensayo se crean en memoria, sin cambiar el equipo.
     function(prueba_confianza nombre)
         add_executable(kv_prueba_${nombre} confianza.c prueba_confianza.c)
         set_target_properties(kv_prueba_${nombre} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -57,11 +57,8 @@ if(KV_PRUEBAS)
     prueba_confianza(sin_almacen)
     target_compile_definitions(kv_prueba_sin_almacen PRIVATE KV_SIN_BIBLIOTECA=1 KV_LIB_CRYPTO="kv-ausente.so")
     if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
-        pkg_check_modules(GNUTLS QUIET IMPORTED_TARGET gnutls>=3.6)
-        if(GNUTLS_FOUND)
-            prueba_confianza(confianza)
-            target_link_libraries(kv_prueba_confianza PRIVATE PkgConfig::CRYPTO PkgConfig::GNUTLS)
-        endif()
+        prueba_confianza(confianza)
+        target_link_libraries(kv_prueba_confianza PRIVATE PkgConfig::CRYPTO)
     endif()
 
     add_executable(kv_prueba_gtk pruebas.c prueba_salida.c prueba_tactil.c prueba_guardado.c prueba_calculos.c
