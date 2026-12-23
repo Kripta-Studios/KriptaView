@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Secuencias táctiles dentro de la pantalla aislada de la prueba de GTK.
  * Pasan por los reconocedores reales y por el temporizador de pulsación. */
-#include "lector.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 
 void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y) {
     static int id[2];

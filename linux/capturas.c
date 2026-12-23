@@ -15,12 +15,12 @@ typedef struct recorrido {
 /* En la pantalla aislada de Xvfb leer solo la ventana propia. El árbol
  * de páginas usa ventanas hijas para los títulos de columna, que faltan
  * si se pide a GTK que redibuje el widget en una superficie aparte. */
-static bool capturar(recorrido *r, GtkWidget *w, const char *nombre) {
+static bool capturar(const recorrido *r, GtkWidget *w, const char *nombre) {
     if (!gtk_widget_get_mapped(w) || !GTK_IS_WINDOW(w)) return false;
-    GdkWindow *ventana = gtk_widget_get_window(w);
-    int ancho = gdk_window_get_width(ventana), alto = gdk_window_get_height(ventana);
+    GdkWindow *superficie = gtk_widget_get_window(w);
+    int ancho = gdk_window_get_width(superficie), alto = gdk_window_get_height(superficie);
     if (ancho < 200 || alto < 150) return false;
-    GdkPixbuf *imagen = gdk_pixbuf_get_from_window(ventana, 0, 0, ancho, alto);
+    GdkPixbuf *imagen = gdk_pixbuf_get_from_window(superficie, 0, 0, ancho, alto);
     char *ruta = g_build_filename(r->salida, nombre, NULL);
     bool bien = imagen && !g_file_test(ruta, G_FILE_TEST_EXISTS) &&
                 gdk_pixbuf_save(imagen, ruta, "png", NULL, NULL);
@@ -160,7 +160,7 @@ static void comenzar(GtkApplication *app, recorrido *r) {
 
 int main(int argc, char **argv) {
     if (argc != 2 || g_strcmp0(g_getenv("KV_PRUEBA_GTK"), "1") || g_strcmp0(g_getenv("GDK_BACKEND"), "x11")) {
-        fputs("Usa el guion linux/capturas.sh con Xvfb.\n", stderr);
+        fputs("Usa el guion linux/pantalla.sh con Xvfb.\n", stderr);
         return 2;
     }
     recorrido r = {.salida=argv[1]};

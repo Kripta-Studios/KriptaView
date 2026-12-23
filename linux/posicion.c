@@ -234,10 +234,10 @@ void situar_nota(ventana *v, int pagina, int id, kv_nota_clase clase, kv_rect ca
     modo_manual(v);
 }
 
-bool coger_nota(ventana *v, int pagina, const kv_nota *n, double x, double y, bool tactil) {
+bool coger_nota(ventana *v, int pagina, const kv_nota *n, double x, double y, bool con_dedo) {
     if (!se_puede_mover(n) || v->notas.pos || v->notas.pendiente || v->doc->guardable != KV_OK) return false;
     ubicacion *u = preparar(v, pagina, n->id, n->clase, n->caja);
-    if (tactil) modo_manual(v);
+    if (con_dedo) modo_manual(v);
     comenzar(u, x, y);
     return true;
 }

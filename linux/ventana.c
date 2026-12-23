@@ -4,11 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static gint64 inicio;
+static gint64 t_inicio;
 static bool metricas;
 
 bool medir(void) { return metricas; }
-gint64 inicio_programa(void) { return inicio; }
+gint64 inicio_programa(void) { return t_inicio; }
 
 void nombre_accesible(GtkWidget *w, const char *nombre) {
     atk_object_set_name(gtk_widget_get_accessible(w), nombre);
@@ -525,7 +525,7 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
 }
 
 GtkApplication *nueva_aplicacion(void) {
-    inicio = g_get_monotonic_time();
+    t_inicio = g_get_monotonic_time();
     metricas = g_strcmp0(g_getenv("KV_METRICAS"), "1") == 0;
     g_set_prgname(KV_ID);
     g_set_application_name("KriptaView");

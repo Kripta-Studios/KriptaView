@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 include(GNUInstallDirs)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+add_compile_options(-Wall -Wextra -Werror -Wformat=2 -Wshadow -Wstrict-prototypes -Wundef)
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0>=3.24)
 find_package(Threads REQUIRED)
@@ -20,7 +25,6 @@ add_library(kv_linux OBJECT ventana.c tema.c iconos.c archivos.c lienzo.c entrad
     extraer.c imagenes.c firma.c firmas.c confianza.c diferencias.c comparar.c orden.c organizar.c origenes.c vista_orden.c "${recursos}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
 target_include_directories(kv_linux PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/src")
-target_compile_options(kv_linux PUBLIC -Wall -Wextra -Wformat=2)
 target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK m)
 if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
     # Solo se necesitan sus cabeceras. Se carga al consultar una firma.
@@ -30,21 +34,16 @@ if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
 endif()
 add_executable(kriptaview_gtk main.c)
 set_target_properties(kriptaview_gtk PROPERTIES OUTPUT_NAME kriptaview)
-set_target_properties(kv_linux kriptaview_gtk PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_link_libraries(kriptaview_gtk PRIVATE kv_linux)
 
 if(KV_PRUEBAS)
     add_executable(kv_prueba_orden orden.c prueba_orden.c)
-    set_target_properties(kv_prueba_orden PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(kv_prueba_orden PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include")
-    target_compile_options(kv_prueba_orden PRIVATE -Wall -Wextra -Wformat=2)
     add_test(NAME orden COMMAND kv_prueba_orden)
 
     pkg_check_modules(DIBUJO REQUIRED IMPORTED_TARGET cairo glib-2.0)
     add_executable(kv_prueba_diferencias diferencias.c prueba_diferencias.c)
-    set_target_properties(kv_prueba_diferencias PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(kv_prueba_diferencias PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
-    target_compile_options(kv_prueba_diferencias PRIVATE -Wall -Wextra -Wformat=2)
     target_link_libraries(kv_prueba_diferencias PRIVATE kriptaview PkgConfig::DIBUJO m)
     add_test(NAME diferencias COMMAND kv_prueba_diferencias)
 
@@ -52,9 +51,7 @@ if(KV_PRUEBAS)
     # Los certificados de ensayo se crean en memoria, sin cambiar el equipo.
     function(prueba_confianza nombre)
         add_executable(kv_prueba_${nombre} confianza.c prueba_confianza.c)
-        set_target_properties(kv_prueba_${nombre} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
         target_include_directories(kv_prueba_${nombre} PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include")
-        target_compile_options(kv_prueba_${nombre} PRIVATE -Wall -Wextra -Wformat=2)
         if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
             target_compile_definitions(kv_prueba_${nombre} PRIVATE KV_CONFIANZA=1)
             target_include_directories(kv_prueba_${nombre} SYSTEM PRIVATE ${CRYPTO_INCLUDE_DIRS})
@@ -71,9 +68,9 @@ if(KV_PRUEBAS)
 
     add_executable(kv_prueba_gtk pruebas.c prueba_salida.c prueba_tactil.c prueba_guardado.c prueba_calculos.c
         prueba_posicion.c prueba_imagenes.c prueba_organizar.c prueba_firmas.c)
-    set_target_properties(kv_prueba_gtk PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(kv_prueba_gtk PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)
+    target_link_options(kv_prueba_gtk PRIVATE "-Wl,--wrap=g_application_release")
     target_compile_definitions(kv_prueba_gtk PRIVATE
         KV_PDF_DOS_FIRMAS="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/firmas/dos.pdf"
         KV_PDF_AMPLIADA="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/firmas/ampliada.pdf"
@@ -81,18 +78,16 @@ if(KV_PRUEBAS)
         KV_PDF_PROTEGIDO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256.pdf")
     add_test(NAME gtk_salida COMMAND kv_prueba_gtk --salida)
     set_tests_properties(gtk_salida PROPERTIES TIMEOUT 20 ENVIRONMENT "G_DEBUG=fatal-criticals")
-    add_test(NAME gtk COMMAND kv_prueba_gtk)
-    set_tests_properties(gtk PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    add_test(NAME gtk COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_gtk>)
+    set_tests_properties(gtk PROPERTIES TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
     # Ventanas del visor sobre el cuaderno de ejemplo, en una pantalla aislada.
     add_executable(kv_capturas EXCLUDE_FROM_ALL capturas.c)
-    set_target_properties(kv_capturas PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_compile_definitions(kv_capturas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
     target_link_libraries(kv_capturas PRIVATE kv_linux)
 
     # Se compila solo si se pide el objetivo. Mide los mismos objetos y observa las piezas que recibe el lienzo.
     add_executable(kv_medicion EXCLUDE_FROM_ALL medicion.c)
-    set_target_properties(kv_medicion PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_link_libraries(kv_medicion PRIVATE kv_linux)
     target_link_options(kv_medicion PRIVATE "-Wl,--wrap=kv_teselas_fotograma")
 endif()

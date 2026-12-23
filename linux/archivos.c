@@ -73,10 +73,15 @@ static gboolean permitir_salida(gpointer datos) {
     return G_SOURCE_REMOVE;
 }
 
-void tarea_previa(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar) {
-    GTask *t = preparar((encargo){.v=v, .d=d, .datos=datos, .ejecutar=ejecutar, .fin=fin, .limpiar=limpiar});
+static GTask *preparar_dibujo(encargo datos) {
+    GTask *t = preparar(datos);
     encargo *e = g_task_get_task_data(t);
     e->espera = g_timeout_add(200, permitir_salida, e);
+    return t;
+}
+
+void tarea_previa(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar) {
+    GTask *t = preparar_dibujo((encargo){.v=v, .d=d, .datos=datos, .ejecutar=ejecutar, .fin=fin, .limpiar=limpiar});
     g_task_set_priority(t, G_PRIORITY_LOW);
     g_task_run_in_thread(t, en_fondo);
     g_object_unref(t);
@@ -90,9 +95,7 @@ static gpointer esperar_dibujo(gpointer datos) {
 }
 
 void retirar_teselas(documento *d, gpointer datos, trabajo_fn ejecutar) {
-    GTask *t = preparar((encargo){.d=d, .datos=datos, .ejecutar=ejecutar});
-    encargo *e = g_task_get_task_data(t);
-    e->espera = g_timeout_add(200, permitir_salida, e);
+    GTask *t = preparar_dibujo((encargo){.d=d, .datos=datos, .ejecutar=ejecutar});
     /* Las esperas largas no deben ocupar los hilos que abren otros PDF. */
     GThread *h = g_thread_try_new("kv-retirar", esperar_dibujo, t, NULL);
     if (h) g_thread_unref(h);

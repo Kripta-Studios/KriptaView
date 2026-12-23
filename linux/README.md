@@ -42,11 +42,20 @@ La tecla **i** alterna entre papel claro, sepia y oscuro en la ventana actual. L
 
 ![Lectura en modo oscuro con miniaturas y un gráfico de las mareas](../docs/capturas/linux-oscuro.png)
 
-Para reproducir las capturas de la interfaz desde el repositorio, añade `xvfb`, `xauth` y `dbus-daemon` a las dependencias de compilación. El guion crea su propio escritorio virtual, usa solo el cuaderno de ejemplo y necesita una carpeta de salida nueva o vacía.
+## Pruebas y capturas
+
+En Ubuntu añade `xvfb`, `xauth` y `dbus-daemon`. CTest abre la aplicación en una pantalla virtual con su propio directorio temporal y comprueba, entre otros casos, la búsqueda, los formularios, la impresión y el cierre. Si falta el entorno gráfico de prueba, el ensayo falla e indica qué instalar.
+
+```sh
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure --no-tests=error
+```
+
+Para reproducir las ilustraciones de la guía usa una carpeta de salida nueva o vacía. El guion abre el cuaderno de ejemplo en otra pantalla virtual.
 
 ```sh
 cmake --build build --parallel 2 --target kv_capturas
-bash linux/capturas.sh build/linux/kv_capturas capturas
+bash linux/pantalla.sh build/linux/kv_capturas capturas
 ```
 
 El lector y las pruebas usan el PDF incluido. Solo para regenerar el cuaderno se necesita Python con ReportLab. El original se generó con ReportLab 4.5.0 y `python3 docs/muestras/mareas.py`.

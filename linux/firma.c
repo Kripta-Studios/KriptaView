@@ -233,9 +233,9 @@ static void preparar_papel(GtkWidget *papel, gpointer datos) {
     /* Un cambio de sentido de la pluma entre dos fotogramas también cuenta. */
     GdkWindow *w = gtk_widget_get_window(papel);
     gdk_window_set_event_compression(w, FALSE);
-    GdkCursor *cursor = gdk_cursor_new_for_display(gtk_widget_get_display(papel), GDK_CROSSHAIR);
-    gdk_window_set_cursor(w, cursor);
-    g_clear_object(&cursor);
+    GdkCursor *puntero = gdk_cursor_new_for_display(gtk_widget_get_display(papel), GDK_CROSSHAIR);
+    gdk_window_set_cursor(w, puntero);
+    g_clear_object(&puntero);
 }
 
 static GtkWidget *zona_dibujo(rubrica *r) {

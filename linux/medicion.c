@@ -35,6 +35,7 @@ static double area(cairo_region_t *r) {
 }
 
 int __real_kv_teselas_fotograma(kv_teselas *, const kv_fotograma *, kv_pieza *, int);
+int __wrap_kv_teselas_fotograma(kv_teselas *, const kv_fotograma *, kv_pieza *, int);
 int __wrap_kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *p, int tope) {
     gint64 t0 = g_get_monotonic_time();
     int n = __real_kv_teselas_fotograma(t,f,p,tope);

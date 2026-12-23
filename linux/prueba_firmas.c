@@ -2,11 +2,8 @@
 /* Recorrer dos firmas con el teclado y volver a abrir la primera revisión
  * en una ventana aparte, sin escribir un fichero en la carpeta de origen. */
 #include "organizacion.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <string.h>
-
-void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
-GtkWidget *buscar_hijo(GtkWidget *w, GType tipo);
 
 static GtkWidget *buscar_texto(GtkWidget *w, const char *cadena) {
     if (!w || !gtk_widget_get_visible(w)) return NULL;

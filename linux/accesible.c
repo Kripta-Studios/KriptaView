@@ -580,10 +580,10 @@ static void grupo(GtkWidget *lista, const char *titulo, const tecla *teclas) {
         GtkWidget *nombre = gtk_label_new(p->accion);
         gtk_label_set_line_wrap(GTK_LABEL(nombre), TRUE);
         gtk_label_set_xalign(GTK_LABEL(nombre), 0);
-        GtkWidget *tecla = gtk_label_new(p->combinacion);
-        gtk_style_context_add_class(gtk_widget_get_style_context(tecla), "kv-tecla");
+        GtkWidget *atajo = gtk_label_new(p->combinacion);
+        gtk_style_context_add_class(gtk_widget_get_style_context(atajo), "kv-tecla");
         gtk_box_pack_start(GTK_BOX(contenido), nombre, TRUE, TRUE, 3);
-        gtk_box_pack_end(GTK_BOX(contenido), tecla, FALSE, FALSE, 3);
+        gtk_box_pack_end(GTK_BOX(contenido), atajo, FALSE, FALSE, 3);
         gtk_container_add(GTK_CONTAINER(fila), contenido);
         char *s = g_strdup_printf("%s · %s", p->accion, p->combinacion);
         nombre_accesible(fila, s);

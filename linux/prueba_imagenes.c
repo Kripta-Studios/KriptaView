@@ -1,12 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Desde la apertura asíncrona hasta los píxeles de la copia. La primera
  * imagen tiene transparencia, la segunda se orienta al leer el Exif. */
-#include "lector.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <glib/gstdio.h>
-
-void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
-void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y);
 
 static bool preparar(const char *archivo, const char *png, const char *jpg) {
     const char *obj[] = {
@@ -136,9 +132,9 @@ static void comprobar_salida(const char *nombre, bool papel) {
     kv_err error;
     kv_doc *pdf = kv_doc_abrir(nombre, &error);
     if (!pdf) { COMPROBAR(false, "abrir la salida de imágenes"); return; }
-    float w, h;
-    kv_doc_tam(pdf, 0, &w, &h);
-    int a = (int)lround(w), b = (int)lround(h);
+    float ancho, alto;
+    kv_doc_tam(pdf, 0, &ancho, &alto);
+    int a = (int)lround(ancho), b = (int)lround(alto);
     kv_pintar q = {.ancho=a, .alto=b, .w=a, .h=b, .pixel=KV_RGBA, .hilos=2};
     guint8 *px = g_malloc0_n((gsize)a*b, 4);
     COMPROBAR(!kv_doc_pintar(pdf, &q, px, 4u*a), "dibujar la salida");
@@ -191,8 +187,6 @@ static void comprobar_png(ventana *v, capa *c) {
     COMPROBAR(notas_pagina(v->doc, c, &notas) == 1 && !g_strcmp0(notas[0].texto, "Transparencia"),
               "rehacer el sello y su descripción");
 }
-
-GtkWidget *buscar_hijo(GtkWidget *w, GType tipo);
 
 static void dedo(GtkWidget *papel, GdkEventType tipo, int x, int y) {
     static int id;
