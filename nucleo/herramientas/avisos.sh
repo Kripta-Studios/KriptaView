@@ -10,8 +10,7 @@ cp "$raiz/NOTICE" "$a/1_KriptaView_NOTICE.txt"
 cp "$raiz/LICENSE" "$a/2_LICENSE.txt"
 cp "$motor/NOTICE" "$a/3_KriptaPDF_NOTICE.txt"
 cp "$motor/COPYING.libdeflate" "$a/4_libdeflate.txt"
-cp "$raiz/nucleo/fuentes/OFL.txt" "$a/5_Arimo_Tinos_Cousine_OFL.txt"
-n=5
+n=4
 for f in "$motor"/LICENSES/*; do
     n=$((n + 1))
     cp "$f" "$a/${n}_$(basename "$f" .txt).txt"
@@ -20,8 +19,9 @@ done
 glifos=$a/$((n + 1))_Adobe_Glyph_List.txt
 sed -n '2,/\*\//{s#^/\{0,1\} \{0,1\}\*\{1,\}/\{0,1\} \{0,1\}##;s# *\*/$##;p;}' "$motor/src/kripta_fnt_datos.h" >"$glifos"
 grep -q "Redistributions in binary form" "$glifos"
+cp "$raiz/nucleo/fuentes/OFL.txt" "$a/$((n + 2))_Arimo_Tinos_Cousine_OFL.txt"
 hay=("$a"/*)
-if ((${#hay[@]} != n + 1)); then
+if ((${#hay[@]} != n + 2)); then
     echo "En $a hay ficheros que no son de los avisos." >&2
     exit 1
 fi
