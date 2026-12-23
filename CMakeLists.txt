@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "macOS más antiguo en el que funciona")
-project(KriptaView VERSION 0.1.0 LANGUAGES C)
+file(STRINGS nucleo/include/kv.h version REGEX "^#define KV_VERSION")
+string(REGEX REPLACE ".*\"([0-9.]+).*" "\\1" version "${version}")
+project(KriptaView VERSION ${version} LANGUAGES C)
 
 # El motor va como submódulo en motor/. Para probar otra copia: -DKV_MOTOR_DIR=/ruta/KriptaPDF
 set(KV_MOTOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/motor" CACHE PATH "Carpeta del motor KriptaPDF")

@@ -1,0 +1,34 @@
+# Una etiqueta vX.Y.Z prepara un borrador de versión con los tres paquetes; publicarlo es decisión de una persona.
+name: publicar
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: La etiqueta coincide con KV_VERSION
+        run: grep -qxF "#define KV_VERSION \"${GITHUB_REF_NAME#v}\"" nucleo/include/kv.h
+  pruebas:
+    needs: version
+    uses: ./.github/workflows/pruebas.yml
+    secrets: inherit
+  borrador:
+    needs: pruebas
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: paquetes
+          merge-multiple: true
+      - name: Borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd paquetes
+          sha256sum KriptaView* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "KriptaView ${GITHUB_REF_NAME#v}" --generate-notes KriptaView* SHA256SUMS

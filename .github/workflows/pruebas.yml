@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -72,7 +73,15 @@ jobs:
           command -v ninja || sudo apt-get install -qy ninja-build
           android/compilar.sh pruebas
       - name: Compilar
-        run: android/compilar.sh
+        env:
+          ALMACEN: ${{ secrets.KV_ALMACEN_B64 }} # sin él, el APK va con una clave de depuración distinta cada vez
+          KV_ALMACEN_CLAVE: ${{ secrets.KV_ALMACEN_CLAVE }}
+        run: |
+          if [ -n "$ALMACEN" ]; then
+            export KV_ALMACEN="$RUNNER_TEMP/almacen"
+            (umask 077; base64 -d <<<"$ALMACEN" >"$KV_ALMACEN")
+          fi
+          android/compilar.sh
       - uses: actions/upload-artifact@v5
         with:
           name: KriptaView-Android
