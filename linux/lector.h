@@ -195,6 +195,7 @@ typedef void (*aceptar_clave_fn)(ventana *, const char *, gpointer);
 void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, aceptar_clave_fn aceptar,
                  gpointer datos, GDestroyNotify limpiar);
 void olvidar_clave(char *clave);
+GtkWidget *selector_pdf(GtkWindow *padre, const char *ruta, const char *titulo, const char *accion);
 void elegir(ventana *v);
 void imprimir(ventana *v, const char *salida);
 void propiedades(ventana *v);
@@ -376,6 +377,7 @@ kv_plataforma plataforma_cairo(avisador *avisos);
 GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *accion);
 void nombre_accesible(GtkWidget *w, const char *nombre);
 void anunciar(GtkWidget *w, const char *mensaje);
+void ayuda_filas(GtkWidget *arbol, int columna);
 gint64 inicio_programa(void);
 bool medir(void);
 

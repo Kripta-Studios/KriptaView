@@ -467,7 +467,7 @@ static GtkWidget *lista(ventana *v, bool marcas) {
     g_object_unref(m);
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(arbol), FALSE);
     gtk_tree_view_set_activate_on_single_click(GTK_TREE_VIEW(arbol), TRUE);
-    gtk_tree_view_set_tooltip_column(GTK_TREE_VIEW(arbol), TITULO);
+    ayuda_filas(arbol, TITULO);
     GtkCellRenderer *texto = gtk_cell_renderer_text_new();
     g_object_set(texto, "ellipsize", PANGO_ELLIPSIZE_END, "ypad", 7, NULL);
     gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(arbol), -1, "Página", texto, "text", TITULO, NULL);

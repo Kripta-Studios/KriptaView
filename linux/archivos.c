@@ -433,14 +433,14 @@ static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {
     gtk_widget_destroy(GTK_WIDGET(dlg));
 }
 
-void elegir(ventana *v) {
-    GtkWidget *dlg = gtk_file_chooser_dialog_new("Abrir un PDF", GTK_WINDOW(v->marco),
-        GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancelar", GTK_RESPONSE_CANCEL, "_Abrir", GTK_RESPONSE_ACCEPT, NULL);
+GtkWidget *selector_pdf(GtkWindow *padre, const char *ruta, const char *titulo, const char *accion) {
+    GtkWidget *dlg = gtk_file_chooser_dialog_new(titulo, padre,
+        GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancelar", GTK_RESPONSE_CANCEL, accion, GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
     gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
-    if (v->doc) {
-        char *carpeta = g_path_get_dirname(v->doc->ruta);
+    if (ruta) {
+        char *carpeta = g_path_get_dirname(ruta);
         gtk_file_chooser_set_current_folder(GTK_FILE_CHOOSER(dlg), carpeta);
         g_free(carpeta);
     }
@@ -453,6 +453,11 @@ void elegir(ventana *v) {
     gtk_file_filter_set_name(todos, "Todos los archivos");
     gtk_file_filter_add_pattern(todos, "*");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), todos);
+    return dlg;
+}
+
+void elegir(ventana *v) {
+    GtkWidget *dlg = selector_pdf(GTK_WINDOW(v->marco), v->doc ? v->doc->ruta : NULL, "Abrir un PDF", "_Abrir");
     g_signal_connect(dlg, "response", G_CALLBACK(elegido), v);
     gtk_widget_show(dlg);
 }

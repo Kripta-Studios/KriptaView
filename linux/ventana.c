@@ -249,7 +249,7 @@ static void cabecera(ventana *v) {
     };
     static const opcion opciones_doc[] = {
         { "Guardar una copia…", "guardar", "Ctrl+S" },
-        { "Organizar páginas…", "organizar", "Ctrl+Mayús+O" },
+        { "Organizar páginas y unir PDF…", "organizar", "Ctrl+Mayús+O" },
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
@@ -460,6 +460,7 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv-sepia .kv-lectura, .kv-sepia .kv-lectura text {background-color: #f4ecd8; color: #30261a;"
         "    caret-color: #30261a;}"
         ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
+        ".kv-orden header button, .kv-orden header button:disabled {color: @theme_fg_color; opacity: 1;}"
         ".kv .kv-pestanas button {min-width: 46px; padding: 5px 6px;}"
         ".kv .kv-pestanas.kv-compactas button {min-width: 22px; padding: 6px 6px;}"
         ".kv headerbar {min-height: 44px;}"

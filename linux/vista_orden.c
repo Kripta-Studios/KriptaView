@@ -15,6 +15,7 @@ void soltar_organizador(gpointer datos) {
     if (a->compuesto) retirar_teselas(NULL, a->compuesto, cerrar_compuesto);
     if (a->vista) cairo_surface_destroy(a->vista);
     orden_olvidar(&a->historia);
+    g_ptr_array_unref(a->pdfs);
     g_free(a);
 }
 
@@ -52,7 +53,7 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
             "No se pudo preparar la copia con los cambios del documento.");
         return;
     }
-    a->rasgos = l->rasgos;
+    origen_de(a, 0)->rasgos = l->rasgos;
     a->compuesto = g_steal_pointer(&l->compuesto);
     a->listo = true;
     estado_organizador(a);
@@ -69,6 +70,7 @@ void preparar_organizador(organizador *a) {
 
 typedef struct muestra_orden {
     organizador *a;
+    origen_orden *origen;
     int pagina;
     cairo_surface_t *s;
 } muestra_orden;
@@ -77,12 +79,14 @@ typedef struct muestra_orden {
  * aplican a esa superficie sin volver a pedir la página al motor. */
 static void pintar(documento *d, gpointer datos) {
     muestra_orden *m = datos;
-    kv_doc *pdf = m->a->compuesto ? m->a->compuesto : d->pdf;
+    kv_doc *pdf = m->origen->pdf;
+    if (!pdf) pdf = m->a->compuesto ? m->a->compuesto : d->pdf;
+    int pagina = m->pagina - m->origen->base;
     float w, h;
-    kv_doc_tam(pdf, m->pagina, &w, &h);
+    kv_doc_tam(pdf, pagina, &w, &h);
     double z = 768. / MAX(w, h);
     int ancho = MAX(1, (int)lround(w*z)), alto = MAX(1, (int)lround(h*z));
-    kv_pintar p = {.pagina=m->pagina, .ancho=ancho, .alto=alto, .w=ancho, .h=alto,
+    kv_pintar p = {.pagina=pagina, .ancho=ancho, .alto=alto, .w=ancho, .h=alto,
                   .pixel=KV_BGRA, .tema=KV_CLARO, .hilos=1};
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, ancho, alto);
     if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return; }
@@ -98,6 +102,7 @@ static void pintar(documento *d, gpointer datos) {
 static void soltar_muestra(gpointer datos) {
     muestra_orden *m = datos;
     if (m->s) cairo_surface_destroy(m->s);
+    soltar_origen(m->origen);
     soltar_organizador(m->a);
     g_free(m);
 }
@@ -108,7 +113,7 @@ static void entregar(ventana *v, documento *d, gpointer datos) {
     organizador *a = m->a;
     a->pintando = false;
     if (!a->dialogo) return;
-    if (m->pagina == a->modelo->hojas[a->indice].pagina) {
+    if (m->pagina == a->modelo->hojas[a->indice].pagina && m->origen == origen_de(a, m->pagina)) {
         if (a->vista) cairo_surface_destroy(a->vista);
         a->vista = g_steal_pointer(&m->s);
         a->pintada = m->pagina;
@@ -123,6 +128,8 @@ static gboolean encargar(gpointer datos) {
     a->refs++;
     m->a = a;
     m->pagina = a->modelo->hojas[a->indice].pagina;
+    m->origen = origen_de(a, m->pagina);
+    m->origen->refs++;
     a->pintando = true;
     tarea_previa(a->v, a->v->doc, m, pintar, entregar, soltar_muestra);
     return G_SOURCE_REMOVE;
@@ -132,8 +139,12 @@ void pedir_muestra(organizador *a) {
     if (!a->listo || a->escribiendo) return;
     kv_copiada h = a->modelo->hojas[a->indice];
     bool espera = a->pintada != h.pagina;
-    char *texto = g_strdup_printf("Original %d · Giro %d°%s", h.pagina + 1, h.giro,
-        espera ? " · Cargando…" : a->vista ? "" : " · Sin vista previa");
+    origen_orden *f = origen_de(a, h.pagina);
+    const char *estado = espera ? " · Cargando…" : a->vista ? "" : " · Sin vista previa";
+    char *texto = numero_pdfs(a) > 1 ?
+        g_strdup_printf("%s · Página %d · Giro %d°%s", f->rotulo, h.pagina-f->base+1, h.giro, estado) :
+        g_strdup_printf("Original %d · Giro %d°%s", h.pagina+1, h.giro, estado);
+    gtk_widget_set_tooltip_text(a->pie, texto);
     gtk_label_set_text(GTK_LABEL(a->pie), texto);
     nombre_accesible(a->papel, texto);
     g_free(texto);
@@ -172,13 +183,55 @@ typedef struct escritura_orden {
     kv_err error;
 } escritura_orden;
 
+/* El primer documento puede incluir ediciones aún sin guardar. Las páginas
+ * de los añadidos llevan números globales solo dentro del organizador. */
+static kv_err escribir_uno(organizador *a, kv_doc *principal, const char *ruta) {
+    origen_orden *f = a->primero;
+    const orden *o = a->modelo;
+    if (!f->base) return kv_doc_copiar_paginas(principal, o->hojas, o->n, ruta, -1);
+    kv_copiada *hojas = g_try_new(kv_copiada, o->n);
+    if (!hojas) return KV_E_MEMORIA;
+    for (int i = 0; i < o->n; ++i) {
+        hojas[i] = o->hojas[i];
+        hojas[i].pagina -= f->base;
+    }
+    kv_err error = kv_doc_copiar_paginas(f->pdf, hojas, o->n, ruta, -1);
+    g_free(hojas);
+    return error;
+}
+
+static kv_err escribir_varios(organizador *a, kv_doc *principal, const char *ruta) {
+    const orden *o = a->modelo;
+    kv_doc **docs = g_try_new(kv_doc *, a->usados);
+    kv_unida *hojas = g_try_new(kv_unida, o->n);
+    if (!docs || !hojas) { g_free(docs); g_free(hojas); return KV_E_MEMORIA; }
+    int n = numero_pdfs(a);
+    for (int i = 0; i < n; ++i) {
+        origen_orden *f = g_ptr_array_index(a->pdfs, i);
+        if (f->destino >= 0) docs[f->destino] = i ? f->pdf : principal;
+    }
+    origen_orden *f = a->primero;
+    for (int i = 0; i < o->n; ++i) {
+        kv_copiada h = o->hojas[i];
+        if (h.pagina < f->base || h.pagina >= f->base+f->paginas) f = origen_de(a, h.pagina);
+        hojas[i] = (kv_unida){.doc=f->destino, .pagina=h.pagina-f->base, .giro=h.giro};
+    }
+    kv_err error = kv_doc_unir(docs, a->usados, hojas, o->n, ruta, -1);
+    g_free(hojas);
+    g_free(docs);
+    return error;
+}
+
 static void escribir(documento *d, gpointer datos) {
     escritura_orden *e = datos;
     organizador *a = e->a;
-    e->mismo = mismo_fichero(d->ruta, e->ruta);
+    for (guint i = 0; i < a->pdfs->len && !e->mismo; ++i) {
+        const origen_orden *f = g_ptr_array_index(a->pdfs, i);
+        e->mismo = mismo_fichero(f->ruta, e->ruta);
+    }
     if (e->mismo) { e->error = KV_E_ARGUMENTO; return; }
     kv_doc *pdf = a->compuesto ? a->compuesto : d->pdf;
-    e->error = kv_doc_copiar_paginas(pdf, a->modelo->hojas, a->modelo->n, e->ruta, -1);
+    e->error = a->usados == 1 ? escribir_uno(a, pdf, e->ruta) : escribir_varios(a, pdf, e->ruta);
 }
 
 static void soltar_escritura(gpointer datos) {
@@ -215,7 +268,7 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
 }
 
 void copiar_orden_en(organizador *a, const char *ruta) {
-    if (!a->dialogo || !a->listo || a->escribiendo || !ruta || !*ruta) return;
+    if (!a->dialogo || !a->listo || a->escribiendo || a->cargando || !ruta || !*ruta) return;
     documento *d = a->v->doc;
     if (d->guardando) {
         mensaje_organizador(a, "Ya se está guardando una copia.");
