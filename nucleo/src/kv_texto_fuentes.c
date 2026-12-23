@@ -302,6 +302,11 @@ static void cmap_leer(kvf_fuente *f, const uint8_t *d, size_t n, bool uni) {
                 }
                 if (l.tipo != (uni ? LEX_HEX : LEX_ENTERO)) break;
                 uint32_t v = uni ? valor_de(f, &l, 0) : l.v;
+                /* «<0000> <FFFF> <0000>», de mPDF y TCPDF: solo el primero se queda sin carácter */
+                if (uni && v == 0 && l.v == 0 && b > a) {
+                    if (!rango_mas(t, a, a, 0) || !rango_mas(t, a + 1, b, 1)) return;
+                    continue;
+                }
                 if (uni && v >= KVF_VARIOS && v != KVF_NADA) { /* crece el último carácter de cada secuencia */
                     for (uint32_t i = 0; i < 256 && b >= a && i <= b - a; i++)
                         if (!rango_mas(t, a + i, a + i, i ? valor_de(f, &l, i) : v)) return;
