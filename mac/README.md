@@ -16,16 +16,16 @@ Para que funcione en versiones de macOS anteriores a la del equipo, añade `-DCM
 ## Repartir
 
 ```sh
-mac/empaquetar.sh                # deja build/KriptaView-macos-arm64.zip y escribe su SHA-256
+mac/empaquetar.sh                # deja build/KriptaView-macos-arm64.dmg y escribe su SHA-256
 ```
 
-El mismo código con las mismas herramientas da el mismo zip byte a byte, así que cualquiera puede comprobar que sale de este código.
+El mismo código con las mismas herramientas da la misma `KriptaView.app` byte a byte, así que cualquiera puede comprobar que sale de este código. La licencia y los créditos, también los del motor, van dentro, en `Contents/Resources/licencias`.
 
 ## Abrirlo la primera vez
 
-La aplicación va firmada *ad hoc*: sin certificado de Apple y sin notarizar. Si el zip se ha descargado con un navegador, macOS no la abre a la primera:
+La aplicación va firmada *ad hoc*: sin certificado de Apple y sin notarizar. Si se ha descargado con un navegador, macOS no la abre a la primera:
 
-1. Descomprime el zip y lleva `KriptaView.app` a Aplicaciones.
+1. Abre el `.dmg` y arrastra KriptaView a Aplicaciones.
 2. Ábrela. macOS dirá que no puede comprobarla: pulsa **OK** (no la muevas a la papelera).
 3. En **Ajustes del Sistema → Privacidad y seguridad**, abajo, pulsa **Abrir igualmente** y confírmalo.
 

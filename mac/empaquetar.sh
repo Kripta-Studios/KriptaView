@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
-# Hace KriptaView-macos-<arquitectura>.zip con la aplicación lista para repartir.
+# Hace KriptaView-macos-<arquitectura>.dmg con la aplicación lista para repartir.
 #   mac/empaquetar.sh [carpeta de salida] [opciones de CMake]
-# El mismo código con las mismas herramientas da el mismo zip, byte a byte, se compile donde se compile.
+# El mismo código con las mismas herramientas da la misma aplicación, byte a byte, se compile donde se compile.
 set -eu
 raiz=$(cd "$(dirname "$0")/.." && pwd -P)
 salida=${1:-$raiz/build}
@@ -24,12 +24,16 @@ app=$obra/build/mac/KriptaView.app
 codesign --verify --strict "$app"
 
 arq=$(lipo -archs "$app/Contents/MacOS/KriptaView" | tr ' ' '-')
-zip=$salida/KriptaView-macos-$arq.zip
+dmg=$salida/KriptaView-macos-$arq.dmg
 # la fecha de los ficheros es la del último cambio del código
 fecha=${SOURCE_DATE_EPOCH:-$(git -C "$raiz" log -1 --format=%ct 2> /dev/null || echo 1767225600)}
-cd "$obra/build/mac"
-xattr -cr KriptaView.app
-find KriptaView.app -exec touch -h -t "$(date -u -r "$fecha" +%Y%m%d%H%M.%S)" {} +
-rm -f "$zip"
-find KriptaView.app | LC_ALL=C sort | TZ=UTC zip -X -9 -q "$zip" -@
-shasum -a 256 "$zip"
+disco=$obra/disco
+mkdir "$disco"
+cp -R "$app" "$disco"
+ln -s /Applications "$disco/Applications"
+xattr -cr "$disco"
+find "$disco" -exec touch -h -t "$(date -u -r "$fecha" +%Y%m%d%H%M.%S)" {} +
+rm -f "$dmg"
+hdiutil create -quiet -volname KriptaView -fs HFS+ -format UDZO -imagekey zlib-level=9 -srcfolder "$disco" "$dmg"
+hdiutil verify -quiet "$dmg"
+shasum -a 256 "$dmg"
