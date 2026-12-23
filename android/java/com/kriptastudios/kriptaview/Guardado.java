@@ -17,6 +17,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 /**
  * Los cambios pendientes de un documento y cómo se guardan. Pasa de una actividad a la que la sustituye.
@@ -160,13 +161,17 @@ final class Guardado {
         }
     }
 
+    static void volcar(InputStream de, OutputStream a) throws IOException {
+        byte[] b = new byte[1 << 16];
+        for (int n; (n = de.read(b)) > 0; ) a.write(b, 0, n);
+    }
+
     /** Escribe y vuelve a leer: hay proveedores que no avisan de que se han quedado a medias. */
     static void copiar(ContentResolver r, File de, Uri a) throws IOException {
         try (ParcelFileDescriptor d = r.openFileDescriptor(a, "wt")) {
             if (d == null) throw new FileNotFoundException();
             try (FileInputStream e = new FileInputStream(de); FileOutputStream s = new FileOutputStream(d.getFileDescriptor())) {
-                byte[] b = new byte[1 << 16];
-                for (int n; (n = e.read(b)) > 0; ) s.write(b, 0, n);
+                volcar(e, s);
                 try {
                     s.getFD().sync();
                 } catch (IOException x) {

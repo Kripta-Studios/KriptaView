@@ -151,8 +151,7 @@ final class Apertura {
         try (ParcelFileDescriptor origen = d;
              FileInputStream e = new FileInputStream(origen.getFileDescriptor());
              FileOutputStream s = new FileOutputStream(f)) {
-            byte[] b = new byte[1 << 16];
-            for (int n; (n = e.read(b)) > 0; ) s.write(b, 0, n);
+            Guardado.volcar(e, s);
             tamano = f.length();
             return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
         } finally {

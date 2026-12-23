@@ -72,6 +72,7 @@ final class Nucleo {
     static native long textoLinea(long t, int i);
     static native byte[] textoUtf8(long t, int desde, int hasta);
     static native int textoParrafos(long t, int largo, int[] finales);
+    static native int anchoLetra(int unicode, boolean fija);
     static native float cuerpo(int tipo, int marcas, int giro, boolean fija, float[] medidas, byte[] valor);
     static native boolean textoCaja(long t, int desde, int hasta, float[] caja);
     static native float[] textoCuadros(long t, int desde, int hasta);

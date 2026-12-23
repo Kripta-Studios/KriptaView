@@ -351,7 +351,7 @@ enum { NO_ES_CAMPO = 1, CAMPO, CAMPO_FIRMA };
 /* Se recuerda: puede tener miles de widgets y su lista es larga de leer. */
 static int clase_campo(copia *c, const bp_val *ref, int hondo) {
     kv_lector *l = &c->f->l;
-    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    int num = kv_num_ref(ref);
     if (num <= 0 || num >= l->b->xref_cap || c->f->nuevo[num] < 0 || hondo > HONDO) return NO_ES_CAMPO;
     if (c->f->clase[num]) return c->f->clase[num];
     bp_arena a;
@@ -532,7 +532,7 @@ static bool copiar_paginas(copia *c) {
 /* ¿Le queda al campo algún widget? Los que no tienen ninguno pasan. */
 static bool campo_vive(copia *c, const bp_val *ref, int hondo) {
     kv_lector *l = &c->f->l;
-    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    int num = kv_num_ref(ref);
     if (num <= 0 || num >= l->b->xref_cap || hondo > HONDO) return true;
     if (c->f->nuevo[num] < 0) return false;
     bp_arena a;
@@ -549,7 +549,7 @@ static bool campo_vive(copia *c, const bp_val *ref, int hondo) {
  * aquí». Si no tiene dibujo, queda el campo vacío. */
 static void apartar_firmas(copia *c, const bp_val *ref, const bp_val *tipo, int hondo) {
     kv_lector *l = &c->f->l;
-    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    int num = kv_num_ref(ref);
     if (num <= 0 || num >= l->b->xref_cap || hondo > HONDO || c->f->nuevo[num] < 0 || c->mal) return;
     if (!c->f->firmas && !(c->f->firmas = calloc((size_t)l->b->xref_cap + 1, 1))) {
         c->mal = true;
@@ -567,7 +567,7 @@ static void apartar_firmas(copia *c, const bp_val *ref, const bp_val *tipo, int 
     if (puesta && n == 0 && bp_dict_get(d, "AP")) c->f->firmas[num] |= SOLO_DIBUJO;
     for (int i = 0; i < n; i++) {
         const bp_val *k = kids->u.arr.items[i];
-        int hijo = puesta && kv_es(k, BP_VAL_REF) ? k->u.ref.num : 0;
+        int hijo = puesta ? kv_num_ref(k) : 0;
         if (!puesta) apartar_firmas(c, k, t, hondo + 1);
         if (hijo <= 0 || hijo >= l->b->xref_cap || c->f->nuevo[hijo] < 0 || !bp_dict_get(kv_dic(kv_objeto(l, &a, hijo)), "AP")) continue;
         c->f->firmas[hijo] |= SOLO_DIBUJO;
@@ -624,7 +624,7 @@ typedef struct entrada { fuente *f; int viejo, padre, num, primera, ultima, ante
 static void leer_indice(copia *c, entrada **lista, int *cuantas, int *cap) {
     kv_lector *l = &c->f->l;
     const bp_val *v = bp_dict_get(kv_dic(kv_de(l, &l->a, l->catalogo, "Outlines")), "First");
-    int tope = l->b->xref_cap, obj = kv_es(v, BP_VAL_REF) ? v->u.ref.num : 0, padre = 0;
+    int tope = l->b->xref_cap, obj = kv_num_ref(v), padre = 0;
     uint8_t *visto = calloc((size_t)tope / 8 + 1, 1);
     int *pila = NULL, np = 0, cap_p = 0; /* parejas: objeto y padre */
     if (!visto) c->mal = true;
@@ -984,7 +984,7 @@ static void copiar_formulario(copia *c) {
         if (!form) continue;
         for (int i = 0, antes = n; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len && !c->mal; i++) {
             const bp_val *r = f->u.arr.items[i];
-            int num = kv_es(r, BP_VAL_REF) ? r->u.ref.num : 0;
+            int num = kv_num_ref(r);
             if (num > 0 && (num >= l->b->xref_cap || c->f->nuevo[num] < 0 || (c->f->firmas && (c->f->firmas[num] & SOLO_DIBUJO)))) continue;
             if (c->n_f > 1 && num > 0 && c->f->nuevo[num] == 0) {
                 kv_sin_prisa(l);
@@ -1168,7 +1168,7 @@ static bool escribir_copia(void *ctx, int fd) {
 
 /* ¿Hay una firma puesta en este campo o debajo? */
 static bool firmado(kv_lector *l, const bp_val *ref, const bp_val *tipo, int hondo) {
-    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    int num = kv_num_ref(ref);
     if (num <= 0 || hondo > HONDO || !kv_paso(l)) return false;
     bp_arena a;
     bp_arena_init(&a, 4096);

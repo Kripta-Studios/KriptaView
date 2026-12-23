@@ -28,40 +28,20 @@ final class Letra {
     float elegida = -1;
     final float paso;
 
-    /** Anchos de Helvetica en WinAnsiEncoding, de 32 a 126 y de 160 a 255 (métricas públicas de Adobe). */
-    private static final short[] ASCII = {
-        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556,
-        556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
-        667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
-        556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584
-    }, LATIN = {
-        278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333, 400, 584, 333, 333, 333, 556, 537, 278,
-        333, 333, 365, 556, 834, 834, 834, 611, 667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
-        722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611, 556, 556, 556, 556, 556, 556, 889, 500,
-        556, 556, 556, 556, 278, 278, 278, 278, 556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500
-    };
-    private static final String OTROS = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
-    private static final short[] ANCHO_OTROS = {556, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 611, 222, 222,
-        333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 500, 667};
-
     private Letra(float cuerpo, float paso) {
         this.cuerpo = cuerpo;
         this.paso = paso;
     }
 
-    private static int ancho(char c) {
-        if (c >= 32 && c < 127) return ASCII[c - 32];
-        if (c >= 160 && c < 256) return LATIN[c - 160];
-        int i = OTROS.indexOf(c);
-        return i >= 0 ? ANCHO_OTROS[i] : Character.isLowSurrogate(c) ? 0 : 556;
-    }
-
     /** A cuerpo 1. */
     static float ancho(String s, boolean fija) {
         int w = 0;
-        for (int i = 0; i < s.length(); i++) w += fija ? Character.isLowSurrogate(s.charAt(i)) ? 0 : 600 : ancho(s.charAt(i));
+        for (int i = 0; i < s.length(); i++) w += milesimas(s.charAt(i), fija);
         return w / 1000f;
     }
+
+    /** Una pareja suplente es un solo carácter: cuenta la primera. */
+    private static int milesimas(char c, boolean fija) { return Character.isLowSurrogate(c) ? 0 : Nucleo.anchoLetra(c, fija); }
 
     static List<String> partir(String s, float tope, boolean fija) {
         List<String> v = new ArrayList<>();
@@ -70,7 +50,7 @@ final class Letra {
             int j = i, corte = 0;
             float w = 0;
             while (j < n && s.charAt(j) != '\n') {
-                w += ancho(s.substring(j, j + 1), fija);
+                w += milesimas(s.charAt(j), fija) / 1000f;
                 if (w > tope && j > i) break;
                 if (s.charAt(j) == ' ') corte = j + 1;
                 j++;

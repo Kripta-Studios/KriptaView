@@ -538,15 +538,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     private void elegir() {
-        conCambios(R.string.descartar, this::elegirYa);
-    }
-
-    private void elegirYa() {
-        try {
-            startActivityForResult(ActividadInicio.selector(), ABRIR);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, R.string.sin_aplicacion, Toast.LENGTH_LONG).show();
-        }
+        conCambios(R.string.descartar, () -> ActividadInicio.elegir(this, ABRIR));
     }
 
     @Override protected void onActivityResult(int que, int r, Intent i) {

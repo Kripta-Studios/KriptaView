@@ -157,16 +157,20 @@ static const uint16_t ALTO[32] = { /* WinAnsiEncoding, de 128 a 159 */
 
 uint32_t kv_winansi_u(uint8_t c) { return c >= 128 && c < 160 ? ALTO[c - 128] : c; }
 
+static uint8_t a_winansi(uint32_t u) { /* 0: no está */
+    if ((u >= 32 && u < 127) || (u >= 160 && u < 256)) return (uint8_t)u;
+    for (int i = 0; u && i < 32; i++)
+        if (ALTO[i] == u) return (uint8_t)(128 + i);
+    return 0;
+}
+
 uint8_t *kv_winansi(const char *s, size_t *n, int *faltan) {
     const uint8_t *p = (const uint8_t *)s, *fin = p + strlen(s);
     uint8_t *r = malloc((size_t)(fin - p) + 1);
     *n = 0;
     while (r && p < fin) {
         uint32_t u = kv_utf8_leer(&p, fin);
-        uint8_t c = 0;
-        if (u == '\n' || (u >= 32 && u < 127) || (u >= 160 && u < 256)) c = (uint8_t)u;
-        for (int i = 0; !c && i < 32; i++)
-            if (ALTO[i] == u) c = (uint8_t)(128 + i);
+        uint8_t c = u == '\n' ? '\n' : a_winansi(u);
         if (!c) {
             c = '?';
             ++*faltan;
@@ -176,9 +180,16 @@ uint8_t *kv_winansi(const char *s, size_t *n, int *faltan) {
     return r;
 }
 
+static int ancho_byte(uint8_t c, bool fija) { return fija ? 600 : c >= 32 ? ANCHOS[c - 32] : 0; }
+
+int kv_letra_ancho(uint32_t unicode, bool fija) {
+    uint8_t c = a_winansi(unicode);
+    return ancho_byte(c ? c : '?', fija);
+}
+
 double kv_ancho(const kv_estilo *e, const uint8_t *s, size_t n) { /* a cuerpo 1 */
     double w = 0.0;
-    for (size_t i = 0; i < n; i++) w += e->fija ? 600 : s[i] >= 32 ? ANCHOS[s[i] - 32] : 0;
+    for (size_t i = 0; i < n; i++) w += ancho_byte(s[i], e->fija);
     return w / 1000.0;
 }
 

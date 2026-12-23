@@ -379,8 +379,6 @@ static hoja *hoja_de(taller *t, int pagina) {
     return &v[t->n++];
 }
 
-static int num_ref(const bp_val *v) { return kv_es(v, BP_VAL_REF) ? v->u.ref.num : 0; }
-
 /* Con cada anotación borrada se van sus ventanas y las respuestas que cuelgan de ella. */
 static void arrastrar(kv_obra *o, hoja *h) {
     enum { PASADAS = 32 }; /* respuestas de respuestas */
@@ -393,17 +391,17 @@ static void arrastrar(kv_obra *o, hoja *h) {
     }
     for (int i = 0; sigue && i < h->n && kv_paso(l); i++) {
         const bp_val *an = kv_dic(kv_res(l, &l->t, h->ans->u.arr.items[i]));
-        if (bp_val_is_name(kv_de(l, &l->t, an, "Subtype"), "Popup")) de[i] = num_ref(bp_dict_get(an, "Parent"));
-        else if (!bp_val_is_name(kv_de(l, &l->t, an, "RT"), "Group")) de[i] = num_ref(bp_dict_get(an, "IRT"));
+        if (bp_val_is_name(kv_de(l, &l->t, an, "Subtype"), "Popup")) de[i] = kv_num_ref(bp_dict_get(an, "Parent"));
+        else if (!bp_val_is_name(kv_de(l, &l->t, an, "RT"), "Group")) de[i] = kv_num_ref(bp_dict_get(an, "IRT"));
         if (!h->fuera[i]) continue;
-        int num = num_ref(h->ans->u.arr.items[i]), v = num_ref(bp_dict_get(an, "Popup"));
+        int num = kv_num_ref(h->ans->u.arr.items[i]), v = kv_num_ref(bp_dict_get(an, "Popup"));
         if (num > 0 && num < tope) borrada[num] = true;
         if (v > 0 && v < tope) borrada[v] = true;
     }
     for (int k = 0; sigue && k < PASADAS; k++) {
         sigue = false;
         for (int i = 0; i < h->n; i++) {
-            int num = num_ref(h->ans->u.arr.items[i]);
+            int num = kv_num_ref(h->ans->u.arr.items[i]);
             bool sobra = (de[i] > 0 && de[i] < tope && borrada[de[i]]) || (num > 0 && num < tope && borrada[num]);
             if (h->fuera[i] || !sobra) continue;
             h->fuera[i] = sigue = true;
@@ -905,7 +903,7 @@ static kv_err cambiar(taller *t, const hoja *h, const kv_nota_cambio *q) {
         } else {
             kv_obra_cambiar(o, id, "Contents", NULL, true);
         }
-        int v = num_ref(bp_dict_get(an, "Popup"));
+        int v = kv_num_ref(bp_dict_get(an, "Popup"));
         if (v > 0 && bp_dict_get(kv_dic(kv_objeto(l, &l->t, v)), "Contents")) kv_obra_cambiar(o, v, "Contents", NULL, true);
     }
     if (err == KV_OK && !o->mal) {
@@ -926,10 +924,10 @@ static kv_err un_cambio(taller *t, const kv_nota_cambio *v, int n, int i) {
     if (!h) return KV_E_ARGUMENTO;
     int esta = -1;
     for (int k = 0; k < h->n && esta < 0; k++)
-        if (num_ref(h->ans->u.arr.items[k]) == q->id) esta = k;
+        if (kv_num_ref(h->ans->u.arr.items[k]) == q->id) esta = k;
     if (esta < 0 || !se_puede_cambiar(l, kv_dic(kv_objeto(l, &l->t, q->id)))) return KV_E_ARGUMENTO;
     if (q->borrar) {
-        for (int k = esta; k < h->n; k++) h->fuera[k] |= num_ref(h->ans->u.arr.items[k]) == q->id;
+        for (int k = esta; k < h->n; k++) h->fuera[k] |= kv_num_ref(h->ans->u.arr.items[k]) == q->id;
         h->borra = true;
         return KV_OK;
     }

@@ -76,6 +76,7 @@ static inline const bp_val *kv_dic(const bp_val *v) {
     return v && v->type == BP_VAL_DICT ? v : NULL;
 }
 static inline bool kv_es(const bp_val *v, bp_val_type tipo) { return v && v->type == tipo; }
+static inline int kv_num_ref(const bp_val *v) { return kv_es(v, BP_VAL_REF) ? v->u.ref.num : 0; } /* 0: no es una referencia */
 
 /* En los bytes de un PDF: posición de la última tabla XRef, y el diccionario del tráiler de la que está en `pos` (`flujo`:
  * es un flujo XRef). */

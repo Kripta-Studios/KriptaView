@@ -288,6 +288,11 @@ static jobjectArray f_campos(JNIEnv *j, jclass k, jlong p, jint pagina) {
     return r;
 }
 
+static jint f_ancho_letra(JNIEnv *j, jclass k, jint unicode, jboolean fija) {
+    (void)j, (void)k;
+    return kv_letra_ancho((uint32_t)unicode, fija);
+}
+
 /* El tamaño de la letra de un campo con ese valor. `v`: caja, cuerpo, borde y unidad, como salen de f_campos. */
 static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, jboolean fija, jfloatArray v, jbyteArray valor) {
     (void)k;
@@ -858,6 +863,7 @@ static const JNINativeMethod g_metodos[] = {
     {"textoN", "(J)I", (void *)f_texto_n},
     {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
     {"campos", "(JI)[Ljava/lang/Object;", (void *)f_campos},
+    {"anchoLetra", "(IZ)I", (void *)f_ancho_letra},
     {"cuerpo", "(IIIZ[F[B)F", (void *)f_cuerpo},
     {"guardable", "(J)I", (void *)f_guardable},
     {"guardar", "(J[I[[B[I[F[[B[[F[[I[I[[B[I[B)I", (void *)f_guardar},

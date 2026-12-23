@@ -237,6 +237,8 @@ void kv_campos_liberar(kv_campo *lista, int n);
 char *kv_campo_visto(const kv_campo *c, const char *valor, bool *rojo);
 /* El tamaño que tendría la letra con otro valor, tal como se vea (kv_campo_visto). No toca el documento. */
 float kv_campo_cuerpo(const kv_campo *c, const char *valor);
+/* Lo que avanza un carácter, en milésimas del tamaño, con la letra de los campos: Courier si `fija` y si no Helvetica. */
+int kv_letra_ancho(uint32_t unicode, bool fija);
 
 /* ==================== Guardar cambios (kv_escribir.c) ==================== */
 

@@ -2,6 +2,7 @@
 package com.kriptastudios.kriptaview;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -107,7 +108,7 @@ public final class ActividadInicio extends Activity {
         abrir.setPaddingRelative(Ui.dp(this, 18), 0, Ui.dp(this, 22), 0);
         abrir.setBackground(Ui.pulsable(this, R.color.acento_suave, 16));
         abrir.setElevation(Ui.dp(this, 3));
-        abrir.setOnClickListener(v -> elegir());
+        abrir.setOnClickListener(v -> elegir(this, ABRIR));
         Ui.comoBoton(abrir);
         FrameLayout.LayoutParams pa = Ui.marco(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
         raiz.addView(abrir, pa);
@@ -147,16 +148,13 @@ public final class ActividadInicio extends Activity {
         });
     }
 
-    static Intent selector() {
-        return new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
-                .addFlags(PERMISOS);
-    }
-
-    private void elegir() {
+    /** El documento elegido llega a onActivityResult de `a`. */
+    static void elegir(Activity a, int peticion) {
         try {
-            startActivityForResult(selector(), ABRIR);
-        } catch (android.content.ActivityNotFoundException e) {
-            Toast.makeText(this, R.string.sin_aplicacion, Toast.LENGTH_LONG).show();
+            a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/pdf").addFlags(PERMISOS), peticion);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(a, R.string.sin_aplicacion, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -171,7 +169,7 @@ public final class ActividadInicio extends Activity {
 
     @Override public boolean onKeyShortcut(int k, KeyEvent e) {
         if (k == KeyEvent.KEYCODE_O) {
-            elegir();
+            elegir(this, ABRIR);
             return true;
         }
         return super.onKeyShortcut(k, e);

@@ -490,7 +490,7 @@ static void apuntar(recorrido *x, const bp_val *campo, int num, const char *nomb
 
 static void recorrer(recorrido *x, const bp_val *ref, const bp_val *tipo, const char *padre, int hondo) {
     kv_lector *l = x->l;
-    int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
+    int num = kv_num_ref(ref);
     if (num <= 0 || hondo > HONDO || x->n >= TOPE_FIRMAS || ++x->visitas > 1 << 20) return;
     kv_sin_prisa(l);
     bp_arena a;

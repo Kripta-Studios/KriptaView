@@ -515,7 +515,7 @@ void kv_arbol(kv_lector *l, const bp_val *raiz, const char *lista, kv_arbol_hoja
             if (!vistos) vistos = calloc((size_t)n_obj / 8 + 1, 1);
             for (int i = v->u.arr.len - 1; i >= 0 && vistos; i--) {
                 const bp_val *h = v->u.arr.items[i];
-                int o = kv_es(h, BP_VAL_REF) ? h->u.ref.num : 0;
+                int o = kv_num_ref(h);
                 if (o <= 0 || o >= n_obj || (vistos[o >> 3] >> (o & 7) & 1)) continue;
                 int *p = kv_crecer(pila, np, &cap, sizeof(int));
                 if (!p) break;
@@ -872,7 +872,7 @@ int kv_doc_indice(kv_doc *d, kv_entrada **lista) {
     int n = 0, cap = 0, np = 0, cap_p = 0, n_obj = l.b->xref_cap;
     uint8_t *vistos = calloc((size_t)n_obj / 8 + 1, 1);
     const bp_val *sig = bp_dict_get(kv_dic(kv_de(&l, &l.a, l.catalogo, "Outlines")), "First");
-    int obj = kv_es(sig, BP_VAL_REF) ? sig->u.ref.num : 0, nivel = 0;
+    int obj = kv_num_ref(sig), nivel = 0;
     while (vistos && n < TOPE_INDICE) {
         if (obj <= 0 || obj >= n_obj || (vistos[obj >> 3] >> (obj & 7) & 1)) {
             if (np == 0) break;
