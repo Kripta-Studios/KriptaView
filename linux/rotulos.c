@@ -178,7 +178,10 @@ static void tinta(cairo_t *cr, int color, kv_tema tema, bool rojo) {
     }
 }
 
-void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion) {
+/* En impresión, la página subyacente procede de la copia con los cambios.
+ * Solo añadimos valores que no traían un aspecto normal y que el documento
+ * marca para imprimir. En presentación se omiten las señales de edición. */
+static void pintar(cairo_t *cr, capa *c, const documento *d, bool presentacion, bool papel) {
     double x0, y0, x1, y1;
     kv_tema tema = presentacion ? KV_CLARO : d->tema;
     PangoLayout *l = NULL;
@@ -188,6 +191,7 @@ void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion) 
         kv_rect r = k->caja;
         if (r.x1 <= x0 || r.x0 >= x1 || r.y1 <= y0 || r.y0 >= y1 ||
             k->tipo == KV_CAMPO_FIRMA || k->tipo == KV_CAMPO_BOTON || (k->marcas & KV_CAMPO_CONTRASENA)) continue;
+        if (papel && (k->marcas & KV_CAMPO_SOLO_PANTALLA)) continue;
         double w = r.x1-r.x0, h = r.y1-r.y0;
         if (w <= 0 || h <= 0) continue;
         estado_campo e = consultar_campo(d, k);
@@ -218,7 +222,7 @@ void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion) 
                     if (!l) l = composicion(cr);
                     /* Acotar la caché en formularios de muchas páginas.
                      * Las casillas se componen de un carácter en uno. */
-                    if (!espera && j < 512 && !(k->marcas & KV_CAMPO_CASILLAS) && strlen(s) <= 256)
+                    if (!papel && !espera && j < 512 && !(k->marcas & KV_CAMPO_CASILLAS) && strlen(s) <= 256)
                         lineas = t->disposicion = pango_layout_new(pango_layout_get_context(l));
                     else lineas = l;
                 }
@@ -236,4 +240,30 @@ void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion) 
         cairo_restore(cr);
     }
     if (l) g_object_unref(l);
+}
+
+void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion) {
+    pintar(cr, c, d, presentacion, false);
+}
+
+bool completar_campos_impresos(kv_doc *pdf, const kv_pintar *p, cairo_surface_t *s) {
+    capa c = {0};
+    c.n_campos = kv_doc_campos(pdf, p->pagina, &c.campos);
+    bool bien = true;
+    float w = 0, h = 0;
+    if (c.n_campos) kv_doc_tam(pdf, p->pagina, &w, &h);
+    if (w > 0 && h > 0) {
+        cairo_t *cr = cairo_create(s);
+        int giro = p->giro;
+        cairo_scale(cr, p->w/(double)(giro%180 ? h : w), p->h/(double)(giro%180 ? w : h));
+        cairo_translate(cr, giro == 90 ? h : giro == 180 ? w : 0, giro == 180 ? h : giro == 270 ? w : 0);
+        cairo_rotate(cr, giro*G_PI/180.);
+        documento limpio = {.tema=KV_CLARO};
+        pintar(cr, &c, &limpio, true, true);
+        bien = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
+        cairo_destroy(cr);
+        soltar_rotulos(&c);
+    }
+    kv_campos_liberar(c.campos, c.n_campos);
+    return bien;
 }

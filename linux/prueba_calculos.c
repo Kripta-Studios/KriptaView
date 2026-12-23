@@ -98,6 +98,75 @@ static void comprobar_dibujo(capa *c, documento *d) {
     cairo_surface_destroy(buf);
 }
 
+/* Solo «Otro» tiene valor sin dibujo propio y permiso de impresión.
+ * El campo verde ya se ve en la página, el código es solo de pantalla. */
+static void comprobar_giros(kv_doc *pdf) {
+    for (int giro = 0; giro < 360; giro += 90) {
+        int a = giro%180 ? 640 : 620, b = giro%180 ? 620 : 640;
+        kv_pintar q = {.ancho=a, .alto=b, .w=a, .h=b, .pixel=KV_BGRA, .giro=giro};
+        cairo_surface_t *buf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, a, b);
+        cairo_t *cr = cairo_create(buf);
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_paint(cr);
+        cairo_destroy(cr);
+        COMPROBAR(completar_campos_impresos(pdf, &q, buf), "completar campos a %d grados", giro);
+        cairo_surface_flush(buf);
+        int dentro = 0, fuera = 0, paso = cairo_image_surface_get_stride(buf);
+        guint8 *px = cairo_image_surface_get_data(buf);
+        for (int y = 0; y < b; y++) {
+            const guint32 *linea = (const guint32 *)(px+y*paso);
+            for (int x = 0; x < a; x++) {
+                if ((linea[x] & 0x00ffffff) == 0x00ffffff) continue;
+                int u = giro == 0 ? x : giro == 90 ? y : giro == 180 ? 619-x : 619-y;
+                int v = giro == 0 ? y : giro == 90 ? 639-x : giro == 180 ? 639-y : x;
+                if (u >= 40 && u < 420 && v >= 380 && v < 440) dentro++;
+                else fuera++;
+            }
+        }
+        COMPROBAR(dentro > 10 && !fuera, "giro %d, tinta dentro del campo %d y fuera %d", giro, dentro, fuera);
+        cairo_surface_destroy(buf);
+    }
+}
+
+/* Encontrar en la salida de GTK el campo verde, de 190 puntos, y a partir
+ * de él las dos filas anteriores, sin asumir tamaño ni márgenes del papel. */
+static void comprobar_papel(const char *ruta) {
+    kv_err error;
+    kv_doc *pdf = kv_doc_abrir(ruta, &error);
+    COMPROBAR(pdf, "abrir la impresión del formulario");
+    if (!pdf) return;
+    float w, h;
+    kv_doc_tam(pdf, 0, &w, &h);
+    int a = (int)round(w), b = (int)round(h);
+    kv_pintar q = {.ancho=a, .alto=b, .w=a, .h=b, .hilos=2, .pixel=KV_RGBA};
+    guint8 *px = g_malloc0_n((gsize)a*b, 4);
+    COMPROBAR(!kv_doc_pintar(pdf, &q, px, 4u*a), "dibujar la impresión del formulario");
+    int x0 = a, y0 = b, x1 = -1;
+    for (int y = 0; y < b; y++)
+        for (int x = 0; x < a; x++) {
+            const guint8 *p = px+4*(y*a+x);
+            if (p[0] < 85 && p[1] > 105 && p[2] < 100) {
+                x0 = MIN(x0, x); x1 = MAX(x1, x); y0 = MIN(y0, y);
+            }
+        }
+    COMPROBAR(x1-x0 > 100, "encontrar el campo con aspecto propio al imprimir");
+    if (x1 > x0) {
+        double z = (x1-x0+1)/190.;
+        int fijo = 0, codigo = 0;
+        for (int y = 0; y < y0; y++)
+            for (int x = x0; x <= x1; x++) {
+                const guint8 *p = px+4*(y*a+x);
+                if (p[0] > 100 || p[1] > 100 || p[2] > 100) continue;
+                double arriba = (y0-y)/z;
+                if (arriba > 60 && arriba < 90) fijo++;
+                if (arriba > 10 && arriba < 40) codigo++;
+            }
+        COMPROBAR(fijo > 8 && !codigo, "en papel, el valor de solo lectura %d y el de solo pantalla %d", fijo, codigo);
+    }
+    g_free(px);
+    kv_doc_cerrar(pdf);
+}
+
 static void comprobar_guardado(const char *ruta) {
     kv_err error;
     kv_doc *pdf = kv_doc_abrir(ruta, &error);
@@ -111,11 +180,12 @@ static void comprobar_guardado(const char *ruta) {
 
 /* 0 mientras carga el documento o espera resultados, 1 si ha terminado. */
 int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta) {
-    static char *ruta, *copia;
+    static char *ruta, *copia, *papel;
     static int paso, espera;
     if (!*otra) {
         ruta = g_build_filename(carpeta, "importes.pdf", NULL);
         copia = g_build_filename(carpeta, "importes guardados.pdf", NULL);
+        papel = g_build_filename(carpeta, "importes impresos.pdf", NULL);
         COMPROBAR(crear_formulario(ruta), "preparar el formulario de cálculo");
         *otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(principal->marco)), ruta);
         return 0;
@@ -123,7 +193,7 @@ int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta) {
     ventana *v = *otra;
     documento *d = v->doc;
     capa *c = capa_de(d, 0);
-    if (!c || v->primera_pintura || d->guardando) return 0;
+    if (!c || v->primera_pintura || d->guardando || v->impresiones) return 0;
     COMPROBAR(c->n_campos == 7, "siete campos, leídos %d", c->n_campos);
     if (fallos) goto fin;
     const kv_campo *k = c->campos;
@@ -177,11 +247,14 @@ int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta) {
         COMPROBAR(g_hash_table_size(d->cambios) == 1 && d->calculados && g_hash_table_size(d->calculados) == 2,
                   "separar los dos cálculos del único campo editado");
         comprobar_dibujo(c, d);
+        comprobar_giros(d->pdf);
         guardar_en(v, copia, false);
+        imprimir(v, papel);
         break;
     }
     case 3:
         comprobar_guardado(copia);
+        comprobar_papel(papel);
         cambiar_campo(v, k+2, "0");
         COMPROBAR(contiene(c, 2, d, "editado manualmente") && contiene(c, 2, d, "0,00 €"),
                   "sustituir el cálculo por cero aunque el valor inicial ya fuera cero");
@@ -200,7 +273,7 @@ int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta) {
 fin:
     gtk_widget_destroy(v->marco);
     *otra = NULL;
-    g_remove(ruta); g_remove(copia);
-    g_free(ruta); g_free(copia);
+    g_remove(ruta); g_remove(copia); g_remove(papel);
+    g_free(ruta); g_free(copia); g_free(papel);
     return fallos ? -1 : 1;
 }
