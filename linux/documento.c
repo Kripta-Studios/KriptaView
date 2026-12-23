@@ -89,6 +89,7 @@ static void mostrar_informe(ventana *v, documento *d, gpointer datos) {
     fila(g, 4, medidas, e->hoja);
     for (guint i = 0; i < G_N_ELEMENTS(campos); i++) fila(g, 5+i, campos[i].rotulo, e->valores[i]);
     g_signal_connect_swapped(dlg, "response", G_CALLBACK(gtk_widget_destroy), dlg);
+    tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
     gtk_widget_grab_focus(gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE));
 }

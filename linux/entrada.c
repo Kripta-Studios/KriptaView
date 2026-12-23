@@ -105,9 +105,11 @@ void activar(ventana *v, const char *accion) {
     else if (!strcmp(accion, "panel")) alternar_panel(v);
     else if (!strcmp(accion, "marcar")) marcar_pagina(v);
     else if (*accion == 'z') kv_vista_zoom(a, atoi(accion+1)/100.f, x, y);
-    else if (!strcmp(accion, "girar")) kv_vista_giro(a, (kv_vista_giro_actual(a)+90)%360);
-    else if (!strcmp(accion, "antigiro")) kv_vista_giro(a, (kv_vista_giro_actual(a)+270)%360);
-    else if (!strcmp(accion, "modo") || !strcmp(accion, "doble") || !strcmp(accion, "portada")) {
+    else if (!strcmp(accion, "girar") || !strcmp(accion, "antigiro")) {
+        int giro = !strcmp(accion, "girar") ? 90 : 270;
+        kv_vista_giro(a, (kv_vista_giro_actual(a)+giro)%360);
+        gtk_widget_queue_draw(v->miniaturas);
+    } else if (!strcmp(accion, "modo") || !strcmp(accion, "doble") || !strcmp(accion, "portada")) {
         if (v->presentacion) presentar(v, false);
         if (!strcmp(accion, "modo")) d->modo = d->modo == KV_PAGINA ? KV_CONTINUO : KV_PAGINA;
         else if (!strcmp(accion, "portada")) {
@@ -115,9 +117,11 @@ void activar(ventana *v, const char *accion) {
             d->columnas = 2;
         } else d->columnas = 3 - d->columnas;
         kv_vista_modo(a, d->modo, d->columnas, d->portada);
-    } else if (!strcmp(accion, "tema")) d->tema = (kv_tema)((d->tema + 1) % 3);
-    else if (*accion == 't' && g_ascii_isdigit(accion[1])) d->tema = (kv_tema)(accion[1]-'0');
-    else if (!strcmp(accion, "completa")) {
+    } else if (!strcmp(accion, "tema") || (*accion == 't' && accion[1] >= '0' && accion[1] <= '2')) {
+        d->tema = !strcmp(accion, "tema") ? (kv_tema)((d->tema + 1) % 3) : (kv_tema)(accion[1]-'0');
+        tema_ventana(v, v->marco);
+        gtk_widget_queue_draw(v->miniaturas);
+    } else if (!strcmp(accion, "completa")) {
         if (v->presentacion) presentar(v, false);
         else completa(v, !v->completa);
     } else if (!strcmp(accion, "presentar")) presentar(v, !v->presentacion);

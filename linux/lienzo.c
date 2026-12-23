@@ -44,6 +44,12 @@ static void dibujar_pieza(cairo_t *cr, const kv_pieza *p) {
     cairo_restore(cr);
 }
 
+void color_papel(cairo_t *cr, kv_tema tema) {
+    if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .094, .094, .094);
+    else if (tema == KV_SEPIA) cairo_set_source_rgb(cr, .957, .925, .847);
+    else cairo_set_source_rgb(cr, 1, 1, 1);
+}
+
 static void papel(cairo_t *cr, const kv_hoja *a, kv_tema tema, int escala) {
     double x = round(a->x), y = round(a->y);
     cairo_set_source_rgba(cr, 0, 0, 0, .05);
@@ -52,9 +58,7 @@ static void papel(cairo_t *cr, const kv_hoja *a, kv_tema tema, int escala) {
         cairo_rectangle(cr, x-borde, y-borde+escala, a->ancho+2*borde, a->alto+2*borde);
         cairo_fill(cr);
     }
-    if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .094, .094, .094);
-    else if (tema == KV_SEPIA) cairo_set_source_rgb(cr, .957, .925, .847);
-    else cairo_set_source_rgb(cr, 1, 1, 1);
+    color_papel(cr, tema);
     cairo_rectangle(cr, x, y, a->ancho, a->alto);
     cairo_fill(cr);
 }

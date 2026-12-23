@@ -451,6 +451,50 @@ static void comprobar_utiles(ventana *v, capa *c) {
     pulsar_tecla(v->marco, GDK_KEY_H, ambos);
 }
 
+/* Dos ventanas del mismo archivo pueden leer en temas distintos. Indicar
+ * alto contraste en los ajustes de este proceso debe retirar el estilo
+ * local y conservar tanto el tema del papel como la posición de lectura. */
+static bool fondo(GtkWidget *w, GdkRGBA *c) {
+    return gtk_style_context_lookup_color(gtk_widget_get_style_context(w), "theme_bg_color", c);
+}
+
+static void comprobar_tema(ventana *v, ventana *otra) {
+    GtkSettings *s = gtk_widget_get_settings(v->marco);
+    kv_tema original = v->doc->tema;
+    int pagina = kv_vista_pagina(otra->doc->vista);
+    gboolean oscuro, despues;
+    g_object_get(s, "gtk-application-prefer-dark-theme", &oscuro, NULL);
+    GdkRGBA inicio = {0}, actual = {0};
+    bool comparar = fondo(v->barra, &inicio);
+    activar(otra, "t2");
+    g_object_get(s, "gtk-application-prefer-dark-theme", &despues, NULL);
+    COMPROBAR(otra->doc->tema == KV_OSCURO && v->doc->tema == original && oscuro == despues,
+              "oscurecer solo una ventana del archivo");
+    COMPROBAR(!comparar || (fondo(v->barra, &actual) && gdk_rgba_equal(&inicio, &actual)),
+              "el color de la otra cabecera se mantiene");
+    if (!g_getenv("GTK_THEME")) {
+        g_object_set(s, "gtk-theme-name", "Adwaita", NULL);
+        GtkWidget *pop = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(otra->menu)));
+        GtkWidget *controles[] = {otra->barra, otra->pagina, otra->miniaturas, pop};
+        for (guint i = 0; i < G_N_ELEMENTS(controles); ++i) {
+            GtkWidget *w = controles[i];
+            COMPROBAR(w && fondo(w, &actual) && actual.red < .5 && actual.green < .5 && actual.blue < .5,
+                      "oscurecer el control %u de la ventana activa", i);
+        }
+        g_object_set(s, "gtk-theme-name", "HighContrast", NULL);
+        COMPROBAR(!g_object_get_data(G_OBJECT(otra->barra), "kv-estilo") &&
+                  !g_object_get_data(G_OBJECT(otra->pagina), "kv-estilo") &&
+                  otra->doc->tema == KV_OSCURO, "respetar el alto contraste con el documento oscuro");
+        g_object_set(s, "gtk-theme-name", "Adwaita", NULL);
+        COMPROBAR(fondo(otra->barra, &actual) && actual.red < .5, "retomar el tema de lectura");
+        gtk_settings_reset_property(s, "gtk-theme-name");
+    }
+    activar(otra, "tema");
+    COMPROBAR(otra->doc->tema == KV_CLARO && kv_vista_pagina(otra->doc->vista) == pagina &&
+              !g_object_get_data(G_OBJECT(otra->miniaturas), "kv-estilo"),
+              "volver al papel claro sin mover la página");
+}
+
 static void comprobar_navegacion(ventana *v) {
     documento *d = v->doc;
     kv_vista *a = d->vista;
@@ -1124,6 +1168,7 @@ static gboolean continuar(gpointer datos) {
         if (!otra->doc || otra->primera_pintura) break;
         capa *c = capa_de(otra->doc, 0);
         if (!c) break;
+        comprobar_tema(v, otra);
         ir_a(otra, 2);
         marcar_pagina(otra);
         COMPROBAR(pagina_marcada(d, 2), "compartir los cambios de marcas entre ventanas");

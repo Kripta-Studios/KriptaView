@@ -215,6 +215,7 @@ void abrir_destino(ventana *v, const kv_destino *destino, const char *uri) {
         gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_CANCEL);
         g_object_set_data_full(G_OBJECT(dlg), "uri", g_strdup(uri), g_free);
         g_signal_connect(dlg, "response", G_CALLBACK(confirmar_enlace), NULL);
+        tema_ventana(v, dlg);
         gtk_widget_show(dlg);
     } else if (destino && destino->pagina >= 0 && destino->pagina < v->doc->paginas) {
         v->mostrar_resultado = false;
@@ -392,6 +393,8 @@ static gboolean pintar_mini(GtkWidget *w, cairo_t *cr, ventana *v) {
     double inicio = gtk_adjustment_get_value(v->mini_y);
     int desde = MAX(0, (int)floor(inicio/FILA));
     int hasta = MIN(d->paginas, (int)ceil((inicio+alto)/FILA));
+    int giro = kv_vista_giro_actual(d->vista);
+    bool lado = giro % 180 != 0;
     int pagina = kv_vista_pagina(d->vista);
     GtkStyleContext *estilo = gtk_widget_get_style_context(w);
     GdkRGBA fg, acento;
@@ -403,10 +406,13 @@ static gboolean pintar_mini(GtkWidget *w, cairo_t *cr, ventana *v) {
         double y = round((double)p*FILA - inicio);
         float a, b;
         kv_doc_tam(d->pdf, p, &a, &b);
-        double z = fmin(ANCHO / (double)a, ALTO / (double)b);
-        int ww = MAX(1, (int)round(a*z)), hh = MAX(1, (int)round(b*z));
+        /* La caché guarda la página sin el giro de la vista. Hay que pedir
+         * el ancho del original incluso si se ve de costado. */
+        double z = fmin(ANCHO / (double)(lado ? b : a), ALTO / (double)(lado ? a : b));
+        int w0 = MAX(1, (int)round(a*z)), h0 = MAX(1, (int)round(b*z));
+        int ww = lado ? h0 : w0, hh = lado ? w0 : h0;
         int tw = 0, th = 0;
-        cairo_surface_t *s = kv_teselas_miniatura(d->teselas, p, ww * v->escala, &tw, &th);
+        cairo_surface_t *s = kv_teselas_miniatura_tema(d->teselas, p, w0 * v->escala, d->tema, &tw, &th);
         double izq = floor((ancho-ww)*.5), sup = y + 9 + floor((ALTO-hh)*.5);
         if (p == pagina) {
             cairo_set_source_rgba(cr, acento.red, acento.green, acento.blue, .12);
@@ -420,11 +426,13 @@ static gboolean pintar_mini(GtkWidget *w, cairo_t *cr, ventana *v) {
         cairo_rectangle(cr, izq, sup, ww, hh);
         cairo_clip(cr);
         if (s && tw > 0 && th > 0) {
-            cairo_translate(cr, izq, sup);
-            cairo_scale(cr, (double)ww/tw, (double)hh/th);
+            cairo_translate(cr, izq + ww*.5, sup + hh*.5);
+            cairo_rotate(cr, giro*G_PI/180.);
+            cairo_scale(cr, (double)w0/tw, (double)h0/th);
+            cairo_translate(cr, -tw*.5, -th*.5);
             cairo_set_source_surface(cr, s, 0, 0);
             cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
-        } else cairo_set_source_rgb(cr, 1, 1, 1);
+        } else color_papel(cr, d->tema);
         cairo_paint(cr);
         cairo_restore(cr);
         if (p == pagina) {

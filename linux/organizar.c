@@ -457,6 +457,7 @@ void organizar_paginas(ventana *v) {
     gtk_widget_set_no_show_all(a->error, TRUE);
     gtk_container_add(GTK_CONTAINER(c), a->avisos);
     gtk_container_add(GTK_CONTAINER(c), a->error);
+    tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
     presentar_lista(a, pagina);
     gtk_widget_grab_focus(a->lista);
