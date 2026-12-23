@@ -115,7 +115,9 @@ void propiedades(ventana *v) {
 typedef struct impresion {
     ventana *v;
     documento *d;
-    GHashTable *cambios;
+    foto_edicion *foto;
+    kv_doc *copia;
+    GMutex mu;
     int giro;
     bool fallo;
 } impresion;
@@ -128,10 +130,17 @@ typedef struct pagina_impresa {
     cairo_surface_t *superficie;
 } pagina_impresa;
 
+static void cerrar_pdf_impreso(documento *d, gpointer datos) {
+    (void)d;
+    kv_doc_cerrar(datos);
+}
+
 static void soltar_impresion(gpointer datos) {
     impresion *i = datos;
     i->v->impresiones--;
-    if (i->cambios) g_hash_table_unref(i->cambios);
+    if (i->copia) tarea(NULL, NULL, i->copia, cerrar_pdf_impreso, NULL, NULL);
+    soltar_foto(i->foto);
+    g_mutex_clear(&i->mu);
     dejar_documento(i->d);
     dejar_ventana(i->v);
     g_free(i);
@@ -150,35 +159,30 @@ static void orientar(GtkPrintOperation *op, GtkPrintContext *ctx, int pagina, Gt
     gtk_page_setup_set_orientation(papel, w > h ? GTK_PAGE_ORIENTATION_LANDSCAPE : GTK_PAGE_ORIENTATION_PORTRAIT);
 }
 
-static void imprimir_campos(cairo_surface_t *s, documento *d, pagina_impresa *e) {
-    if (!e->trabajo->cambios) return;
-    const kv_pintar *p = &e->p;
-    capa c = {.pagina = p->pagina};
-    c.n_campos = kv_doc_campos(d->pdf, c.pagina, &c.campos);
-    if (c.n_campos > 0) {
-        float w, h;
-        kv_doc_tam(d->pdf, p->pagina, &w, &h);
-        cairo_t *cr = cairo_create(s);
-        if (p->giro == 90 || p->giro == 180) cairo_translate(cr, p->w, 0);
-        if (p->giro == 180 || p->giro == 270) cairo_translate(cr, 0, p->h);
-        cairo_rotate(cr, p->giro*G_PI/180.);
-        cairo_scale(cr, (p->giro%180 ? p->h : p->w)/w, (p->giro%180 ? p->w : p->h)/h);
-        pintar_campos(cr, &c, e->trabajo->cambios, KV_CLARO, true);
-        cairo_destroy(cr);
+/* La primera página compone el PDF que se guardaría. No crear nada hasta
+ * que la persona haya aceptado el diálogo de impresión. */
+static kv_doc *pdf_para_imprimir(impresion *i) {
+    if (!i->foto) return i->d->pdf;
+    g_mutex_lock(&i->mu);
+    if (!i->copia) {
+        kv_err e;
+        i->copia = abrir_foto(i->d, i->foto, &e);
     }
-    kv_campos_liberar(c.campos, c.n_campos);
+    kv_doc *pdf = i->copia;
+    g_mutex_unlock(&i->mu);
+    return pdf;
 }
 
 static void preparar_hoja(pagina_impresa *e) {
-    documento *d = e->trabajo->d;
+    kv_doc *pdf = pdf_para_imprimir(e->trabajo);
+    if (!pdf) return;
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, e->p.w, e->p.h);
     if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return; }
     cairo_surface_flush(s);
     uint8_t *px = cairo_image_surface_get_data(s);
     int paso = cairo_image_surface_get_stride(s);
-    if (kv_doc_pintar(d->pdf, &e->p, px, (size_t)paso)) { cairo_surface_destroy(s); return; }
+    if (kv_doc_pintar(pdf, &e->p, px, (size_t)paso)) { cairo_surface_destroy(s); return; }
     cairo_surface_mark_dirty(s);
-    imprimir_campos(s, d, e);
     e->superficie = s;
 }
 
@@ -244,10 +248,11 @@ static void fin_impresion(GtkPrintOperation *op, GtkPrintOperationResult resulta
 }
 
 void imprimir(ventana *v, const char *salida) {
-    if (!v->doc) return;
+    if (!v->doc || preparando_anotacion(v)) return;
     impresion *i = g_new0(impresion, 1);
     i->d = v->doc;
-    i->cambios = copiar_cambios(v->doc);
+    g_mutex_init(&i->mu);
+    if (i->d->revision) i->foto = tomar_foto(i->d);
     i->d->refs++;
     i->v = v;
     v->refs++;

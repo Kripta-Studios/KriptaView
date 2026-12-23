@@ -83,8 +83,9 @@ static void destruir(documento *ignorado, gpointer datos) {
     (void)ignorado;
     documento *d = datos;
     kv_teselas_liberar(d->teselas);
+    if (d->fondo) kv_doc_cerrar(d->fondo);
     soltar_capas(d);
-    if (d->cambios) g_hash_table_unref(d->cambios);
+    soltar_edicion(d);
     if (d->marcas) g_array_unref(d->marcas);
     if (d->indice) kv_indice_liberar(d->indice, d->n_indice);
     if (d->vista) kv_vista_liberar(d->vista);
@@ -105,6 +106,7 @@ void desconectar(ventana *v) {
     detener_gestos(v);
     cerrar_busqueda(v);
     cerrar_interaccion(v);
+    cerrar_anotador(v);
     limpiar_panel(v);
     if (!v->doc) return;
     desconectar_marcas(v);
@@ -145,6 +147,7 @@ static void cargar(documento *ignorado, gpointer datos) {
     kv_plataforma p = plataforma_cairo(d->avisos);
     d->teselas = kv_teselas_nuevas(d->pdf, &p, 96 * MIB);
     if (!d->teselas) a->error = KV_E_MEMORIA;
+    d->guardable = kv_doc_guardable(d->pdf);
     leer_marcas(d);
 }
 
@@ -225,6 +228,7 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
         aviso(v, razon);
         return;
     }
+    if (preparando_anotacion(v)) return;
     if (v->presentacion) presentar(v, false);
     if (hay_cambios(v->doc)) {
         aviso(v, "Guarda los cambios antes de sustituir el documento.");
@@ -253,6 +257,8 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     gtk_widget_show(v->herramientas);
     gtk_widget_show(v->alternar_panel);
     gtk_widget_show(v->lupa);
+    gtk_widget_set_visible(v->notas.alternar, d->guardable == KV_OK);
+    estado_anotador(v);
     gtk_widget_hide(v->guardar);
     conectar_marcas(v);
     actualizar_indice(v);
@@ -265,6 +271,7 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
 }
 
 void abrir(ventana *v, const char *ruta, const char *clave) {
+    if (preparando_anotacion(v)) return;
     if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
     if (hay_cambios(v->doc)) {
         char *destino = g_canonicalize_filename(ruta, NULL);

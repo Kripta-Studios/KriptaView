@@ -19,10 +19,11 @@ void permitir_reposo(ventana *v) {
 
 void presentar(ventana *v, bool si) {
     documento *d = v->doc;
-    if (!d || v->presentacion == si) return;
+    if (!d || v->presentacion == si || (si && preparando_anotacion(v))) return;
     v->presentacion = si;
     int p = kv_vista_pagina(d->vista);
     if (si) {
+        cerrar_anotador(v);
         v->inhibicion = gtk_application_inhibit(GTK_APPLICATION(g_application_get_default()),
             GTK_WINDOW(v->marco), GTK_APPLICATION_INHIBIT_IDLE, "Presentación de un documento");
         cerrar_busqueda(v);
@@ -80,6 +81,8 @@ void activar(ventana *v, const char *accion) {
     else if (!strcmp(accion, "buscar")) iniciar_busqueda(v);
     else if (!strcmp(accion, "imprimir")) imprimir(v, NULL);
     else if (!strcmp(accion, "guardar")) guardar_copia(v, false);
+    else if (!strcmp(accion, "deshacer")) deshacer_edicion(v, false);
+    else if (!strcmp(accion, "rehacer")) deshacer_edicion(v, true);
     else if (!strcmp(accion, "propiedades")) propiedades(v);
     else if (!strcmp(accion, "cerrar-busqueda")) cerrar_busqueda(v);
     else if (!strcmp(accion, "anterior-resultado")) recorrer_busqueda(v, -1);
@@ -113,6 +116,15 @@ void activar(ventana *v, const char *accion) {
     actualizar(v);
 }
 
+kv_nota_clase tecla_anotar(guint k, bool may) {
+    if (may && k == GDK_KEY_h) return KV_NOTA_RESALTADO;
+    if (!may && k == GDK_KEY_u) return KV_NOTA_SUBRAYADO;
+    if (may && k == GDK_KEY_x) return KV_NOTA_TACHADO;
+    if (may && k == GDK_KEY_m) return KV_NOTA_ICONO;
+    if (may && k == GDK_KEY_p) return KV_NOTA_TRAZO;
+    return KV_NOTA_OTRA;
+}
+
 static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     (void)w;
     guint k = gdk_keyval_to_lower(ev->keyval);
@@ -127,6 +139,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     if (k == GDK_KEY_F7 || k == GDK_KEY_F8) { abrir_lectura(v, k == GDK_KEY_F8); return TRUE; }
     if (k == GDK_KEY_Escape) {
         if (cancelar_copia(v)) return TRUE;
+        if (salir_anotador(v)) return TRUE;
         if (gtk_widget_get_visible(v->buscar)) cerrar_busqueda(v);
         else if (GTK_IS_EDITABLE(foco)) gtk_widget_grab_focus(v->hoja);
         else if (quitar_seleccion(v)) return TRUE;
@@ -145,8 +158,9 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     if (ctrl && !alt && k == GDK_KEY_f) { iniciar_busqueda(v); return TRUE; }
     bool intro = k == GDK_KEY_Return || k == GDK_KEY_KP_Enter;
     if ((ctrl && k == GDK_KEY_i) || (alt && intro)) { propiedades(v); return TRUE; }
-    if (ctrl && k == GDK_KEY_p) { imprimir(v, NULL); return TRUE; }
+    if (ctrl && !may && k == GDK_KEY_p) { imprimir(v, NULL); return TRUE; }
     if (ctrl && k == GDK_KEY_s) { guardar_copia(v, false); return TRUE; }
+    if (foco == v->hoja && intro && colocar_nota(v, -1, -1)) return TRUE;
     if (k == GDK_KEY_F3 || (ctrl && !alt && k == GDK_KEY_g) ||
         (intro && gtk_widget_get_visible(v->buscar) && (foco == v->consulta || foco == v->hoja))) {
         recorrer_busqueda(v, may ? -1 : 1);
@@ -163,7 +177,13 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         return TRUE;
     }
     const char *accion = NULL;
+    if (foco == v->hoja && (k == GDK_KEY_Menu || (may && k == GDK_KEY_F10))) {
+        menu_seleccion(v, NULL);
+        return TRUE;
+    }
     if (ctrl) {
+        kv_nota_clase clase = tecla_anotar(k, may);
+        if (clase) { elegir_util(v, clase); return TRUE; }
         switch (k) {
         case GDK_KEY_plus: case GDK_KEY_equal: case GDK_KEY_KP_Add: accion = "mas"; break;
         case GDK_KEY_minus: case GDK_KEY_KP_Subtract: accion = "menos"; break;
@@ -172,6 +192,8 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         case GDK_KEY_8: accion = "pagina"; break;
         case GDK_KEY_r: accion = "recargar"; break;
         case GDK_KEY_d: accion = "marcar"; break;
+        case GDK_KEY_z: accion = may ? "rehacer" : "deshacer"; break;
+        case GDK_KEY_y: accion = "rehacer"; break;
         case GDK_KEY_a: if (may) seleccionar_pagina(v); else seleccionar_documento(v); break;
         case GDK_KEY_c: copiar_seleccion(v); break;
         case GDK_KEY_Page_Down: accion = "siguiente"; break;
@@ -200,8 +222,8 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         case GDK_KEY_i: accion = "tema"; break;
         case GDK_KEY_c: accion = "modo"; break;
         case GDK_KEY_d: accion = may ? "portada" : "doble"; break;
-        case GDK_KEY_s: v->mano = false; break;
-        case GDK_KEY_h: v->mano = true; break;
+        case GDK_KEY_s: if (v->notas.activo) salir_anotador(v); v->mano = false; break;
+        case GDK_KEY_h: if (v->notas.activo) salir_anotador(v); v->mano = true; break;
         case GDK_KEY_n: accion = "siguiente"; break;
         case GDK_KEY_p: accion = "anterior"; break;
         case GDK_KEY_w: accion = "ancho"; break;
@@ -288,10 +310,31 @@ static void arrastrar(ventana *v, double x, double y) {
 
 static void iniciar_tacto(GtkGestureDrag *g, double x, double y, ventana *v) {
     (void)g;
+    if (!v->doc || v->en_gesto) return;
+    if (v->notas.activo) {
+        frenar(v);
+        v->toque_x = x;
+        v->toque_y = y;
+        if (iniciar_trazo(v, x, y)) return;
+        if (v->notas.activo <= KV_NOTA_TACHADO) {
+            GdkEventButton e = {.type=GDK_BUTTON_PRESS, .button=1, .x=x, .y=y};
+            v->notas.seleccion_tactil = clic_texto(v, &e);
+            return;
+        }
+    }
     iniciar_arrastre(v, x, y);
 }
 
 static void tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
+    if (v->notas.trazo) {
+        mover_trazo(v, v->toque_x+dx, v->toque_y+dy, false);
+        return;
+    }
+    if (v->notas.seleccion_tactil) {
+        GdkEventMotion e = {.type=GDK_MOTION_NOTIFY, .x=v->toque_x+dx, .y=v->toque_y+dy};
+        mover_texto(v, &e);
+        return;
+    }
     if (v->toque_breve) {
         if (!gtk_drag_check_threshold(v->hoja, 0, 0, (int)dx, (int)dy)) return;
         v->toque_breve = false;
@@ -301,7 +344,17 @@ static void tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
 }
 
 static void soltar_tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
-    (void)g; (void)dx; (void)dy;
+    (void)g;
+    if (v->notas.trazo) {
+        mover_trazo(v, v->toque_x+dx, v->toque_y+dy, true);
+        return;
+    }
+    if (v->notas.seleccion_tactil) {
+        v->notas.seleccion_tactil = false;
+        GdkEventButton e = {.type=GDK_BUTTON_RELEASE, .button=1, .x=v->toque_x+dx, .y=v->toque_y+dy};
+        soltar_texto(v, &e);
+        return;
+    }
     if (!v->arrastre) return;
     v->arrastre = false;
     gint64 ahora = g_get_monotonic_time();
@@ -381,6 +434,11 @@ static void pinza_iniciar(GtkGesture *g, GdkEventSequence *seq, ventana *v) {
     (void)seq;
     if (!v->doc) return;
     detener_gestos(v);
+    cancelar_trazo(v);
+    if (v->notas.seleccion_tactil) {
+        quitar_seleccion(v);
+        v->notas.seleccion_tactil = false;
+    }
     v->en_gesto = true;
     v->inicio_zoom = kv_vista_zoom_actual(v->doc->vista);
     kv_vista_posicion(v->doc->vista, &v->x_gesto, &v->y_gesto, NULL, NULL);
@@ -415,6 +473,7 @@ static void tocar(GtkGestureMultiPress *g, int veces, double x, double y, ventan
     (void)g;
     v->toque_breve = false;
     if (!v->doc || v->en_gesto) return;
+    if (v->notas.activo == KV_NOTA_TRAZO || (v->notas.activo && v->notas.activo <= KV_NOTA_TACHADO)) return;
     if (veces == 1 || v->presentacion) {
         v->toque_x = x;
         v->toque_y = y;
@@ -443,7 +502,7 @@ static void fin_toque(GtkGestureMultiPress *g, int veces, double x, double y, ve
     frenar(v);
     gtk_widget_grab_focus(v->hoja);
     if (v->presentacion) paso(v, x*v->escala < v->ancho/3. ? -1 : 1);
-    else if (!abrir_elemento(v, x, y)) quitar_seleccion(v);
+    else if (!colocar_nota(v, x, y) && !abrir_elemento(v, x, y)) quitar_seleccion(v);
 }
 
 static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
@@ -455,6 +514,9 @@ static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
         if (e->type == GDK_BUTTON_PRESS) paso(v, e->button == 1 ? 1 : -1);
         return TRUE;
     }
+    if (e->button == 1 && e->type == GDK_BUTTON_PRESS &&
+        (iniciar_trazo(v, e->x, e->y) || colocar_nota(v, e->x, e->y))) return TRUE;
+    if (e->button == 1 && v->notas.activo == KV_NOTA_TRAZO) return TRUE;
     if (e->button == 2 || (e->button == 1 && v->mano)) {
         iniciar_arrastre(v, e->x, e->y);
         return TRUE;
@@ -465,6 +527,7 @@ static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
 static gboolean movimiento(GtkWidget *w, GdkEventMotion *e, ventana *v) {
     (void)w;
     if (!v->doc || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    if (v->notas.trazo) { mover_trazo(v, e->x, e->y, false); return TRUE; }
     if (!v->arrastre) return mover_texto(v, e);
     arrastrar(v, e->x, e->y);
     return TRUE;
@@ -473,6 +536,7 @@ static gboolean movimiento(GtkWidget *w, GdkEventMotion *e, ventana *v) {
 static gboolean soltar(GtkWidget *w, GdkEventButton *e, ventana *v) {
     (void)w;
     if (!v->doc || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    if (e->button == 1 && v->notas.trazo) { mover_trazo(v, e->x, e->y, true); return TRUE; }
     if (!v->arrastre) return soltar_texto(v, e);
     v->arrastre = false;
     frenar(v);

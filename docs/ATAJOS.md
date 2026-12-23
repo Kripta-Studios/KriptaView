@@ -66,16 +66,27 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | Tecla | Acción |
 |---|---|
 | F1 | buscar un atajo por acción o tecla |
-| F6 / ⇧F6 | recorrer el documento, la búsqueda, el panel lateral y la cabecera en ambos sentidos |
+| F6 / ⇧F6 | recorrer el documento, la búsqueda, las herramientas de anotación, el panel lateral y la cabecera en ambos sentidos |
 | F7 | leer el texto de la página con cursor, selección y lector de pantalla |
 | F8 | recorrer los enlaces, las notas y los campos de la página con ↑ y ↓. Intro abre el elemento |
 | Ctrl+Re Pág / Ctrl+Av Pág | página anterior o siguiente, también en F7 y F8 |
 | Ctrl+Mayús+A | seleccionar solo la página actual |
+| Mayús+F10 o tecla de menú | copiar, resaltar, subrayar, tachar o comentar una selección |
+| Ctrl+E | editar la nota abierta en F8 |
+| Ctrl+Intro | confirmar el comentario o el texto que se está escribiendo |
+| Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
 | Ctrl+S | guardar una copia con los cambios |
 | ⇧D | alternar la portada suelta en la vista doble |
 
-En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala del PDF.
-Esc vuelve de una nota a la lista y de la lista al documento. También cancela una copia en curso.
+En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala del PDF. Selecciona con Mayús y las flechas y usa los mismos atajos de marcado que en la página. El lector vuelve al PDF y aplica la anotación sobre las palabras elegidas.
+
+En F8, Esc vuelve de una nota a la lista y de la lista al documento. En la página, Esc cancela el marcado de varias páginas, un trazo o una copia de texto en curso.
+
+### Anotar en Linux
+
+Abre el lápiz de la cabecera para ver las herramientas. Si la barra tapa parte de la página, la flecha junto al botón de cierre la mueve al otro extremo. El círculo de color permite elegir un color para cada herramienta. Con una herramienta de marcado activa, arrastra sobre el texto. También puedes seleccionar primero y pulsar el botón correspondiente o hacer clic derecho sobre la selección.
+
+Para dejar una nota o escribir sobre una página, elige la herramienta y pulsa en el lugar deseado. Intro la coloca en el centro de la página actual. Para modificar o eliminar una anotación, sal de la herramienta con Esc y pulsa sobre la anotación. Puedes deshacer los cambios en anotaciones y formularios, incluso después de guardar una copia. Ctrl+S conserva el archivo original y Ctrl+P imprime con los cambios visibles.
 
 Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
 

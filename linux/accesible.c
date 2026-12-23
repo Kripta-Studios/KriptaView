@@ -28,7 +28,10 @@ struct lectura {
     int pagina;
     bool elementos, nota;
     char *contenido;
+    int *posiciones;
     capa *c;
+    const kv_nota *notas;
+    int n_notas;
     GCancellable *pendiente;
     guint continuar;
     int agregado;
@@ -42,6 +45,7 @@ typedef struct consulta_pagina {
     bool extraer;
     capa *c;
     char *texto;
+    int *posiciones;
 } consulta_pagina;
 
 static void cancelar_lote(lectura *l) {
@@ -55,6 +59,7 @@ static void soltar_pagina(lectura *l) {
     g_clear_object(&l->pendiente);
     g_clear_pointer(&l->c, soltar_capa);
     g_clear_pointer(&l->contenido, free);
+    g_clear_pointer(&l->posiciones, free);
 }
 
 static void al_cerrar(GtkWidget *w, lectura *l) {
@@ -73,7 +78,7 @@ static void preparar(documento *d, gpointer datos) {
     if (p->extraer) extraer_capa(d, p->c);
     if (g_cancellable_is_cancelled(p->cancelar)) return;
     const kv_texto *t = p->c->texto;
-    if (t && kv_texto_n(t)) p->texto = kv_texto_utf8(t, 0, kv_texto_n(t));
+    if (t && kv_texto_n(t)) p->texto = kv_texto_utf8_mapa(t, 0, kv_texto_n(t), &p->posiciones);
 }
 
 static void soltar_consulta(gpointer datos) {
@@ -81,11 +86,13 @@ static void soltar_consulta(gpointer datos) {
     g_object_unref(p->cancelar);
     soltar_capa(p->c);
     free(p->texto);
+    free(p->posiciones);
     g_free(p);
 }
 
-static int numero_elementos(const capa *c) {
-    return c->n_enlaces + c->n_notas + c->n_campos;
+static int numero_elementos(lectura *l) {
+    l->n_notas = notas_pagina(l->v->doc, l->c, &l->notas);
+    return l->c->n_enlaces + l->n_notas + l->c->n_campos;
 }
 
 static char *rotulo(lectura *l, int i) {
@@ -96,12 +103,12 @@ static char *rotulo(lectura *l, int i) {
                         g_strdup_printf("Enlace · Ir a la página %d", e->destino.pagina+1);
     }
     i -= c->n_enlaces;
-    if (i < c->n_notas) {
-        const kv_nota *n = c->notas+i;
+    if (i < l->n_notas) {
+        const kv_nota *n = l->notas+i;
         return g_strdup_printf("%s · %s%s%s", clase_nota(n), n->autor ? n->autor : "",
                                n->autor && *n->autor ? " · " : "", n->texto && *n->texto ? n->texto : "Sin comentario");
     }
-    return describir_campo(c->campos+i-c->n_notas, l->v->doc->cambios);
+    return describir_campo(c->campos+i-l->n_notas, l->v->doc->cambios);
 }
 
 static void enfocar(lectura *l, GtkWidget *w) {
@@ -123,7 +130,7 @@ static GtkListStore *modelo(lectura *l) {
  * o con miles de líneas de texto. */
 static gboolean agregar_filas(gpointer datos) {
     lectura *l = datos;
-    int n = numero_elementos(l->c), fin = MIN(n, l->agregado+80);
+    int n = numero_elementos(l), fin = MIN(n, l->agregado+80);
     while (l->agregado < fin) {
         int i = l->agregado++;
         char *s = rotulo(l, i);
@@ -165,6 +172,7 @@ static void leer_desde_el_principio(lectura *l) {
 }
 
 static void presentar_pagina(lectura *l, bool elementos) {
+    gtk_button_set_label(GTK_BUTTON(l->usar), "_Abrir elemento");
     if (l->nota && elementos && l->c) {
         l->nota = false;
         gtk_button_set_label(GTK_BUTTON(l->modo), "Ver _texto (F7)");
@@ -176,7 +184,7 @@ static void presentar_pagina(lectura *l, bool elementos) {
     l->elementos = elementos;
     l->nota = false;
     l->agregado = 0;
-    int n = l->c ? numero_elementos(l->c) : 0;
+    int n = l->c ? numero_elementos(l) : 0;
     gtk_button_set_label(GTK_BUTTON(l->modo), elementos ? "Ver _texto (F7)" : "Ver _elementos (F8)");
     gtk_widget_set_visible(l->usar, elementos && n > 0);
     const char *clase = elementos ? "Elementos" : "Texto";
@@ -213,6 +221,7 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
     g_clear_object(&l->pendiente);
     l->c = g_steal_pointer(&p->c);
     l->contenido = g_steal_pointer(&p->texto);
+    l->posiciones = g_steal_pointer(&p->posiciones);
     presentar_pagina(l, l->elementos);
 }
 
@@ -242,19 +251,30 @@ static void cargar(lectura *l, int pagina) {
 }
 
 static void usar_elemento(lectura *l) {
-    if (!l->c || !l->elementos || l->nota) return;
+    if (!l->c || !l->elementos) return;
     GtkTreeIter fila;
     GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(l->lista));
     if (!gtk_tree_selection_get_selected(sel, NULL, &fila)) return;
     int i;
     gtk_tree_model_get(GTK_TREE_MODEL(modelo(l)), &fila, NUMERO, &i, -1);
     capa *c = l->c;
-    if (i < 0 || i >= numero_elementos(c)) return;
-    if (i >= c->n_enlaces && i < c->n_enlaces+c->n_notas) {
-        const kv_nota *n = c->notas+i-c->n_enlaces;
+    if (i < 0 || i >= numero_elementos(l)) return;
+    if (i >= c->n_enlaces && i < c->n_enlaces+l->n_notas) {
+        const kv_nota *n = l->notas+i-c->n_enlaces;
+        bool editable = n->id && l->v->doc->guardable == KV_OK;
+        if (l->nota) {
+            if (!editable) return;
+            ventana *v = l->v;
+            g_atomic_int_inc(&c->refs);
+            cerrar_lectura(v);
+            editar_nota(v, c->pagina, n);
+            soltar_capa(c);
+            return;
+        }
         l->nota = true;
         gtk_button_set_label(GTK_BUTTON(l->modo), "_Volver a la lista");
-        gtk_widget_hide(l->usar);
+        gtk_button_set_label(GTK_BUTTON(l->usar), "_Editar anotación…");
+        gtk_widget_set_visible(l->usar, editable);
         nombre_accesible(l->texto, n->autor && *n->autor ? n->autor : clase_nota(n));
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto)),
                                  n->texto && *n->texto ? n->texto : "Sin comentario", -1);
@@ -262,12 +282,13 @@ static void usar_elemento(lectura *l) {
         return;
     }
     ventana *v = l->v;
+    int n_notas = l->n_notas;
     g_atomic_int_inc(&c->refs);
     cerrar_lectura(v);
     if (i < c->n_enlaces) {
         const kv_enlace *e = enlace_de(c, i);
         abrir_destino(v, &e->destino, e->uri);
-    } else editar_campo(v, c, c->campos+i-c->n_enlaces-c->n_notas);
+    } else editar_campo(v, c, c->campos+i-c->n_enlaces-n_notas);
     soltar_capa(c);
 }
 
@@ -283,10 +304,61 @@ static void pulsar(GtkButton *b, lectura *l) {
     else cargar(l, l->pagina+(w == l->siguiente ? 1 : -1));
 }
 
+/* GtkTextIter cuenta puntos de código. El texto limpio puede omitir un guion
+ * o contener un salto añadido, así que los dos extremos pasan por el mapa. */
+static void anotar_lectura(lectura *l, kv_nota_clase clase) {
+    if (!l->c || !l->posiciones || l->elementos || l->nota) return;
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto));
+    GtkTextIter a, b;
+    if (!gtk_text_buffer_get_selection_bounds(buf, &a, &b)) {
+        anunciar(l->texto, "Selecciona el texto que quieres anotar");
+        return;
+    }
+    int desde = l->posiciones[gtk_text_iter_get_offset(&a)], hasta = l->posiciones[gtk_text_iter_get_offset(&b)];
+    if (desde == hasta) { anunciar(l->texto, "Selecciona también alguna letra"); return; }
+    ventana *v = l->v;
+    if (v->doc->guardable != KV_OK) { anunciar(l->texto, "Este documento no admite anotaciones"); return; }
+    int p = l->pagina;
+    cerrar_lectura(v);
+    if (v->presentacion) presentar(v, false);
+    quitar_seleccion(v);
+    v->seleccion = true;
+    v->ancla = (cursor){p, desde};
+    v->extremo = (cursor){p, hasta};
+    gtk_widget_queue_draw(v->hoja);
+    elegir_util(v, clase);
+}
+
+static void anotar_desde_menu(GtkMenuItem *elemento, lectura *l) {
+    int clase = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(elemento), "clase"));
+    anotar_lectura(l, (kv_nota_clase)clase);
+}
+
+static void menu_lectura(GtkTextView *texto, GtkWidget *menu, lectura *l) {
+    if (!GTK_IS_MENU(menu) || l->elementos || !l->posiciones || l->v->doc->guardable != KV_OK ||
+        !gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(texto))) return;
+    static const char *const acciones[] = {NULL, "Resaltar", "Subrayar", "Tachar", "Comentar"};
+    GtkWidget *separador = gtk_separator_menu_item_new();
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), separador);
+    gtk_widget_show(separador);
+    for (int i = KV_NOTA_RESALTADO; i <= KV_NOTA_ICONO; i++) {
+        GtkWidget *elemento = gtk_menu_item_new_with_label(acciones[i]);
+        g_object_set_data(G_OBJECT(elemento), "clase", GINT_TO_POINTER(i));
+        g_signal_connect(elemento, "activate", G_CALLBACK(anotar_desde_menu), l);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), elemento);
+        gtk_widget_show(elemento);
+    }
+}
+
 static gboolean al_teclear(GtkWidget *w, GdkEventKey *ev, lectura *l) {
     (void)w;
     guint k = gdk_keyval_to_lower(ev->keyval);
     bool ctrl = ev->state & GDK_CONTROL_MASK;
+    if (ctrl && !(ev->state & GDK_MOD1_MASK)) {
+        kv_nota_clase clase = tecla_anotar(k, !!(ev->state & GDK_SHIFT_MASK));
+        if (clase && clase <= KV_NOTA_ICONO && !l->elementos) { anotar_lectura(l, clase); return TRUE; }
+        if (k == GDK_KEY_e && l->nota) { usar_elemento(l); return TRUE; }
+    }
     if (ctrl && (!l->elementos || l->nota) &&
         (k == GDK_KEY_plus || k == GDK_KEY_equal || k == GDK_KEY_KP_Add ||
          k == GDK_KEY_minus || k == GDK_KEY_KP_Subtract || k == GDK_KEY_0 || k == GDK_KEY_KP_0)) {
@@ -356,6 +428,7 @@ void abrir_lectura(ventana *v, bool elementos) {
     gtk_widget_set_can_focus(l->estado, TRUE);
     gtk_container_add(GTK_CONTAINER(l->pila), l->estado);
     l->texto = gtk_text_view_new();
+    g_signal_connect(l->texto, "populate-popup", G_CALLBACK(menu_lectura), l);
     GtkTextView *t = GTK_TEXT_VIEW(l->texto);
     gtk_text_view_set_editable(t, FALSE);
     gtk_text_view_set_cursor_visible(t, TRUE);
@@ -405,8 +478,8 @@ void abrir_lectura(ventana *v, bool elementos) {
 
 void cambiar_foco(ventana *v, bool atras) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
-    GtkWidget *zonas[] = {v->hoja, v->buscar, v->lateral, v->barra};
-    GtkWidget *destinos[] = {v->hoja, v->consulta, v->miniaturas, v->alternar_panel};
+    GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->barra};
+    GtkWidget *destinos[] = {v->hoja, v->consulta, v->notas.util[KV_NOTA_RESALTADO], v->miniaturas, v->alternar_panel};
     int n = (int)G_N_ELEMENTS(zonas), actual = 0;
     for (int i = 0; i < n; i++)
         if (foco == zonas[i] || (foco && gtk_widget_is_ancestor(foco, zonas[i]))) actual = i;
@@ -520,6 +593,13 @@ void atajos(ventana *v) {
         {"Buscar", "Ctrl+F"}, {"Siguiente resultado", "F3"}, {"Resultado anterior", "Mayús+F3"},
         {"Seleccionar todo", "Ctrl+A"}, {"Seleccionar página", "Ctrl+Mayús+A"}, {"Copiar", "Ctrl+C"},
         {"Herramienta de mano", "h"}, {"Seleccionar texto", "s"}, {NULL, NULL}});
+    grupo(s, "Anotar", (const tecla[]){
+        {"Resaltar", "Ctrl+Mayús+H"}, {"Subrayar", "Ctrl+U"}, {"Tachar", "Ctrl+Mayús+X"},
+        {"Comentar la selección o dejar una nota", "Ctrl+Mayús+M"}, {"Lápiz", "Ctrl+Mayús+P"},
+        {"Colocar la nota en el centro", "Intro"}, {"Confirmar comentario", "Ctrl+Intro"},
+        {"Menú de la selección", "Mayús+F10"}, {"Editar la anotación abierta en F8", "Ctrl+E"},
+        {"Salir de la herramienta", "Escape"},
+        {"Deshacer", "Ctrl+Z"}, {"Rehacer", "Ctrl+Mayús+Z"}, {NULL, NULL}});
     grupo(s, "Escala y orientación", (const tecla[]){
         {"Acercar", "Ctrl++"}, {"Alejar", "Ctrl+-"}, {"Tamaño real", "Ctrl+0"},
         {"Ajustar página", "Ctrl+8"}, {"Ajustar ancho", "Ctrl+9"},
