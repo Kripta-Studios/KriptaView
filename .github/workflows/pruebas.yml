@@ -3,9 +3,6 @@ on:
   push:
     branches: [main]
   pull_request:
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -16,6 +13,8 @@ jobs:
         sistema: [ubuntu-24.04, macos-15]
         modo: [normal, saneadores]
     runs-on: ${{ matrix.sistema }}
+    concurrency:
+      group: ${{ github.ref }}-${{ matrix.sistema }}-${{ matrix.modo }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -52,6 +51,8 @@ jobs:
           path: KriptaView-*
   android:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: ${{ github.ref }}-android
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
