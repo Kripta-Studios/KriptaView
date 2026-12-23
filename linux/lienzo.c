@@ -69,6 +69,30 @@ static void primera_pieza(ventana *v) {
             (ahora-inicio_programa())/1000., (ahora-v->t_apertura)/1000., ru.ru_maxrss);
 }
 
+void unir_visible(cairo_region_t *region, double x, double y, double w, double h, const kv_fotograma *f) {
+    int a = (int)round(CLAMP(x, 0, f->ventana_w)), c = (int)round(CLAMP(x+w, 0, f->ventana_w));
+    int z = (int)round(CLAMP(y, 0, f->ventana_h)), d = (int)round(CLAMP(y+h, 0, f->ventana_h));
+    if (c <= a || d <= z) return;
+    cairo_rectangle_int_t rect = {a, z, c-a, d-z};
+    cairo_region_union_rectangle(region, &rect);
+}
+
+/* La primera tesela no basta. Al cambiar una anotación en la página
+ * izquierda, por ejemplo, también debe seguir viéndose la derecha. */
+bool cubre_vista(const kv_fotograma *f, const kv_pieza *p, int n) {
+    cairo_region_t *vista = cairo_region_create(), *listo = cairo_region_create();
+    for (int i = 0; i < f->n_visibles; i++) {
+        const kv_hoja *a = &f->hojas[i];
+        unir_visible(vista, a->x, a->y, a->ancho, a->alto, f);
+    }
+    for (int i = 0; i < n; i++) unir_visible(listo, p[i].x, p[i].y, p[i].w, p[i].h, f);
+    cairo_region_subtract(vista, listo);
+    bool cubierto = cairo_region_is_empty(vista);
+    cairo_region_destroy(vista);
+    cairo_region_destroy(listo);
+    return cubierto;
+}
+
 static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     documento *d = v->doc;
     if (!d || v->ancho < 1 || v->alto < 1) return FALSE;
@@ -81,7 +105,8 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     kv_fotograma f = { .hojas = hojas, .n = n, .n_visibles = visibles, .ventana_w = v->ancho,
         .ventana_h = v->alto, .giro = kv_vista_giro_actual(d->vista), .tema = d->tema,
         .velocidad = v->vy, .en_gesto = v->en_gesto };
-    int cantidad = kv_teselas_fotograma(d->teselas, &f, piezas, G_N_ELEMENTS(piezas));
+    int cantidad = d->relevo ? piezas_relevo(v, &f, piezas, G_N_ELEMENTS(piezas)) : -1;
+    if (cantidad < 0) cantidad = kv_teselas_fotograma(d->teselas, &f, piezas, G_N_ELEMENTS(piezas));
     cairo_save(cr);
     cairo_scale(cr, 1./v->escala, 1./v->escala);
     if (v->presentacion) cairo_set_source_rgb(cr, 0, 0, 0);

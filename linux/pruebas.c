@@ -208,7 +208,21 @@ static void pulsar_tecla(GtkWidget *w, guint tecla, guint estado) {
     gdk_event_free(e);
 }
 
+static void comprobar_relevo(void) {
+    /* El margen entre páginas no requiere textura. Los solapes no deben
+     * contarse dos veces ni compensar una franja sin dibujar. */
+    const kv_hoja caras[] = {{0,-10.4,-12,110,180},{1,114,10,110,95},{2,0,180,90,90}};
+    const kv_fotograma f = {.hojas=caras, .n=3, .n_visibles=2, .ventana_w=202, .ventana_h=120};
+    kv_pieza p[] = {{.x=-10,.w=110,.h=120}, {.x=114,.y=10,.w=60,.h=95}, {.x=155,.y=10,.w=46,.h=95}};
+    COMPROBAR(!cubre_vista(&f, NULL, 0), "esperar al primer dibujo del fondo");
+    COMPROBAR(!cubre_vista(&f, p, 1), "esperar también la página derecha");
+    COMPROBAR(!cubre_vista(&f, p, 3), "un píxel sin cubrir al borde derecho");
+    p[2].w += 1;
+    COMPROBAR(cubre_vista(&f, p, 3), "las dos páginas cubiertas, sin contar las de fuera");
+}
+
 static void comprobar_geometria(void) {
+    comprobar_relevo();
     kv_cuad lineas[] = {{{0, 20, 20, 0}, {1, 1, 10, 10}}, {{5, 15, 20, 10}, {20, 15, 25, 30}}};
     kv_nota marca = {.caja={0, 0, 20, 30}, .cuadros=lineas, .n_cuadros=2};
     COMPROBAR(sobre_nota(&marca, 8, 6, 1) && sobre_nota(&marca, 11, 21, 1), "líneas recta e inclinada");
@@ -683,13 +697,34 @@ static gboolean continuar(gpointer datos) {
     case 18: {
         ventana *otra = g->otra;
         if (!otra->doc || otra->primera_pintura) break;
+        capa *c = capa_de(otra->doc, 0);
+        if (!c) break;
         ir_a(otra, 2);
         marcar_pagina(otra);
         COMPROBAR(pagina_marcada(d, 2), "compartir los cambios de marcas entre ventanas");
         ir_a(v, 2);
         marcar_pagina(v);
         COMPROBAR(!pagina_marcada(otra->doc, 2), "quitar desde otra ventana la marca recién puesta");
-        gtk_widget_destroy(otra->marco);
+        gtk_widget_hide(otra->hoja);
+        if (c->n_notas) modificar_nota(otra, 0, c->notas[0].id, "Fondo provisional", -1, false);
+        g->paso++;
+        break;
+    }
+    case 19: {
+        documento *nuevo = g->otra->doc;
+        if (nuevo->preparando_fondo && !nuevo->relevo) break;
+        COMPROBAR(nuevo->relevo || nuevo->fondo, "preparar un fondo fuera de pantalla");
+        activar(g->otra, "deshacer");
+        COMPROBAR(!nuevo->relevo && !hay_cambios(nuevo), "invalidar el relevo si se deshace antes de dibujar");
+        activar(g->otra, "rehacer");
+        g->paso++;
+        break;
+    }
+    case 20: {
+        documento *nuevo = g->otra->doc;
+        if (nuevo->preparando_fondo && !nuevo->relevo) break;
+        COMPROBAR(nuevo->relevo || nuevo->fondo, "fondo restaurado con rehacer");
+        gtk_widget_destroy(g->otra->marco);
         /* Las peticiones anteriores no deben actualizar un diálogo nuevo. */
         for (int i = 0; i < 3; i++) {
             abrir_lectura(v, i%2);
@@ -740,7 +775,7 @@ int main(int argc, char **argv) {
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
-    if (!r && g.paso == 18) { comprobar_impresion(&g); comprobar_copia(&g); }
+    if (!r && g.paso == 20) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
     g_remove(g.salida);
     g_remove(g.copia);

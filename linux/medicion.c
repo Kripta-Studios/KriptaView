@@ -24,14 +24,6 @@ static struct banco {
     muestra datos[8192];
 } b;
 
-static void unir(cairo_region_t *region, double x, double y, double w, double h, const kv_fotograma *f) {
-    int a = (int)round(CLAMP(x, 0, f->ventana_w)), c = (int)round(CLAMP(x+w, 0, f->ventana_w));
-    int z = (int)round(CLAMP(y, 0, f->ventana_h)), d = (int)round(CLAMP(y+h, 0, f->ventana_h));
-    if (c <= a || d <= z) return;
-    cairo_rectangle_int_t rect = {a, z, c-a, d-z};
-    cairo_region_union_rectangle(region, &rect);
-}
-
 static double area(cairo_region_t *r) {
     double total = 0;
     for (int i = 0, n = cairo_region_num_rectangles(r); i < n; i++) {
@@ -46,6 +38,7 @@ int __real_kv_teselas_fotograma(kv_teselas *, const kv_fotograma *, kv_pieza *, 
 int __wrap_kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *p, int tope) {
     gint64 t0 = g_get_monotonic_time();
     int n = __real_kv_teselas_fotograma(t,f,p,tope);
+    if (!p || tope <= 0) return n; /* Petición anticipada, sin composición. */
     gint64 t1 = g_get_monotonic_time();
     b.dibujados++;
     if (b.pedido && b.n < (int)G_N_ELEMENTS(b.datos)) {
@@ -55,11 +48,11 @@ int __wrap_kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *
         cairo_region_t *vista = cairo_region_create(), *todo = cairo_region_create(), *bien = cairo_region_create();
         for (int i = 0; i < f->n_visibles; i++) {
             const kv_hoja *a = &f->hojas[i];
-            unir(vista,a->x,a->y,a->ancho,a->alto,f);
+            unir_visible(vista,a->x,a->y,a->ancho,a->alto,f);
         }
         for (int i = 0; i < n; i++) {
-            unir(todo,p[i].x,p[i].y,p[i].w,p[i].h,f);
-            if (p[i].nitida) unir(bien,p[i].x,p[i].y,p[i].w,p[i].h,f);
+            unir_visible(todo,p[i].x,p[i].y,p[i].w,p[i].h,f);
+            if (p[i].nitida) unir_visible(bien,p[i].x,p[i].y,p[i].w,p[i].h,f);
         }
         cairo_region_intersect(todo,vista);
         cairo_region_intersect(bien,vista);

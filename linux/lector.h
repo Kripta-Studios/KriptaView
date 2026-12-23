@@ -69,6 +69,7 @@ struct documento {
     GQueue deshacer, rehacer;
     guint64 revision, guardada, secuencia, aspecto, aspecto_visible;
     kv_doc *fondo;
+    struct fondo *relevo;
     kv_err guardable;
     int id_apunte;
     bool guardando, preparando_fondo;
@@ -149,6 +150,10 @@ void velocidad_rueda(ventana *v, double dy);
 void configurar_entrada(ventana *v);
 void detener_gestos(ventana *v);
 void instalar_lienzo(ventana *v);
+void unir_visible(cairo_region_t *region, double x, double y, double w, double h, const kv_fotograma *f);
+bool cubre_vista(const kv_fotograma *f, const kv_pieza *p, int n);
+int piezas_relevo(ventana *v, const kv_fotograma *f, kv_pieza *p, int tope);
+void descartar_relevo(documento *d);
 void instalar_panel(ventana *v, GtkWidget *contenido);
 void actualizar_panel(ventana *v, bool seguir);
 void actualizar_indice(ventana *v);
