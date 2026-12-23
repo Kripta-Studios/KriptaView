@@ -34,35 +34,16 @@ enum { N = sizeof(OBJ) / sizeof(*OBJ) };
 
 static char ruta[64], ruta2[64];
 
-/* El mismo documento con un flujo XRef sin comprimir en vez de la tabla. */
-static uint8_t *pdf_flujo(size_t *largo) {
-    size_t n, xref = 0;
-    uint8_t *p = pdf_de(OBJ, N, &n);
-    for (size_t i = 0; i + 6 < n; i++)
-        if (memcmp(p + i, "\nxref\n", 6) == 0) xref = i + 1;
-    uint8_t *q = malloc(xref + 2048);
-    memcpy(q, p, xref);
-    int k = snprintf((char *)q + xref, 1024, "%d 0 obj\n<< /Type /XRef /W [1 4 1] /Size %d /Root 1 0 R /ID [<00> <00>] /Length %d >>\nstream\n",
-                     N + 1, N + 2, (N + 2) * 6);
-    size_t m = xref + (size_t)k;
-    for (int i = 0; i < N + 2; i++) {
-        size_t off = i == N + 1 ? xref : i ? strtoul((char *)p + xref + 5 + 5 + (size_t)i * 20 - (N + 1 < 10), NULL, 10) : 0;
-        q[m++] = i != 0;
-        for (int b = 24; b >= 0; b -= 8) q[m++] = (uint8_t)(off >> b);
-        q[m++] = 0;
-    }
-    m += (size_t)snprintf((char *)q + m, 200, "\nendstream\nendobj\nstartxref\n%zu\n%%%%EOF", xref);
-    free(p);
-    *largo = m;
-    return q;
-}
-
 static const kv_campo *campo(const kv_campo *v, int n, const char *nombre, int cual) {
     for (int i = 0; i < n; i++)
         if (strcmp(v[i].nombre, nombre) == 0 && cual-- == 0) return &v[i];
     static const kv_campo nada = {.nombre = "", .valor = "(no está)", .elegida = -2};
     COMPROBAR(false, "falta el campo %s", nombre);
     return &nada;
+}
+
+static kv_err rellenar(kv_doc *d, const kv_relleno *v, int n, const char *r, int fd) {
+    return kv_doc_guardar(d, &(kv_cambios){.campos = v, .n_campos = n}, r, fd);
 }
 
 static bool vale(const char *a, const char *b) { return a && b ? strcmp(a, b) == 0 : a == b; }
@@ -134,18 +115,18 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     kv_campos_liberar(v, k);
 
     /* lo que no vale no escribe nada */
-    static const kv_cambio malos[] = {{18, "x"}, {21, "x"}, {14, "Francia"}, {5, "123456789012345678901"}, {3, "x"}, {999, "x"},
+    static const kv_relleno malos[] = {{18, "x"}, {21, "x"}, {14, "Francia"}, {5, "123456789012345678901"}, {3, "x"}, {999, "x"},
                                       {-1, "x"}, {16, "x"}, {17, "x"}, {11, "a"}};
     for (size_t i = 0; i < sizeof(malos) / sizeof(*malos); i++) {
-        kv_cambio dos[2] = {{5, "Eva"}, malos[i]};
-        e = kv_doc_rellenar(d, dos, 2, ruta, -1);
+        kv_relleno dos[2] = {{5, "Eva"}, malos[i]};
+        e = rellenar(d, dos, 2, ruta, -1);
         COMPROBAR(e == KV_E_ARGUMENTO && access(ruta, F_OK) != 0, "malo %zu: %d", i, e);
     }
-    COMPROBAR(kv_doc_rellenar(d, malos, 0, "/no/existe/x.pdf", -1) == KV_E_FICHERO, "ruta imposible");
+    COMPROBAR(rellenar(d, malos, 0, "/no/existe/x.pdf", -1) == KV_E_FICHERO, "ruta imposible");
 
-    static const kv_cambio bien[] = {{5, "Íñigo 日本"}, {8, "Mayor (3) \\"}, {9, "a b\r\nc\n"}, {10, "1"}, {12, "a"},
+    static const kv_relleno bien[] = {{5, "Íñigo 日本"}, {8, "Mayor (3) \\"}, {9, "a b\r\nc\n"}, {10, "1"}, {12, "a"},
                                      {14, "Portugal"}, {15, "F"}, {19, "1"}, {5, "Íñigo €"}};
-    e = kv_doc_rellenar(d, bien, sizeof(bien) / sizeof(*bien), ruta, -1);
+    e = rellenar(d, bien, sizeof(bien) / sizeof(*bien), ruta, -1);
     COMPROBAR(e == KV_OK, "rellenar: %d", e);
     kv_doc_cerrar(d);
 
@@ -176,8 +157,8 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     kv_campos_liberar(v, k);
 
     /* y otra vez encima */
-    static const kv_cambio otra[] = {{10, NULL}, {13, "b"}, {14, ""}, {5, ""}};
-    e = kv_doc_rellenar(d, otra, 4, ruta2, -1);
+    static const kv_relleno otra[] = {{10, NULL}, {13, "b"}, {14, ""}, {5, ""}};
+    e = rellenar(d, otra, 4, ruta2, -1);
     COMPROBAR(e == KV_OK, "segunda: %d", e);
     kv_doc_cerrar(d);
     d = kv_doc_abrir(ruta2, &e);
@@ -214,8 +195,8 @@ static void rotos(void) {
     COMPROBAR(k == 4, "%d campos", k);
     kv_campos_liberar(v, k);
     for (int i = 0; i < 9; i++) {
-        kv_cambio c = {i, "hola"};
-        if (kv_doc_rellenar(d, &c, 1, ruta, -1) == KV_OK) remove(ruta);
+        kv_relleno c = {i, "hola"};
+        if (rellenar(d, &c, 1, ruta, -1) == KV_OK) remove(ruta);
     }
     kv_doc_cerrar(d);
     free(pdf);
@@ -231,7 +212,7 @@ int main(int argc, char **argv) {
     free(pdf);
     if (tmp) return fallos != 0; /* para mirar el resultado con otro lector */
     if (!setlocale(LC_ALL, "es_ES.UTF-8")) setlocale(LC_ALL, "de_DE.UTF-8"); /* coma decimal */
-    pdf = pdf_flujo(&n);
+    pdf = pdf_flujo(OBJ, N, &n);
     ciclo(pdf, n);
     free(pdf);
     rotos();
@@ -240,7 +221,7 @@ int main(int argc, char **argv) {
         kv_err e;
         snprintf(c, sizeof(c), "%s/aes_128.pdf", argv[1]);
         kv_doc *d = kv_doc_abrir_clave(c, -1, "clavé", &e); /* NULL con un motor sin cifrado */
-        if (d) COMPROBAR(kv_doc_rellenar(d, NULL, 0, ruta, -1) == KV_E_CONTRASENA, "un cifrado no se reescribe en claro");
+        if (d) COMPROBAR(rellenar(d, NULL, 0, ruta, -1) == KV_E_CONTRASENA, "un cifrado no se reescribe en claro");
         kv_doc_cerrar(d);
     }
     return fallos != 0;

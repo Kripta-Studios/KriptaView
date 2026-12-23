@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Lo que comparten kv_nav.c y kv_formularios.c: lectura de objetos con presupuesto y cadenas. */
+/* Lo que comparten kv_nav.c, kv_formularios.c, kv_anotaciones.c y kv_escribir.c: lectura de objetos con presupuesto y cadenas. */
 #ifndef KV_NAV_INTERNO_H
 #define KV_NAV_INTERNO_H
 
@@ -63,6 +63,8 @@ bool kv_paso(kv_lector *l); /* entre elementos: vacía `t`; false si el presupue
 bp_val *kv_objeto(kv_lector *l, bp_arena *ar, int num);
 bp_val *kv_res(kv_lector *l, bp_arena *ar, bp_val *v);                       /* sigue las referencias */
 bp_val *kv_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k); /* valor ya resuelto; admite flujos */
+/* `n` números finitos de una lista. */
+bool kv_numeros(kv_lector *l, bp_arena *ar, const bp_val *v, int desde, int n, double *r);
 bool kv_rect_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, double r[4]);
 char *kv_texto_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, kv_limpieza modo);
 /* Contenido de un flujo sin filtro o con FlateDecode, hasta `tope` bytes. free(). */
@@ -80,8 +82,11 @@ const bp_val *kv_trailer(kv_lector *l, bp_arena *ar, int64_t pos, bool *flujo);
 
 /* La página `i` y lo que hereda (sin /Resources). false si no está en el árbol. */
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p);
+/* Lo que se ve de la página, en los puntos de kv.h: siempre empieza en (0, 0). */
+void kv_tamano(const bp_page_resolved *p, double *w, double *h);
 /* Rectángulo del espacio de usuario a los puntos de kv.h, recortado a la página. false si no queda nada. */
 bool kv_caja(const bp_page_resolved *p, const double r[4], kv_rect *c);
+enum { TOPE_ANOTACIONES = 1 << 16 }; /* por página */
 /* false: anotación oculta (/F, contenido opcional). */
 bool kv_anotacion_visible(kv_lector *l, bp_arena *ar, const bp_val *an);
 
