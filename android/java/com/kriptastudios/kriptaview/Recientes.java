@@ -17,8 +17,9 @@ import java.util.List;
  * duradero también se apuntan, para recordar la posición, pero no se enseñan: no se podrían volver a abrir.
  */
 final class Recientes {
-    private static final int MARCA = 0x4b565231; // KVR1
-    static final int TOPE = 100;
+    private static final int MARCA_1 = 0x4b565231, MARCA = 0x4b565232; // KVR1, sin marcadores, y KVR2
+    /** Se enseñan los TOPE últimos; de los demás solo quedan, sin enseñarse, los marcadores. */
+    static final int TOPE = 100, TOPE_MARCADOS = 1000;
 
     static final class Entrada {
         String uri = "", nombre = "";
@@ -30,12 +31,23 @@ final class Recientes {
         float zoom;
         int giro;
         boolean reabrible;
+        volatile Marcas marcas = new Marcas();
 
         /** Nombre de fichero para su miniatura. */
         String clave() {
             long h = 1125899906842597L;
             for (int i = 0; i < uri.length(); i++) h = 31 * h + uri.charAt(i);
             return Long.toHexString(h);
+        }
+
+        /** Lo que queda al quitarlo de recientes: lo justo para devolverle sus marcadores si se vuelve a abrir. */
+        Entrada soloMarcas() {
+            Entrada x = new Entrada();
+            x.uri = uri;
+            x.nombre = nombre;
+            x.tamano = tamano;
+            x.marcas = marcas;
+            return x;
         }
 
         int porcentaje() {
@@ -53,8 +65,9 @@ final class Recientes {
     synchronized void leer() {
         lista.clear();
         try (DataInputStream e = new DataInputStream(new BufferedInputStream(new FileInputStream(fichero)))) {
-            if (e.readInt() != MARCA) return;
-            int n = Math.min(e.readInt(), TOPE);
+            int marca = e.readInt();
+            if (marca != MARCA && marca != MARCA_1) return;
+            int n = Math.min(e.readInt(), TOPE_MARCADOS);
             for (int i = 0; i < n; i++) {
                 Entrada x = new Entrada();
                 x.uri = e.readUTF();
@@ -67,6 +80,7 @@ final class Recientes {
                 x.zoom = e.readFloat();
                 x.giro = e.readInt();
                 x.reabrible = e.readBoolean();
+                for (int k = marca == MARCA ? e.readInt() : 0; k > 0; k--) x.marcas.paginas = Marcas.unir(x.marcas.paginas, new int[] {e.readInt()});
                 lista.add(x);
             }
         } catch (IOException | RuntimeException e) {
@@ -91,6 +105,9 @@ final class Recientes {
                 s.writeFloat(x.zoom);
                 s.writeInt(x.giro);
                 s.writeBoolean(x.reabrible);
+                int[] m = x.marcas.paginas;
+                s.writeInt(m.length);
+                for (int p : m) s.writeInt(p);
             }
         }
         if (!nuevo.renameTo(fichero)) throw new IOException("no se puede reemplazar " + fichero);
@@ -112,17 +129,34 @@ final class Recientes {
             Entrada y = lista.get(i);
             if (y == x || y.uri.equals(x.uri)) {
                 lista.remove(i);
-            } else if (y.tamano > 0 && y.tamano == x.tamano && y.nombre.equals(x.nombre) && !(y.reabrible && !x.reabrible)) {
+            } else if (y.tamano > 0 && y.tamano == x.tamano && y.nombre.equals(x.nombre)) {
+                if (y.reabrible && !x.reabrible) { /* se queda la que se puede reabrir, con los mismos marcadores */
+                    y.marcas = x.marcas;
+                    continue;
+                }
+                x.marcas.paginas = Marcas.unir(x.marcas.paginas, y.marcas.paginas);
+                y.marcas = x.marcas;
                 fuera.add(lista.remove(i));
             }
         }
         lista.add(0, x);
-        while (lista.size() > TOPE) fuera.add(lista.remove(lista.size() - 1));
+        for (int i = lista.size() - 1; i >= TOPE; i--) {
+            Entrada y = lista.get(i);
+            if (y.marcas.paginas.length > 0 && !y.reabrible && i < TOPE_MARCADOS) continue;
+            fuera.add(y);
+            retirar(i);
+        }
         return fuera;
     }
 
     synchronized void quitar(String uri) {
-        for (int i = lista.size() - 1; i >= 0; i--) if (lista.get(i).uri.equals(uri)) lista.remove(i);
+        for (int i = lista.size() - 1; i >= 0; i--) if (lista.get(i).uri.equals(uri)) retirar(i);
+    }
+
+    private void retirar(int i) {
+        Entrada y = lista.get(i);
+        if (y.marcas.paginas.length > 0 && i < TOPE_MARCADOS) lista.set(i, y.soloMarcas());
+        else lista.remove(i);
     }
 
     synchronized List<Entrada> visibles() {

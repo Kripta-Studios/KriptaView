@@ -13,7 +13,14 @@
     <string name="mas">Más opciones</string>
     <string name="paginas">Páginas</string>
     <string name="indice">Índice</string>
-    <string name="paginas_indice">Páginas e índice</string>
+    <string name="paginas_indice">Páginas, índice y marcadores</string>
+    <string name="marcadores">Marcadores</string>
+    <string name="marcar">Añadir marcador</string>
+    <string name="desmarcar">Quitar marcador</string>
+    <string name="sin_marcadores">Aquí aparecerán las páginas que marques con el botón de la barra de arriba</string>
+    <string name="marcada">Página %s marcada</string>
+    <string name="desmarcada">Página %s sin marcador</string>
+    <string name="t_marcador">Añadir o quitar marcador</string>
     <string name="vista">Ajustes de lectura</string>
     <string name="sin_indice">Este documento no tiene índice</string>
     <string name="cargando">Cargando…</string>

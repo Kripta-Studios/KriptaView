@@ -14,7 +14,14 @@
     <string name="mas">More options</string>
     <string name="paginas">Pages</string>
     <string name="indice">Contents</string>
-    <string name="paginas_indice">Pages and contents</string>
+    <string name="paginas_indice">Pages, contents and bookmarks</string>
+    <string name="marcadores">Bookmarks</string>
+    <string name="marcar">Add bookmark</string>
+    <string name="desmarcar">Remove bookmark</string>
+    <string name="sin_marcadores">Bookmarks you add with the button in the top bar will show up here</string>
+    <string name="marcada">Bookmark added: page %s</string>
+    <string name="desmarcada">Bookmark removed: page %s</string>
+    <string name="t_marcador">Add or remove bookmark</string>
     <string name="vista">View settings</string>
     <string name="sin_indice">This document has no table of contents</string>
     <string name="cargando">Loading…</string>

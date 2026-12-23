@@ -38,6 +38,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -98,10 +99,12 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private TextView burbuja, pildora, numero, titulo, volverA;
     private LinearLayout barraSup, barraInf, barraBuscar;
     private TextView botonGuardar;
+    private ImageButton botonMarca;
     private EditorCampo editor;
     private int teclado;
     private View mensaje;
-    private boolean conBarras = true;
+    private static final long DESPIERTA = 10 * 60_000;
+    private boolean conBarras = true, reanudada, despierta;
     private int margenSup, margenInf, margenIzq, margenDer;
     private int paginaMostrada = -1;
 
@@ -177,8 +180,44 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         if (ses != null) {
             Nucleo.tope(ses.ap.doc.s, Apertura.tope(this));
             vista.invalidate();
+            pintarMarca(); /* puede haber cambiado en otra ventana */
         }
     }
+
+    @Override protected void onResume() {
+        super.onResume();
+        reanudada = true;
+        despertar();
+    }
+
+    @Override protected void onPause() {
+        reanudada = false;
+        despertar();
+        super.onPause();
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        despertar();
+    }
+
+    /** Leyendo a pantalla completa, la pantalla aguanta encendida hasta DESPIERTA ms después del último toque. */
+    private void despertar() {
+        interfaz.removeCallbacks(dormir);
+        if (!reanudada || conBarras || ses == null) {
+            dormir.run();
+            return;
+        }
+        interfaz.postDelayed(dormir, DESPIERTA);
+        if (despierta) return; /* repetirlo obligaría a recolocar la ventana en cada toque */
+        despierta = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private final Runnable dormir = () -> {
+        if (despierta) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        despierta = false;
+    };
 
     @Override protected void onStop() {
         super.onStop();
@@ -500,6 +539,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         botonGuardar.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
         botonGuardar.setVisibility(View.GONE);
         barraSup.addView(botonGuardar);
+        botonMarca = Ui.icono(this, R.drawable.ic_marcador, R.string.marcar, v -> alternarMarca());
+        barraSup.addView(botonMarca);
         barraSup.addView(Ui.icono(this, R.drawable.ic_buscar, R.string.buscar, v -> abrirBusqueda(null)));
         barraSup.addView(Ui.icono(this, R.drawable.ic_mas, R.string.mas, this::menu));
         raiz.addView(barraSup, Ui.marco(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -621,6 +662,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         Ui.aparecer(barraInf, si && ses != null && editor.campo() == null, t);
         if (si) Ui.aparecer(pildora, false, t);
         sistema(si);
+        despertar();
     }
 
     @SuppressWarnings("deprecation")
@@ -689,6 +731,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         if (p == paginaMostrada) return;
         if (tirador.arrastrando) tirador.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         paginaMostrada = p;
+        pintarMarca();
         String n = nombrePagina(p), t = getString(R.string.pagina_corta, n, ses.ap.doc.paginas);
         if (ses.etiquetas != null && !n.equals(String.valueOf(p + 1))) t = n + " · " + getString(R.string.pagina_corta, String.valueOf(p + 1), ses.ap.doc.paginas);
         numero.setText(t);
@@ -1087,7 +1130,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             if (hoja != h[0]) return;
             hoja = null;
             enAjustes = false;
-            if (panel != null) almacen.ajustes.edit().putBoolean("indice", panel.enIndice()).apply();
+            if (panel != null) almacen.ajustes.edit().putInt("panel", panel.pestana()).apply();
             panel = null;
             tapado(false);
             vista.requestFocus();
@@ -1115,16 +1158,53 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         if (ses == null || ses.guardado.enMarcha) return;
         Sesion s = ses;
         panel = null;
-        PanelPaginas p = new PanelPaginas(this, s.ap.doc, vista.pagina(), s.etiquetas, s.indice, almacen.ajustes.getBoolean("indice", false), new PanelPaginas.AlIr() {
+        PanelPaginas p = new PanelPaginas(this, s.ap.doc, vista.pagina(), s.etiquetas, s.indice, almacen.ajustes.getInt("panel", 0), new PanelPaginas.AlIr() {
             @Override public void pagina(int p) { saltarA(p); }
             @Override public void entrada(PanelPaginas.Entrada e) {
                 if (hoja != null) hoja.cerrar();
                 if (e.uri != null && !e.uri.isEmpty()) enlaceFuera(e.uri);
                 else if (e.pagina >= 0) vista.ir(e.pagina, e.x, e.y, e.zoom);
             }
+            @Override public int[] marcas() { return s.ap.entrada.marcas.paginas; }
+            @Override public void quitarMarca(int p) { marcar(p, p + 1); }
         }, i -> s.indice = i);
         abrirHoja(R.string.paginas_indice, p, 0.86f);
         panel = p;
+    }
+
+    /* ---------- marcadores ---------- */
+
+    /** La primera página que ya no es de la fila a la vista. */
+    private int finDeFila() {
+        int p = Nucleo.vecina(ses.ap.doc.s, 1);
+        return p < 0 ? ses.ap.doc.paginas : p;
+    }
+
+    private void alternarMarca() {
+        if (ses == null || !vista.listo()) return;
+        int p = vista.pagina();
+        marcar(p, finDeFila());
+        if (!conBarras) Toast.makeText(this, getString(Marcas.hay(ses.ap.entrada.marcas.paginas, p, finDeFila()) ? R.string.marcada : R.string.desmarcada,
+                nombrePagina(p)), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Se guarda en el momento: el sistema puede cerrar la aplicación sin avisar. */
+    private void marcar(int desde, int hasta) {
+        Marcas m = ses.ap.entrada.marcas;
+        m.paginas = Marcas.alternar(m.paginas, desde, hasta);
+        guardarPosicion(true);
+        pintarMarca();
+    }
+
+    private void pintarMarca() {
+        if (ses == null || !vista.listo()) return;
+        boolean si = Marcas.hay(ses.ap.entrada.marcas.paginas, vista.pagina(), finDeFila());
+        String t = getString(si ? R.string.desmarcar : R.string.marcar);
+        if (t.contentEquals(botonMarca.getContentDescription())) return;
+        botonMarca.setImageResource(si ? R.drawable.ic_marcado : R.drawable.ic_marcador);
+        botonMarca.setImageTintList(android.content.res.ColorStateList.valueOf(getColor(si ? R.color.acento : R.color.texto)));
+        botonMarca.setContentDescription(t);
+        botonMarca.setTooltipText(t);
     }
 
     private void saltarA(int p) {
@@ -1199,6 +1279,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         boolean apaisado = vista.getWidth() > vista.getHeight() * 1.2f && vista.getWidth() >= Ui.dp(this, 560);
         boolean doble = m == 2 || (apaisado && almacen.ajustes.getBoolean("doble_girar", true) && ses.ap.doc.paginas > 1);
         vista.setModo(m == 1 ? Nucleo.PAGINA : Nucleo.CONTINUO, doble ? 2 : 1, almacen.ajustes.getBoolean("portada", true));
+        pintarMarca();
     }
 
     private void menu(View v) {
@@ -1546,6 +1627,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         ap.nombre = sitio.nombre;
         ap.tamano = sitio.tamano;
         ap.escribible = sitio.escribible;
+        sitio.entrada.marcas = new Marcas(ap.entrada.marcas.paginas); /* la copia empieza con los mismos y va aparte */
         ap.entrada = sitio.entrada;
         titulo.setText(ap.nombre);
         setTitle(ap.nombre);
@@ -1567,6 +1649,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             switch (k) {
                 case KeyEvent.KEYCODE_F: abrirBusqueda(null); return true;
                 case KeyEvent.KEYCODE_G: pedirPagina(); return true;
+                case KeyEvent.KEYCODE_D: alternarMarca(); return true;
                 case KeyEvent.KEYCODE_P: imprimir(); return true;
                 case KeyEvent.KEYCODE_O: elegir(); return true;
                 case KeyEvent.KEYCODE_W: salir(); return true;
@@ -1622,6 +1705,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         atajo(c, R.string.buscar, KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.copiar, KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.seleccionar_todo, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON);
+        atajo(c, R.string.t_marcador, KeyEvent.KEYCODE_D, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.guardar, KeyEvent.KEYCODE_S, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.imprimir, KeyEvent.KEYCODE_P, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.abrir_otro, KeyEvent.KEYCODE_O, KeyEvent.META_CTRL_ON);
