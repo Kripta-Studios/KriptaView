@@ -393,6 +393,32 @@ static void desplazamiento(void) {
     cerrar(&d, t);
 }
 
+/* A toda velocidad por una página partida en teselas: aunque una esté ya
+ * nítida, donde faltan las demás tiene que verse un borrador, no un hueco. */
+static void hueco(bool gesto) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja h = {3, 0, -1100, 800, 3600};
+    kv_fotograma f = foto(&h);
+    kv_pieza p[8];
+    int n = 0;
+    f.velocidad = -1; /* sin anticipar lo de abajo */
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.avisos, 1);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && p[0].h == 1024);
+    h.y = -1500;
+    f.velocidad = gesto ? 0 : 25.0 * f.ventana_h;
+    f.en_gesto = gesto;
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1);
+    for (int i = 0; i < 1000 && n < 2; i++) {
+        nanosleep(&(struct timespec){0, 1000000}, NULL);
+        h.y -= .1;
+        n = kv_teselas_fotograma(t, &f, p, 8);
+    }
+    EXIGIR(n >= 2 && !p[0].nitida && p[0].h == 3600 && p[1].nitida);
+    cerrar(&d, t);
+}
+
 static void pagina_lenta(void) {
     kv_doc d;
     kv_teselas *t = nuevo(&d, 64 * MIB);
@@ -439,6 +465,8 @@ int main(void) {
     al_alejar();
     desplazamiento();
     pagina_lenta();
+    hueco(false);
+    hueco(true);
     puts("Teselas: prioridad, descarte, geometría, gestos, préstamos, memoria y errores correctos.");
     return 0;
 }

@@ -701,13 +701,13 @@ static bool escribir_tramo(void *ctx, int fd) {
     return bien;
 }
 
-bool kv_doc_comparar(kv_doc *a, int pa, kv_doc *b, int pb, kv_rect *caja) {
+int kv_doc_comparar(kv_doc *a, int pa, kv_doc *b, int pb, kv_rect *caja) {
     float w = 0.0f, h = 0.0f, w2 = 0.0f, h2 = 0.0f;
     bool hay_a = a && pa >= 0 && pa < kv_doc_paginas(a), hay_b = b && pb >= 0 && pb < kv_doc_paginas(b);
     if (hay_a) kv_doc_tam(a, pa, &w, &h);
     if (hay_b) kv_doc_tam(b, pb, &w2, &h2);
     if (caja) *caja = (kv_rect){0.0f, 0.0f, hay_b ? w2 : w, hay_b ? h2 : h};
-    if (!hay_a || !hay_b || fabsf(w - w2) > 0.01f || fabsf(h - h2) > 0.01f) return hay_a || hay_b;
+    if (!hay_a || !hay_b || fabsf(w - w2) > 0.01f || fabsf(h - h2) > 0.01f) return hay_a || hay_b ? 1 : 0;
     /* dos píxeles por punto, sin pasar de unos cuatro millones */
     double e = fmin(2.0, sqrt(4e6 / fmax(1.0, (double)w * h)));
     int pw = (int)fmax(1.0, fmin(4000.0, ceil(w * e))), ph = (int)fmax(1.0, fmin(4000.0, ceil(h * e)));
@@ -730,9 +730,10 @@ bool kv_doc_comparar(kv_doc *a, int pa, kv_doc *b, int pb, kv_rect *caja) {
     }
     free(x);
     free(y);
-    if (bien && y1 < 0) return false;
-    if (bien && caja) *caja = (kv_rect){(float)x0 * w / (float)pw, (float)y0 * h / (float)ph, (float)(x1 + 1) * w / (float)pw, (float)(y1 + 1) * h / (float)ph};
-    return true;
+    if (!bien) return -1;
+    if (y1 < 0) return 0;
+    if (caja) *caja = (kv_rect){(float)x0 * w / (float)pw, (float)y0 * h / (float)ph, (float)(x1 + 1) * w / (float)pw, (float)(y1 + 1) * h / (float)ph};
+    return 1;
 }
 
 kv_err kv_doc_copiar_firmado(kv_doc *d, int64_t largo, const char *ruta, int fd) {

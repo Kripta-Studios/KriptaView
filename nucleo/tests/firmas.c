@@ -142,11 +142,11 @@ static void distintas(const char *dir, const char *f, const kv_rect *esperada) {
     COMPROBAR(k > 0 && kv_doc_copiar_firmado(d, v[0].largo, NULL, fd) == KV_OK, "%s: sacar lo firmado", f);
     kv_doc *a = kv_doc_abrir_fd(fd, NULL);
     kv_rect c = {0};
-    bool si = kv_doc_comparar(a, 0, d, 0, &c);
-    COMPROBAR(si == (esperada != NULL), "%s: distinta %d", f, si);
+    int si = kv_doc_comparar(a, 0, d, 0, &c);
+    COMPROBAR(si == (esperada ? 1 : 0), "%s: distinta %d", f, si);
     COMPROBAR(!si || !esperada || (c.x0 >= esperada->x0 - 1 && c.y0 >= esperada->y0 - 1 && c.x1 <= esperada->x1 + 1 && c.y1 <= esperada->y1 + 1 && c.x1 > c.x0 + 20),
               "%s: %g %g %g %g", f, (double)c.x0, (double)c.y0, (double)c.x1, (double)c.y1);
-    COMPROBAR(kv_doc_comparar(a, 1, d, 0, &c) && c.x1 == 595.0f, "%s: una página que no está", f);
+    COMPROBAR(kv_doc_comparar(a, 1, d, 0, &c) == 1 && c.x1 == 595.0f, "%s: una página que no está", f);
     COMPROBAR(!kv_doc_comparar(a, 1, d, 1, NULL) && !kv_doc_comparar(NULL, 0, NULL, 0, NULL), "%s: ninguna", f);
     kv_doc_cerrar(a);
     kv_doc_cerrar(d);

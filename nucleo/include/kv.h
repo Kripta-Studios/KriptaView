@@ -402,11 +402,11 @@ int kv_doc_firmas(kv_doc *d, kv_firma **lista);
 void kv_firmas_liberar(kv_firma *lista, int n);
 /* El documento tal como estaba al firmarlo: sus primeros `largo` bytes. Se abre como cualquier otro. Bloquea. */
 kv_err kv_doc_copiar_firmado(kv_doc *d, int64_t largo, const char *ruta, int fd);
-/* ¿Se ven distintas estas dos páginas? Para saber qué ha cambiado desde la firma, con el documento que da la función
+/* ¿Se ven distintas estas dos páginas? 1 sí, 0 no, -1 si alguna no se puede dibujar. Para saber qué ha cambiado desde la firma, con el documento que da la función
  * anterior; el añadir otra firma también se ve. En `caja` (puede ser NULL), la zona que cambia, en puntos de `b`; la página
- * entera si solo está en un documento, cambia de tamaño o no se puede dibujar. Lo que no se dibuja (enlaces, adjuntos) no lo
+ * entera si solo está en un documento o cambia de tamaño. Lo que no se dibuja (enlaces, adjuntos) no lo
  * ve. Dibuja las dos: bloquea. */
-bool kv_doc_comparar(kv_doc *a, int pagina_a, kv_doc *b, int pagina_b, kv_rect *caja);
+int kv_doc_comparar(kv_doc *a, int pagina_a, kv_doc *b, int pagina_b, kv_rect *caja);
 
 /* ==================== Texto (kv_texto.c) ==================== */
 

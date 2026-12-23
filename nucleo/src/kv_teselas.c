@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Normalmente se dibuja una sola pieza a la vez. Ante una página lenta se
- * puede avanzar en otra página visible. La interfaz publica el encuadre más
- * reciente y toma prestadas texturas terminadas. No se dibuja, se libera
- * memoria de la plataforma ni se llama a código ajeno bajo el cerrojo. */
+/* Los anticipos y las miniaturas se dibujan de uno en uno. Si hay dos páginas
+ * a la vista van a la vez, o con pocos núcleos, cuando una tarda. La interfaz
+ * publica el encuadre más reciente y toma prestadas texturas terminadas. No se
+ * dibuja, se libera memoria de la plataforma ni se llama a código ajeno bajo
+ * el cerrojo. */
 #include "kv.h"
 #include "kv_hilo.h"
 #include "kv_memoria.h"
@@ -43,6 +44,7 @@ struct kv_teselas {
     kv_doc *doc;
     kv_plataforma plataforma;
     int paginas, hilos;
+    long espera;                /* ms sin que ayude el segundo hilo */
     pthread_mutex_t mu;
     pthread_cond_t trabajo;
     trabajador equipo[2];
@@ -318,7 +320,7 @@ static void *trabajar(void *ctx) {
         }
         pedido p = *candidato;
         yo->pagina = p.p.pagina;
-        if (!plazo(&yo->limite, 100)) yo->limite = (struct timespec){0};
+        if (!plazo(&yo->limite, t->espera)) yo->limite = (struct timespec){0};
         if (!en_paralelo && siguiente(t, yo->pagina)) pthread_cond_signal(&t->trabajo);
         size_t tope = t->tope;
         pthread_mutex_unlock(&t->mu);
@@ -357,6 +359,8 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     t->tope = tope_bytes;
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     t->hilos = n < 2 ? 1 : n > 8 ? 8 : (int)n;
+    /* El motor reparte mal una página entre muchos hilos: con núcleos de sobra, dos páginas a la vez acaban antes. */
+    t->espera = t->hilos < 4 ? 100 : 0;
     if (pthread_mutex_init(&t->mu, NULL)) goto error;
     if (!iniciar_condicion(&t->trabajo)) goto error_mu;
     for (int i = 0; i < 2; i++) {
@@ -509,7 +513,7 @@ static bool sirve(const entrada *e, const kv_fotograma *f, const kv_hoja *h) {
 /* Reutilizamos la mejor hoja entera como fondo y, por encima, un solo nivel
  * de teselas de la escala anterior. El tema y la rotación deben coincidir.
  * Lo pintado con otras capas solo sirve si no hay nada con las de ahora. */
-static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_pieza *out, int max) {
+static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_pieza *out, int max, bool *cubre) {
     entrada *entera = NULL, *parcial = NULL;
     double d_entera = INFINITY, d_parcial = INFINITY;
     for (entrada *e = t->cache; e; e = e->sig) {
@@ -522,6 +526,7 @@ static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_piez
         } else if (d < d_parcial) { parcial = e; d_parcial = d; }
     }
     int n = 0;
+    *cubre = entera != NULL;
     if (entera && n < max) out[n++] = pieza(entera, h, t->version);
     if (parcial && d_parcial < d_entera) {
         for (entrada *e = t->cache; e && n < max; e = e->sig) {
@@ -567,7 +572,6 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     pedido plan[MAX_PEDIDOS];
     kv_pieza listas[MAX_PEDIDOS];
     bool incompleta[MAX_PEDIDOS] = {false};
-    bool con_imagen[MAX_PEDIDOS] = {false};
     int n = 0, listas_n = 0, fondos_n = 0;
     pthread_mutex_lock(&t->mu);
     size_t presupuesto = t->tope;
@@ -598,7 +602,6 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
         if (e) {
             if (visible) {
                 e->necesaria = true;
-                con_imagen[p->hoja] = true;
                 if (listas_n < tope) listas[listas_n++] = pieza(e, f->hojas + p->hoja, t->version);
             }
         } else {
@@ -609,9 +612,10 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     int visibles = minimo(f->n_visibles, MAX_PEDIDOS);
     for (int i = 0; i < visibles && fondos_n + listas_n < tope; i++) {
         if (!incompleta[i]) continue;
-        int k = fondo(t, f, f->hojas + i, piezas + fondos_n, tope - listas_n - fondos_n);
-        fondos_n += k;
-        if ((f->en_gesto || t->aplazar) && !k && !con_imagen[i]) borrador(t, f, i, &queda);
+        bool cubre;
+        fondos_n += fondo(t, f, f->hojas + i, piezas + fondos_n, tope - listas_n - fondos_n, &cubre);
+        /* aunque haya teselas, nítidas o de otra escala: donde faltan se vería un hueco en blanco hasta que se pare */
+        if ((f->en_gesto || t->aplazar) && !cubre) borrador(t, f, i, &queda);
     }
     /* No competir con el texto que ya está delante del lector. A gran
      * velocidad importa el borde por el que entrará la próxima página. */
