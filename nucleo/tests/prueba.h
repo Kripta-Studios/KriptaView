@@ -10,6 +10,18 @@
 
 #include "kv.h"
 
+/* De una serie de vueltas, con los saneadores basta una de cada cinco: van entre 10 y 40 veces más despacio. */
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define SANEADORES 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(SANEADORES)
+enum { SALTO = 5 };
+#else
+enum { SALTO = 1 };
+#endif
+
 static int fallos;
 #define COMPROBAR(c, ...)                                                    \
     do {                                                                     \

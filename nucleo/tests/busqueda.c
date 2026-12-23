@@ -93,7 +93,7 @@ static void cercanos(kv_doc *d) {
         kv_texto_soltar(t);
     }
     int primeras[] = {0, 5, 205, 210, 211, PAGINAS - 1};
-    for (int k = 0; k < 6 * 4; k++) {
+    for (int k = 0; k < 6 * 4; k += SALTO) {
         if (k % 2 == 0) kv_doc_soltar_memoria(d);
         en_curso = NULL;
         int *primera = &primeras[k % 6];
@@ -218,7 +218,7 @@ int main(void) {
 
     /* la segunda búsqueda sale de la copia compacta, y la tercera, otra vez del PDF: lo mismo que página a página */
     static const char *const varias[] = {"a", "n", "página 3", "información", "ex-alumno", "zzz"};
-    for (int k = 0; k < 6 * 4; k++) {
+    for (int k = 0; k < 6 * 4; k += SALTO) {
         unsigned op = (unsigned)(k / 6 * 2);
         static kv_hallazgo uno[4000], todos[4000];
         int suma = 0;
@@ -230,7 +230,7 @@ int main(void) {
         for (int vez = 0; vez < 3; vez++) {
             if (vez != 1) kv_doc_soltar_memoria(d);
             b = kv_busqueda_nueva(d, varias[k % 6], op, k * 17, NULL, NULL);
-            for (fin = false; !fin;) kv_busqueda_estado(b, &total, NULL, &fin);
+            for (fin = false; !fin; dormir()) kv_busqueda_estado(b, &total, NULL, &fin);
             m = kv_busqueda_leer(b, 0, todos, 4000);
             COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "«%s», opciones %u, vez %d: %d y no %d", varias[k % 6], op, vez, m, suma);
             kv_busqueda_cerrar(b);

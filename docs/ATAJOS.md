@@ -41,6 +41,7 @@ La referencia común de las tres plataformas. `Mod` es ⌘ en macOS y Ctrl en Li
 | `Mod`+O | abrir |
 | `Mod`+P | imprimir |
 | `Mod`+I (Alt+Intro en Linux) | propiedades |
+| `Mod`+D | poner o quitar el marcador de la página actual |
 | `Mod`+W | cerrar |
 
 ## Lectura y teclado en Linux
@@ -53,7 +54,6 @@ La referencia común de las tres plataformas. `Mod` es ⌘ en macOS y Ctrl en Li
 | F8 | recorrer los enlaces, las notas y los campos de la página con ↑ y ↓. Intro abre el elemento |
 | Ctrl+Re Pág / Ctrl+Av Pág | página anterior o siguiente, también en F7 y F8 |
 | Ctrl+Mayús+A | seleccionar solo la página actual |
-| Ctrl+D | añadir o quitar el marcador de la página |
 | Ctrl+S | guardar una copia con los cambios |
 | ⇧D | alternar la portada suelta en la vista doble |
 
