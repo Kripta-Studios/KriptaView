@@ -176,6 +176,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
         d->n_datos = n;
         d->copiado = true;
         d->bp[0] = abrir_motor(d);
+        reparar_si_falta(d);
         if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     }
     d->n = bp_page_count(d->bp[0]);

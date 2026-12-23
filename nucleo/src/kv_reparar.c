@@ -1,7 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* PDF con la tabla de referencias dañada o ausente: se recorre el fichero buscando «n g obj», gana la última copia de
  * cada objeto y se añade detrás una tabla nueva. El original queda intacto delante, así que sus posiciones valen. Lo usa
- * kv_doc.c solo cuando el motor no puede abrir el fichero o no encuentra su primera página. */
+ * kv_doc.c solo cuando el motor no puede abrir el fichero o no encuentra su primera página.
+ *
+ * También cuando va cifrado con contraseña y el árbol de páginas está dentro de un flujo de objetos: sin ella el motor
+ * no lo ve y no abre. Se le da un catálogo de mentira, /KvFalso, para que abra y pida la contraseña, y se apunta el de
+ * verdad en /KvRoot; kv_descifrar lo devuelve a su sitio, y el resultado, ya en claro, vuelve a pasar por aquí. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,7 +181,7 @@ static bool escribir(reparo *r, int raiz, bool cifrado) {
     int m = r->mayor;
     if (raiz == 0) {
         falso[0] = b->n;
-        kv_buf_f(b, "\n%d 0 obj\n<</Type /Catalog /Pages %d 0 R>>\nendobj\n", m + 1, m + 2);
+        kv_buf_f(b, "\n%d 0 obj\n<</Type /Catalog /KvFalso true /Pages %d 0 R>>\nendobj\n", m + 1, m + 2);
         falso[1] = b->n;
         kv_buf_f(b, "\n%d 0 obj\n<</Type /Pages /Kids [] /Count 1>>\nendobj\n", m + 2);
     }
@@ -189,6 +193,7 @@ static bool escribir(reparo *r, int raiz, bool cifrado) {
     kv_buf_f(b, "%d 0 obj\n<</Type /XRef /W [1 6 3] /Size %d /Root %d 0 R", m + 3, m + 4, raiz ? raiz : m + 1);
     if (r->info) kv_buf_f(b, " /Info %d 0 R", r->info);
     if (cifrado) kv_buf_f(b, " /Encrypt %d %d R", r->cifra, r->gen_cifra);
+    if (cifrado && raiz == 0) kv_buf_f(b, r->raiz ? " /KvRoot %d 0 R" : " /KvRoot null", r->raiz);
     if (r->id[0]) kv_buf_f(b, " /ID %s", r->id);
     kv_buf_f(b, " /Index [");
     int k = 0;
@@ -290,7 +295,7 @@ static int buscar_catalogo(const reparo *r, bp_doc *d) {
         bp_arena a;
         bp_arena_init(&a, 4096);
         const bp_val *v = r->o[i].es_stm ? NULL : bp_load_obj(d, &a, r->o[i].num);
-        if (kv_es(v, BP_VAL_DICT) && bp_val_is_name(bp_dict_get(v, "Type"), "Catalog") && bp_dict_get(v, "Pages")) raiz = r->o[i].num;
+        if (kv_es(v, BP_VAL_DICT) && bp_val_is_name(bp_dict_get(v, "Type"), "Catalog") && bp_dict_get(v, "Pages") && !bp_dict_get(v, "KvFalso")) raiz = r->o[i].num;
         bp_arena_free(&a);
     }
     return raiz;
@@ -319,6 +324,12 @@ static bool reparar(reparo *r) {
         if (r->cifra) { /* hay que descifrarlos */
             bp_close(d);
             d = escribir(r, 0, true) ? abrir(r) : NULL;
+#if defined(KV_MOTOR_CIFRA)
+            if (d && d->cifra_tr && !d->cifra) { /* falta la contraseña: se queda así */
+                bp_close(d);
+                return true;
+            }
+#endif
         }
         bien = d && abrir_flujos(r, d);
         /* /Root e /Info pueden estar dentro de ellos: ahora ya se encuentran */

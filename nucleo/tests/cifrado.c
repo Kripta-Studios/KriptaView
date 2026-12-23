@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Contraseñas: los cinco cifrados estándar, con la de usuario («clavé»), la de propietario («dueño») y una mala. */
+/* Contraseñas: los cinco cifrados estándar, con la de usuario («clavé»), la de propietario («dueño») y una mala.
+ * En aes_256_flujos el árbol de páginas también va cifrado, dentro de un flujo de objetos. */
 #include "prueba.h"
 
 int main(int argc, char **argv) {
-    static const char *const nombres[] = {"rc4_40", "rc4_128", "aes_128", "aes_256_r5", "aes_256"};
+    static const char *const nombres[] = {"rc4_40", "rc4_128", "aes_128", "aes_256_r5", "aes_256", "aes_256_flujos"};
     if (argc < 2) return 2;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         char ruta[1024];
         kv_err e;
         snprintf(ruta, sizeof(ruta), "%s/%s.pdf", argv[1], nombres[i]);

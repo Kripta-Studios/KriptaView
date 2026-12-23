@@ -372,8 +372,8 @@ static int generacion(const bp_doc *d, size_t pos) {
     return x[1] <= 65535 ? (int)x[1] : -1;
 }
 
-static void ref_trailer(salida *s, const char *clave_, const bp_val *tr) {
-    const bp_val *v = bp_dict_get(tr, clave_);
+static void ref_trailer(salida *s, const char *clave_, const bp_val *tr, const char *de) {
+    const bp_val *v = bp_dict_get(tr, de);
     if (!v || v->type != BP_VAL_REF) return;
     nombre(s, clave_);
     texto(s, " ");
@@ -465,8 +465,8 @@ bool kv_descifrar(bp_doc *d, const char *contrasena, uint8_t **datos, size_t *n)
         entero(&s, cap);
         texto(&s, " 0 obj\n<</Type /XRef /W [1 7 3] /Size ");
         entero(&s, (long long)cap + 1);
-        ref_trailer(&s, "Root", tr);
-        ref_trailer(&s, "Info", tr);
+        ref_trailer(&s, "Root", tr, bp_dict_get(tr, "KvRoot") ? "KvRoot" : "Root"); /* kv_reparar.c */
+        ref_trailer(&s, "Info", tr, "Info");
         texto(&s, "/Length ");
         entero(&s, ((long long)cap + 1) * 11);
         texto(&s, ">>\nstream\n");
