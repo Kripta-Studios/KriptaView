@@ -53,6 +53,7 @@ final class Pruebas {
             recientes(tmp);
             marcas(tmp);
             mientrasSeGuarda();
+            cajas();
             System.loadLibrary("kriptaview_jni");
             File pdf = new File(tmp, "prueba.pdf");
             escribir(pdf, pdf(12, 612, 792));
@@ -108,6 +109,11 @@ final class Pruebas {
         p.reanudar(0, 0, 50, 0);
         p.mover(0, 0, 50, 0);
         comprobar(p.factor == 1 && p.dx == 0, "cambiar de dedo no mueve nada");
+        p.acabar();
+        p.empezar(0, 0, 100, 0);
+        p.reanudar(0, 0, 200, 0);
+        p.mover(0, 0, 201, 0);
+        comprobar(!p.ampliando() && p.factor == 1, "otra pareja de dedos sin haber empezado: la distancia cuenta desde ella");
         p.mover(0, 0, 0, 0);
         comprobar(p.factor > 0 && !Float.isInfinite(p.factor), "dedos juntos: %s", p.factor);
     }
@@ -330,6 +336,25 @@ final class Pruebas {
             f.guardados();
             comprobar(!f.hay(), "si acaba igual que lo guardado, nada pendiente");
         }
+    }
+
+    private static void cajas() {
+        Caja a = new Caja(), b = new Caja(), c = new Caja();
+        a.poner(0, 0, 100, 100);
+        b.poner(50, 50, 80, 80);
+        c.poner(104, 0, 200, 100);
+        Caja[] v = {a, b, c};
+        comprobar(Caja.en(v, 60, 60, 5, x -> true) == b && Caja.en(new Caja[] {b, a}, 60, 60, 5, x -> true) == a, "de los que se tapan, el último");
+        comprobar(Caja.en(v, 60, 60, 5, x -> x != b) == a, "solo los que valen");
+        comprobar(Caja.en(v, 101, 10, 5, x -> true) == a && Caja.en(v, 103, 10, 5, x -> true) == c, "el más cercano");
+        comprobar(Caja.en(v, 60, 120, 5, x -> true) == null, "ninguno a mano");
+        for (int n = 1; n < 40; n++) {
+            for (int i = 0; i < n; i++) {
+                int p = Documento.primera(n, i, 16), u = Math.min(n, p + 16);
+                if (p < 0 || p > i || u <= i || u - p != Math.min(n, 16)) comprobar(false, "de %d, alrededor de %d: %d", n, i, p);
+            }
+        }
+        comprobar(Documento.primera(30, 15, 16) == 7, "centrada");
     }
 
     /* ---------- puente ---------- */

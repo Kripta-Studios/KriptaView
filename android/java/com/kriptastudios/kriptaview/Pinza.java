@@ -31,6 +31,7 @@ final class Pinza {
     void reanudar(float x0, float y0, float x1, float y1) {
         if (!activa) empezar(x0, y0, x1, y1);
         else anotar(x0, y0, x1, y1);
+        if (!ampliando) inicial = separacion; /* si son otros dedos, la distancia de antes no dice nada */
     }
 
     private void anotar(float x0, float y0, float x1, float y1) {

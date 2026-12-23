@@ -14,9 +14,8 @@ final class Formulario {
     static final int TEXTO = 0, CASILLA = 1, RADIO = 2, DESPLEGABLE = 3, LISTA = 4;
     static final int SOLO_LECTURA = 1, OBLIGATORIO = 2, VARIAS_LINEAS = 4, CONTRASENA = 8, EDITABLE = 16;
 
-    static final class Campo {
+    static final class Campo extends Caja {
         int pagina, tipo, marcas, id, elegida = -1, largo;
-        float x0, y0, x1, y1;
         String nombre = "", rotulo, valor;
         boolean marcado;
         String[] opciones = {};
@@ -188,10 +187,7 @@ final class Formulario {
             c.marcado = a[i * 6 + 3] != 0;
             c.elegida = a[i * 6 + 4];
             c.largo = a[i * 6 + 5];
-            c.x0 = b[i * 4];
-            c.y0 = b[i * 4 + 1];
-            c.x1 = b[i * 4 + 2];
-            c.y1 = b[i * 4 + 3];
+            c.poner(b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]);
             String t = Nucleo.cadena((byte[]) nombre[i]);
             if (t != null) c.nombre = t;
             c.rotulo = Nucleo.cadena((byte[]) rotulo[i]);

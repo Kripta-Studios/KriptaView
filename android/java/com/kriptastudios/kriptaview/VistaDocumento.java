@@ -60,8 +60,9 @@ final class VistaDocumento extends View {
     private final float dp;
 
     /* fotograma: tablas fijas */
-    private final int[] cuenta = new int[2], ids = new int[128], ranuras = new int[512];
-    private final float[] hojas = new float[4 * 128], piezas = new float[8 * 512], cuads = new float[8 * 256];
+    static final int HOJAS = 128;
+    private final int[] cuenta = new int[2], ids = new int[HOJAS], ranuras = new int[512];
+    private final float[] hojas = new float[4 * HOJAS], piezas = new float[8 * 512], cuads = new float[8 * 256];
     private final Rect origen = new Rect();
     private final RectF destino = new RectF();
     private final Path trazo = new Path();
@@ -289,17 +290,14 @@ final class VistaDocumento extends View {
             float x = hojas[i * 4], y = hojas[i * 4 + 1];
             c.drawRect(x, y, x + hojas[i * 4 + 2], y + hojas[i * 4 + 3], borde);
         }
-        if (Math.abs(velocidad) < 6000) for (int i = 0; i < nh; i++) textos.pedir(ids[i]);
+        if (Math.abs(velocidad) < 6000) textos.pedir(ids, nh, Nucleo.pagina(d.s));
         for (int i = 0; i < nh; i++) dibujarCampos(c, ids[i]);
         if (hallazgos != null && hallazgos.n > 0) for (int i = 0; i < nh; i++) dibujarHallazgos(c, ids[i]);
         dibujarSeleccion(c);
         if (!pasoPedido) velocidad = 0;
         if (siguiente != null) {
             boolean ya = Nucleo.calentar(siguiente.s, d.s, tema);
-            for (int i = 0; i < nh; i++) {
-                textosSiguiente.pedir(ids[i]);
-                ya &= textosSiguiente.pagina(ids[i]) != null;
-            }
+            ya &= textosSiguiente.pedir(ids, nh, Nucleo.pagina(d.s));
             if (ya) post(relevo);
         }
     }
