@@ -11,8 +11,9 @@ add_custom_command(OUTPUT "${recursos}"
             "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
     DEPENDS recursos.xml "${icono}" VERBATIM)
 add_library(kv_linux OBJECT ventana.c archivos.c lienzo.c entrada.c panel.c interaccion.c buscar.c documento.c
-    formulario.c "${recursos}")
+    formulario.c accesible.c "${recursos}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
+target_include_directories(kv_linux PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/src")
 target_compile_options(kv_linux PUBLIC -Wall -Wextra -Wformat=2)
 target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK m)
 add_executable(kriptaview_gtk main.c)

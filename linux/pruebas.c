@@ -90,6 +90,20 @@ static void comprobar_copia(guion *g) {
     kv_doc_cerrar(d);
 }
 
+static GtkWidget *foco_dialogo(ventana *v) {
+    GList *ventanas = gtk_window_list_toplevels();
+    GtkWidget *foco = NULL;
+    for (GList *p = ventanas; p; p = p->next) {
+        GtkWindow *w = GTK_WINDOW(p->data);
+        if (gtk_widget_get_mapped(GTK_WIDGET(w)) && gtk_window_get_transient_for(w) == GTK_WINDOW(v->marco)) {
+            foco = gtk_window_get_focus(w);
+            break;
+        }
+    }
+    g_list_free(ventanas);
+    return foco;
+}
+
 static gboolean continuar(gpointer datos) {
     guion *g = datos;
     ventana *v = g->v;
@@ -183,12 +197,80 @@ static gboolean continuar(gpointer datos) {
         break;
     case 8:
         if (v->impresiones) break;
+        seleccionar_documento(v);
+        copiar_seleccion(v);
+        COMPROBAR(cancelar_copia(v), "cancelar la copia en curso");
+        copiar_seleccion(v);
+        g->paso++;
+        break;
+    case 9: {
+        if (v->copia_pendiente) break;
+        GtkClipboard *cb = gtk_widget_get_clipboard(v->hoja, GDK_SELECTION_CLIPBOARD);
+        char *texto = gtk_clipboard_wait_for_text(cb);
+        char **partes = g_strsplit(texto ? texto : "", "Puerto azul", -1);
+        COMPROBAR(g_strv_length(partes) == 4, "copiar el texto de las tres páginas");
+        g_strfreev(partes);
+        g_free(texto);
+        quitar_seleccion(v);
+        activar(v, "leer");
+        g->paso++;
+        break;
+    }
+    case 10: {
+        GtkWidget *w = foco_dialogo(v);
+        if (!GTK_IS_TEXT_VIEW(w)) break;
+        AtkObject *a = gtk_widget_get_accessible(w);
+        char *s = ATK_IS_TEXT(a) ? atk_text_get_text(ATK_TEXT(a), 0, -1) : NULL;
+        COMPROBAR(s && strstr(s, "Puerto azul"), "la página se lee a través de AtkText");
+        g_free(s);
+        cerrar_lectura(v);
+        activar(v, "elementos");
+        g->paso++;
+        break;
+    }
+    case 11: {
+        GtkWidget *w = foco_dialogo(v);
+        if (!GTK_IS_TREE_VIEW(w)) break;
+        GtkTreeView *lista = GTK_TREE_VIEW(w);
+        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 4,
+                  "un enlace, una nota y dos campos accesibles");
+        GtkTreePath *ruta = gtk_tree_path_new_first();
+        gtk_tree_view_row_activated(lista, ruta, gtk_tree_view_get_column(lista, 0));
+        gtk_tree_path_free(ruta);
+        COMPROBAR(!v->lector && kv_vista_pagina(d->vista) == 2, "seguir el enlace con teclado");
+        ir_a(v, 0);
+        activar(v, "modo");
+        activar(v, "doble");
+        paso(v, 1);
+        COMPROBAR(d->portada && kv_vista_pagina(d->vista) == 1, "doble página con portada");
+        ir_a(v, 0);
+        activar(v, "portada");
+        paso(v, 1);
+        COMPROBAR(!d->portada && kv_vista_pagina(d->vista) == 2, "doble página sin portada");
+        presentar(v, true);
+        presentar(v, false);
+        COMPROBAR(!v->inhibicion && d->columnas == 2 && !d->portada, "restaurar tras la presentación");
+        atajos(v);
+        g->paso++;
+        break;
+    }
+    case 12: {
+        GtkWidget *w = foco_dialogo(v);
+        if (!GTK_IS_SEARCH_ENTRY(w)) break;
+        gtk_entry_set_text(GTK_ENTRY(w), "lectura");
+        gtk_widget_destroy(gtk_widget_get_toplevel(w));
+        /* Las peticiones anteriores no deben actualizar un diálogo nuevo. */
+        for (int i = 0; i < 3; i++) {
+            abrir_lectura(v, i%2);
+            cerrar_lectura(v);
+        }
         /* Cierre con la extracción y la búsqueda aún en curso. */
         iniciar_busqueda(v);
         gtk_entry_set_text(GTK_ENTRY(v->consulta), "azul");
         recorrer_busqueda(v, 1);
         gtk_widget_destroy(v->marco);
         return G_SOURCE_REMOVE;
+    }
     }
     return G_SOURCE_CONTINUE;
 }
@@ -218,7 +300,7 @@ int main(int argc, char **argv) {
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
-    if (!r && g.paso == 8) { comprobar_impresion(&g); comprobar_copia(&g); }
+    if (!r && g.paso == 12) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
     g_remove(g.salida);
     g_remove(g.copia);

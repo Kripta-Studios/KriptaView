@@ -43,6 +43,23 @@ La referencia común de las tres plataformas. `Mod` es ⌘ en macOS y Ctrl en Li
 | `Mod`+I (Alt+Intro en Linux) | propiedades |
 | `Mod`+W | cerrar |
 
+## Lectura y teclado en Linux
+
+| Tecla | Acción |
+|---|---|
+| F1 | buscar un atajo por acción o tecla |
+| F6 / ⇧F6 | recorrer el documento, la búsqueda, el panel lateral y la cabecera en ambos sentidos |
+| F7 | leer el texto de la página con cursor, selección y lector de pantalla |
+| F8 | recorrer los enlaces, las notas y los campos de la página con ↑ y ↓. Intro abre el elemento |
+| Ctrl+Re Pág / Ctrl+Av Pág | página anterior o siguiente, también en F7 y F8 |
+| Ctrl+Mayús+A | seleccionar solo la página actual |
+| Ctrl+D | añadir o quitar el marcador de la página |
+| Ctrl+S | guardar una copia con los cambios |
+| ⇧D | alternar la portada suelta en la vista doble |
+
+En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala del PDF.
+Esc vuelve de una nota a la lista y de la lista al documento. También cancela una copia en curso.
+
 ## Ratón, trackpad y pantalla táctil
 
 | Gesto | Acción |

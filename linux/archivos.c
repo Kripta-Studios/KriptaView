@@ -100,6 +100,7 @@ void dejar_documento(documento *d) {
 }
 
 void desconectar(ventana *v) {
+    cerrar_lectura(v);
     detener_gestos(v);
     cerrar_busqueda(v);
     cerrar_interaccion(v);
@@ -209,6 +210,7 @@ static bool conservar_lectura(documento *antes, documento *nuevo) {
     nuevo->vista = g_steal_pointer(&antes->vista);
     nuevo->modo = antes->modo;
     nuevo->columnas = antes->columnas;
+    nuevo->portada = antes->portada;
     nuevo->tema = antes->tema;
     return true;
 }
@@ -276,6 +278,7 @@ void abrir(ventana *v, const char *ruta, const char *clave) {
     a->nuevo = g_new0(documento, 1);
     a->nuevo->refs = 1;
     a->nuevo->columnas = 1;
+    a->nuevo->portada = true;
     a->nuevo->ruta = g_canonicalize_filename(ruta, NULL);
     a->nuevo->avisos = g_new0(avisador, 1);
     a->nuevo->avisos->refs = 1;

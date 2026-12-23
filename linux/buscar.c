@@ -78,6 +78,12 @@ static void contador(ventana *v) {
     if (hay) g_snprintf(texto, sizeof(texto), "%d de %d%s", v->resultado_elegido+1, n, v->buscando ? "…" : "");
     else g_strlcpy(texto, v->buscando ? "Buscando…" : "Sin resultados", sizeof(texto));
     gtk_label_set_text(GTK_LABEL(v->resultado), texto);
+    if (!v->buscando) {
+        char mensaje[96];
+        if (hay) g_snprintf(mensaje, sizeof(mensaje), "Resultado %d de %d, página %d",
+                            v->resultado_elegido+1, n, v->actual.pagina+1);
+        anunciar(v->consulta, hay ? mensaje : texto);
+    }
 }
 
 static void elegir_resultado(ventana *v, kv_hallazgo resultado) {
@@ -143,6 +149,7 @@ static gboolean consultar(gpointer datos) {
     d->busqueda = kv_busqueda_nueva(d->pdf, s, op, v->origen_busqueda, avisar_interfaz, d->avisos);
     if (!d->busqueda) {
         gtk_label_set_text(GTK_LABEL(v->resultado), "No disponible");
+        anunciar(v->consulta, "No se pudo iniciar la búsqueda.");
         return G_SOURCE_REMOVE;
     }
     v->buscando = true;

@@ -2,6 +2,7 @@
 /* Propiedades e impresión. La interfaz administra los diálogos y el
  * contexto de la impresora. La lectura del PDF se hace fuera de GTK. */
 #include "lector.h"
+#include "kv_hilo.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -168,8 +169,8 @@ static void imprimir_campos(cairo_surface_t *s, documento *d, pagina_impresa *e)
     kv_campos_liberar(c.campos, c.n_campos);
 }
 
-static void preparar_hoja(documento *d, gpointer datos) {
-    pagina_impresa *e = datos;
+static void preparar_hoja(pagina_impresa *e) {
+    documento *d = e->trabajo->d;
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, e->p.w, e->p.h);
     if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return; }
     cairo_surface_flush(s);
@@ -181,7 +182,7 @@ static void preparar_hoja(documento *d, gpointer datos) {
     e->superficie = s;
 }
 
-static void terminar_hoja(gpointer datos) {
+static gboolean terminar_hoja(gpointer datos) {
     pagina_impresa *e = datos;
     if (e->superficie) {
         cairo_t *cr = gtk_print_context_get_cairo_context(e->contexto);
@@ -202,6 +203,13 @@ static void terminar_hoja(gpointer datos) {
     g_object_unref(e->contexto);
     g_object_unref(e->op);
     g_free(e);
+    return G_SOURCE_REMOVE;
+}
+
+static void *dibujar_hoja(void *datos) {
+    preparar_hoja(datos);
+    g_idle_add_full(G_PRIORITY_DEFAULT, terminar_hoja, datos, NULL);
+    return NULL;
 }
 
 static void imprimir_hoja(GtkPrintOperation *op, GtkPrintContext *ctx, int pagina, impresion *i) {
@@ -221,9 +229,11 @@ static void imprimir_hoja(GtkPrintOperation *op, GtkPrintContext *ctx, int pagin
     e->p = (kv_pintar){.pagina = pagina, .ancho = ancho, .alto = alto, .w = ancho, .h = alto,
                         .giro = i->giro, .tema = KV_CLARO, .pixel = KV_BGRA, .hilos = 4};
     gtk_print_operation_set_defer_drawing(op);
-    /* El finalizador siempre corre en el hilo de GTK, también si ha cambiado
-     * el documento activo entre la petición y la entrega. */
-    tarea(NULL, i->d, e, preparar_hoja, NULL, terminar_hoja);
+    /* GTask hereda la pila por omisión del proceso, a veces de solo 512 KiB.
+     * La operación retiene el documento hasta entregar el dibujo en GTK. */
+    pthread_t hilo;
+    if (kv_hilo(&hilo, dibujar_hoja, e)) pthread_detach(hilo);
+    else g_idle_add_full(G_PRIORITY_DEFAULT, terminar_hoja, e, NULL);
 }
 
 static void fin_impresion(GtkPrintOperation *op, GtkPrintOperationResult resultado, impresion *i) {
