@@ -10,12 +10,23 @@ add_custom_command(OUTPUT "${recursos}"
     COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}"
             "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
     DEPENDS recursos.xml "${icono}" VERBATIM)
-add_executable(kriptaview_gtk main.c archivos.c lienzo.c entrada.c panel.c interaccion.c buscar.c "${recursos}")
-set_target_properties(kriptaview_gtk PROPERTIES OUTPUT_NAME kriptaview
-    C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_compile_definitions(kriptaview_gtk PRIVATE _GNU_SOURCE)
-target_compile_options(kriptaview_gtk PRIVATE -Wall -Wextra -Wformat=2)
-target_link_libraries(kriptaview_gtk PRIVATE kriptaview PkgConfig::GTK m)
+add_library(kv_linux OBJECT ventana.c archivos.c lienzo.c entrada.c panel.c interaccion.c buscar.c documento.c "${recursos}")
+target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
+target_compile_options(kv_linux PUBLIC -Wall -Wextra -Wformat=2)
+target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK m)
+add_executable(kriptaview_gtk main.c)
+set_target_properties(kriptaview_gtk PROPERTIES OUTPUT_NAME kriptaview)
+set_target_properties(kv_linux kriptaview_gtk PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_link_libraries(kriptaview_gtk PRIVATE kv_linux)
+
+if(KV_PRUEBAS)
+    add_executable(kv_prueba_gtk pruebas.c)
+    set_target_properties(kv_prueba_gtk PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_include_directories(kv_prueba_gtk PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)
+    add_test(NAME gtk COMMAND kv_prueba_gtk)
+    set_tests_properties(gtk PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
+endif()
 
 install(TARGETS kriptaview_gtk RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES com.kriptastudios.KriptaView.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
