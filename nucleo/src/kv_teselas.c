@@ -5,6 +5,7 @@
  * memoria de la plataforma ni se llama a código ajeno bajo el cerrojo. */
 #include "kv.h"
 #include "kv_hilo.h"
+#include "kv_memoria.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -47,6 +48,8 @@ struct kv_teselas {
     trabajador equipo[2];
     bool parar, hay_apoyo;
     bool rapido, aplazar;
+    bool por_devolver;          /* se ha dibujado algo desde la última vez que se devolvió memoria */
+    struct timespec ocio;       /* cuándo hacerlo si no llega más trabajo */
     int primera;
     unsigned version;           /* la del último fotograma */
     double origen_y;
@@ -292,6 +295,14 @@ static void *trabajar(void *ctx) {
             continue;
         }
         pedido *candidato = siguiente(t, otro->pagina);
+        if (!candidato && t->por_devolver && otro->pagina < 0) {
+            if (esperar_hasta(t, t->ocio)) continue;
+            t->por_devolver = false;
+            pthread_mutex_unlock(&t->mu);
+            kv_devolver_memoria();
+            pthread_mutex_lock(&t->mu);
+            continue;
+        }
         if (!candidato) {
             pthread_cond_wait(&t->trabajo, &t->mu);
             continue;
@@ -314,6 +325,7 @@ static void *trabajar(void *ctx) {
         entrada *e = dibujar(t, &p, tope, en_paralelo);
         pthread_mutex_lock(&t->mu);
         yo->pagina = -1;
+        t->por_devolver = plazo(&t->ocio, 1000);
         bool avisar = false;
         bool vigente = terminar(t, &p);
         bool visible = p.clase <= VISIBLE && p.hoja < t->visibles;

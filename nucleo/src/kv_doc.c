@@ -2,6 +2,7 @@
 /* Documento: abrir, tamaños de página, metadatos y dibujo (con el giro y el tema del usuario). */
 #include "kv_ajeno.h"
 #include "kv_hilo.h"
+#include "kv_memoria.h"
 
 #include <time.h>
 #if defined(__APPLE__)
@@ -381,6 +382,7 @@ void kv_doc_cerrar(kv_doc *d) {
     pthread_mutex_destroy(&d->mu_capas);
     free(d->tam);
     free(d);
+    kv_devolver_memoria();
 }
 
 bp_doc *kv_lectura_tomar(kv_doc *d) {
@@ -463,6 +465,7 @@ void kv_doc_soltar_memoria(kv_doc *d) {
         if (d->bt) bp_trim_caches(d->bt);
         pthread_mutex_unlock(&d->mu_bt);
     }
+    kv_devolver_memoria();
 }
 
 /* ==================== Color ==================== */

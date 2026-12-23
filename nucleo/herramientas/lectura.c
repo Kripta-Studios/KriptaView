@@ -8,8 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "kv.h"
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 
 enum { HOJAS = 64, PIEZAS = 512, MUESTRAS_X = 16, MUESTRAS_Y = 32, MAX_FOT = 4000 };
 #define PASO (1.0 / 120.0)
@@ -18,6 +22,21 @@ static double ahora(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+/* La memoria propia del proceso, en MB: en macOS, la que enseña el Monitor de Actividad. */
+static double memoria(void) {
+#ifdef __APPLE__
+    task_vm_info_data_t t;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    return task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &n) == KERN_SUCCESS ? (double)t.phys_footprint / 1048576.0 : 0.0;
+#else
+    long total = 0, dentro = 0, comun = 0;
+    FILE *f = fopen("/proc/self/statm", "r");
+    if (!f) return 0.0;
+    if (fscanf(f, "%ld %ld %ld", &total, &dentro, &comun) != 3) dentro = comun = 0;
+    fclose(f);
+    return (double)(dentro - comun) * (double)sysconf(_SC_PAGESIZE) / 1048576.0;
+#endif
 }
 static void dormir_hasta(double t) {
     double q = t - ahora();
@@ -204,9 +223,13 @@ static void leer(const char *ruta, int w, int h, size_t tope) {
     asentar(&l, &a, &b);
     printf("  tras la pinza      nítido %.1f ms;  texturas, pico %.1f MB (tope %.0f)\n", b * 1e3, (double)g_pico / 1048576.0,
            (double)tope / 1048576.0);
+    a = memoria();
+    dormir_hasta(ahora() + 1.5);
+    b = memoria();
     kv_teselas_liberar(l.t);
     kv_vista_liberar(l.v);
     kv_doc_cerrar(d);
+    printf("  memoria            al acabar %.0f MB, en reposo %.0f, cerrado %.0f\n", a, b, memoria());
 }
 
 int main(int argc, char **argv) {
