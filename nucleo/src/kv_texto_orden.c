@@ -193,7 +193,7 @@ static union_ relacion(const kv_glifo *a, const kv_glifo *b, float *hueco) {
     if (abajo - arriba < 0.5f * fminf(a->asc + a->desc, b->asc + b->desc) &&
         !(fabsf(v) < 0.55f * t && *hueco > -0.3f * t && *hueco < 0.5f * t))
         return NO_SIGUE;
-    if (*hueco > -0.5f * t) {
+    if (*hueco > (kv_uni_es_cjk(a->u) ? -0.62f : -0.5f) * t) { /* la puntuación china y japonesa se monta medio cuerpo */
         /* un glifo sin ancho declarado no dice dónde acaba */
         if (a->ancho < 0.02f * a->tam && a->u != ' ' && !kv_uni_es_marca(a->u)) *hueco -= 0.5f * a->tam;
         return *hueco < HUECO_ANCHO * t ? SIGUE : SIGUE_LEJOS;
@@ -590,7 +590,7 @@ static void ordenar_rtl(kv_car *c, int n) {
 }
 
 /* Escribe los caracteres de la línea; si no le queda nada que enseñar, no deja ninguno. */
-static bool escribir_linea(trabajo *w, const linea *l) {
+static bool escribir_linea(trabajo *w, const linea *l, bool *espacio) {
     int desde = w->nc;
     const kv_glifo *a = NULL;
     bool rtl = false;
@@ -620,14 +620,15 @@ static bool escribir_linea(trabajo *w, const linea *l) {
             a = b;
         }
     }
-    while (w->nc > desde && w->c[w->nc - 1].u == ' ') w->nc--;
+    for (*espacio = false; w->nc > desde && w->c[w->nc - 1].u == ' '; w->nc--) *espacio = true;
     if (rtl) ordenar_rtl(w->c + desde, w->nc - desde);
     return true;
 }
 
 /* ==================== Párrafos ==================== */
 
-typedef struct medida { int desde, hasta; float dx, dy, u0, u1, v, tam, palabra; bool una; } medida; /* una: una sola palabra */
+/* una: una sola palabra. espacio: el PDF pinta un espacio tras la última letra */
+typedef struct medida { int desde, hasta; float dx, dy, u0, u1, v, tam, palabra; bool una, espacio; } medida;
 
 static bool es_vineta(const kv_car *c, int n) {
     uint32_t u = c[0].u;
@@ -710,6 +711,30 @@ static void marcar_finales(kv_car *c, medida *m, int n) {
     }
 }
 
+/* ¿Empieza en c una partícula coreana suelta? Van pegadas a la palabra de delante. */
+static bool particula(const kv_car *c, int n) {
+    static const uint16_t p[][3] = {{0xC744}, {0xB97C}, {0xC740}, {0xB294}, {0xC758}, {0xC5D0}, {0xC640}, {0xACFC}, {0xB85C},
+                                    {0xC5D0, 0xC11C}, {0xC73C, 0xB85C}, {0xC5D0, 0xAC8C}, {0xAE4C, 0xC9C0}, {0xBD80, 0xD130}};
+    for (size_t i = 0; i < sizeof(p) / sizeof(p[0]); i++) {
+        int k = 0;
+        while (k < 3 && p[i][k] && k < n && c[k].u == p[i][k]) k++;
+        if (k < 3 && !p[i][k] && (k == n || !kv_uni_es_hangul(c[k].u))) return true;
+    }
+    return false;
+}
+
+/* Palabras coreanas partidas entre dos líneas: lo son si el PDF pinta el espacio en los demás finales y aquí no, o si la
+ * línea siguiente empieza por una partícula. */
+static void unir_coreano(kv_car *c, const medida *m, int n) {
+    bool pinta = false;
+    for (int k = 0; k < n && !pinta; k++) pinta = m[k].espacio && kv_uni_es_hangul(c[m[k].hasta - 1].u);
+    for (int k = 0; k + 1 < n; k++) {
+        kv_car *u = &c[m[k].hasta - 1];
+        if (!kv_uni_es_hangul(u->u) || m[k].espacio || (u->marcas & KV_CAR_FIN_PARRAFO) || !kv_uni_es_hangul(c[m[k + 1].desde].u)) continue;
+        if (pinta || particula(c + m[k + 1].desde, m[k + 1].hasta - m[k + 1].desde)) u->marcas |= KV_CAR_SIGUE;
+    }
+}
+
 /* ==================== Todo junto ==================== */
 
 int kv_texto_ordenar(kv_glifos *g, kv_car **cars) {
@@ -731,12 +756,14 @@ int kv_texto_ordenar(kv_glifos *g, kv_car **cars) {
     hacer_lineas(&w);
     for (int i = 0; i < w.nl; i++) {
         int desde = w.nc;
-        if (!escribir_linea(&w, &w.l[i])) goto fin;
+        bool espacio;
+        if (!escribir_linea(&w, &w.l[i], &espacio)) goto fin;
         if (w.nc == desde) continue;
-        m[k] = (medida){.desde = desde, .hasta = w.nc, .tam = w.l[i].tam};
+        m[k] = (medida){.desde = desde, .hasta = w.nc, .tam = w.l[i].tam, .espacio = espacio};
         medir(w.c, &m[k++]);
     }
     marcar_finales(w.c, m, k);
+    unir_coreano(w.c, m, k);
     n = w.nc;
     if (n > 0) {
         kv_car *c = realloc(w.c, (size_t)n * sizeof(*c));

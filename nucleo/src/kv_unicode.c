@@ -111,6 +111,8 @@ bool kv_uni_es_cjk(uint32_t u) {
            (u >= 0x20000 && u <= 0x3FFFF);
 }
 
+bool kv_uni_es_hangul(uint32_t u) { return u >= 0xAC00 && u <= 0xD7A3; }
+
 bool kv_uni_es_guion(uint32_t u) { return u == 0x2D || u == 0xAD || u == 0x2010 || u == 0x2011; }
 
 uint32_t kv_uni_marca_de_acento(uint32_t u) {

@@ -17,12 +17,17 @@ typedef struct entrada {
     struct entrada *otra;            /* mismo cubo */
 } entrada;
 
+/* Palabras con guion vistas en lo que se lleva leído del documento: huellas en una tabla de dispersión. */
+typedef struct guiones { uint64_t *h; int n, cap; } guiones;
+enum { MAX_GUIONES = 4096 };
+
 struct kv_textos {
     entrada *cubo[CUBOS];
     entrada *primera, *ultima;
     size_t bytes;
     atomic_int esperan;              /* hilos que quieren un texto ya: la búsqueda les cede el paso */
     kv_extractor *x;                 /* bajo mu_bt */
+    guiones guiones;
 };
 
 static const kv_texto *tomar_ref(kv_texto *t) {
@@ -90,6 +95,58 @@ static void guardar(struct kv_textos *c, int pagina, kv_texto *t, bool desalojar
 
 static const kv_texto *vacio(void) { return kv_texto_de_cars(NULL, 0); }
 
+static bool alfabetica(uint32_t u) { return kv_uni_es_letra(u) && !(u >= '0' && u <= '9'); }
+
+/* Huella de lo que hay a los dos lados del guion c[i], sin mayúsculas; 0 si no está entre letras. */
+static uint64_t huella(const kv_car *c, int n, int i) {
+    int a = i, b = i + 1;
+    while (a > 0 && i - a < 64 && alfabetica(c[a - 1].u) && !(c[a - 1].marcas & KV_CAR_FIN_LINEA)) a--;
+    while (b < n && b - i < 64 && alfabetica(c[b].u) && (b == i + 1 || !(c[b - 1].marcas & KV_CAR_FIN_LINEA))) b++;
+    if (a == i || b == i + 1) return 0;
+    uint64_t h = 0xCBF29CE484222325u;
+    for (int k = a; k < b; k++) h = (h ^ (k == i ? '-' : kv_uni_minuscula(c[k].u))) * 0x100000001B3u;
+    return h ? h : 1;
+}
+
+static uint64_t *hueco(const guiones *g, uint64_t h) {
+    int i = (int)(h >> 32) & (g->cap - 1);
+    while (g->h[i] && g->h[i] != h) i = (i + 1) & (g->cap - 1);
+    return &g->h[i];
+}
+
+static void apuntar(guiones *g, uint64_t h) {
+    if (g->n >= MAX_GUIONES) return;
+    if (g->n * 2 >= g->cap) {
+        guiones m = {.cap = g->cap ? g->cap * 2 : 64};
+        if (!(m.h = calloc((size_t)m.cap, sizeof(*m.h)))) return;
+        for (int i = 0; i < g->cap; i++)
+            if (g->h[i]) *hueco(&m, g->h[i]) = g->h[i];
+        m.n = g->n;
+        free(g->h);
+        *g = m;
+    }
+    uint64_t *p = hueco(g, h);
+    g->n += *p == 0;
+    *p = h;
+}
+
+/* «well-» y «known» en dos líneas: si «well-known» sale entero en otro sitio, el guion es suyo. */
+static void marcar_guiones(guiones *g, kv_car *c, int n) {
+    bool alguno = false;
+    for (int i = 1; i + 1 < n; i++) {
+        if (!kv_uni_es_guion(c[i].u) || c[i].u == 0xAD) continue;
+        if (c[i].marcas & KV_CAR_FIN_LINEA) {
+            alguno = true;
+        } else {
+            uint64_t h = huella(c, n, i);
+            if (h) apuntar(g, h);
+        }
+    }
+    for (int i = 1; alguno && g->n > 0 && i + 1 < n; i++)
+        if ((c[i].marcas & KV_CAR_FIN_LINEA) && c[i].u != 0xAD && kv_texto_guion_partido(c, n, i) && *hueco(g, huella(c, n, i)))
+            c[i].marcas |= KV_CAR_SIGUE;
+}
+
 /* cortar no es NULL: trabajo de fondo. */
 static const kv_texto *obtener(kv_doc *d, int pagina, const atomic_bool *cortar) {
     if (!d || pagina < 0 || pagina >= kv_doc_paginas(d)) return vacio();
@@ -126,6 +183,11 @@ static const kv_texto *obtener(kv_doc *d, int pagina, const atomic_bool *cortar)
     kv_car *cars;
     int n = kv_texto_ordenar(&g, &cars);
     free(g.v);
+    if (n > 0) {
+        pthread_mutex_lock(&d->mu_textos);
+        marcar_guiones(&c->guiones, cars, n);
+        pthread_mutex_unlock(&d->mu_textos);
+    }
     kv_texto *nuevo = n < 0 ? NULL : kv_texto_de_cars(cars, n);
     if (!nuevo) return NULL;
     pthread_mutex_lock(&d->mu_textos);
@@ -162,6 +224,7 @@ void kv_textos_recortar(kv_doc *d) {
 
 void kv_textos_liberar(kv_doc *d) {
     kv_textos_recortar(d);
+    if (d->textos) free(d->textos->guiones.h);
     free(d->textos);
     d->textos = NULL;
 }
@@ -365,10 +428,17 @@ bool kv_texto_bloque(const kv_texto *t, float x, float y, kv_rect *caja) {
 
 /* ==================== Palabras y líneas ==================== */
 
-static bool alfabetica(uint32_t u) { return kv_uni_es_letra(u) && !(u >= '0' && u <= '9'); }
+/* Comillas, rayas y puntos suspensivos: en chino y japonés van a cuerpo entero y sin espacios. */
+static bool puntuacion_ancha(uint32_t u) { return u == 0x2014 || u == 0x2015 || (u >= 0x2018 && u <= 0x201D) || u == 0x2025 || u == 0x2026; }
+
+bool kv_texto_pegadas(const kv_car *c, int n, int i) {
+    if (i + 1 >= n || (c[i].marcas & KV_CAR_SIGUE)) return true;
+    bool a = kv_uni_es_cjk(c[i].u), b = kv_uni_es_cjk(c[i + 1].u);
+    return (a && b) || (a && puntuacion_ancha(c[i + 1].u)) || (b && puntuacion_ancha(c[i].u));
+}
 
 bool kv_texto_guion_partido(const kv_car *c, int n, int i) {
-    if (!(c[i].marcas & KV_CAR_FIN_LINEA) || (c[i].marcas & KV_CAR_FIN_PARRAFO) || !kv_uni_es_guion(c[i].u)) return false;
+    if (!(c[i].marcas & KV_CAR_FIN_LINEA) || (c[i].marcas & (KV_CAR_FIN_PARRAFO | KV_CAR_SIGUE)) || !kv_uni_es_guion(c[i].u)) return false;
     if (i == 0 || i + 1 >= n || !alfabetica(c[i - 1].u) || !alfabetica(c[i + 1].u)) return false;
     if (kv_uni_minuscula(c[i + 1].u) != c[i + 1].u) return false;
     if (c[i].u == 0xAD) return true;
@@ -393,7 +463,7 @@ static bool unidos(const kv_texto *t, int i) {
     const kv_car *c = t->cars;
     if (i < 0 || i + 1 >= t->n) return false;
     if (kv_texto_guion_partido(c, t->n, i)) return true;
-    if (c[i].marcas & KV_CAR_FIN_LINEA) return false;
+    if ((c[i].marcas & KV_CAR_FIN_LINEA) && !((c[i].marcas & KV_CAR_SIGUE) && kv_uni_es_hangul(c[i].u))) return false;
     if (kv_texto_guion_partido(c, t->n, i + 1)) return true;
     int a = clase_palabra(c[i].u), b = clase_palabra(c[i + 1].u);
     if (a && b) return a == b || kv_uni_es_marca(c[i + 1].u);
@@ -482,7 +552,7 @@ char *kv_texto_utf8(const kv_texto *t, int desde, int hasta) {
         if (c[i].u != 0xAD) k += (size_t)kv_uni_a_utf8(c[i].u, s + k);
         if (ultimo || !(c[i].marcas & KV_CAR_FIN_LINEA)) continue;
         if (c[i].marcas & KV_CAR_FIN_PARRAFO) s[k++] = '\n';
-        else if (!(kv_uni_es_cjk(c[i].u) && kv_uni_es_cjk(c[i + 1].u))) s[k++] = ' ';
+        else if (!kv_texto_pegadas(c, t->n, i)) s[k++] = ' ';
     }
     s[k] = 0;
     char *g = realloc(s, k + 1);

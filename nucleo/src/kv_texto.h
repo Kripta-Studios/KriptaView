@@ -41,6 +41,10 @@ void kv_extractor_liberar(kv_extractor *x);
 
 /* ==================== Orden ==================== */
 
+/* Marca interna, además de las de kv.h: acaba la línea pero lo siguiente va seguido, sin espacio. En coreano, una palabra
+ * partida; en un guion, que es de la palabra y no de la partición. */
+#define KV_CAR_SIGUE 0x100u
+
 /* Deja en *cars los caracteres en orden de lectura (malloc) y devuelve cuántos; -1 sin memoria. Modifica `g`. */
 int kv_texto_ordenar(kv_glifos *g, kv_car **cars);
 
@@ -65,6 +69,8 @@ struct kv_texto {
 
 /* Se queda con `cars` (malloc), también si falla (NULL: sin memoria). */
 kv_texto *kv_texto_de_cars(kv_car *cars, int n);
+/* cars[i] acaba línea: ¿se une a la siguiente sin espacio? */
+bool kv_texto_pegadas(const kv_car *cars, int n, int i);
 /* ¿Se parte aquí una palabra? cars[i] es el guion con que acaba la línea y la palabra sigue en la siguiente. */
 bool kv_texto_guion_partido(const kv_car *cars, int n, int i);
 

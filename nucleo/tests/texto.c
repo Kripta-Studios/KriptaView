@@ -97,6 +97,40 @@ static void unicode(void) {
            .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /X /FirstChar 1 /Widths [500] /Encoding << /Differences [1 /raro] >> >>");
 }
 
+/* CID de las colecciones de Adobe sin /ToUnicode, y CMap predefinidos */
+static void colecciones(void) {
+#define COMPUESTA(enc) "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding " enc " /DescendantFonts [7 0 R] >>"
+#define CIDFONT(orden, w) "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X /CIDSystemInfo << /Registry (Adobe) /Ordering (" orden ") /Supplement 1 >> " w " >>"
+    ESPERA("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e", .contenido = "BT /F2 10 Tf 50 700 Td <0CD40E8A07A0> Tj ET", .f2 = COMPUESTA("/Identity-H"), .mas = {CIDFONT("Japan1", "")});
+    /* un glifo que son cuatro caracteres */
+    ESPERA("\xe6\x9c\x89\xe9\x99\x90\xe4\xbc\x9a\xe7\xa4\xbe", .contenido = "BT /F2 10 Tf 50 700 Td <2081> Tj ET", .f2 = COMPUESTA("/Identity-H"), .mas = {CIDFONT("Japan1", "")});
+    /* CID que no existe, y el 0 */
+    ESPERA("\xe4\xb8\xad\xe5\x9b\xbd\xef\xbf\xbd\xef\xbf\xbd\xe3\x80\x82", .contenido = "BT /F2 10 Tf 50 700 Td <11CF0753FFFF00000062> Tj ET", .f2 = COMPUESTA("/Identity-H"), .mas = {CIDFONT("GB1", "")});
+    /* fuera del plano básico */
+    ESPERA("\xf0\xa0\x83\x8c", .contenido = "BT /F2 10 Tf 50 700 Td <36B0> Tj ET", .f2 = COMPUESTA("/Identity-H"), .mas = {CIDFONT("CNS1", "")});
+    /* de uno y dos bytes */
+    ESPERA("\xe6\x97\xa5\xe6\x9c\xac" "A\xef\xbd\xb1", .contenido = "BT /F2 10 Tf 50 700 Td <93FA967B41B1> Tj ET", .f2 = COMPUESTA("/90ms-RKSJ-H"), .mas = {CIDFONT("Japan1", "")});
+    ESPERA("\xe4\xb8\xad\xe5\x9b\xbd" "A", .contenido = "BT /F2 10 Tf 50 700 Td <D6D0B9FA41> Tj ET", .f2 = COMPUESTA("/GBK-EUC-H"), .mas = {CIDFONT("GB1", "")});
+    /* de cuatro bytes, y en vertical */
+    ESPERA("\xe3\x90\x80", .contenido = "BT /F2 10 Tf 50 700 Td <8139EE39> Tj ET", .f2 = COMPUESTA("/GBK2K-V"), .mas = {CIDFONT("GB1", "")});
+    /* apoyado en otro */
+    ESPERA("\xe4\xb8\xad\xe5\x9b\xbd", .contenido = "BT /F2 10 Tf 50 700 Td <D6D0B9FA> Tj ET", .f2 = COMPUESTA("/GB-EUC-H"), .mas = {CIDFONT("GB1", "")});
+    ESPERA("\xe4\xb8\xad\xe6\x96\x87", .contenido = "BT /F2 10 Tf 50 700 Td <A4A4A4E5> Tj ET", .f2 = COMPUESTA("/ETen-B5-H"), .mas = {CIDFONT("CNS1", "")});
+    ESPERA("\xed\x95\x9c\xea\xb5\xad", .contenido = "BT /F2 10 Tf 50 700 Td <C7D1B1B9> Tj ET", .f2 = COMPUESTA("/KSCms-UHC-H"), .mas = {CIDFONT("Korea1", "")});
+    ESPERA("\xe6\x97\xa5\xe6\x9c\xac", .contenido = "BT /F2 10 Tf 50 700 Td <C6FCCBDC> Tj ET", .f2 = COMPUESTA("/EUC-H"), .mas = {CIDFONT("Japan1", "")});
+    /* CMap incrustado sobre uno predefinido */
+    ESPERA("\xe6\x97\xa5" "B", .contenido = "BT /F2 10 Tf 50 700 Td <93FA41> Tj ET", .f2 = COMPUESTA("8 0 R"), .mas = {CIDFONT("Japan1", ""),
+           "<< /Type /CMap /CMapName /Y /UseCMap /90ms-RKSJ-H /Length 60 >>\nstream\n1 begincidchar <41> 35 endcidchar                                \nendstream"});
+    /* con un CMap Unicode el ancho del latín sale de su CID: el hueco de 5 puntos es un espacio */
+    ESPERA("ab c", .contenido = "BT /F2 10 Tf 50 700 Td <00610062> Tj 15 0 Td <0063> Tj ET", .f2 = COMPUESTA("/UniJIS-UTF16-H"),
+           .mas = {CIDFONT("Japan1", "/W [1 95 500]")});
+    /* mapas de bits numerados por Ghostscript: el número no es el código de la letra */
+    ESPERA("\xef\xbf\xbd\xef\xbf\xbd", .contenido = "BT /F2 10 Tf 50 700 Td (\\001\\002) Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [0.1 0 0 0.1 0 0] /FirstChar 0 /LastChar 2 /Widths [5 5 5] "
+                 "/CharProcs << /a1 7 0 R >> /Encoding << /Differences [0 /a0 /a1 /a2] >> >>",
+           .mas = {"<< /Length 20 >>\nstream\n6 0 d0 0 0 6 6 re f \nendstream"});
+}
+
 static void contenido(void) {
     ESPERA("Hola mundo", .contenido = "BT /F1 12 Tf 50 700 Td [(Hola) -300 (mun) 20 (do)] TJ ET");
     ESPERA("Hola mundo", .contenido = "BT /F1 12 Tf 1 0 0 1 50 700 Tm (Hola) Tj 1 0 0 1 79 700 Tm (mundo) Tj ET");
@@ -142,6 +176,13 @@ static void orden(void) {
     ESPERA("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e", .contenido = "BT /F2 10 Tf 500 700 Td <65E5672C> Tj -16 0 Td <8A9E> Tj ET",
            .f2 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /UniJIS-UCS2-V /DescendantFonts [7 0 R] >>",
            .mas = {"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X >>"});
+    /* el guion es de la palabra si sale entera en otro sitio */
+    ESPERA("Esto ya es un caso well-known desde antes, y un caso normal de Well-Known no.",
+           .contenido = "BT /F1 12 Tf 14 TL 50 700 Td (Esto ya es un caso well-) Tj T* (known desde antes, y un ca-) Tj T* (so normal de Well-Known no.) Tj ET");
+    /* coreano: 가나 다라 / 에 가 (partícula), y con el espacio pintado en los demás finales */
+#define COREANO .f2 = COMPUESTA("/UniKS-UCS2-H"), .mas = {CIDFONT("Korea1", "/W [1 95 333]")}
+    ESPERA("\xea\xb0\x80\xeb\x82\x98 \xeb\x8b\xa4\xeb\x9d\xbc\xec\x97\x90 \xea\xb0\x80\xeb\x82\x98 \xeb\x8b\xa4\xeb\x9d\xbc", COREANO, .contenido = "BT /F2 10 Tf 14 TL 50 700 Td <AC00B0980020B2E4B77C> Tj T* <C5D00020AC00B098> Tj T* <B2E4B77C> Tj ET");
+    ESPERA("\xea\xb0\x80\xeb\x82\x98 \xeb\x8b\xa4\xeb\x9d\xbc\xeb\x82\x98\xea\xb0\x80 \xea\xb0\x80\xeb\x82\x98 \xeb\x8b\xa4\xeb\x9d\xbc", COREANO, .contenido = "BT /F2 10 Tf 14 TL 50 700 Td <AC00B0980020B2E4B77C> Tj T* <B098AC000020AC00B0980020> Tj T* <B2E4B77C> Tj ET");
     /* dos columnas pintadas fila a fila: se leen una y luego la otra */
     char c[4000];
     size_t n = 0;
@@ -284,6 +325,7 @@ static void hostil(void) {
 
 int main(void) {
     unicode();
+    colecciones();
     contenido();
     orden();
     cajas();
