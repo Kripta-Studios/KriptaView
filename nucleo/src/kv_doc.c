@@ -356,7 +356,7 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     if (!d) return fallo(NULL, err, KV_E_MEMORIA);
     d->fd = -1;
     d->datos = datos;
-    d->n_datos = n;
+    d->n_datos = d->n_archivo = n;
     d->bp[0] = abrir_motor(d);
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);

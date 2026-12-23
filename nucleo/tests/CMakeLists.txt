@@ -34,6 +34,7 @@ kv_prueba(reparar ${cifrados})
 kv_prueba(copiar)
 kv_prueba(paginas)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
+kv_prueba(firmas "${CMAKE_CURRENT_SOURCE_DIR}/datos/firmas")
 
 # El planificador, con dobles de kv_doc_*: sin motor ni PDF
 find_package(Threads REQUIRED)

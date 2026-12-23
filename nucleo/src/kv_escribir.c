@@ -384,12 +384,16 @@ int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool le
 
 static int cmp_objeto(const void *a, const void *b) { return ((const kv_obj *)a)->num - ((const kv_obj *)b)->num; }
 
-int kv_generacion(const bp_doc *b, int num) {
-    size_t p = 0;
+size_t kv_posicion(const bp_doc *b, int num) {
     if (num <= 0 || num >= b->xref_cap) return 0;
-    if (b->xref32) p = b->xref32[num] < 0x80000000u ? b->xref32[num] : 0;
-    else if (BP_XREF_TYPE(b->xref[num]) == 1) p = (size_t)BP_XREF_HIGH(b->xref[num]);
-    if (p == 0 || p >= b->data_len) return 0;
+    size_t p = b->xref32 ? (b->xref32[num] < 0x80000000u ? b->xref32[num] : 0)
+             : b->xref && BP_XREF_TYPE(b->xref[num]) == 1 ? (size_t)BP_XREF_HIGH(b->xref[num]) : 0;
+    return p < b->data_len ? p : 0;
+}
+
+int kv_generacion(const bp_doc *b, int num) {
+    size_t p = kv_posicion(b, num);
+    if (p == 0) return 0;
     bp_arena a;
     bp_arena_init(&a, 256);
     (void)bp_parse_obj_at(NULL, &a, b->data, b->data_len, &p);

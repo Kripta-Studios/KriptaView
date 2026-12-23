@@ -154,6 +154,9 @@ int main(int argc, char **argv) {
             printf("semilla %s: la copia de páginas no se abre, caso %lu\n", argv[1], casos);
             return 1;
         }
+        kv_firma *fi;
+        int nf = kv_doc_firmas(d, &fi);
+        kv_firmas_liberar(fi, nf);
         free(kv_doc_meta(d, "Title"));
         kv_busqueda *bus = kv_busqueda_nueva(d, "e", 0, 0, nada, NULL);
         bool acabada = false;

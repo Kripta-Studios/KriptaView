@@ -83,6 +83,7 @@ const bp_val *kv_trailer(const uint8_t *d, size_t n, bp_arena *ar, int64_t pos, 
 
 /* La página `i` y lo que hereda (sin /Resources). false si no está en el árbol. */
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p);
+int kv_pagina_de(kv_lector *l, int num); /* la página que es ese objeto; -1 si ninguna */
 /* La lista de /Annots dura toda la consulta. Antes de usar p, completar su geometría
  * con kv_geometria_anotaciones una vez encontrado un elemento del tipo buscado. */
 const bp_val *kv_anotaciones_pagina(kv_lector *l, int i, bp_page_resolved *p);

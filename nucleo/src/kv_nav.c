@@ -326,6 +326,11 @@ static void preparar_paginas(kv_lector *l) {
     }
 }
 
+int kv_pagina_de(kv_lector *l, int num) {
+    preparar_paginas(l);
+    return num > 0 && num < l->nav->n_obj && l->nav->pagina_de ? l->nav->pagina_de[num] - 1 : -1;
+}
+
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
     struct kv_nav *v = l->nav;
     preparar_paginas(l);

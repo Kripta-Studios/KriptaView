@@ -350,12 +350,53 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
 /* Lo que una copia de páginas puede perder, para avisar antes. No recorre las páginas, pero puede bloquear un poco. */
 enum {
     KV_DOC_FIRMADO = 1,    /* hay alguna firma digital puesta; una casilla de firma vacía no cuenta */
-    KV_DOC_ETIQUETADO = 2  /* lleva la estructura para accesibilidad */
+    KV_DOC_ETIQUETADO = 2, /* lleva la estructura para accesibilidad */
+    KV_DOC_PROTEGIDO = 4   /* va cifrado, aunque se abra sin contraseña */
 };
 int kv_doc_rasgos(kv_doc *d);
 /* ¿Se le pueden guardar cambios a este documento? KV_OK, KV_E_CONTRASENA o KV_E_FORMATO, como kv_doc_guardar. No lee
  * más que el final del fichero y, si va cifrado, su tabla de referencias, pero bloquea. */
 kv_err kv_doc_guardable(kv_doc *d);
+
+/* ==================== Firmas digitales (kv_firmas.c) ==================== */
+
+typedef enum kv_firma_estado {
+    KV_FIRMA_CUADRA,         /* lo firmado sigue tal cual, y lo firmó quien tiene la clave de ese certificado */
+    KV_FIRMA_NO_CUADRA,      /* lo firmado ha cambiado, o la firma está mal hecha */
+    KV_FIRMA_SIN_COMPROBAR   /* usa algo que no se sabe comprobar, o no trae el certificado */
+} kv_firma_estado;
+enum {
+    KV_FIRMA_ENTERO = 1,          /* llega hasta el final del fichero; si no, después se añadió algo: kv_doc_copiar_firmado */
+    KV_FIRMA_SELLO_TIEMPO = 2,    /* `fecha` es de un sello de tiempo que cuadra y no es débil */
+    KV_FIRMA_SOLO_FECHA = 4,      /* no es la firma de nadie: solo certifica que el documento existía */
+    KV_FIRMA_CERTIFICA = 8,       /* quien publica el documento limita lo que se puede cambiar: `permite` */
+    KV_FIRMA_AUTOFIRMADA = 16,    /* el certificado se lo ha hecho cada cual: no dice nada de quién es */
+    KV_FIRMA_FUERA_DE_FECHA = 32, /* el certificado no valía en `fecha` */
+    KV_FIRMA_DEBIL = 64           /* con SHA-1 o una clave RSA de menos de 2048 bits */
+};
+typedef struct kv_certificado { const uint8_t *der; size_t n; } kv_certificado;
+typedef struct kv_firma {
+    kv_firma_estado estado;
+    int marcas;
+    int permite;               /* 1 nada, 2 rellenar y firmar, 3 también anotar */
+    int campo, pagina;         /* su casilla: kv_campo.id, y la página, o -1 si no se ve */
+    char *nombre;              /* el del campo. Este y los demás textos pueden ser NULL */
+    char *firmante, *organizacion, *emisor; /* los del certificado; sin él, `firmante` es lo que diga el PDF */
+    char *fecha;               /* ISO 8601: la del sello de tiempo o, si no hay, la que dijo quien firmó */
+    char *sellador;            /* quién pone el sello de tiempo de la firma */
+    char *motivo, *lugar, *contacto;        /* lo que escribió quien firmó */
+    char *desde, *hasta;       /* cuándo vale el certificado, ISO 8601 */
+    int64_t largo;             /* bytes del fichero hasta los que llega; 0 si no se sabe */
+    kv_certificado *certificados;           /* los que trae, el de quien firma el primero */
+    int n_certificados;
+} kv_firma;
+/* Las firmas puestas, de la primera a la última. NO dice si la autoridad que da el certificado es de fiar: eso hay que
+ * preguntárselo al sistema con `certificados`, y mientras tanto no se puede enseñar como buena del todo. Lee el fichero
+ * entero por cada firma: bloquea, pero sin estorbar a los demás hilos. */
+int kv_doc_firmas(kv_doc *d, kv_firma **lista);
+void kv_firmas_liberar(kv_firma *lista, int n);
+/* El documento tal como estaba al firmarlo: sus primeros `largo` bytes. Se abre como cualquier otro. Bloquea. */
+kv_err kv_doc_copiar_firmado(kv_doc *d, int64_t largo, const char *ruta, int fd);
 
 /* ==================== Texto (kv_texto.c) ==================== */
 

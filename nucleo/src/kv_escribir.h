@@ -94,6 +94,7 @@ int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool le
 int kv_obra_imagen(kv_obra *o, const kv_imagen *im, int *orienta);
 /* Generación con que está escrito un objeto suelto; 0 si va en un object stream. */
 int kv_generacion(const bp_doc *b, int num);
+size_t kv_posicion(const bp_doc *b, int num); /* dónde está en lo que lee el motor; 0 si no está suelto */
 
 /* Texto que llega de la aplicación: UTF-8 válido, saltos como \n (o espacios si no se admiten) y sin más controles. */
 char *kv_texto_limpio(const char *s, bool saltos);

@@ -9,9 +9,11 @@ add_library(kriptaview STATIC
     src/kv_capas.c
     src/kv_cid.c
     src/kv_cifrado.c
+    src/kv_cripto.c
     src/kv_doc.c
     src/kv_escribir.c
     src/kv_calculo.c
+    src/kv_firmas.c
     src/kv_formularios.c
     src/kv_imagen.c
     src/kv_nav.c
