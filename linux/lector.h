@@ -150,6 +150,8 @@ struct ventana {
 typedef void (*trabajo_fn)(documento *, gpointer);
 typedef void (*fin_fn)(ventana *, documento *, gpointer);
 void tarea(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar);
+/* Solo para soltar recursos de dibujo. Una escritura siempre debe usar tarea(). */
+void retirar_teselas(documento *d, gpointer datos, trabajo_fn ejecutar);
 void dejar_ventana(ventana *v);
 GtkApplication *nueva_aplicacion(void);
 ventana *crear_ventana(GtkApplication *app, const char *ruta);

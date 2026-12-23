@@ -15,8 +15,22 @@ typedef struct guion {
     float zoom;
     kv_rect caja_texto;
     double x, y;
-    gint64 inicio;
+    gint64 inicio, arranque, marca;
+    int paso_anterior;
 } guion;
+
+/* KV_TRAZA_GTK=1 imprime los cambios de paso. Si se detiene una espera,
+ * la última línea identifica el paso aún en curso. */
+static void trazar(guion *g, const char *fase) {
+    if (!g->arranque || (!fase && g->paso_anterior == g->paso)) return;
+    gint64 ahora = g_get_monotonic_time();
+    char paso[32];
+    g_snprintf(paso, sizeof(paso), "paso %d", g->paso);
+    g_printerr("GTK %8.1f ms | anterior %7.1f ms | %s\n", (ahora-g->arranque)/1000.,
+               (ahora-g->marca)/1000., fase ? fase : paso);
+    g->marca = ahora;
+    g->paso_anterior = fase ? -1 : g->paso;
+}
 
 static void preparar(guion *g) {
     const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\n/OC /Norte BDC BT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET EMC\n"
@@ -549,6 +563,7 @@ static gboolean continuar(gpointer datos) {
         gtk_widget_destroy(v->marco);
         return G_SOURCE_REMOVE;
     }
+    trazar(g, NULL);
     switch (g->paso) {
     case 0: {
         if (!d || v->primera_pintura || !capa_de(d, 0)) break;
@@ -1017,12 +1032,16 @@ static gboolean continuar(gpointer datos) {
 static void comenzar(GtkApplication *app, guion *g) {
     COMPROBAR(!strcmp(localeconv()->decimal_point, "."), "el motor necesita el punto decimal de PDF");
     COMPROBAR(!g_strcmp0(g_get_prgname(), KV_ID), "identificador de la ventana de Wayland");
+    trazar(g, "crear ventana");
     g->inicio = g_get_monotonic_time();
     g->v = crear_ventana(app, g->entrada);
     g_timeout_add(20, continuar, g);
 }
 
+int prueba_salida(void);
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--salida")) return prueba_salida();
     /* Evitar abrir ventanas o cambiar el portapapeles de una sesión personal. */
     const char *ejemplo = "KV_PRUEBA_GTK=1 GDK_BACKEND=x11 xvfb-run -a ctest -R '^gtk$' -V";
     if (g_strcmp0(g_getenv("KV_PRUEBA_GTK"), "1")) {
@@ -1038,6 +1057,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     guion g = {0};
+    if (!g_strcmp0(g_getenv("KV_TRAZA_GTK"), "1")) g.arranque = g.marca = g_get_monotonic_time();
     const char *idioma = g_getenv("KV_IDIOMA_PRUEBA");
     if (idioma) {
         g_setenv("LC_ALL", idioma, TRUE);
@@ -1051,11 +1071,13 @@ int main(int argc, char **argv) {
     g_setenv("XDG_CACHE_HOME", g.carpeta, TRUE);
     g_setenv("GSETTINGS_BACKEND", "memory", TRUE);
     preparar(&g);
+    trazar(&g, "iniciar aplicacion");
     GtkApplication *app = nueva_aplicacion();
     g_application_set_flags(G_APPLICATION(app), G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
+    trazar(&g, "comprobar archivos");
     if (!r && g.paso == 20) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
     g_remove(g.adjunto);
@@ -1075,6 +1097,7 @@ int main(int argc, char **argv) {
     g_free(g.marcas); g_free(sub); g_free(datos); g_free(recientes);
     g_free(g.entrada); g_free(g.salida); g_free(g.carpeta); g_free(g.copia);
     g_bytes_unref(g.original);
+    trazar(&g, "fin");
     if (!fallos) puts("GTK: búsqueda, copia, índice, recarga, impresión y cierre correctos.");
     return fallos ? 1 : 0;
 }

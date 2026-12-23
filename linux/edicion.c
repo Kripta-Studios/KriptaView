@@ -245,7 +245,7 @@ static void soltar_fondo(gpointer datos) {
     fondo *f = datos;
     if (--f->refs) return;
     /* Retener d y su buzón hasta que los hilos del fondo viejo salgan. */
-    tarea(NULL, f->d, f, retirar_fondo, NULL, NULL);
+    retirar_teselas(f->d, f, retirar_fondo);
 }
 
 static void renovar_fondo(ventana *v) {

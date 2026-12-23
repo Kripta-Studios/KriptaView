@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Sin pantalla. El último dibujo no termina antes de salir del bucle de
+ * aplicación. Una escritura que empieza a la vez sí tiene que completarse. */
+#include "lector.h"
+#include "prueba.h"
+
+typedef struct cierre {
+    documento d;
+    GMutex mu;
+    GCond cambio;
+    bool salir, agotado, guardado;
+} cierre;
+
+static void esperar(documento *d, gpointer datos) {
+    (void)d;
+    cierre *c = datos;
+    gint64 fin = g_get_monotonic_time()+8*G_TIME_SPAN_SECOND;
+    g_mutex_lock(&c->mu);
+    while (!c->salir && g_cond_wait_until(&c->cambio, &c->mu, fin)) {}
+    c->agotado = !c->salir;
+    g_mutex_unlock(&c->mu);
+}
+
+static void escribir(documento *d, gpointer datos) {
+    (void)d; (void)datos;
+    /* Más que el plazo que se concede a los dibujos descartados. */
+    g_usleep(400000);
+}
+
+static void al_guardar(gpointer datos) {
+    cierre *c = datos;
+    c->guardado = true;
+}
+
+static void iniciar(GApplication *app, cierre *c) {
+    (void)app;
+    retirar_teselas(&c->d, c, esperar);
+    tarea(NULL, NULL, c, escribir, NULL, al_guardar);
+}
+
+int prueba_salida(void) {
+    cierre c = {.d.refs=1};
+    g_mutex_init(&c.mu);
+    g_cond_init(&c.cambio);
+    GApplication *app = g_application_new(NULL, G_APPLICATION_NON_UNIQUE);
+    g_signal_connect(app, "activate", G_CALLBACK(iniciar), &c);
+    int r = g_application_run(app, 0, NULL);
+    COMPROBAR(!r && c.guardado, "el proceso debe esperar a que termine la escritura");
+    COMPROBAR(c.d.refs == 2, "el dibujante conserva su referencia sin retener la aplicación");
+    g_mutex_lock(&c.mu);
+    c.salir = true;
+    g_cond_signal(&c.cambio);
+    g_mutex_unlock(&c.mu);
+    /* Si se sigue atendiendo el contexto, el dibujo tiene que devolver
+     * el documento sin volver a soltar la aplicación. */
+    while (c.d.refs > 1 || !c.guardado) g_main_context_iteration(NULL, TRUE);
+    COMPROBAR(!c.agotado && c.d.refs == 1, "la salida no debe depender del dibujo");
+    g_object_unref(app);
+    g_cond_clear(&c.cambio);
+    g_mutex_clear(&c.mu);
+    return fallos ? 1 : 0;
+}
