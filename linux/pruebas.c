@@ -13,6 +13,7 @@ typedef struct guion {
     documento *antes;
     int paso, espera_boton, ancho, alto, espera_barra;
     float zoom;
+    kv_rect caja_texto;
     double x, y;
     gint64 inicio;
 } guion;
@@ -137,6 +138,12 @@ static void comprobar_copia(guion *g) {
     for (int i = 0; i < total; i++) {
         const kv_nota *q = notas+i;
         if (q->clase <= KV_NOTA_TRAZO) clases[q->clase]++;
+        if (q->clase == KV_NOTA_TEXTO) {
+            kv_rect r = g->caja_texto;
+            COMPROBAR(fabsf(q->caja.x0-r.x0) < .02f && fabsf(q->caja.x1-r.x1) < .02f &&
+                      fabsf(q->caja.y0-r.y0) < .02f && fabsf(q->caja.y1-r.y1) < .02f,
+                      "la caja del texto en la copia coincide con la prevista");
+        }
         if (q->id == 11 && !g_strcmp0(q->texto, "Marea viva")) anterior = true;
         if (q->clase == KV_NOTA_RESALTADO && !g_strcmp0(q->texto, "Revisar el puerto") &&
             q->color == 0x7ed87e && fabsf(q->opacidad-.45f) < .001f) nueva = true;
@@ -158,7 +165,8 @@ static void comprobar_edicion(ventana *v, capa *c) {
         {.clase=KV_NOTA_SUBRAYADO, .cuadros=&zona, .n_cuadros=1, .color=0x2866cd},
         {.clase=KV_NOTA_TACHADO, .cuadros=&zona, .n_cuadros=1, .color=0xc43830},
         {.clase=KV_NOTA_ICONO, .caja={162, 50, 186, 74}, .texto="Un comentario", .color=0xffd85c},
-        {.clase=KV_NOTA_TEXTO, .caja={40, 153, 170, 190}, .texto="Bahía de Cádiz", .cuerpo=12, .color=0x325c92},
+        {.clase=KV_NOTA_TEXTO, .caja={40, 153, 170, 190}, .cuerpo=12, .color=0x325c92,
+         .texto="Bahía de Cádiz\nGolfo de Vizcaya\nConsultar con el puerto la hora de entrada"},
         {.clase=KV_NOTA_TRAZO, .puntos=trazo, .n_puntos=3, .grosor=9, .color=0xe22719}
     };
     agregar_notas(v, notas, G_N_ELEMENTS(notas));
@@ -266,11 +274,62 @@ static void comprobar_geometria(void) {
     COMPROBAR(sobre_nota(&lapiz, 12, 31, 1) && !sobre_nota(&lapiz, 20, 15, 1), "dos trazos sin puente entre ellos");
 }
 
+static GtkWidget *buscar_hijo(GtkWidget *w, GType tipo) {
+    if (G_TYPE_CHECK_INSTANCE_TYPE(w, tipo)) return w;
+    if (!GTK_IS_CONTAINER(w)) return NULL;
+    GList *hijos = gtk_container_get_children(GTK_CONTAINER(w));
+    GtkWidget *r = NULL;
+    for (GList *p = hijos; p && !r; p = p->next) r = buscar_hijo(p->data, tipo);
+    g_list_free(hijos);
+    return r;
+}
+
+static void comprobar_texto_libre(ventana *v, capa *c) {
+    const kv_nota *lista;
+    kv_nota ajena = {.id=11, .clase=KV_NOTA_TRAZO, .texto="Sin puntos", .recolorea=false};
+    editar_nota(v, 0, &ajena);
+    GtkWidget *dlg = v->notas.editor;
+    GtkWidget *color = dlg ? buscar_hijo(dlg, GTK_TYPE_COLOR_BUTTON) : NULL;
+    COMPROBAR(color && !gtk_widget_get_sensitive(color), "no recolorear una nota que no se puede redibujar");
+    if (dlg) gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CANCEL);
+
+    nueva_nota(v, 0, 85, 477, KV_NOTA_TEXTO);
+    dlg = v->notas.editor;
+    GtkWidget *texto = dlg ? gtk_window_get_focus(GTK_WINDOW(dlg)) : NULL;
+    COMPROBAR(GTK_IS_TEXT_VIEW(texto), "diálogo de texto sobre la página");
+    if (!GTK_IS_TEXT_VIEW(texto)) return;
+    color = buscar_hijo(dlg, GTK_TYPE_COLOR_BUTTON);
+    COMPROBAR(color && gtk_widget_get_sensitive(color), "selector disponible para un texto nuevo");
+    GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(texto));
+    gtk_text_buffer_set_text(buf, "Marea 水", -1);
+    pulsar_tecla(dlg, GDK_KEY_Return, GDK_CONTROL_MASK);
+    COMPROBAR(v->notas.editor == dlg && !hay_cambios(v->doc), "avisar de las letras que faltan antes de guardar");
+    char *larga = g_strnfill(100, '\n');
+    larga[0] = 'Z';
+    larga[99] = 'Z';
+    gtk_text_buffer_set_text(buf, larga, -1);
+    g_free(larga);
+    pulsar_tecla(dlg, GDK_KEY_Return, GDK_CONTROL_MASK);
+    COMPROBAR(v->notas.editor == dlg && !hay_cambios(v->doc), "detectar un texto más alto que la página");
+    if (v->notas.editor != dlg) return;
+    gtk_text_buffer_set_text(buf, "Primera línea\nSegunda línea\nTercera línea\nCuarta línea", -1);
+    pulsar_tecla(dlg, GDK_KEY_Return, GDK_CONTROL_MASK);
+    int n = notas_pagina(v->doc, c, &lista);
+    COMPROBAR(!v->notas.editor && n == 2, "texto con cuatro renglones");
+    if (n != 2) return;
+    kv_rect r = lista[1].caja;
+    COMPROBAR(r.y0 < 430 && fabsf(r.y1-480) < .02f && sobre_nota(&lista[1], r.x0+5, r.y1-5, 0),
+              "subir el texto y poder pulsar su última línea: %.1f a %.1f", r.y0, r.y1);
+    activar(v, "deshacer");
+    COMPROBAR(!hay_cambios(v->doc), "retirar un texto en un solo paso");
+}
+
 static void comprobar_utiles(ventana *v, capa *c) {
     documento *d = v->doc;
     const kv_nota *lista;
     guint ctrl = GDK_CONTROL_MASK, ambos = ctrl | GDK_SHIFT_MASK;
     comprobar_geometria();
+    comprobar_texto_libre(v, c);
     gtk_button_clicked(GTK_BUTTON(v->notas.alternar));
     COMPROBAR(gtk_widget_get_visible(v->notas.barra), "mostrar las herramientas de anotación");
     gtk_button_clicked(GTK_BUTTON(v->notas.mover));
@@ -542,6 +601,11 @@ static gboolean continuar(gpointer datos) {
         activar(v, "rehacer");
         activar(v, "rehacer");
         comprobar_edicion(v, c);
+        const kv_nota *lista;
+        int n_notas = notas_pagina(d, c, &lista);
+        for (int i = 0; i < n_notas; i++)
+            if (lista[i].clase == KV_NOTA_TEXTO) g->caja_texto = lista[i].caja;
+        COMPROBAR(g->caja_texto.y1 > 190, "ampliar la altura del texto antes de guardar");
         tecla_capa(v, 1);
         COMPROBAR(hay_cambios(d) && gtk_widget_get_visible(v->guardar), "hay cambios sin guardar");
         GtkApplication *app = gtk_window_get_application(GTK_WINDOW(v->marco));
@@ -719,7 +783,22 @@ static gboolean continuar(gpointer datos) {
         bool tapado = x <= a && a < x+gtk_widget_get_allocated_width(v->buscar) &&
                       y <= b && b < y+gtk_widget_get_allocated_height(v->buscar);
         if (tapado && ++g->espera_barra < 80) break;
-        COMPROBAR(v->actual.pagina == 0 && !tapado, "el resultado debe quedar a la vista");
+        COMPROBAR(v->actual.pagina == 0, "origen %d, resultado en página %d de %d hallazgos",
+                  v->origen_busqueda, v->actual.pagina, v->total_resultados);
+        COMPROBAR(!tapado, "resultado en %.1f,%.1f tapado por la barra en %d,%d de %d×%d, alineación %d",
+                  a, b, x, y, gtk_widget_get_allocated_width(v->buscar), gtk_widget_get_allocated_height(v->buscar),
+                  gtk_widget_get_valign(v->buscar));
+        /* Reabrir arriba cuando la barra sigue asignada abajo y entregar
+         * el resultado antes del siguiente ciclo de distribución de GTK. */
+        kv_hallazgo h = v->actual;
+        cerrar_busqueda(v);
+        gtk_entry_set_text(GTK_ENTRY(v->consulta), "");
+        iniciar_busqueda(v);
+        COMPROBAR(gtk_widget_get_valign(v->buscar) == GTK_ALIGN_START, "la búsqueda se abre arriba");
+        v->actual = h;
+        v->mostrar_resultado = true;
+        mostrar_hallazgo(v, capa_de(d, 0));
+        COMPROBAR(gtk_widget_get_valign(v->buscar) == GTK_ALIGN_END, "resultado inmediato al reabrir la búsqueda");
         cerrar_busqueda(v);
         GtkWidget *menu = gtk_widget_get_ancestor(v->zoom, GTK_TYPE_MENU_BUTTON);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(menu), TRUE);

@@ -229,6 +229,8 @@ void agregar_nota(ventana *v, const kv_nota_nueva *nota);
 void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n);
 void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar);
 void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad);
+const char *disponer_texto(kv_doc *pdf, const kv_nota_nueva *q, bool colocar, kv_nota_renglones **r);
+void dibujar_renglones(cairo_t *cr, const kv_nota_renglones *r, float cuerpo);
 bool sobre_nota(const kv_nota *n, float x, float y, float margen);
 bool limites_seleccion(ventana *v, cursor *a, cursor *b);
 void instalar_anotador(ventana *v, GtkWidget *contenedor);

@@ -88,6 +88,8 @@ Abre el lápiz de la cabecera para ver las herramientas. Si la barra tapa parte 
 
 Para dejar una nota o escribir sobre una página, elige la herramienta y pulsa en el lugar deseado. Intro la coloca en el centro de la página actual. Para modificar o eliminar una anotación, sal de la herramienta con Esc y pulsa sobre la anotación. Puedes deshacer los cambios en anotaciones y formularios, incluso después de guardar una copia. Ctrl+S conserva el archivo original y Ctrl+P imprime con los cambios visibles.
 
+Al añadir texto sobre la página, la vista previa muestra los saltos de línea que tendrá el PDF. Si el texto rebasa el borde inferior, el lector sube la caja hasta que quepa. Para escribir caracteres que la fuente del PDF no admite, usa una nota. En anotaciones que el lector puede leer pero no volver a dibujar, el selector de color está desactivado.
+
 Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
 
 ### Capas en Linux
