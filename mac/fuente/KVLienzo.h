@@ -8,12 +8,17 @@
 @property (nonatomic, readonly) int nEnlaces;
 @property (nonatomic, readonly) const kv_nota *notas;
 @property (nonatomic, readonly) int nNotas;
+@property (nonatomic, readonly) const kv_campo *campos; /* los que se pueden rellenar están entre estos */
+@property (nonatomic, readonly) int nCampos;
 @end
+
+@class KVFormulario;
 
 /* Lo que se hace encima de las páginas: ratón, teclado, selección, resaltados y accesibilidad. */
 @interface KVLienzo : NSView <NSServicesMenuRequestor, NSMenuItemValidation>
 - (instancetype)initConVisor:(KVVisor *)v;
 @property (nonatomic, weak, readonly) KVVisor *visor;
+@property (nonatomic, readonly) KVFormulario *formulario;
 - (void)documentoCambiado:(BOOL)recarga;
 - (void)colocarMarcas; /* en cada fotograma */
 

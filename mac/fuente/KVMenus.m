@@ -68,6 +68,9 @@ void KVPonerMenus(void) {
     [m addItemWithTitle:r.title action:NULL keyEquivalent:@""].submenu = r;
     raya(m);
     cosa(m, L(@"Cerrar"), @selector(performClose:), @"w", CMD);
+    cosa(m, L(@"Guardar"), @selector(saveDocument:), @"s", CMD);
+    cosa(m, L(@"Guardar como…"), @selector(saveDocumentAs:), @"s", MAY);
+    cosa(m, L(@"Volver a lo guardado"), @selector(revertDocumentToSaved:), @"", 0);
     raya(m);
     cosa(m, L(@"Compartir…"), @selector(compartir:), @"", 0);
     cosa(m, L(@"Mostrar en el Finder"), @selector(enFinder:), @"", 0);
@@ -77,6 +80,9 @@ void KVPonerMenus(void) {
     cosa(m, L(@"Imprimir…"), @selector(printDocument:), @"p", CMD);
 
     m = menu(b, L(@"Edición"));
+    cosa(m, L(@"Deshacer"), @selector(undo:), @"z", CMD);
+    cosa(m, L(@"Rehacer"), @selector(redo:), @"z", MAY);
+    raya(m);
     cosa(m, L(@"Cortar"), @selector(cut:), @"x", CMD);
     cosa(m, L(@"Copiar"), @selector(copy:), @"c", CMD);
     cosa(m, L(@"Pegar"), @selector(paste:), @"v", CMD);

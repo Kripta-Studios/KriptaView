@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVDocumento.h"
 #import "KVBienvenida.h"
+#import "KVFormulario.h"
 #import "KVImpresion.h"
 #import "KVVentana.h"
 
@@ -19,13 +20,17 @@ enum { MAX_POSICIONES = 400 };
 @implementation KVDocumento {
     KVVigia *_vigia;
     BOOL _recargando;
+    NSArray<KVCambio *> *_guardando; /* los cambios que se están escribiendo */
+    KVFichero *_paraImprimir;        /* una copia con lo que aún no se ha guardado */
 }
 
 + (BOOL)autosavesInPlace { return NO; }
 + (BOOL)canConcurrentlyReadDocumentsOfType:(NSString *)t { (void)t; return YES; }
 + (NSArray *)readableTypes { return @[@"com.adobe.pdf"]; }
-+ (NSArray *)writableTypes { return @[]; }
-- (BOOL)isDocumentEdited { return NO; }
++ (NSArray *)writableTypes { return @[@"com.adobe.pdf"]; }
+- (NSString *)fileNameExtensionForType:(NSString *)t saveOperation:(NSSaveOperationType)o { (void)t; (void)o; return @"pdf"; }
+
+- (KVFormulario *)formulario { return self.ventana.visor.lienzo.formulario; }
 
 static NSError *errorDe(kv_err e, NSURL *u) {
     NSString *por = e == KV_E_FICHERO ? L(@"No se puede leer el fichero.")
@@ -90,6 +95,55 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     _fichero = nil;
 }
 
+/* ---------- guardar ---------- */
+
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)i {
+    if (i.action == @selector(saveDocument:) || i.action == @selector(revertDocumentToSaved:)) return self.documentEdited;
+    if (i.action == @selector(saveDocumentAs:)) return _fichero != nil;
+    return [super validateUserInterfaceItem:i];
+}
+
+- (BOOL)canAsynchronouslyWriteToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o { return YES; }
+
+- (void)saveToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o completionHandler:(void (^)(NSError *))fin {
+    [_vigia pausar];
+    [super saveToURL:u ofType:t forSaveOperation:o completionHandler:^(NSError *e) {
+        NSArray *v = self->_guardando;
+        self->_guardando = nil;
+        [self->_vigia reanudar];
+        /* se vuelve a abrir para que dibujo, texto y búsqueda sean los de lo guardado */
+        if (!e && v.count && (o == NSSaveOperation || o == NSSaveAsOperation)) [self recargarCon:v];
+        fin(e);
+    }];
+}
+
+- (BOOL)writeToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o originalContentsURL:(NSURL *)de error:(NSError **)err { /* fuera del hilo principal */
+    NSArray *v = _guardando = self.formulario.cambiosParaGuardar; /* el principal espera hasta la línea de abajo */
+    KVFichero *f = _fichero;
+    [self unblockUserInteraction];
+    /* sin cambios, el original tal cual: también vale para los cifrados */
+    if (!v.count && de) return [NSFileManager.defaultManager copyItemAtURL:de toURL:u error:err];
+    kv_err e = [f guardar:v en:u];
+    if (e == KV_OK) return YES;
+    NSString *por = e == KV_E_FICHERO ? L(@"No se puede escribir en ese sitio.")
+                  : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente.")
+                  : e == KV_E_CONTRASENA ? L(@"Está protegido, y al guardarlo perdería la protección.")
+                  : L(@"El formulario está dañado o no admite uno de los valores.");
+    if (err) *err = [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{
+        NSLocalizedDescriptionKey: [NSString stringWithFormat:L(@"No se ha podido guardar «%@»."), self.displayName],
+        NSLocalizedRecoverySuggestionErrorKey: por}];
+    return NO;
+}
+
+- (BOOL)revertToContentsOfURL:(NSURL *)u ofType:(NSString *)t error:(NSError **)err {
+    (void)u; (void)t; (void)err;
+    [self.undoManager removeAllActions];
+    [self.formulario olvidar];
+    [self updateChangeCount:NSChangeCleared];
+    [self recargarCon:nil];
+    return YES;
+}
+
 /* ---------- recarga ---------- */
 
 - (void)setFileURL:(NSURL *)u {
@@ -105,6 +159,15 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 }
 
 - (void)recargar {
+    if (self.documentEdited) { /* no se pierde lo escrito; al guardar, NSDocument pregunta qué hacer */
+        [self.ventana visor:self.ventana.visor aviso:L(@"El fichero ha cambiado en el disco")];
+        return;
+    }
+    [self recargarCon:nil];
+}
+
+/* `guardados`: los cambios que ya lleva el fichero, si lo hemos escrito nosotros. */
+- (void)recargarCon:(NSArray<KVCambio *> *)guardados {
     if (_recargando) { [_vigia reintentar]; return; }
     if (!_fichero) return;
     _recargando = YES;
@@ -116,7 +179,12 @@ static NSError *errorDe(kv_err e, NSURL *u) {
             self->_recargando = NO;
             if (!self->_vigia) return; /* cerrado entre tanto */
             if (f) {
+                KVMarca("recargado");
                 self->_fichero = f;
+                if (guardados) [self.formulario guardados:guardados];
+                NSDate *fecha;
+                [u removeCachedResourceValueForKey:NSURLContentModificationDateKey];
+                if (!guardados && [u getResourceValue:&fecha forKey:NSURLContentModificationDateKey error:NULL]) self.fileModificationDate = fecha;
                 [self.ventana.visor recargar:f];
                 [self.ventana documentoListo:YES];
             } else if (e == KV_E_CONTRASENA) {
@@ -153,6 +221,26 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 
 /* ---------- impresión ---------- */
 
+/* Con cambios sin guardar se imprime una copia que ya los lleva. */
+- (void)printDocumentWithSettings:(NSDictionary *)a showPrintPanel:(BOOL)panel delegate:(id)d didPrintSelector:(SEL)s contextInfo:(void *)x {
+    NSArray *v = self.formulario.cambios;
+    KVFichero *f = _fichero;
+    _paraImprimir = nil;
+    if (!v.count || !f) {
+        [super printDocumentWithSettings:a showPrintPanel:panel delegate:d didPrintSelector:s contextInfo:x];
+        return;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSURL *u = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".pdf"]];
+        KVFichero *copia = [f guardar:v en:u] == KV_OK ? [KVFichero abrir:u clave:NULL error:NULL] : nil;
+        [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_paraImprimir = copia;
+            [super printDocumentWithSettings:a showPrintPanel:panel delegate:d didPrintSelector:s contextInfo:x];
+        });
+    });
+}
+
 - (NSPrintOperation *)printOperationWithSettings:(NSDictionary *)ajustes error:(NSError **)err {
     if (!_fichero) {
         if (err) *err = [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil];
@@ -160,7 +248,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     }
     NSPrintInfo *i = [self.printInfo copy];
     [i.dictionary addEntriesFromDictionary:ajustes ?: @{}];
-    return [KVImpresion operacionDe:_fichero info:i titulo:self.displayName pagina:self.ventana.visor.pagina];
+    return [KVImpresion operacionDe:_paraImprimir ?: _fichero info:i titulo:self.displayName pagina:self.ventana.visor.pagina];
 }
 
 @end

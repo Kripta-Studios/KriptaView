@@ -49,7 +49,10 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     NSView *_aviso;
     NSTextField *_avisoTexto;
     NSUInteger _turnoAviso, _turnoTapada, _turnoSubtitulo;
+    NSUndoManager *_otros;
     BOOL _numerosPedidos;
+    int _dichaPagina;            /* lo último que enseñó el indicador: al recargar no hay nada nuevo que decir */
+    float _dichoZoom;
     BOOL _listo;                 /* el indicador no sale al abrir, solo al moverse */
     id _vigilaTeclas;
 
@@ -119,6 +122,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
 
 - (void)prepararPara:(KVDocumento *)d {
     _doc = d;
+    d.undoManager.groupsByEvent = NO; /* cada cambio cuenta en el acto: cerrar justo después también pregunta */
     [self.window makeFirstResponder:_visor.lienzo];
     if (!d.fichero) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self pedirClave]; });
@@ -297,7 +301,10 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     if (_listo && v.vista) {
         NSString *et = [v.fichero etiqueta:p], *num = @(p + 1).stringValue;
         if (et && ![et isEqualToString:num]) num = [NSString stringWithFormat:@"%@ (%@)", et, num];
-        [self.indicador pagina:num de:n zoom:kv_vista_zoom_actual(v.vista) enseñar:si];
+        float z = kv_vista_zoom_actual(v.vista);
+        [self.indicador pagina:num de:n zoom:z enseñar:si && (p != _dichaPagina || z != _dichoZoom)];
+        _dichaPagina = p;
+        _dichoZoom = z;
     }
     [_lateral paginaCambiada];
 }
@@ -354,6 +361,9 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     [_escondeCursor invalidate];
     [_visor cerrar];
 }
+
+/* El del documento es solo para lo que lo cambia (KVLienzo): escribir en la barra de búsqueda no es editar el PDF. */
+- (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)w { (void)w; return _otros ?: (_otros = [NSUndoManager new]); }
 
 - (IBAction)newWindowForTab:(id)s { [NSDocumentController.sharedDocumentController openDocument:s]; }
 

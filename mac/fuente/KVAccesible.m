@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* VoiceOver: el documento es un grupo con un texto por página. */
-#import "KVLienzo.h"
+#import "KVFormulario.h"
 
 #import <objc/runtime.h>
 
@@ -195,14 +195,22 @@ static char claveElementos;
         b = MIN(n, p + 31);
     }
     NSMutableArray *v = [NSMutableArray new];
-    for (int p = a; p < b; p++) [v addObject:[self elemento:p]];
-    return v;
+    for (int p = a; p < b; p++) {
+        [v addObject:[self elemento:p]];
+        [v addObjectsFromArray:[self.formulario camposDe:p]];
+    }
+    return NSAccessibilityUnignoredChildren(v);
 }
 
 - (id)accessibilityHitTest:(NSPoint)p {
     int pag;
     float x, y;
-    if ([self.visor punto:[self convertPoint:[self.window convertPointFromScreen:p] fromView:nil] enPagina:&pag x:&x y:&y]) return [self elemento:pag];
+    NSPoint q = [self convertPoint:[self.window convertPointFromScreen:p] fromView:nil];
+    BOOL dentro = [self.visor punto:q enPagina:&pag x:&x y:&y];
+    if ([self.formulario campoEn:q escribir:NULL rotulo:NULL])
+        for (NSView *v in [self.formulario camposDe:pag])
+            if (NSPointInRect(q, [self convertRect:v.bounds fromView:v])) return [v accessibilityHitTest:p];
+    if (dentro) return [self elemento:pag];
     return self;
 }
 

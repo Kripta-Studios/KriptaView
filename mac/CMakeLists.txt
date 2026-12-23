@@ -30,6 +30,7 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/KVBuscador.m
     fuente/KVDocumento.m
     fuente/KVFichero.m
+    fuente/KVFormulario.m
     $<$<BOOL:${KV_GUION}>:fuente/KVGuion.m>
     fuente/KVImpresion.m
     fuente/KVIndicador.m

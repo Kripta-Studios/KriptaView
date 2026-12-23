@@ -1,12 +1,26 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVComun.h"
 
+/* El valor nuevo de un campo del formulario. No cambia una vez creado. */
+@interface KVCambio : NSObject {
+@public
+    NSString *clave; /* el nombre del campo */
+    int ident;       /* kv_campo.id */
+    BOOL boton;      /* casilla o radio */
+    NSString *valor; /* en un botón, nil es sin marcar y lo demás, el valor que representa */
+}
+@end
+
 /* Un kv_doc con cuenta de referencias: se cierra en segundo plano cuando ya no lo usa nadie. */
 @interface KVFichero : NSObject
 @property (nonatomic, readonly) kv_doc *doc;
 @property (nonatomic, readonly) int paginas;
 /* Etiqueta de la página («iv», «A-3»); nil si no tiene o si aún no se han leído. No bloquea. */
 - (NSString *)etiqueta:(int)pagina;
+/* ¿Se puede escribir una copia con cambios? No, si va cifrado. Bloquea la primera vez. */
+- (BOOL)rellenable;
+/* Escribe en `url` el documento con los cambios: el único sitio desde el que se guarda. Bloquea. */
+- (kv_err)guardar:(NSArray<KVCambio *> *)cambios en:(NSURL *)url;
 /* Bloquea. `clave` puede ser NULL; no se guarda. */
 + (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err;
 @end
@@ -17,4 +31,7 @@
 /* Lo que había no se pudo abrir: volver a intentarlo dentro de un momento. */
 - (void)reintentar;
 - (void)parar;
+/* Mientras guardamos nosotros: lo que haya al reanudar se da por visto. */
+- (void)pausar;
+- (void)reanudar;
 @end

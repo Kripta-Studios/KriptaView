@@ -5,6 +5,7 @@
 #import "KVBienvenida.h"
 #import "KVBuscador.h"
 #import "KVDocumento.h"
+#import "KVFormulario.h"
 #import "KVImpresion.h"
 #import "KVLienzo.h"
 #import "KVVentana.h"
@@ -75,7 +76,7 @@ static void tecla(NSString *s) {
         m |= c == 'S' ? NSEventModifierFlagShift : c == 'M' ? NSEventModifierFlagCommand : c == 'A' ? NSEventModifierFlagOption : NSEventModifierFlagControl;
         s = [s substringFromIndex:2];
     }
-    NSDictionary *n = @{@"espacio": @(' '), @"esc": @27, @"intro": @13, @"abajo": @(NSDownArrowFunctionKey), @"arriba": @(NSUpArrowFunctionKey),
+    NSDictionary *n = @{@"espacio": @(' '), @"esc": @27, @"tab": @9, @"atab": @25, @"intro": @13, @"abajo": @(NSDownArrowFunctionKey), @"arriba": @(NSUpArrowFunctionKey),
                         @"derecha": @(NSRightArrowFunctionKey), @"izquierda": @(NSLeftArrowFunctionKey), @"inicio": @(NSHomeFunctionKey), @"fin": @(NSEndFunctionKey)};
     unichar c = n[s] ? [n[s] unsignedShortValue] : [s characterAtIndex:0];
     if (s.length == 1 && c >= 'A' && c <= 'Z') m |= NSEventModifierFlagShift;
@@ -157,7 +158,7 @@ static void seguir(void) {
         int i = 0;
         for (NSWindow *w in NSApp.windows) if (w.visible && w.windowNumber > 0) png(w, [NSString stringWithFormat:@"%@-%d.png", resto, i++]);
     }
-    else if ([k isEqual:@"accion"]) { if (![v().window.firstResponder tryToPerform:NSSelectorFromString(p[1]) with:nil]) decir([@"nadie atiende " stringByAppendingString:p[1]]); }
+    else if ([k isEqual:@"accion"]) { if (![v().window.firstResponder tryToPerform:NSSelectorFromString(p[1]) with:nil] && !([doc respondsToSelector:NSSelectorFromString(p[1])] && [NSApp sendAction:NSSelectorFromString(p[1]) to:doc from:nil])) decir([@"nadie atiende " stringByAppendingString:p[1]]); }
     else if ([k isEqual:@"tecla"]) tecla(p[1]);
     else if ([k isEqual:@"tema"]) [v() tema:(kv_tema)n(1)];
     else if ([k isEqual:@"apariencia"]) NSApp.appearance = [NSAppearance appearanceNamed:n(1) ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
@@ -171,6 +172,7 @@ static void seguir(void) {
         else {
             NSWindow *h = v().window.attachedSheet;
             campoDe(h.contentView, NSSecureTextField.class, NO).stringValue = resto;
+            decir([@"botón " stringByAppendingString:h.defaultButtonCell.title ?: @"ninguno"]);
             [h.defaultButtonCell performClick:nil];
         }
     }
@@ -215,6 +217,30 @@ static void seguir(void) {
         if (visor().vista) kv_vista_posicion(visor().vista, &x, &y, NULL, NULL);
         decir([NSString stringWithFormat:@"página %d de %d, zoom %.3f, en %.1f %.1f (recorte %.1f, %d de lado), búsqueda «%@», selección «%@»", visor().pagina + 1, visor().fichero.paginas,
                visor().vista ? kv_vista_zoom_actual(visor().vista) : 0, visor().vista ? x : 0, visor().vista ? y : 0, visor().contentView.bounds.origin.x, visor().hasHorizontalScroller, v().buscador.resumen ?: @"", visor().lienzo.textoSeleccionadoYa ?: @""]);
+    }
+    else if ([k isEqual:@"teclear"]) { /* donde esté el foco, letra a letra */
+        NSTextView *t = (NSTextView *)v().window.firstResponder;
+        for (NSUInteger i = 0; i < resto.length; i++) [t insertText:[resto substringWithRange:NSMakeRange(i, 1)] replacementRange:NSMakeRange(NSNotFound, 0)];
+    }
+    else if ([k isEqual:@"pinchar"]) { /* un clic de verdad, a quien le toque */
+        NSEvent *arriba = raton(NSEventTypeLeftMouseUp, n(1), n(2), 1, 0);
+        [NSApp postEvent:arriba atStart:NO];
+        [v().window sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
+    }
+    else if ([k isEqual:@"campos"]) {
+        NSMutableArray *c = [NSMutableArray new];
+        for (KVCambio *x in visor().lienzo.formulario.cambios) [c addObject:[NSString stringWithFormat:@"%@=%@", x->clave, x->valor]];
+        decir([NSString stringWithFormat:@"editado %d, foco %@, cambios: %@", doc.documentEdited, v().window.firstResponder.className, [[c sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@" | "]]);
+        for (int q = 0; q < visor().nHojas; q++)
+            for (NSView *x in [visor().lienzo.formulario camposDe:visor().hojas[q].pagina]) {
+                id a = NSAccessibilityUnignoredDescendant([x isKindOfClass:NSScrollView.class] ? ((NSScrollView *)x).documentView : x);
+                decir([NSString stringWithFormat:@"  %@ «%@» = %@", [a accessibilityRole], [a accessibilityLabel], [a accessibilityValue]]);
+            }
+    }
+    else if ([k isEqual:@"guardar"]) {
+        void (^b)(NSError *) = ^(NSError *e) { decir(e ? [NSString stringWithFormat:@"%@ %@", e.localizedDescription, e.localizedRecoverySuggestion] : @"guardado"); };
+        if (resto.length) [doc saveToURL:[NSURL fileURLWithPath:resto] ofType:@"com.adobe.pdf" forSaveOperation:NSSaveAsOperation completionHandler:b];
+        else [doc saveToURL:doc.fileURL ofType:@"com.adobe.pdf" forSaveOperation:NSSaveOperation completionHandler:b];
     }
     else if ([k isEqual:@"copiar"]) [visor().lienzo textoSeleccionado:^(NSString *s) { decir([NSString stringWithFormat:@"copiado %lu: %@", s.length, [s substringToIndex:MIN(s.length, 300u)]]); }];
     else if ([k isEqual:@"voz"]) {

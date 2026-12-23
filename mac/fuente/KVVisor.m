@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVVisor.h"
-#import "KVLienzo.h"
+#import "KVFormulario.h"
 
 enum { HOJAS = 256, PIEZAS = 1024 };
 
@@ -50,6 +50,7 @@ static double densidad(NSScreen *s, double escala) {
     int _vw, _vh;
     BOOL _colocando, _pintando;
     NSDictionary *_pendiente;  /* estado que se aplica cuando se conoce la ventana */
+    BOOL _nueva;             /* tras recargar, aún no se ve todo lo nuevo */
     double _vieja;             /* hasta cuándo se dejan las teselas del documento anterior tras recargar */
 
     BOOL _gesto;
@@ -128,6 +129,7 @@ static double densidad(NSScreen *s, double escala) {
     return v.count > 0;
 }
 
+- (BOOL)enGesto { return _gesto || _animaZoom || _movida != 0; }
 - (const KVHoja *)hojas { return _visibles; }
 - (int)pagina { return _vista ? kv_vista_pagina(_vista) : 0; }
 
@@ -151,6 +153,7 @@ static double densidad(NSScreen *s, double escala) {
     }
     [self pararAnimacion];
     _vieja = CACurrentMediaTime() + 0.8;
+    _nueva = YES;
     [self pintarDe:f recarga:YES];
     [self vistaCambio];
 }
@@ -446,19 +449,23 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     [self colocarPapeles:h n:nv dx:dx dy:dy];
 
     for (int i = 0; i < n; i++) h[i].y += _margen; /* para las teselas, la ventana incluye lo que tapa la barra */
-    BOOL quieta = !_gesto && !_animaZoom && _movida == 0;
     kv_fotograma f = {
         .hojas = h, .n = n, .n_visibles = nv, .ventana_w = _vw, .ventana_h = _vh + (int)_margen,
         .giro = kv_vista_giro_actual(_vista), .tema = _tema,
-        .velocidad = v, .en_gesto = !quieta,
+        .velocidad = v, .en_gesto = self.enGesto,
     };
     int k = kv_teselas_fotograma(_pintor.teselas, &f, _piezas, PIEZAS);
-    if (_vieja == 0 || CACurrentMediaTime() > _vieja || [self cubre:h n:nv piezas:k]) {
+    BOOL cubierto = _nueva && [self cubre:h n:nv piezas:k];
+    if (_vieja == 0 || CACurrentMediaTime() > _vieja || cubierto) {
         _vieja = 0;
         [self colocarTeselas:k dx:dx dy:dy - _margen];
     }
     if (KVEnPrueba()) _completo = k > 0 && [self cubre:h n:nv piezas:k];
     [_lienzo colocarMarcas];
+    if (cubierto) {
+        _nueva = NO;
+        [_lienzo.formulario dibujoListo];
+    }
     [CATransaction commit];
     if (k > 0) {
         static dispatch_once_t una;
@@ -667,6 +674,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
 - (void)setTema:(kv_tema)t {
     if (t == _tema) return;
     _tema = t;
+    [_lienzo.formulario refrescarTodo];
     [self colores];
     [self fotograma];
 }

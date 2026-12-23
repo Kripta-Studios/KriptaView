@@ -28,8 +28,35 @@ static void protegerDeTruncados(const char *ruta) {
     });
 }
 
+@implementation KVCambio @end
+
 @implementation KVFichero {
     atomic_bool _etiquetas; /* leídas */
+    int _rellenable;        /* 0: sin saber; 1, sí; -1, no */
+}
+
+- (BOOL)rellenable {
+    @synchronized (self) {
+        if (!_rellenable) { /* escribir sin cambios dice si se podría */
+            int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+            _rellenable = fd >= 0 && kv_doc_rellenar(_doc, NULL, 0, NULL, fd) == KV_OK ? 1 : -1;
+            if (fd >= 0) close(fd);
+        }
+        return _rellenable > 0;
+    }
+}
+
+- (kv_err)guardar:(NSArray<KVCambio *> *)v en:(NSURL *)url {
+    size_t n = v.count;
+    kv_cambio *c = calloc(n + 1, sizeof(*c));
+    if (!c) return KV_E_MEMORIA;
+    for (size_t i = 0; i < n; i++) {
+        const char *s = v[i]->valor.UTF8String;
+        c[i] = (kv_cambio){v[i]->ident, !v[i]->boton ? s ?: "" : !v[i]->valor ? "" : s && *s ? s : "Yes"};
+    }
+    kv_err e = kv_doc_rellenar(_doc, c, (int)n, url.fileSystemRepresentation, -1);
+    free(c);
+    return e;
 }
 
 - (NSString *)etiqueta:(int)p { return atomic_load(&_etiquetas) ? KVTexto(kv_doc_etiqueta(_doc, p)) : nil; }
@@ -70,7 +97,7 @@ static void protegerDeTruncados(const char *ruta) {
     struct stat _visto;      /* lo último de lo que se avisó */
     NSUInteger _turno;       /* invalida las esperas anteriores */
     CFTimeInterval _desde;   /* primer cambio aún sin avisar */
-    BOOL _parado;
+    BOOL _parado, _pausado;
 }
 
 - (instancetype)initConURL:(NSURL *)url aviso:(void (^)(void))aviso {
@@ -108,7 +135,17 @@ static void protegerDeTruncados(const char *ruta) {
     return YES;
 }
 
+- (void)pausar { _pausado = YES; _turno++; }
+
+- (void)reanudar {
+    _pausado = NO;
+    _desde = 0;
+    stat(_url.fileSystemRepresentation, &_visto);
+    [self vigilar];
+}
+
 - (void)cambio {
+    if (_pausado) return;
     if (_desde == 0) _desde = CACurrentMediaTime();
     [self mirarEn:0.15];
 }

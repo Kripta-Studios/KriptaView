@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-#import "KVLienzo.h"
+#import "KVFormulario.h"
 
 /* ---------- datos de una página ---------- */
 
@@ -7,6 +7,7 @@
     KVFichero *_f;
     kv_enlace *_e;
     kv_nota *_no;
+    kv_campo *_ca;
 }
 + (instancetype)de:(int)p en:(KVFichero *)f { /* bloquea */
     KVDatos *d = [self new];
@@ -14,14 +15,22 @@
     d->_texto = kv_doc_texto(f.doc, p);
     d->_nEnlaces = kv_doc_enlaces(f.doc, p, &d->_e);
     d->_nNotas = kv_doc_notas(f.doc, p, &d->_no);
+    d->_nCampos = kv_doc_campos(f.doc, p, &d->_ca);
+    if (d->_nCampos > 0 && !f.rellenable) { /* cifrado: se ve, pero no se podría guardar */
+        kv_campos_liberar(d->_ca, d->_nCampos);
+        d->_ca = NULL;
+        d->_nCampos = 0;
+    }
     return d;
 }
+- (const kv_campo *)campos { return _ca; }
 - (const kv_enlace *)enlaces { return _e; }
 - (const kv_nota *)notas { return _no; }
 - (void)dealloc {
     if (_texto) kv_texto_soltar(_texto);
     if (_e) kv_enlaces_liberar(_e, _nEnlaces);
     if (_no) kv_notas_liberar(_no, _nNotas);
+    if (_ca) kv_campos_liberar(_ca, _nCampos);
 }
 @end
 
@@ -68,6 +77,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     _datos = [NSMutableDictionary new];
     _esperan = [NSMutableDictionary new];
     _actual = -1;
+    _formulario = [[KVFormulario alloc] initEn:self];
     _cola = dispatch_queue_create("texto", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
         options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
@@ -75,6 +85,9 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     return self;
 }
 
+- (NSUndoManager *)undoManager { return [(NSDocument *)self.window.windowController.document undoManager]; }
+- (void)undo:(id)s { (void)s; [self.undoManager undo]; } /* NSWindow miraría el suyo */
+- (void)redo:(id)s { (void)s; [self.undoManager redo]; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)isOpaque { return NO; }
 - (BOOL)wantsUpdateLayer { return YES; }
@@ -93,6 +106,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     [self avisar:nil];
     _version++;
     if (!recarga) for (NSNumber *k in _marcas.allKeys) [self quitarMarcas:k];
+    [_formulario documentoCambiado:recarga];
     [self accesibleCambio];
 }
 
@@ -122,6 +136,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     _datos[@(p)] = d;
     for (void (^b)(KVDatos *) in hacer) b(d);
     _version++;
+    [_formulario llegan:d pagina:p];
     [self marcasYa];
     [self accesibleTexto:p];
 }
@@ -213,6 +228,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
 
 - (void)colocarMarcas {
     [self pedirVisibles];
+    [_formulario colocar];
     if (!_hay && !_hallazgos && _marcas.count == 0) return;
     int giro = _visor.vista ? kv_vista_giro_actual(_visor.vista) : 0;
     for (KVMarcas *m in _marcas.objectEnumerator) m->usada = NO;
@@ -508,6 +524,14 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 - (void)apuntar:(NSPoint)enVentana {
     NSPoint p = [self convertPoint:enVentana fromView:nil];
     if (!_visor.vista || !NSPointInRect(p, self.visibleRect)) return;
+    BOOL escribir;
+    NSString *para;
+    if ([_formulario campoEn:p escribir:&escribir rotulo:&para]) { /* encima no hay enlaces ni notas que valgan */
+        [escribir ? NSCursor.IBeamCursor : NSCursor.arrowCursor set];
+        [self avisar:para];
+        [self cerrarGlobo];
+        return;
+    }
     const kv_enlace *l = [self enlaceEn:p pagina:NULL];
     if (l) {
         [NSCursor.pointingHandCursor set];
@@ -629,6 +653,9 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 - (void)buscarEsto:(NSMenuItem *)i { [_visor.delegado visor:_visor buscar:i.representedObject]; }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
+    NSUndoManager *u = self.undoManager;
+    if (i.action == @selector(undo:)) { i.title = u.undoMenuItemTitle; return u.canUndo; }
+    if (i.action == @selector(redo:)) { i.title = u.redoMenuItemTitle; return u.canRedo; }
     if (i.action == @selector(copy:)) return self.haySeleccion;
     if (i.action == @selector(selectAll:)) return _visor.fichero != nil;
     return YES;
@@ -670,7 +697,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     if (m != 0 || s.length != 1 || !_visor.vista) { [super keyDown:e]; return; }
     BOOL may = (e.modifierFlags & NSEventModifierFlagShift) != 0;
     double linea = 60.0;
-    BOOL cabe = _visor.documentView.frame.size.width <= _visor.contentView.bounds.size.width + 1;
+    BOOL cabe = !_visor.hasHorizontalScroller;
     switch ([s characterAtIndex:0]) {
     case ' ': [_visor desplazarPantalla:may ? -1 : 1]; break;
     case NSPageDownFunctionKey: [_visor desplazarPantalla:1]; break;
@@ -700,6 +727,8 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     case '-': [_visor zoomPaso:-1]; break;
     case 'a': [_visor ajustar:KV_AJUSTE_PAGINA]; break; /* como en zathura */
     case 's': [_visor ajustar:KV_AJUSTE_ANCHO]; break;
+    case NSTabCharacter: [_formulario tabular:1]; break;
+    case NSBackTabCharacter: [_formulario tabular:-1]; break;
     case '/': [self tryToPerform:@selector(buscar:) with:self]; break;
     case 27: [self quitarSeleccion]; break;
     default: [super keyDown:e];

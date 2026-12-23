@@ -29,6 +29,7 @@ typedef struct KVHoja { int pagina; CGRect caja; } KVHoja;
 @property (nonatomic, readonly) double escala;       /* píxeles por punto de pantalla */
 @property (nonatomic) kv_tema tema;
 @property (nonatomic) BOOL presentacion;             /* fondo negro y sin sombras */
+@property (nonatomic, readonly) BOOL enGesto;        /* el zoom o la ventana están cambiando */
 @property (nonatomic) BOOL dormido;                  /* no se ve: suelta la memoria */
 @property (nonatomic, readonly) kv_modo modo;
 @property (nonatomic, readonly) int columnas;
