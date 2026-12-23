@@ -10,6 +10,7 @@ enum { /* /Ff */
     F_LECTURA = 1, F_OBLIGATORIO = 2, F_LINEAS = 1 << 12, F_CONTRASENA = 1 << 13, F_RADIO = 1 << 15, F_BOTON = 1 << 16,
     F_COMBO = 1 << 17, F_EDITABLE = 1 << 18, F_VARIOS = 1 << 21, F_CASILLAS = 1 << 24, F_UNISON = 1 << 25
 };
+enum { A_IMPRIME = 4 }; /* /F */
 enum { TOPE_CAMPOS = 1 << 16, TOPE_OPCIONES = 1 << 18, NIVELES = 32, CACHE = 64 };
 
 /* ==================== Campos ==================== */
@@ -363,6 +364,7 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
         bool boton = c.tipo == KV_CAMPO_CASILLA || c.tipo == KV_CAMPO_RADIO;
         if (boton ? !estado(&l, &l.t, c.nivel[0]) : !kv_es(kv_de(&l, &l.t, kv_de(&l, &l.t, c.nivel[0], "AP"), "N"), BP_VAL_STREAM))
             k->marcas |= KV_CAMPO_SIN_ASPECTO;
+        if (!(bp_val_int(kv_de(&l, &l.t, c.nivel[0], "F"), 0) & A_IMPRIME)) k->marcas |= KV_CAMPO_SOLO_PANTALLA;
         k->rotulo = cadena(heredado(&l, &l.t, &c, "TU"), KV_LINEA);
         switch (c.tipo) {
         case KV_CAMPO_TEXTO: {

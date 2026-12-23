@@ -203,7 +203,8 @@ enum {
     KV_CAMPO_AUTOMATICO = 128, /* el tamaño de la letra depende del texto: kv_campo_cuerpo */
     KV_CAMPO_CALCULADO = 256,  /* su valor sale de otros: kv_doc_calcular */
     KV_CAMPO_SIN_CALCULAR = 512, /* también, pero con un JavaScript que no entendemos: se quedará como esté */
-    KV_CAMPO_SIN_ASPECTO = 1024 /* el PDF no trae cómo se ve: en la página dibujada no sale, aunque tenga valor */
+    KV_CAMPO_SIN_ASPECTO = 1024, /* el PDF no trae cómo se ve: en la página dibujada no sale, aunque tenga valor */
+    KV_CAMPO_SOLO_PANTALLA = 2048 /* el documento no pide que se imprima */
 };
 
 typedef struct kv_campo {
