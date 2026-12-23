@@ -207,12 +207,24 @@ int main(void) {
         int m = kv_busqueda_leer(b, 0, h, 200);
         for (int j = 1; j < m; j++)
             COMPROBAR(h[j - 1].pagina < h[j].pagina || (h[j - 1].pagina == h[j].pagina && h[j - 1].desde < h[j].desde), "desorden en %d", j);
+        /* Al dar la vuelta se añaden páginas por delante de la 210. Una
+         * página se publica entera, con ambos «aguja» o ninguno todavía. */
+        for (int p = 10; p < PAGINAS; p += 10) {
+            int r = kv_busqueda_pagina(b, p, h, 3);
+            COMPROBAR((!r && !fin) || (r == 2 && h[0].pagina == p && h[1].pagina == p && h[0].desde < h[1].desde),
+                      "hallazgos de la página %d en curso: %d", p, r);
+        }
         dormir();
     }
     COMPROBAR(fin && vistas == PAGINAS && total == 2 * (PAGINAS / 10 - 1), "terminada %d, vistas %d, hallazgos %d", fin, vistas, total);
     int m = kv_busqueda_leer(b, 5, h, 4);
     COMPROBAR(m == 4 && h[0].pagina == 30 && h[1].pagina == 40, "desde el quinto: %d, página %d", m, h[0].pagina);
     COMPROBAR(kv_busqueda_leer(b, total, h, 4) == 0, "tras el último");
+    COMPROBAR(kv_busqueda_pagina(b, 210, h, 1) == 1 && h[0].pagina == 210, "tope en una página");
+    COMPROBAR(!kv_busqueda_pagina(b, 211, h, 2) && !kv_busqueda_pagina(b, -1, h, 2) &&
+              !kv_busqueda_pagina(b, PAGINAS, h, 2), "página sin resultados o fuera del documento");
+    COMPROBAR(!kv_busqueda_pagina(NULL, 210, h, 1) && !kv_busqueda_pagina(b, 210, NULL, 1) &&
+              !kv_busqueda_pagina(b, 210, h, 0), "lectura sin búsqueda o sin destino");
     kv_busqueda_cerrar(b);
     COMPROBAR(atomic_load(&avisos) >= 1, "avisa al terminar");
 
@@ -233,6 +245,11 @@ int main(void) {
             for (fin = false; !fin; dormir()) kv_busqueda_estado(b, &total, NULL, &fin);
             m = kv_busqueda_leer(b, 0, todos, 4000);
             COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "«%s», opciones %u, vez %d: %d y no %d", varias[k % 6], op, vez, m, suma);
+            int leidos = 0;
+            for (int p = 0; p < PAGINAS; p++)
+                leidos += kv_busqueda_pagina(b, p, todos + leidos, 4000 - leidos);
+            COMPROBAR(leidos == suma && memcmp(uno, todos, (size_t)leidos * sizeof(*uno)) == 0,
+                      "por página: «%s», opciones %u, vez %d: %d y no %d", varias[k % 6], op, vez, leidos, suma);
             kv_busqueda_cerrar(b);
         }
     }

@@ -322,6 +322,9 @@ kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opcione
 void kv_busqueda_cerrar(kv_busqueda *b); /* la corta y espera a su hilo */
 /* Copia los hallazgos desde el número `desde`, por orden de página. Devuelve cuántos ha copiado. */
 int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope);
+/* Copia hasta `tope` hallazgos de una página, en orden de lectura, y devuelve cuántos copió. Para dibujar las
+ * marcas sin depender de un índice que puede cambiar mientras se busca. Cero si aún no se ha visto la página. */
+int kv_busqueda_pagina(kv_busqueda *b, int pagina, kv_hallazgo *v, int tope);
 void kv_busqueda_estado(kv_busqueda *b, int *hallazgos, int *paginas_vistas, bool *terminada);
 
 /* El hallazgo más cercano a un sitio, con su número (desde 0, en el orden de kv_busqueda_leer) y cuántos hay, todo del
