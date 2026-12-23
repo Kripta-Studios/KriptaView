@@ -12,20 +12,19 @@ typedef struct recorrido {
     bool bien;
 } recorrido;
 
-/* Renderizar el widget de la aplicación, nunca el escritorio. */
+/* En la pantalla aislada de Xvfb leer solo la ventana propia. El árbol
+ * de páginas usa ventanas hijas para los títulos de columna, que faltan
+ * si se pide a GTK que redibuje el widget en una superficie aparte. */
 static bool capturar(recorrido *r, GtkWidget *w, const char *nombre) {
-    if (!gtk_widget_get_mapped(w)) return false;
-    int ancho = gtk_widget_get_allocated_width(w), alto = gtk_widget_get_allocated_height(w);
+    if (!gtk_widget_get_mapped(w) || !GTK_IS_WINDOW(w)) return false;
+    GdkWindow *ventana = gtk_widget_get_window(w);
+    int ancho = gdk_window_get_width(ventana), alto = gdk_window_get_height(ventana);
     if (ancho < 200 || alto < 150) return false;
-    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, ancho, alto);
-    cairo_t *cr = cairo_create(s);
-    gtk_widget_draw(w, cr);
-    bool bien = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
-    cairo_destroy(cr);
+    GdkPixbuf *imagen = gdk_pixbuf_get_from_window(ventana, 0, 0, ancho, alto);
     char *ruta = g_build_filename(r->salida, nombre, NULL);
-    bien = bien && !g_file_test(ruta, G_FILE_TEST_EXISTS) &&
-           cairo_surface_write_to_png(s, ruta) == CAIRO_STATUS_SUCCESS;
-    cairo_surface_destroy(s);
+    bool bien = imagen && !g_file_test(ruta, G_FILE_TEST_EXISTS) &&
+                gdk_pixbuf_save(imagen, ruta, "png", NULL, NULL);
+    g_clear_object(&imagen);
     if (bien) g_print("%s (%d × %d)\n", nombre, ancho, alto);
     else g_printerr("No se pudo crear %s\n", ruta);
     g_free(ruta);
