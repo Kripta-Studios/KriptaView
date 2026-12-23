@@ -1,7 +1,7 @@
 name: pruebas
 on:
   push:
-    branches: [main]
+    branches: [main, prueba] # prueba: lo que se quiere probar aquí antes de llevarlo a main
   pull_request:
   workflow_call:
 permissions:
