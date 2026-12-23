@@ -3,7 +3,7 @@ include(GNUInstallDirs)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
-add_compile_options(-Wall -Wextra -Werror -Wformat=2 -Wshadow -Wstrict-prototypes -Wundef)
+add_compile_options(${KV_AVISOS})
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0>=3.24)
@@ -15,16 +15,18 @@ endif()
 find_program(GLIB_COMPILE_RESOURCES glib-compile-resources REQUIRED)
 
 set(icono "${PROJECT_SOURCE_DIR}/docs/icono.svg")
-set(recursos "${CMAKE_CURRENT_BINARY_DIR}/recursos.c")
-add_custom_command(OUTPUT "${recursos}"
-    COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}"
-            "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
+set(recursos "${CMAKE_CURRENT_BINARY_DIR}/recursos")
+set(origen --manual-register "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml")
+add_custom_command(OUTPUT "${recursos}.c" "${recursos}.h"
+    COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}.c" ${origen}
+    COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-header "--target=${recursos}.h" ${origen}
     DEPENDS recursos.xml "${icono}" VERBATIM)
 add_library(kv_linux OBJECT ventana.c tema.c iconos.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
     formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
-    extraer.c imagenes.c firma.c firmas.c confianza.c diferencias.c comparar.c orden.c organizar.c origenes.c vista_orden.c "${recursos}")
+    extraer.c imagenes.c firma.c firmas.c confianza.c diferencias.c comparar.c orden.c organizar.c origenes.c vista_orden.c
+    "${recursos}.c" "${recursos}.h")
+target_include_directories(kv_linux PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
-target_include_directories(kv_linux PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/src")
 target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK m)
 if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
     # Solo se necesitan sus cabeceras. Se carga al consultar una firma.
@@ -97,12 +99,14 @@ install(FILES com.kriptastudios.KriptaView.desktop DESTINATION "${CMAKE_INSTALL_
 install(FILES "${icono}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
         RENAME com.kriptastudios.KriptaView.svg)
 set(doc "${CMAKE_INSTALL_DATADIR}/doc/kriptaview")
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE" "${PROJECT_SOURCE_DIR}/docs/ATAJOS.md"
-        DESTINATION "${doc}")
-install(FILES copyright DESTINATION "${doc}")
-install(FILES "${KV_MOTOR_DIR}/NOTICE" "${KV_MOTOR_DIR}/LICENSE" "${KV_MOTOR_DIR}/COPYING.libdeflate"
-        DESTINATION "${doc}/motor")
-install(DIRECTORY "${KV_MOTOR_DIR}/LICENSES" DESTINATION "${doc}/motor")
+set(licencias "${CMAKE_CURRENT_BINARY_DIR}/licencias")
+add_custom_target(kv_avisos
+    COMMAND bash "${PROJECT_SOURCE_DIR}/nucleo/herramientas/avisos.sh"
+            "${PROJECT_SOURCE_DIR}" "${KV_MOTOR_DIR}" "${licencias}"
+    VERBATIM)
+add_dependencies(kriptaview_gtk kv_avisos)
+install(FILES copyright "${PROJECT_SOURCE_DIR}/docs/ATAJOS.md" DESTINATION "${doc}")
+install(DIRECTORY "${licencias}" DESTINATION "${doc}")
 
 if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(CPACK_GENERATOR DEB)

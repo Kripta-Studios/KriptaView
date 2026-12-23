@@ -6,6 +6,8 @@ import unittest
 
 import yaml
 
+from fronteras import revisar
+
 
 RAIZ = Path(__file__).resolve().parent
 
@@ -13,6 +15,61 @@ RAIZ = Path(__file__).resolve().parent
 def flujo(nombre):
     ruta = RAIZ / "workflows" / f"{nombre}.yml"
     return yaml.load(ruta.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+
+class Fronteras(unittest.TestCase):
+    cabeceras = {"kv.h": "publica", "kv_hilo.h": "publica", "kv_interno.h": "nucleo",
+                 "prueba.h": "nucleo", "lector.h": "linux", "bp_internal.h": "motor"}
+
+    def detectar(self, ruta, linea):
+        return list(revisar(Path(ruta), linea, self.cabeceras))
+
+    def test_api_publica(self):
+        for ruta, linea in [
+            ("linux/documento.c", '#include "kv_hilo.h"'),
+            ("mac/visor.m", '#import <kv.h>'),
+            ("linux/prueba_orden.c", '#include "prueba.h"'),
+            ("nucleo/src/kv.c", '#include "bp_internal.h"\nbp_renderizar();'),
+            ("linux/texto.c", '/* bp_dato */ puts("bp_texto"); // bp_otro'),
+        ]:
+            with self.subTest(ruta=ruta, linea=linea):
+                self.assertFalse(self.detectar(ruta, linea))
+
+    def test_cruces(self):
+        for ruta, linea in [
+            ("linux/lector.h", '#include "../nucleo/src/kv_interno.h"'),
+            ("mac/app.m", '# import /* privado */ <kv_interno.h>'),
+            ("android/puente.c", '#include "bp_internal.h"'),
+            ("android/puente.c", '#include "../motor/tests/prueba.h"'),
+            ("linux/lector.c", '#include "prueba.h"'),
+            ("mac/visor.m", '#include CABECERA'),
+            ("linux/CMakeLists.txt", 'include_directories(../nucleo/src)'),
+            ("nucleo/include/kv.h", '#include "kv_interno.h"'),
+            ("nucleo/src/pagina.c", '#include "lector.h"'),
+            ("nucleo/src/pagina.c", '#include <gtk/gtk.h>'),
+            ("nucleo/tests/texto.c", "bp_pagina p;"),
+        ]:
+            with self.subTest(ruta=ruta, linea=linea):
+                self.assertTrue(self.detectar(ruta, linea))
+
+    def test_excepciones_acotadas(self):
+        for ruta, llamada in [("nucleo/tests/esperar.h", "nanosleep(&t, NULL);"),
+                             ("android/pruebas/Pruebas.java", "Thread.sleep(1);")]:
+            with self.subTest(ruta=ruta):
+                self.assertFalse(self.detectar(ruta, llamada))
+                self.assertTrue(self.detectar(ruta, llamada + llamada))
+        self.assertTrue(self.detectar("nucleo/tests/otra.c", "usleep(250);"))
+        self.assertTrue(self.detectar("nucleo/tests/fugas.supp", "leak:otra_funcion"))
+        self.assertTrue(self.detectar("mac/CMakeLists.txt", "target_compile_options(app PRIVATE -Wno-shadow)"))
+        self.assertTrue(self.detectar("nucleo/tests/CMakeLists.txt",
+                                      'set_tests_properties(otra PROPERTIES ENVIRONMENT "LSAN_OPTIONS=suppressions=otra")'))
+
+    def test_diagnosticos_y_pruebas(self):
+        for linea in ("// cppcheck-suppress memoria", "/* NOLINT */", "return 77;",
+                      '#pragma clang diagnostic ignored "-Wshadow"', "g_usleep(1000);"):
+            with self.subTest(linea=linea):
+                self.assertTrue(self.detectar("linux/pruebas.c", linea))
+        self.assertTrue(self.detectar("nucleo/tests/CMakeLists.txt", "SKIP_RETURN_CODE 77"))
 
 
 class Controles(unittest.TestCase):

@@ -1252,6 +1252,8 @@ static gboolean continuar(gpointer datos) {
 }
 
 static void comprobar_iconos(void) {
+    COMPROBAR(g_resources_get_info(KV_ICONO, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL, NULL, NULL),
+              "el icono está disponible mientras la aplicación está abierta");
     instalar_icono("/com/kriptastudios/KriptaView/ausente.svg");
     GtkWidget *b = g_object_ref_sink(boton_simbolo("document-open-symbolic"));
     GtkWidget *f = g_object_ref_sink(simbolo("go-down-symbolic", GTK_ICON_SIZE_BUTTON));
@@ -1306,6 +1308,8 @@ int main(int argc, char **argv) {
     g_application_set_flags(G_APPLICATION(app), G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
+    COMPROBAR(!g_resources_get_info(KV_ICONO, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL, NULL, NULL),
+              "soltar los recursos al cerrar la aplicación");
     g_object_unref(app);
     trazar(&g, "comprobar archivos");
     if (!r && g.paso == 20) { comprobar_impresion(&g); comprobar_copia(&g); }

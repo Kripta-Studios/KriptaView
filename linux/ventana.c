@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "lector.h"
+#include "recursos.h"
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
@@ -523,7 +524,13 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
+    recursos_register_resource();
     instalar_icono(KV_ICONO);
+}
+
+static void finalizar(GApplication *app, gpointer ctx) {
+    (void)app; (void)ctx;
+    recursos_unregister_resource();
 }
 
 GtkApplication *nueva_aplicacion(void) {
@@ -533,5 +540,6 @@ GtkApplication *nueva_aplicacion(void) {
     g_set_application_name("KriptaView");
     GtkApplication *app = gtk_application_new(KV_ID, G_APPLICATION_HANDLES_OPEN);
     g_signal_connect(app, "startup", G_CALLBACK(iniciar), NULL);
+    g_signal_connect(app, "shutdown", G_CALLBACK(finalizar), NULL);
     return app;
 }
