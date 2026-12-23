@@ -2,12 +2,10 @@
 /* Puente JNI: traduce Nucleo.java a kv.h. Sin estado global: cada documento abierto es una `sesion`.
  * Qué hilo puede llamar a cada función lo dice Nucleo.java, y Documento.java cuida de que nadie use una sesión cerrada.
  * Los textos cruzan como byte[] UTF-8: NewStringUTF espera otra cosa y aborta con lo que se encuentra en los PDF. */
-#include <fcntl.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "encuadre.h"
 #include "texturas.h"
@@ -185,23 +183,27 @@ static jobjectArray f_indice(JNIEnv *j, jclass k, jlong p) {
     return r;
 }
 
-static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina) {
+/* Los del documento y, detrás, las direcciones y correos escritos en el texto `t` (0: sin ellos). */
+static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina, jlong t) {
     (void)k;
-    kv_enlace *v = NULL;
-    int n = kv_doc_enlaces(S(p)->d, pagina, &v);
-    if (n < 0) n = 0;
+    kv_enlace *del_pdf = NULL, *del_texto = NULL;
+    int n_pdf = kv_doc_enlaces(S(p)->d, pagina, &del_pdf);
+    if (n_pdf < 0) n_pdf = 0;
+    int n_texto = t ? kv_texto_enlaces(T(t), del_pdf, n_pdf, &del_texto) : 0;
+    if (n_texto < 0) n_texto = 0;
+    int n = n_pdf + n_texto;
     jobjectArray r = (*j)->NewObjectArray(j, 3, g_objeto, NULL);
     jintArray a = (*j)->NewIntArray(j, n);
     jfloatArray b = (*j)->NewFloatArray(j, n * 7);
     jobjectArray u = (*j)->NewObjectArray(j, n, g_bytes, NULL);
     if (r && a && b && u) {
         for (int i = 0; i < n; i++) {
-            jint x = v[i].destino.pagina;
-            jfloat y[7] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1,
-                           v[i].destino.x, v[i].destino.y, v[i].destino.zoom};
+            const kv_enlace *v = i < n_pdf ? &del_pdf[i] : &del_texto[i - n_pdf];
+            jint x = v->destino.pagina;
+            jfloat y[7] = {v->caja.x0, v->caja.y0, v->caja.x1, v->caja.y1, v->destino.x, v->destino.y, v->destino.zoom};
             (*j)->SetIntArrayRegion(j, a, i, 1, &x);
             (*j)->SetFloatArrayRegion(j, b, i * 7, 7, y);
-            poner_bytes(j, u, i, v[i].uri);
+            poner_bytes(j, u, i, v->uri);
         }
         (*j)->SetObjectArrayElement(j, r, 0, a);
         (*j)->SetObjectArrayElement(j, r, 1, b);
@@ -209,7 +211,8 @@ static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina) {
     } else {
         r = NULL;
     }
-    kv_enlaces_liberar(v, n);
+    kv_enlaces_liberar(del_pdf, n_pdf);
+    kv_enlaces_liberar(del_texto, n_texto);
     return r;
 }
 
@@ -240,23 +243,26 @@ static jobjectArray f_notas(JNIEnv *j, jclass k, jlong p, jint pagina) {
 
 /* ---------- formularios ---------- */
 
+enum { CAMPO_I = 10, CAMPO_F = 7 }; /* números por campo; los lee Formulario.leer */
+
 static jobjectArray f_campos(JNIEnv *j, jclass k, jlong p, jint pagina) {
     (void)k;
     kv_campo *v = NULL;
     int n = kv_doc_campos(S(p)->d, pagina, &v);
     if (n < 0) n = 0;
     jobjectArray r = (*j)->NewObjectArray(j, 6, g_objeto, NULL);
-    jintArray a = (*j)->NewIntArray(j, n * 6);
-    jfloatArray b = (*j)->NewFloatArray(j, n * 4);
+    jintArray a = (*j)->NewIntArray(j, n * CAMPO_I);
+    jfloatArray b = (*j)->NewFloatArray(j, n * CAMPO_F);
     jobjectArray t[3], o = (*j)->NewObjectArray(j, n, g_objeto, NULL);
     for (int i = 0; i < 3; i++) t[i] = (*j)->NewObjectArray(j, n, g_bytes, NULL);
     if (r && a && b && o && t[0] && t[1] && t[2]) {
         for (int i = 0; i < n; i++) {
             const kv_campo *c = &v[i];
-            jint x[6] = {c->tipo, (jint)c->marcas, c->id, c->marcado, c->elegida, c->largo};
-            jfloat y[4] = {c->caja.x0, c->caja.y0, c->caja.x1, c->caja.y1};
-            (*j)->SetIntArrayRegion(j, a, i * 6, 6, x);
-            (*j)->SetFloatArrayRegion(j, b, i * 4, 4, y);
+            jint x[CAMPO_I] = {c->tipo, (jint)c->marcas, c->id, c->marcado, c->elegida, c->largo,
+                               c->color, c->alineacion, c->giro, c->fija};
+            jfloat y[CAMPO_F] = {c->caja.x0, c->caja.y0, c->caja.x1, c->caja.y1, c->cuerpo, c->borde, c->unidad};
+            (*j)->SetIntArrayRegion(j, a, i * CAMPO_I, CAMPO_I, x);
+            (*j)->SetFloatArrayRegion(j, b, i * CAMPO_F, CAMPO_F, y);
             poner_bytes(j, t[0], i, c->nombre);
             poner_bytes(j, t[1], i, c->rotulo);
             poner_bytes(j, t[2], i, c->valor);
@@ -277,15 +283,20 @@ static jobjectArray f_campos(JNIEnv *j, jclass k, jlong p, jint pagina) {
     return r;
 }
 
-/* Si el documento admite que se rellene: los cifrados no. */
-static jboolean f_rellenable(JNIEnv *j, jclass k, jlong p) {
-    (void)j; (void)k;
-    int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-    if (fd < 0) return JNI_FALSE;
-    kv_err e = kv_doc_rellenar(S(p)->d, NULL, 0, NULL, fd);
-    close(fd);
-    return e == KV_OK;
+/* El tamaño de la letra de un campo con ese valor. `v`: caja, cuerpo, borde y unidad, como salen de f_campos. */
+static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, jboolean fija, jfloatArray v, jbyteArray valor) {
+    (void)k;
+    jfloat y[CAMPO_F];
+    (*j)->GetFloatArrayRegion(j, v, 0, CAMPO_F, y);
+    char *s = de_bytes(j, valor);
+    kv_campo c = {.caja = {y[0], y[1], y[2], y[3]}, .tipo = (kv_campo_tipo)tipo, .marcas = (unsigned)marcas, .giro = giro,
+                  .fija = fija, .cuerpo = y[4], .borde = y[5], .unidad = y[6]};
+    jfloat r = kv_campo_cuerpo(&c, s ? s : "");
+    free(s);
+    return r;
 }
+
+static jint f_guardable(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_guardable(S(p)->d); }
 
 static jint f_guardar(JNIEnv *j, jclass k, jlong p, jintArray ids, jobjectArray valores, jbyteArray ruta) {
     (void)k;
@@ -452,20 +463,25 @@ static jlong f_buscar(JNIEnv *j, jclass k, jlong p, jobject escucha, jbyteArray 
     return (jlong)(intptr_t)b;
 }
 
-static jint f_buscar_leer(JNIEnv *j, jclass k, jlong p, jint desde, jintArray v) {
+/* r = página, desde, hasta, número y total. */
+static jint f_buscar_cercano(JNIEnv *j, jclass k, jlong p, jint pagina, jint car, jint sentido, jintArray r) {
     (void)k;
-    busqueda *b = (busqueda *)(intptr_t)p;
-    int tope = (*j)->GetArrayLength(j, v) / 3, total = 0;
-    kv_hallazgo h[256];
-    while (total < tope) {
-        int q = tope - total < N(h) ? tope - total : N(h);
-        int n = kv_busqueda_leer(b->b, desde + total, h, q);
-        if (n <= 0) break;
-        (*j)->SetIntArrayRegion(j, v, total * 3, n * 3, (const jint *)h);
-        total += n;
-        if (n < q) break;
-    }
-    return total;
+    kv_hallazgo h;
+    int numero, total;
+    kv_cerca c = kv_busqueda_cercano(((busqueda *)(intptr_t)p)->b, pagina, car, sentido, &h, &numero, &total);
+    jint v[5] = {h.pagina, h.desde, h.hasta, numero, total};
+    (*j)->SetIntArrayRegion(j, r, 0, 5, v);
+    return c;
+}
+
+/* Se llama en cada fotograma: sin reservar memoria. */
+static jint f_buscar_pagina(JNIEnv *j, jclass k, jlong p, jint pagina, jintArray v) {
+    (void)k;
+    kv_hallazgo h[512];
+    int tope = (*j)->GetArrayLength(j, v) / 3;
+    int n = kv_busqueda_pagina(((busqueda *)(intptr_t)p)->b, pagina, h, tope < N(h) ? tope : N(h));
+    if (n > 0) (*j)->SetIntArrayRegion(j, v, 0, n * 3, (const jint *)h);
+    return n;
 }
 
 static void f_buscar_estado(JNIEnv *j, jclass k, jlong p, jintArray v) {
@@ -675,14 +691,15 @@ static const JNINativeMethod g_metodos[] = {
     {"soltarMemoria", "(J)V", (void *)f_soltar_memoria},
     {"pintar", "(JIIIIILjava/nio/ByteBuffer;)I", (void *)f_pintar},
     {"indice", "(J)[Ljava/lang/Object;", (void *)f_indice},
-    {"enlaces", "(JI)[Ljava/lang/Object;", (void *)f_enlaces},
+    {"enlaces", "(JIJ)[Ljava/lang/Object;", (void *)f_enlaces},
     {"notas", "(JI)[Ljava/lang/Object;", (void *)f_notas},
     {"texto", "(JI)J", (void *)f_texto},
     {"textoSoltar", "(J)V", (void *)f_texto_soltar},
     {"textoN", "(J)I", (void *)f_texto_n},
     {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
     {"campos", "(JI)[Ljava/lang/Object;", (void *)f_campos},
-    {"rellenable", "(J)Z", (void *)f_rellenable},
+    {"cuerpo", "(IIIZ[F[B)F", (void *)f_cuerpo},
+    {"guardable", "(J)I", (void *)f_guardable},
     {"guardar", "(J[I[[B[B)I", (void *)f_guardar},
     {"calentar", "(JJI)Z", (void *)f_calentar},
     {"relevar", "(JJ)Z", (void *)f_relevar},
@@ -694,7 +711,8 @@ static const JNINativeMethod g_metodos[] = {
     {"textoCaja", "(JII[F)Z", (void *)f_texto_caja},
     {"columna", "(JFF[F)Z", (void *)f_columna},
     {"buscar", "(J" ESCUCHA "[BIII)J", (void *)f_buscar},
-    {"buscarLeer", "(JI[I)I", (void *)f_buscar_leer},
+    {"buscarCercano", "(JIII[I)I", (void *)f_buscar_cercano},
+    {"buscarPagina", "(JI[I)I", (void *)f_buscar_pagina},
     {"buscarEstado", "(J[I)V", (void *)f_buscar_estado},
     {"buscarCerrar", "(J)V", (void *)f_buscar_cerrar},
     {"ventana", "(JIIIII)V", (void *)f_ventana},

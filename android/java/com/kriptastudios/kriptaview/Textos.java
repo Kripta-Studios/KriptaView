@@ -98,7 +98,7 @@ final class Textos {
 
     private void leer(Pagina q) {
         q.texto = Nucleo.texto(doc.s, q.n);
-        Object[] e = Nucleo.enlaces(doc.s, q.n);
+        Object[] e = Nucleo.enlaces(doc.s, q.n, q.texto);
         int[] destino = (int[]) e[0];
         float[] v = (float[]) e[1];
         Object[] uri = (Object[]) e[2];
@@ -127,7 +127,7 @@ final class Textos {
             x.texto = Nucleo.cadena((byte[]) texto[i]);
         }
         q.notas = no.toArray(new Nota[0]);
-        q.campos = doc.campos(q.n);
+        q.campos = Formulario.leer(doc.s, q.n);
     }
 
     /** La página, si ya ha llegado. */

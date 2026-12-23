@@ -50,12 +50,13 @@ final class Pruebas {
             pinza();
             seleccion();
             movimiento();
-            hallazgos();
             recientes(tmp);
             marcas(tmp);
             mientrasSeGuarda();
             cajas();
             System.loadLibrary("kriptaview_jni");
+            colores();
+            letra();
             File pdf = new File(tmp, "prueba.pdf");
             escribir(pdf, pdf(12, 612, 792));
             encuadre(pdf);
@@ -155,22 +156,6 @@ final class Pruebas {
         comprobar(!m.activo(), "acaba");
         double f = Movimiento.foco(100, 540, 2); /* x' = f + (x - f) k */
         cerca(f + (100 - f) * 2, 540, 1e-9, "foco");
-    }
-
-    private static void hallazgos() {
-        Hallazgos h = new Hallazgos();
-        comprobar(!h.mover(1, 0), "sin resultados");
-        h.poner(new int[] {5, 0, 3, 5, 9, 12, 7, 1, 4}, 3);
-        h.mover(1, 6);
-        comprobar(h.actual == 2, "el primero desde la página actual: %s", h);
-        h.mover(1, 6);
-        comprobar(h.actual == 0, "da la vuelta: %s", h);
-        h.mover(1, 6);
-        h.poner(new int[] {1, 0, 3, 2, 0, 3, 5, 0, 3, 5, 9, 12, 7, 1, 4}, 5);
-        comprobar(h.actual == 3 && h.pagina(3) == 5 && h.desde(3) == 9, "sigue en el mismo aunque lleguen otros delante: %s", h);
-        h.actual = -1;
-        h.mover(-1, 5);
-        comprobar(h.actual == 1, "el anterior a la página: %s", h);
     }
 
     private static void recientes(File tmp) throws IOException {
@@ -362,6 +347,63 @@ final class Pruebas {
             }
         }
         comprobar(Documento.primera(30, 15, 16) == 7, "centrada");
+    }
+
+    private static void colores() {
+        comprobar(Formato.enTema(0x123456, Nucleo.CLARO) == 0xff123456, "claro: como es");
+        comprobar(Formato.enTema(0xffffff, Nucleo.OSCURO) == 0xff181818 && Formato.enTema(0, Nucleo.OSCURO) == 0xffe8e8e8, "oscuro: papel y tinta");
+        comprobar(Formato.enTema(0xffffff, Nucleo.SEPIA) == 0xfff4ecd8 && Formato.enTema(0, Nucleo.SEPIA) == 0xff30261a, "sepia: papel y tinta");
+        int a = Formato.enTema(0x0000ff, Nucleo.OSCURO);
+        comprobar((a & 255) > (a >> 16 & 255), "en oscuro, un azul sigue siendo azul: %x", a);
+    }
+
+    /** Lo que se ve al escribir en un campo, contra lo que calcula el núcleo. */
+    private static void letra() {
+        Formulario.Campo c = campo(1, Formulario.TEXTO, "x", "", false);
+        c.poner(0, 0, 100, 20);
+        c.marcas = 128; /* tamaño automático */
+        float corto = c.componer("a").cuerpo;
+        cerca(corto, 18 / 1.35, 1e-3, "si cabe, según el alto");
+        for (boolean fija : new boolean[] {false, true}) {
+            c.fija = fija;
+            for (String s : new String[] {"The quick brown fox jumps over the lazy dog", "ÑANDÚ ¿Qué? «así» ¡ÁÉÍÓÚ! ©®ßþÿ×÷ 0123456789",
+                    "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ€€€€", "{|}~!\"#$%&'()*+,-./:;<=>?@[]^_`WMil日本"}) {
+                Letra l = c.componer(s);
+                if (l.cuerpo > 4) cerca(l.renglones.get(0).ancho, 96, 0.02, "el ancho es el del núcleo: " + s);
+                else cerca(Letra.ancho(s, fija) * 4 > 96 ? 1 : 0, 1, 0, "no cabe ni a cuatro");
+            }
+        }
+        c.fija = false;
+        c.marcas = 0;
+        c.cuerpo = 10;
+        for (int q = 0; q < 3; q++) {
+            c.alineacion = q;
+            Letra.Renglon r = c.componer("Hola").renglones.get(0);
+            cerca(r.x, q == 0 ? 2 : q == 1 ? 50 - r.ancho / 2 : 98 - r.ancho, 1e-3, "alineación");
+            cerca(r.base, 13.5, 1e-3, "renglón centrado");
+        }
+        c.alineacion = 0;
+        c.marcas = Formulario.CASILLAS;
+        c.largo = 5;
+        Letra l = c.componer("A1😀");
+        comprobar(l.renglones.size() == 3 && l.renglones.get(2).s.equals("😀"), "uno por casilla");
+        cerca(l.renglones.get(1).x + l.renglones.get(1).ancho / 2, 30, 1e-3, "en medio de la suya");
+        c.marcas = Formulario.VARIAS_LINEAS;
+        c.largo = 0;
+        c.y1 = 60;
+        l = c.componer("Una frase que no cabe en un renglón\n\nfin\n");
+        comprobar(l.renglones.size() >= 5 && l.renglones.get(0).s.equals("Una frase que no") && l.renglones.get(0).ancho <= 96, "renglones: %s", l.renglones.get(0).s);
+        cerca(l.renglones.get(1).base - l.renglones.get(0).base, 11.5, 1e-3, "interlineado");
+        c.giro = 90;
+        comprobar(Letra.ancho(c) == 60 && Letra.alto(c) == 100, "tumbado");
+        c.giro = 0;
+        c.tipo = Formulario.LISTA;
+        c.marcas = 0;
+        c.opciones = new String[20];
+        for (int i = 0; i < 20; i++) c.opciones[i] = "Opción " + i;
+        l = c.componer("Opción 9");
+        cerca(l.elegida, 1 + 4 * 11.5, 1e-3, "lista: la elegida, la última que cabe");
+        comprobar(l.renglones.get(4).s.equals("Opción 9"), "y en su renglón");
     }
 
     /* ---------- puente ---------- */
@@ -618,8 +660,10 @@ final class Pruebas {
             comprobar(Nucleo.cajasPantalla(d.s, t, 2, a, b, cajas) >= 1, "cajas");
             comprobar(cajas[1] > RV && cajas[1] < H, "en pantalla: %s", cajas[1]);
         }
+        Object[] u = (Object[]) Nucleo.enlaces(d.s, 2, t)[2];
+        comprobar(u.length == 1 && "mailto:kripta@ejemplo.org".equals(Nucleo.cadena((byte[]) u[0])), "el correo del texto, como enlace");
         Nucleo.textoSoltar(t);
-        Object[] e = Nucleo.enlaces(d.s, 0), i = Nucleo.indice(d.s), q = Nucleo.notas(d.s, 0);
+        Object[] e = Nucleo.enlaces(d.s, 0, 0), i = Nucleo.indice(d.s), q = Nucleo.notas(d.s, 0);
         comprobar(e.length == 3 && i.length == 4 && q.length == 3, "formas de las listas");
         cerrar(d, m);
     }
@@ -640,9 +684,17 @@ final class Pruebas {
             for (int i = 0; i < 2000 && e[2] == 0; i++) { Nucleo.buscarEstado(b, e); Thread.sleep(2); }
             comprobar(e[2] == 1 && e[1] == 12 && e[0] >= 12, "estado: %d hallazgos en %d páginas", e[0], e[1]);
             Hallazgos h = new Hallazgos();
-            int[] v = h.hueco(e[0]);
-            h.poner(v, Nucleo.buscarLeer(b, 0, v));
-            comprobar(h.n == e[0] && h.pagina(0) == 0 && h.pagina(h.n - 1) == 11, "por orden de página: %s", h);
+            h.empezar(b, 6);
+            comprobar(h.leer() && h.pagina == 6 && h.total == e[0] && h.fin, "el primero desde la página actual: %s", h);
+            int por = e[0] / 12, primero = h.numero;
+            comprobar(primero == 6 * por, "con su número: %s", h);
+            comprobar(h.mover(-1, 0) && h.pagina == 5 && h.numero == primero - 1, "el anterior: %s", h);
+            for (int i = 0; i < 6 * por; i++) h.mover(-1, 0);
+            comprobar(h.pagina == 11 && h.numero == e[0] - 1, "da la vuelta hacia atrás: %s", h);
+            comprobar(h.mover(1, 0) && h.pagina == 0 && h.numero == 0, "y hacia delante: %s", h);
+            int[] v = new int[3 * 100];
+            comprobar(h.dePagina(3, v) == por && v[0] == 3 && !h.actual(3, v[1]) && h.actual(0, h.desde), "los de una página: %d", h.dePagina(3, v));
+            comprobar(h.acabar() == b && !h.buscando() && !h.mover(1, 0) && !h.leer() && h.dePagina(3, v) == 0, "acabada");
             Nucleo.buscarCerrar(b);
         }
         cerrar(d, m);
@@ -685,7 +737,7 @@ final class Pruebas {
                     try {
                         dentro.incrementAndGet();
                         long t = Nucleo.texto(d.s, p);
-                        Nucleo.enlaces(d.s, p);
+                        Nucleo.enlaces(d.s, p, 0);
                         Nucleo.textoSoltar(t);
                     } finally {
                         d.dejar();
@@ -725,9 +777,9 @@ final class Pruebas {
         escribir(f, pdf(3, 612, 792, w));
         Memoria m = new Memoria(), m2 = new Memoria();
         Documento d = abrir(f, null, m);
-        Formulario.Campo[] v = d.campos(0);
-        comprobar(v.length == 6 && d.campos(1).length == 0, "campos: %d", v.length);
-        comprobar(d.rellenable, "se puede rellenar");
+        Formulario.Campo[] v = Formulario.leer(d.s, 0);
+        comprobar(v.length == 6 && Formulario.leer(d.s, 1).length == 0, "campos: %d", v.length);
+        comprobar(d.guardable, "se puede rellenar");
         Formulario.Campo nombre = campo(v, "nombre", 0), acepto = campo(v, "acepto", 0), color = campo(v, "color", 0),
                 pais = campo(v, "pais", 0), notas = campo(v, "notas", 0), fijo = campo(v, "fijo", 0);
         comprobar(nombre.etiqueta().equals("Tu nombre") && nombre.largo == 20 && "Ana".equals(nombre.valor), "texto");
@@ -773,14 +825,14 @@ final class Pruebas {
         for (int i = 0; i < c.cuenta[1]; i++) nitido &= c.ranuras[i] >= 0;
         comprobar(nitido, "el primer fotograma ya sale nítido");
         cerca(c.hojas[1], y, 0.51, "en el mismo sitio");
-        v = n.campos(0);
+        v = Formulario.leer(n.s, 0);
         comprobar("Begoña".equals(campo(v, "nombre", 0).valor) && campo(v, "acepto", 0).marcado && campo(v, "pais", 0).elegida == 1
                 && "uno\ndos".equals(campo(v, "notas", 0).valor), "lo guardado se lee");
         comprobar(Nucleo.guardar(n.s, new int[] {campo(v, "nombre", 0).id}, new byte[][] {Nucleo.utf8("un nombre que no cabe en veinte")},
                 Nucleo.utf8(f.getPath())) == Nucleo.E_ARGUMENTO && java.util.Arrays.equals(antes, Files.readAllBytes(f.toPath())), "si algo no vale, no se escribe nada");
         cerrar(n, m2);
         d = abrir(new File(raiz, "nucleo/tests/datos/aes_256.pdf"), "clavé", m);
-        comprobar(!Nucleo.rellenable(d.s), "cifrado: no se puede");
+        comprobar(!d.guardable, "cifrado: no se puede");
         cerrar(d, m);
     }
 
@@ -804,6 +856,7 @@ final class Pruebas {
                 t.append("BT /F1 11 Tf 72 ").append(620 - l * 14).append(" Td (Texto de la columna izquierda, ").append(l).append(") Tj ET\n");
                 t.append("BT /F1 11 Tf 330 ").append(620 - l * 14).append(" Td (Texto de la columna derecha, ").append(l).append(") Tj ET\n");
             }
+            t.append("BT /F1 11 Tf 72 60 Td (Escribe a kripta@ejemplo.org) Tj ET\n");
             hijos.append(obj.size() + 1).append(" 0 R ");
             obj.add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + w + " " + h + "] /Contents " + (obj.size() + 2)
                     + " 0 R /Resources << /Font << /F1 3 0 R >> >>" + (i == 0 ? anots : "") + " >>");

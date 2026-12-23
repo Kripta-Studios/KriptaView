@@ -24,7 +24,8 @@ final class Nucleo {
         abstract void busqueda(int generacion);
     }
 
-    static final int OK = 0, E_FICHERO = 1, E_FORMATO = 2, E_CONTRASENA = 3, E_MEMORIA = 4, E_ARGUMENTO = 5;
+    static final int OK = 0, E_FICHERO = 1, E_FORMATO = 2, E_CONTRASENA = 3, E_MEMORIA = 4, E_ARGUMENTO = 5, E_LETRA = 6;
+    static final int CERCA_NO_HAY = 0, CERCA_SEGURO = 1, CERCA_SIN_SABER = 2;
     static final int CONTINUO = 0, PAGINA = 1;
     static final int LIBRE = 0, AJUSTE_ANCHO = 1, AJUSTE_PAGINA = 2;
     static final int CLARO = 0, SEPIA = 1, OSCURO = 2;
@@ -37,10 +38,12 @@ final class Nucleo {
     static native byte[] meta(long s, byte[] clave);
     static native byte[] etiqueta(long s, int pagina);
     static native Object[] indice(long s);
-    static native Object[] enlaces(long s, int pagina);
+    /** Los del documento y los que se deducen de su texto (0: sin ellos). */
+    static native Object[] enlaces(long s, int pagina, long texto);
     static native Object[] notas(long s, int pagina);
     static native Object[] campos(long s, int pagina);
-    static native boolean rellenable(long s);
+    /** Si se le pueden guardar cambios: OK, o por qué no. */
+    static native int guardable(long s);
     /** Escribe en `ruta` el documento con los campos cambiados. Solo la llama Guardado.escribir. */
     static native int guardar(long s, int[] campos, byte[][] valores, byte[] ruta);
     static native long texto(long s, int pagina);
@@ -60,10 +63,13 @@ final class Nucleo {
     static native long textoLinea(long t, int i);
     static native byte[] textoUtf8(long t, int desde, int hasta);
     static native int textoParrafos(long t, int largo, int[] finales);
+    static native float cuerpo(int tipo, int marcas, int giro, boolean fija, float[] medidas, byte[] valor);
     static native boolean textoCaja(long t, int desde, int hasta, float[] caja);
     static native boolean columna(long t, float x, float y, float[] caja);
     static native long buscar(long s, Escucha e, byte[] consulta, int opciones, int pagina, int generacion);
-    static native int buscarLeer(long b, int desde, int[] hallazgos);
+    /** El hallazgo más cercano a un sitio: página, desde, hasta, número y total. */
+    static native int buscarCercano(long b, int pagina, int car, int sentido, int[] r);
+    static native int buscarPagina(long b, int pagina, int[] hallazgos);
     static native void buscarEstado(long b, int[] hallazgosPaginasFin);
 
     /* ---- Solo del hilo de interfaz ---- */

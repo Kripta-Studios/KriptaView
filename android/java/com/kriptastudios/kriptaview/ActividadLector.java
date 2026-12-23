@@ -117,11 +117,9 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private EditText campo;
     private TextView cuenta;
     private final Hallazgos hallazgos = new Hallazgos();
-    private long busqueda;
     private Documento docBusqueda;
-    private int generacion, opciones, paginaInicio;
-    private boolean leerPedido, saltarAlPrimero, mostrarPendiente;
-    private final int[] estado = new int[3];
+    private int generacion, opciones;
+    private boolean leerPedido, mostrarPendiente;
 
     /* ==================== Ciclo de vida ==================== */
 
@@ -805,13 +803,13 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         interfaz.post(() -> {
             if (g != generacion || leerPedido) return;
             leerPedido = true;
-            interfaz.postDelayed(leer, hallazgos.n == 0 ? 0 : 80);
+            interfaz.postDelayed(leer, hallazgos.total == 0 ? 0 : 80);
         });
     }
 
     private void llegaTexto(int p) {
         vista.hayTexto(p);
-        if (mostrarPendiente && hallazgos.actual >= 0 && hallazgos.pagina(hallazgos.actual) == p) mostrarActual();
+        if (mostrarPendiente && hallazgos.pagina == p) mostrarActual();
     }
 
     /* ==================== Volver ==================== */
@@ -1036,16 +1034,15 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         if (ses == null || q.trim().isEmpty()) return;
         Documento d = ses.ap.doc;
         if (!d.tomar()) return;
-        paginaInicio = vista.pagina();
-        saltarAlPrimero = true;
-        docBusqueda = d;
-        vista.hallazgos = hallazgos;
-        busqueda = Nucleo.buscar(d.s, d.escucha(), Nucleo.utf8(q), opciones, paginaInicio, ++generacion);
-        if (busqueda == 0) {
-            docBusqueda = null;
+        int desde = vista.pagina();
+        long b = Nucleo.buscar(d.s, d.escucha(), Nucleo.utf8(q), opciones, desde, ++generacion);
+        if (b == 0) {
             d.dejar();
             return;
         }
+        docBusqueda = d;
+        hallazgos.empezar(b, desde);
+        vista.hallazgos = hallazgos;
         cuenta.setText(getString(R.string.cuenta_buscando, 0));
     }
 
@@ -1053,17 +1050,15 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private void cerrarBusqueda() {
         generacion++;
         interfaz.removeCallbacks(leer);
-        leerPedido = saltarAlPrimero = mostrarPendiente = false;
-        hallazgos.vaciar();
+        leerPedido = mostrarPendiente = false;
+        long b = hallazgos.acabar();
         if (vista != null) {
             vista.hallazgos = null;
             vista.invalidate();
         }
         if (cuenta != null) cuenta.setText("");
-        if (busqueda == 0) return;
-        long b = busqueda;
+        if (b == 0) return;
         Documento d = docBusqueda;
-        busqueda = 0;
         docBusqueda = null;
         Hilos.cierre(() -> {
             Nucleo.buscarCerrar(b);
@@ -1073,41 +1068,34 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
 
     private void leerHallazgos() {
         leerPedido = false;
-        if (busqueda == 0) return;
-        Nucleo.buscarEstado(busqueda, estado);
-        int[] v = hallazgos.hueco(estado[0]);
-        hallazgos.poner(v, Math.min(Nucleo.buscarLeer(busqueda, 0, v), Hallazgos.TOPE));
-        if (saltarAlPrimero && hallazgos.n > 0) {
-            saltarAlPrimero = false;
-            hallazgos.mover(1, paginaInicio);
-            mostrarActual();
-        }
+        if (!hallazgos.buscando()) return;
+        if (hallazgos.leer()) mostrarActual();
         escribirCuenta();
         vista.invalidate();
     }
 
     private void escribirCuenta() {
-        boolean fin = estado[2] != 0;
-        if (hallazgos.n == 0) cuenta.setText(fin ? getString(R.string.sin_resultados) : getString(R.string.cuenta_buscando, 0));
-        else if (hallazgos.actual >= 0) cuenta.setText(getString(R.string.cuenta, hallazgos.actual + 1, hallazgos.n) + (fin ? "" : "…"));
-        else cuenta.setText(getResources().getQuantityString(R.plurals.n_resultados, hallazgos.n, hallazgos.n));
+        Hallazgos h = hallazgos;
+        if (h.total == 0) cuenta.setText(h.fin ? getString(R.string.sin_resultados) : getString(R.string.cuenta_buscando, 0));
+        else if (h.numero >= 0) cuenta.setText(getString(R.string.cuenta, h.numero + 1, h.total) + (h.fin ? "" : "…"));
+        else cuenta.setText(getResources().getQuantityString(R.plurals.n_resultados, h.total, h.total));
     }
 
     private void irHallazgo(int paso) {
         if (ses == null) return;
-        if (busqueda == 0) {
+        if (!hallazgos.buscando()) {
             empezarBusqueda();
             return;
         }
-        if (!hallazgos.mover(paso, vista.pagina())) return;
-        mostrarActual();
+        /* si aún falta por mirar alguna página de en medio, se irá al saberlo (leerHallazgos) */
+        if (hallazgos.mover(paso, vista.pagina())) mostrarActual();
         escribirCuenta();
         vista.invalidate();
     }
 
     /** Lleva a la vista el resultado actual; si su página aún no tiene el texto, va a ella y acaba al llegar. */
     private void mostrarActual() {
-        int i = hallazgos.actual, p = hallazgos.pagina(i);
+        int p = hallazgos.pagina;
         long t = ses.textos.texto(p);
         float[] c = new float[4];
         if (t == 0) {
@@ -1116,7 +1104,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             if (vista.pagina() != p) vista.irPagina(p);
         } else {
             mostrarPendiente = false;
-            if (Nucleo.textoCaja(t, hallazgos.desde(i), hallazgos.hasta(i), c)) vista.mostrar(p, c);
+            if (Nucleo.textoCaja(t, hallazgos.desde, hallazgos.hasta, c)) vista.mostrar(p, c);
         }
     }
 
@@ -1423,7 +1411,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
 
     @Override public void alPulsarCampo(Formulario.Campo c) {
         if (ses == null || hoja != null) return;
-        if (!ses.ap.doc.rellenable) {
+        if (!ses.ap.doc.guardable) {
             Toast.makeText(this, R.string.no_rellenable, Toast.LENGTH_LONG).show();
             return;
         }

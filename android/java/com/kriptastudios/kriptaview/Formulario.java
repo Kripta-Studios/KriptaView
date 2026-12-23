@@ -12,10 +12,14 @@ import java.util.Map;
  */
 final class Formulario {
     static final int TEXTO = 0, CASILLA = 1, RADIO = 2, DESPLEGABLE = 3, LISTA = 4;
-    static final int SOLO_LECTURA = 1, OBLIGATORIO = 2, VARIAS_LINEAS = 4, CONTRASENA = 8, EDITABLE = 16;
+    static final int SOLO_LECTURA = 1, OBLIGATORIO = 2, VARIAS_LINEAS = 4, CONTRASENA = 8, EDITABLE = 16, CASILLAS = 64;
 
     static final class Campo extends Caja {
         int pagina, tipo, marcas, id, elegida = -1, largo;
+        /** Cómo se escribe: tamaño de la letra con su valor de ahora, marco y puntos por unidad. */
+        float cuerpo = 12, borde = 1, unidad = 1;
+        int color, alineacion, giro;
+        boolean fija;
         String nombre = "", rotulo, valor;
         boolean marcado;
         String[] opciones = {};
@@ -30,6 +34,11 @@ final class Formulario {
         boolean escribible() { return tipo == TEXTO || (tipo == DESPLEGABLE && (marcas & EDITABLE) != 0); }
 
         boolean variasLineas() { return tipo == TEXTO && (marcas & VARIAS_LINEAS) != 0; }
+
+        Letra componer(String s) {
+            float[] m = {x0, y0, x1, y1, cuerpo, borde, unidad};
+            return Letra.componer(this, s, Nucleo.cuerpo(tipo, marcas, giro, fija, m, Nucleo.utf8(s)));
+        }
 
         String clave() { return nombre.isEmpty() ? "#" + id : nombre; }
 
@@ -48,7 +57,7 @@ final class Formulario {
         /** Deja el campo como está en el documento abierto. Solo hace falta apuntarlo mientras se guarda otra cosa. */
         boolean original;
         /** Lo ya compuesto para enseñarlo en la página: es de quien dibuja. */
-        Object dibujo;
+        Letra dibujo;
 
         Cambio(int id, String valor, boolean marcable, boolean marca) {
             this.id = id;
@@ -181,13 +190,21 @@ final class Formulario {
         for (int i = 0; i < v.length; i++) {
             Campo c = v[i] = new Campo();
             c.pagina = pagina;
-            c.tipo = a[i * 6];
-            c.marcas = a[i * 6 + 1];
-            c.id = a[i * 6 + 2];
-            c.marcado = a[i * 6 + 3] != 0;
-            c.elegida = a[i * 6 + 4];
-            c.largo = a[i * 6 + 5];
-            c.poner(b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]);
+            int p = i * 10, q = i * 7;
+            c.tipo = a[p];
+            c.marcas = a[p + 1];
+            c.id = a[p + 2];
+            c.marcado = a[p + 3] != 0;
+            c.elegida = a[p + 4];
+            c.largo = a[p + 5];
+            c.color = a[p + 6];
+            c.alineacion = a[p + 7];
+            c.giro = a[p + 8];
+            c.fija = a[p + 9] != 0;
+            c.poner(b[q], b[q + 1], b[q + 2], b[q + 3]);
+            c.cuerpo = b[q + 4];
+            c.borde = b[q + 5];
+            c.unidad = b[q + 6];
             String t = Nucleo.cadena((byte[]) nombre[i]);
             if (t != null) c.nombre = t;
             c.rotulo = Nucleo.cadena((byte[]) rotulo[i]);

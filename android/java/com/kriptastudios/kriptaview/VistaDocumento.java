@@ -292,7 +292,7 @@ final class VistaDocumento extends View {
         }
         if (Math.abs(velocidad) < 6000) textos.pedir(ids, nh, Nucleo.pagina(d.s));
         for (int i = 0; i < nh; i++) dibujarCampos(c, ids[i]);
-        if (hallazgos != null && hallazgos.n > 0) for (int i = 0; i < nh; i++) dibujarHallazgos(c, ids[i]);
+        if (hallazgos != null) for (int i = 0; i < nh; i++) dibujarHallazgos(c, ids[i]);
         dibujarSeleccion(c);
         if (!pasoPedido) velocidad = 0;
         if (siguiente != null) {
@@ -371,7 +371,7 @@ final class VistaDocumento extends View {
 
     private void dibujarCampos(Canvas c, int pagina) {
         Textos.Pagina p = textos.pagina(pagina);
-        if (p == null || formulario == null || !doc.rellenable) return;
+        if (p == null || formulario == null || !doc.guardable) return;
         for (Formulario.Campo k : p.campos) {
             if (!k.rellenable()) continue;
             cajaDe(k, cajaCampo);
@@ -389,51 +389,69 @@ final class VistaDocumento extends View {
     }
 
     private void dibujarCambio(Canvas c, Formulario.Campo k) {
-        float w = k.x1 - k.x0, h = k.y1 - k.y0;
-        int tinta = tema == Nucleo.OSCURO ? 0xffe6e6e6 : 0xff101010;
+        boolean texto = !k.marcable();
+        float w = texto ? Letra.ancho(k) : k.x1 - k.x0, h = texto ? Letra.alto(k) : k.y1 - k.y0;
         c.save();
         c.translate(cajaCampo.centerX(), cajaCampo.centerY());
-        c.rotate(giro);
-        float z = (giro % 180 == 0 ? cajaCampo.width() : cajaCampo.height()) / Math.max(w, 0.1f);
+        float z = (float) Nucleo.zoomActual(doc.s);
         c.scale(z, z);
+        c.rotate(giro + k.giro);
         c.translate(-w / 2, -h / 2);
-        c.clipRect(0, 0, w, h);
-        if (k.marcable()) {
-            float m = Math.min(w, h) * 0.16f, l = Math.min(w, h) - 2 * m, x = (w - l) / 2, y = (h - l) / 2;
-            pintaCampo.setStyle(Paint.Style.FILL);
-            pintaCampo.setColor(papel.getColor());
-            boolean si = formulario.marcado(k);
-            if (k.tipo == Formulario.RADIO) {
-                c.drawCircle(w / 2, h / 2, l / 2, pintaCampo);
-                pintaCampo.setColor(tinta);
-                if (si) c.drawCircle(w / 2, h / 2, l * 0.32f, pintaCampo);
-            } else {
-                c.drawRect(x, y, x + l, y + l, pintaCampo);
-                pintaCampo.setColor(tinta);
-                pintaCampo.setStyle(Paint.Style.STROKE);
-                pintaCampo.setStrokeWidth(l * 0.14f);
-                pintaCampo.setStrokeCap(Paint.Cap.ROUND);
-                if (si) {
-                    c.drawLine(x + l * 0.12f, y + l * 0.55f, x + l * 0.4f, y + l * 0.83f, pintaCampo);
-                    c.drawLine(x + l * 0.4f, y + l * 0.83f, x + l * 0.88f, y + l * 0.2f, pintaCampo);
-                }
-            }
+        if (texto) {
+            c.clipRect(k.borde, k.borde, w - k.borde, h - k.borde); /* el marco ya está en la página */
+            c.drawColor(papel.getColor());
+            dibujarTexto(c, k, w);
         } else {
-            c.drawRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, papel);
-            Formulario.Cambio q = formulario.cambio(k);
-            android.text.Layout t = (android.text.Layout) q.dibujo;
-            letra.setColor(tinta);
-            float cuerpo = k.variasLineas() ? 10 : Math.max(4, Math.min(12, h * 0.62f));
-            letra.setTextSize(cuerpo * FINURA);
-            if (t == null) {
-                int ancho = k.variasLineas() ? Math.max(1, (int) ((w - 4) * FINURA)) : 1 << 20;
-                q.dibujo = t = android.text.StaticLayout.Builder.obtain(q.valor, 0, q.valor.length(), letra, ancho).setIncludePad(false).build();
-            }
-            c.translate(2, k.variasLineas() || k.tipo == Formulario.LISTA ? 2 : (h - t.getHeight() / FINURA) / 2);
-            c.scale(1 / FINURA, 1 / FINURA);
-            t.draw(c);
+            dibujarMarca(c, k, w, h);
         }
         c.restore();
+    }
+
+    private void dibujarTexto(Canvas c, Formulario.Campo k, float w) {
+        Formulario.Cambio q = formulario.cambio(k);
+        if (q.dibujo == null) q.dibujo = k.componer(q.valor);
+        Letra l = q.dibujo;
+        if (l.elegida >= 0) {
+            pintaCampo.setStyle(Paint.Style.FILL);
+            pintaCampo.setColor(Formato.enTema(0x99c1da, tema));
+            c.drawRect(k.borde, l.elegida, w - k.borde, l.elegida + l.paso, pintaCampo);
+        }
+        letra.setColor(Formato.enTema(k.color, tema));
+        letra.setTypeface(k.fija ? android.graphics.Typeface.MONOSPACE : android.graphics.Typeface.SANS_SERIF);
+        letra.setTextSize(l.cuerpo * FINURA);
+        for (Letra.Renglon r : l.renglones) {
+            if (r.s.isEmpty()) continue;
+            c.save();
+            c.translate(r.x, r.base);
+            c.scale(1 / FINURA, 1 / FINURA);
+            letra.setTextScaleX(1);
+            float a = letra.measureText(r.s);
+            if (a > 0) letra.setTextScaleX(r.ancho * FINURA / a); /* con el ancho que tendrá al guardar */
+            c.drawText(r.s, 0, 0, letra);
+            c.restore();
+        }
+    }
+
+    private void dibujarMarca(Canvas c, Formulario.Campo k, float w, float h) {
+        float m = Math.min(w, h) * 0.16f, l = Math.min(w, h) - 2 * m, x = (w - l) / 2, y = (h - l) / 2;
+        int tinta = Formato.enTema(0, tema);
+        boolean si = formulario.marcado(k);
+        pintaCampo.setStyle(Paint.Style.FILL);
+        pintaCampo.setColor(papel.getColor());
+        if (k.tipo == Formulario.RADIO) {
+            c.drawCircle(w / 2, h / 2, l / 2, pintaCampo);
+            pintaCampo.setColor(tinta);
+            if (si) c.drawCircle(w / 2, h / 2, l * 0.32f, pintaCampo);
+            return;
+        }
+        c.drawRect(x, y, x + l, y + l, pintaCampo);
+        if (!si) return;
+        pintaCampo.setColor(tinta);
+        pintaCampo.setStyle(Paint.Style.STROKE);
+        pintaCampo.setStrokeWidth(l * 0.14f);
+        pintaCampo.setStrokeCap(Paint.Cap.ROUND);
+        c.drawLine(x + l * 0.12f, y + l * 0.55f, x + l * 0.4f, y + l * 0.83f, pintaCampo);
+        c.drawLine(x + l * 0.4f, y + l * 0.83f, x + l * 0.88f, y + l * 0.2f, pintaCampo);
     }
 
     private Formulario.Campo campoEn(float x, float y, float margen) {
@@ -459,14 +477,15 @@ final class VistaDocumento extends View {
         desplazarSuave(cajaCampo.top - arriba - Math.max(aire, (abajo - arriba - cajaCampo.height()) / 2));
     }
 
+    private final int[] deLaPagina = new int[3 * 512];
+
     private void dibujarHallazgos(Canvas c, int pagina) {
         long t = textos.texto(pagina);
-        if (t == 0) return;
-        Hallazgos h = hallazgos;
-        int limite = 400;
-        for (int i = h.primeroDesde(pagina, 0); i < h.n && h.pagina(i) == pagina && limite-- > 0; i++) {
-            marca.setColor(i == h.actual ? colorActual : colorHallazgo);
-            int n = Nucleo.cajasPantalla(doc.s, t, pagina, h.desde(i), h.hasta(i), cuads);
+        int m = t == 0 ? 0 : hallazgos.dePagina(pagina, deLaPagina);
+        for (int i = 0; i < m; i++) {
+            int desde = deLaPagina[i * 3 + 1];
+            marca.setColor(hallazgos.actual(pagina, desde) ? colorActual : colorHallazgo);
+            int n = Nucleo.cajasPantalla(doc.s, t, pagina, desde, deLaPagina[i * 3 + 2], cuads);
             for (int k = 0; k < n; k++) cuadrilatero(c, k * 8, 1.5f * dp);
         }
     }
