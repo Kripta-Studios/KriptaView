@@ -302,7 +302,7 @@ static void flujo(kv_buf *b, const bp_val *dic, const uint8_t *d, size_t n) {
     kv_buf_f(b, "\nendstream");
 }
 
-bool kv_cifrar_objeto(const kv_llave *c, const char *s, size_t n, int num, int gen, kv_buf *b) {
+bool kv_cifrar_objeto(const kv_llave *c, int m, const char *s, size_t n, int num, int gen, kv_buf *b) {
     static const char STREAM[] = "\nstream\n";
     enum { CABEZA = sizeof(STREAM) - 1 };
     bp_arena a;
@@ -314,7 +314,7 @@ bool kv_cifrar_objeto(const kv_llave *c, const char *s, size_t n, int num, int g
         p += CABEZA;
         int64_t largo = bp_val_int(bp_dict_get(v, "Length"), -1);
         const uint8_t *d = largo >= 0 && (uint64_t)largo <= n - p
-                               ? cifrar(c, c->flujo, num, gen, &a, s + p, (size_t)largo, &l) : NULL;
+                               ? cifrar(c, m, num, gen, &a, s + p, (size_t)largo, &l) : NULL;
         if (d) flujo(b, v, d, l);
         else bien = false;
     } else if (bien) {
@@ -324,7 +324,7 @@ bool kv_cifrar_objeto(const kv_llave *c, const char *s, size_t n, int num, int g
     return bien;
 }
 
-static int metodo_flujo(bp_doc *d, bp_arena *a, const bp_val *enc, const kv_llave *c, const bp_val *dic) {
+int kv_metodo_flujo(bp_doc *d, bp_arena *a, const bp_val *enc, const kv_llave *c, const bp_val *dic) {
     const bp_val *t = bp_dict_get_resolved(d, a, dic, "Type");
     if (bp_val_is_name(t, "XRef") || (!c->metadatos && bp_val_is_name(t, "Metadata"))) return M_NADA;
     const bp_val *f = bp_dict_get_resolved(d, a, dic, "Filter"), *dp = bp_dict_get_resolved(d, a, dic, "DecodeParms");
@@ -434,7 +434,7 @@ bool kv_descifrar(bp_doc *d, const char *contrasena, const kv_llave *de, uint8_t
             bajo = 0; /* todo con generación 0 en la xref nueva */
             kv_buf_f(&s, "%d 0 obj\n", num);
             /* el método, antes de tocar las cadenas: puede haber que seguir referencias */
-            int m = v->type == BP_VAL_STREAM ? metodo_flujo(d, &t, enc, c, v->u.stream.dict) : M_NADA;
+            int m = v->type == BP_VAL_STREAM ? kv_metodo_flujo(d, &t, enc, c, v->u.stream.dict) : M_NADA;
             (void)cadenas(c, false, num, gen, &t, v);
             if (v->type == BP_VAL_STREAM) {
                 size_t off = v->u.stream.data_off, l = v->u.stream.data_len;

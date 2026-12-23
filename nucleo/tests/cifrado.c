@@ -26,6 +26,36 @@ static bool contiene(const uint8_t *p, size_t n, const char *s) {
     return false;
 }
 
+/* Una copia de sus páginas pide las mismas contraseñas, y dentro no se ve nada. */
+static void copiar_paginas(const char *ruta, const char *nombre, const char *clave) {
+    char sale[300];
+    snprintf(sale, sizeof(sale), "%s/kv_cifp_%d_%s.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : "/tmp", (int)getpid(), nombre);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_clave(ruta, -1, clave, &e);
+    if (!d) return;
+    static const kv_copiada v[] = {{0, 0}, {0, 180}};
+    COMPROBAR((e = kv_doc_copiar_paginas(d, v, 2, sale, -1)) == KV_OK, "%s, copiar páginas: %d", nombre, (int)e);
+    kv_doc *g = kv_doc_abrir_como(d, sale, -1, &e);
+    COMPROBAR(g && kv_doc_paginas(g) == 2, "%s: abrir la copia con la clave del original: %d", nombre, (int)e);
+    kv_doc_cerrar(g);
+    kv_doc_cerrar(d);
+    for (int i = 0; i < 2; i++) {
+        const char *con = !*clave ? clave : i ? "dueño" : "clavé";
+        g = kv_doc_abrir_clave(sale, -1, con, &e);
+        uint8_t px[4] = {0};
+        kv_pintar q = {.pagina = 1, .ancho = 12, .alto = 8, .x = 5, .y = 4, .w = 1, .h = 1};
+        COMPROBAR(g && kv_doc_pintar(g, &q, px, 4) == 0 && px[0] == 255 && px[1] == 0, "%s: la copia con «%s»: %d", nombre, con, (int)e);
+        kv_doc_cerrar(g);
+    }
+    if (*clave) COMPROBAR(!kv_doc_abrir(sale, &e) && e == KV_E_CONTRASENA, "%s: la copia no pide la contraseña", nombre);
+    static uint8_t p[65536];
+    FILE *f = fopen(sale, "rb");
+    size_t largo = f ? fread(p, 1, sizeof(p), f) : 0;
+    if (f) fclose(f);
+    COMPROBAR(largo > 300 && !contiene(p, largo, " rg") && !contiene(p, largo, "/MediaBox"), "%s: la copia deja algo a la vista", nombre);
+    if (!getenv("KV_PRUEBA_GUARDA")) remove(sale);
+}
+
 static void cambiar(const char *ruta, const char *nombre, const char *clave, const char *campo) {
     char sale[2][300];
     kv_err e;
@@ -138,6 +168,7 @@ int main(int argc, char **argv) {
                       "%s con «%s»: la página no sale roja", nombres[i], claves[k]);
             kv_doc_cerrar(d);
             cambiar(ruta, nombres[i], claves[k], NULL);
+            copiar_paginas(ruta, nombres[i], claves[k]);
         }
     }
     /* sin contraseña para abrir, solo la del propietario: los corrientes entre los formularios oficiales */

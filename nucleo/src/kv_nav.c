@@ -206,6 +206,12 @@ bool kv_paso(kv_lector *l) {
     return !l->agotado;
 }
 
+void kv_sin_prisa(kv_lector *l) {
+    vaciar(&l->t);
+    l->gastado = 0;
+    l->limite = INFINITY;
+}
+
 /* ==================== Páginas ==================== */
 
 static bool poner_pagina(struct kv_nav *v, int pagina, int obj, int her) {
@@ -432,6 +438,15 @@ static int buscar_info(kv_lector *l) {
     return 0;
 }
 
+int kv_num_info(kv_lector *l) {
+    if (!l->nav->info_buscada) {
+        l->nav->info = buscar_info(l);
+        l->nav->info_buscada = true;
+        kv_paso(l);
+    }
+    return l->nav->info;
+}
+
 /* La mayor de la cabecera y la del catálogo. */
 static char *version(kv_lector *l) {
     char v[8] = "";
@@ -456,12 +471,8 @@ char *kv_doc_meta(kv_doc *d, const char *clave) {
     if (strcmp(clave, "Version") == 0) {
         r = version(&l);
     } else {
-        if (!l.nav->info_buscada) {
-            l.nav->info = buscar_info(&l);
-            l.nav->info_buscada = true;
-            kv_paso(&l);
-        }
-        if (l.nav->info > 0) r = kv_texto_de(&l, &l.t, kv_objeto(&l, &l.t, l.nav->info), clave, KV_LINEA);
+        int info = kv_num_info(&l);
+        if (info > 0) r = kv_texto_de(&l, &l.t, kv_objeto(&l, &l.t, info), clave, KV_LINEA);
         if (!r) {
             size_t n;
             uint8_t *x = kv_flujo(&l, &l.t, kv_de(&l, &l.t, l.catalogo, "Metadata"), TOPE_XMP, &n);
@@ -564,21 +575,27 @@ static rotulos *leer_rotulos(kv_doc *d) {
     return r;
 }
 
-char *kv_doc_etiqueta(kv_doc *d, int pagina) {
-    if (!d || pagina < 0 || pagina >= d->n) return NULL;
-    const rotulos *r = leer_rotulos(d);
-    if (!r) return NULL;
+bool kv_rotulo_de(const kv_doc *d, int pagina, kv_rotulo *s) {
+    const rotulos *r = d->nav ? atomic_load_explicit(&d->nav->rotulos, memory_order_acquire) : NULL;
+    if (!r) return false;
     int lo = 0, hi = r->n; /* el último que empieza en `pagina` o antes */
     while (lo < hi) {
         int m = lo + (hi - lo) / 2;
         if (r->v[m].desde <= pagina) lo = m + 1;
         else hi = m;
     }
-    if (lo == 0) return NULL;
+    if (lo == 0) return false;
     const rotulo *e = &r->v[lo - 1];
+    *s = (kv_rotulo){e->estilo, e->primero + (pagina - e->desde), e->prefijo};
+    return true;
+}
+
+char *kv_doc_etiqueta(kv_doc *d, int pagina) {
+    kv_rotulo r;
+    if (!d || pagina < 0 || pagina >= d->n || !leer_rotulos(d) || !kv_rotulo_de(d, pagina, &r)) return NULL;
     kv_buf b = {0};
-    if (e->prefijo) kv_buf_mas(&b, e->prefijo, strlen(e->prefijo));
-    if (e->estilo) kv_numero(&b, e->primero + (pagina - e->desde), e->estilo);
+    if (r.prefijo) kv_buf_mas(&b, r.prefijo, strlen(r.prefijo));
+    if (r.estilo) kv_numero(&b, r.numero, r.estilo);
     return kv_buf_fin(&b);
 }
 
@@ -808,6 +825,14 @@ static bool leer_accion(kv_lector *l, bp_arena *ar, const bp_val *dic, int pagin
         return true;
     }
     return false;
+}
+
+int kv_accion_pagina(kv_lector *l, bp_arena *ar, const bp_val *dic) {
+    kv_destino r;
+    char *uri;
+    (void)leer_accion(l, ar, dic, -1, &r, &uri);
+    free(uri);
+    return r.pagina;
 }
 
 /* ==================== Índice ==================== */

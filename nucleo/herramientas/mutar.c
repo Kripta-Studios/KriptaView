@@ -65,6 +65,20 @@ static bool guardar(kv_doc *d, int pagina, const char *ruta, const char *clave) 
     return bien;
 }
 
+/* Una copia de unas cuantas páginas al azar: si se hace, se abre y tiene las que se pidieron. */
+static bool paginas(kv_doc *d, const char *ruta, const char *clave) {
+    kv_copiada v[6];
+    int total = kv_doc_paginas(d), n = 1 + (int)azar(6);
+    if (total <= 0) return true;
+    for (int i = 0; i < n; i++) v[i] = (kv_copiada){(int)azar((uint32_t)(total < 50 ? total : 50)), 90 * (int)azar(4)};
+    (void)kv_doc_rasgos(d);
+    if (kv_doc_copiar_paginas(d, v, n, ruta, -1) != KV_OK) return true;
+    kv_doc *otro = kv_doc_abrir_clave(ruta, -1, clave, NULL);
+    bool bien = otro && kv_doc_paginas(otro) == n;
+    if (otro) kv_doc_cerrar(otro);
+    return bien;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) return 2;
     s = strtoull(argv[1], NULL, 10) * 0x9E3779B97F4A7C15ull + 1;
@@ -128,6 +142,10 @@ int main(int argc, char **argv) {
                 printf("semilla %s: lo guardado no se abre, caso %lu, página %d\n", argv[1], casos, i);
                 return 1; /* quedan los dos ficheros */
             }
+        }
+        if (azar(4) == 0 && !paginas(d, copia, argv[3])) {
+            printf("semilla %s: la copia de páginas no se abre, caso %lu\n", argv[1], casos);
+            return 1;
         }
         free(kv_doc_meta(d, "Title"));
         kv_busqueda *bus = kv_busqueda_nueva(d, "e", 0, 0, nada, NULL);

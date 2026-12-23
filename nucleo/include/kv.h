@@ -331,6 +331,21 @@ kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd);
 kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd);
 /* Lo mismo, solo con campos. */
 kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd);
+/* Un PDF nuevo con esas páginas, en ese orden: para quitar, extraer, reordenar, repetir o girar. `giro`: grados en sentido
+ * horario que se suman a los que tenga, múltiplo de 90. No es una actualización: de lo que no pasa no queda nada dentro.
+ * Pasan también las anotaciones y los campos de esas páginas (sus valores guardados, no los que estén a medias; en una
+ * repetida, los campos solo en la primera), las entradas del índice y los destinos que llevan a ellas, sus etiquetas, los
+ * adjuntos y las capas. No pasan las firmas digitales, que ya no valdrían (sí su dibujo), ni, al quitar páginas, la
+ * estructura para accesibilidad (en una repetida, solo la primera). Uno protegido sigue protegido, con las mismas contraseñas. En `ruta` o `fd`, y con los
+ * errores de kv_doc_guardar; vale también con documentos dañados que solo se pueden leer. Bloquea. */
+typedef struct kv_copiada { int pagina, giro; } kv_copiada;
+kv_err kv_doc_copiar_paginas(kv_doc *d, const kv_copiada *v, int n, const char *ruta, int fd);
+/* Lo que una copia de páginas puede perder, para avisar antes. No recorre las páginas, pero puede bloquear un poco. */
+enum {
+    KV_DOC_FIRMADO = 1,    /* hay alguna firma digital puesta; una casilla de firma vacía no cuenta */
+    KV_DOC_ETIQUETADO = 2  /* lleva la estructura para accesibilidad */
+};
+int kv_doc_rasgos(kv_doc *d);
 /* ¿Se le pueden guardar cambios a este documento? KV_OK, KV_E_CONTRASENA o KV_E_FORMATO, como kv_doc_guardar. No lee
  * más que el final del fichero y, si va cifrado, su tabla de referencias, pero bloquea. */
 kv_err kv_doc_guardable(kv_doc *d);

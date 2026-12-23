@@ -41,13 +41,19 @@ void kv_esc_num(kv_buf *b, double x) {
         kv_buf_f(b, "%.0f", x);
         return;
     }
-    int dec = fabs(x) < 1e9 ? 9 : 3;
-    long long uno = dec == 9 ? 1000000000 : 1000, m = llround(fabs(x) * (double)uno);
+    /* quince cifras, que es lo que un double guarda de lo que se escribió: ni pierde ni inventa */
+    int dec = fabs(x) < 1e-3 ? 18 : 15;
+    long long uno = dec == 18 ? 1000000000000000000 : 1000000000000000, m;
+    for (double y = fabs(x); y >= 1.0; y /= 10.0) {
+        uno /= 10;
+        dec--;
+    }
+    m = llround(fabs(x) * (double)uno);
     if (x < 0.0 && m > 0) kv_buf_car(b, '-');
     kv_buf_f(b, "%lld", m / uno);
     if (m % uno == 0) return;
-    char s[12];
-    int n = snprintf(s, sizeof(s), "%0*d", dec, (int)(m % uno));
+    char s[24];
+    int n = snprintf(s, sizeof(s), "%0*lld", dec, m % uno);
     while (s[n - 1] == '0') n--;
     kv_buf_car(b, '.');
     kv_buf_mas(b, s, (size_t)n);
@@ -436,7 +442,7 @@ static void componer(kv_obra *o, const final *f, kv_buf *b) {
             kv_buf_f(w, ">>");
         }
         if (f->cifrado) {
-            if (objeto.mal || !kv_cifrar_objeto(&f->llave, objeto.s, objeto.n, x->num, x->gen, b)) b->mal = true;
+            if (objeto.mal || !kv_cifrar_objeto(&f->llave, f->llave.flujo, objeto.s, objeto.n, x->num, x->gen, b)) b->mal = true;
             objeto.n = 0;
         }
         kv_buf_f(b, "\nendobj\n");
@@ -489,7 +495,7 @@ static void componer(kv_obra *o, const final *f, kv_buf *b) {
     kv_buf_f(b, "startxref\n%zu\n%%%%EOF\n", xref);
 }
 
-static bool escribir_todo(int fd, const uint8_t *s, size_t n) {
+bool kv_escribir_todo(int fd, const uint8_t *s, size_t n) {
     while (n > 0) {
         ssize_t k = write(fd, s, n < 1 << 30 ? n : 1 << 30);
         if (k < 0 && errno == EINTR) continue;
@@ -572,6 +578,29 @@ static kv_err leer_final(kv_lector *l, final *f) {
     return f->libre ? KV_OK : KV_E_FORMATO;
 }
 
+/* Sin referencias dentro, que en otro documento serían a otras cosas. */
+static bp_val *resuelto(bp_doc *d, bp_arena *a, bp_val *v, int hondo) {
+    v = bp_resolve(d, a, v);
+    if (hondo > 8) return NULL;
+    for (int i = 0; kv_es(v, BP_VAL_ARRAY) && i < v->u.arr.len; i++) v->u.arr.items[i] = resuelto(d, a, v->u.arr.items[i], hondo + 1);
+    for (int i = 0; kv_es(v, BP_VAL_DICT) && i < v->u.dict.len; i++) v->u.dict.kvs[i].val = resuelto(d, a, v->u.dict.kvs[i].val, hondo + 1);
+    return v;
+}
+
+kv_err kv_proteccion(kv_lector *l, kv_llave *llave, kv_buf *cifrado, kv_buf *id) {
+    if (!l->b->cifra_tr && !l->d->en_claro) return KV_OK;
+    if (l->d->adjuntos_cifrados) return KV_E_CONTRASENA;
+    final f = {0};
+    kv_err err = leer_final(l, &f);
+    if (err == KV_OK && f.cifrado) {
+        *llave = f.llave;
+        kv_esc_valor(cifrado, resuelto(f.b, &l->a, (bp_val *)(uintptr_t)f.cifrado, 0));
+        if (f.id) kv_esc_valor(id, f.id);
+    }
+    cerrar_final(&f);
+    return err;
+}
+
 kv_err kv_doc_guardable(kv_doc *d) {
     kv_lector l;
     final f = {0};
@@ -598,7 +627,7 @@ static int clonar(const kv_doc *d, const char *tmp, size_t largo) {
 
 /* Si la fuente es el descriptor, pread no mueve la posición de quien lo abrió ni accede a una proyección truncada. */
 static bool escribir_base(const kv_doc *d, int fd, const uint8_t *datos, size_t n) {
-    if (datos) return escribir_todo(fd, datos, n);
+    if (datos) return kv_escribir_todo(fd, datos, n);
     enum { BLOQUE = 65536 };
     uint8_t *m = malloc(BLOQUE);
     if (!m) return false;
@@ -606,7 +635,7 @@ static bool escribir_base(const kv_doc *d, int fd, const uint8_t *datos, size_t 
     while (i < n) {
         ssize_t k = pread(d->fd, m, n - i < BLOQUE ? n - i : BLOQUE, (off_t)i);
         if (k < 0 && errno == EINTR) continue;
-        if (k <= 0 || !escribir_todo(fd, m, (size_t)k)) break;
+        if (k <= 0 || !kv_escribir_todo(fd, m, (size_t)k)) break;
         i += (size_t)k;
     }
     free(m);
@@ -639,7 +668,7 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
     }
 #endif
     bool bien = fd >= 0 && (clon >= 0 || escribir_base(d, fd, datos, largo)) && (datos || kv_archivo_intacto(d)) &&
-                escribir_todo(fd, (const uint8_t *)b->s, b->n) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
+                kv_escribir_todo(fd, (const uint8_t *)b->s, b->n) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
     if (fd >= 0) {
         bien &= close(fd) == 0;
         bien = bien && rename(tmp, ruta) == 0;
@@ -647,6 +676,26 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
     }
     free(tmp);
     return bien;
+}
+
+kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx) {
+    if (!ruta) return es_original(d, fd) ? KV_E_ARGUMENTO : fn(ctx, fd) && (d->fd < 0 || kv_archivo_intacto(d)) ? KV_OK : KV_E_FICHERO;
+    size_t k = strlen(ruta);
+    char *tmp = malloc(k + 8);
+    if (!tmp) return KV_E_MEMORIA;
+    memcpy(tmp, ruta, k);
+    memcpy(tmp + k, ".XXXXXX", 8);
+    struct stat de;
+    mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
+    fd = mkstemp(tmp);
+    bool bien = fd >= 0 && fn(ctx, fd) && (d->fd < 0 || kv_archivo_intacto(d)) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
+    if (fd >= 0) {
+        bien &= close(fd) == 0;
+        bien = bien && rename(tmp, ruta) == 0;
+        if (!bien) unlink(tmp);
+    }
+    free(tmp);
+    return bien ? KV_OK : KV_E_FICHERO;
 }
 
 /* `original`: el fichero que se abrió y no la versión que lee el motor. */
@@ -657,7 +706,7 @@ static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd,
     if (ruta) return sustituir(d, ruta, datos, n, extra) ? KV_OK : KV_E_FICHERO;
     if (es_original(d, fd)) return KV_E_ARGUMENTO;
     if (!escribir_base(d, fd, datos, n) || (!datos && !kv_archivo_intacto(d)) ||
-        !escribir_todo(fd, (const uint8_t *)extra->s, extra->n)) return KV_E_FICHERO;
+        !kv_escribir_todo(fd, (const uint8_t *)extra->s, extra->n)) return KV_E_FICHERO;
     return KV_OK;
 }
 

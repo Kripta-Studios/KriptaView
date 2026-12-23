@@ -151,6 +151,7 @@ static bool son_miles(const char *s, char c) {
 
 static char *numero_a_texto(double x) {
     kv_buf b = {0};
+    if (fabs(x) < 1e6) x = round(x * 1e9) / 1e9; /* sin el error de haber sumado */
     kv_esc_num(&b, x);
     return kv_buf_fin(&b);
 }

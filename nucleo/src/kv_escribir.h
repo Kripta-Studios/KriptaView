@@ -17,7 +17,9 @@ void kv_esc_texto(kv_buf *b, const char *s); /* UTF-8 a cadena de texto de PDF *
 void kv_dibujar(kv_buf *b, const char *f, ...);
 
 /* Un objeto escrito por kv_escribir.c (un valor, o un diccionario y su flujo), ya cifrado, detrás de *b. kv_cifrado.c */
-bool kv_cifrar_objeto(const kv_llave *c, const char *s, size_t n, int num, int gen, kv_buf *b);
+bool kv_cifrar_objeto(const kv_llave *c, int m, const char *s, size_t n, int num, int gen, kv_buf *b);
+/* Con qué va cifrado un flujo, según su diccionario y el de cifrado; llave.flujo si no dice nada. */
+int kv_metodo_flujo(bp_doc *d, bp_arena *a, const bp_val *enc, const kv_llave *c, const bp_val *dic);
 
 /* ==================== Letra ==================== */
 
@@ -95,6 +97,13 @@ int kv_generacion(const bp_doc *b, int num);
 
 /* Texto que llega de la aplicación: UTF-8 válido, saltos como \n (o espacios si no se admiten) y sin más controles. */
 char *kv_texto_limpio(const char *s, bool saltos);
+
+/* Para escribir otro documento con la protección de este: su clave, /Encrypt y la mitad de /ID de la que sale. Sin
+ * protección, los deja vacíos. */
+kv_err kv_proteccion(kv_lector *l, kv_llave *llave, kv_buf *cifrado, kv_buf *id);
+/* Llama a `fn` para que escriba en `fd`, o en un temporal que acaba en `ruta` si todo va bien. KV_E_FICHERO si no. */
+kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx);
+bool kv_escribir_todo(int fd, const uint8_t *s, size_t n);
 
 /* Cada parte de kv_doc_guardar. KV_E_ARGUMENTO si algún cambio no vale; los demás fallos, en la obra. */
 kv_err kv_rellenar(kv_obra *o, const kv_cambio *v, int n);

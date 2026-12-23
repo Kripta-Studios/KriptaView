@@ -97,6 +97,15 @@ enum { TOPE_ANOTACIONES = 1 << 16 }; /* por página */
 /* false: anotación oculta (/F, contenido opcional). */
 bool kv_anotacion_visible(kv_lector *l, bp_arena *ar, const bp_val *an);
 
+/* Para una tarea larga que ha pedido quien usa el lector: entre elementos, como kv_paso, pero sin contar lo gastado. */
+void kv_sin_prisa(kv_lector *l);
+int kv_num_info(kv_lector *l); /* objeto de /Info, o 0 */
+/* La página a la que lleva un /Dest o /A; -1 si a ninguna. */
+int kv_accion_pagina(kv_lector *l, bp_arena *ar, const bp_val *dic);
+/* La etiqueta de una página por partes; el prefijo es del documento. false si no tiene. Antes, kv_doc_etiqueta. */
+typedef struct kv_rotulo { char estilo; int64_t numero; const char *prefijo; } kv_rotulo;
+bool kv_rotulo_de(const kv_doc *d, int pagina, kv_rotulo *r);
+
 /* Todas las parejas de un árbol de nombres o de números, en orden. `lista` es /Names o /Nums. Cada nodo se visita una
  * vez. `ar` se vacía entre nodos, y la función puede usar kv_paso. */
 typedef void (*kv_arbol_hoja)(kv_lector *l, bp_arena *ar, void *ctx, bp_val *clave, bp_val *valor);
