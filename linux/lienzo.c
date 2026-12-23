@@ -92,6 +92,7 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     cairo_paint(cr);
     for (int i = 0; i < visibles; i++) papel(cr, hojas+i, d->tema, v->escala);
     for (int i = 0; i < cantidad; i++) dibujar_pieza(cr, piezas+i);
+    solicitar_capas(v, cr, hojas, visibles);
     cairo_restore(cr);
     if (cantidad && v->primera_pintura) primera_pieza(v);
     return TRUE;
@@ -178,6 +179,8 @@ void actualizar(ventana *v) {
     if (pagina != v->pagina_anterior) {
         g_snprintf(texto, sizeof(texto), "de %d", d->paginas);
         gtk_label_set_text(GTK_LABEL(v->total), texto);
+        const capa *c = capa_de(d, pagina);
+        gtk_widget_set_tooltip_text(v->total, c ? c->etiqueta : NULL);
         gtk_widget_set_sensitive(v->atras, pagina > 0);
         gtk_widget_set_sensitive(v->adelante, pagina + 1 < d->paginas);
         g_snprintf(texto, sizeof(texto), "Página %d de %d", pagina + 1, d->paginas);
