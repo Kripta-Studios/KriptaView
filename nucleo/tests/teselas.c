@@ -101,6 +101,7 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     bool fallo = d->fallo;
     pthread_mutex_unlock(&d->mu);
     px[0] = (uint8_t)p->pagina;
+    px[1] = (uint8_t)p->tema;
     px[paso * (p->h - 1) + 4 * (p->w - 1)] = 123;
     return fallo ? -1 : 0;
 }
@@ -185,6 +186,31 @@ static void prioridad(void) {
     EXIGIR(mini->datos[0] == 10 && ((textura *)piezas[0].textura)->datos[0] == 8);
     EXIGIR(kv_teselas_fotograma(t, &f, piezas, 8) == 0);
     esperar(&d, &d.sueltos, 5);
+    cerrar(&d, t);
+}
+
+/* Cambiar de tema durante el dibujo. Las solicitudes idénticas se fusionan
+ * sin mezclar el papel de la cola de trabajo ni el de la caché. */
+static void temas_miniatura(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 4 * MIB);
+    int w = 3, h = 2;
+    EXIGIR(!kv_teselas_miniatura_tema(t, 10, 120, (kv_tema)99, &w, &h) && !w && !h);
+    pausa(&d, true);
+    EXIGIR(!kv_teselas_miniatura(t, 10, 120, NULL, NULL));
+    esperar(&d, &d.iniciados, 1);
+    for (int i = 0; i < 10; ++i) {
+        for (int tema = KV_CLARO; tema <= KV_OSCURO; ++tema)
+            EXIGIR(!kv_teselas_miniatura_tema(t, 10, 120, (kv_tema)tema, &w, &h) && !w && !h);
+    }
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 3);
+    for (int tema = KV_CLARO; tema <= KV_OSCURO; ++tema) {
+        textura *m = kv_teselas_miniatura_tema(t, 10, 120, (kv_tema)tema, &w, &h);
+        EXIGIR(m && w == 120 && h == 60 && m->datos[0] == 10 && m->datos[1] == tema);
+        if (tema == KV_CLARO) EXIGIR(kv_teselas_miniatura(t, 10, 120, NULL, NULL) == m);
+    }
+    EXIGIR(leer(&d, &d.iniciados) == 3);
     cerrar(&d, t);
 }
 
@@ -406,6 +432,7 @@ static void pagina_lenta(void) {
 
 int main(void) {
     prioridad();
+    temas_miniatura();
     zoom();
     capas();
     extremos();

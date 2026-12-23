@@ -516,6 +516,9 @@ typedef struct kv_pieza {         /* un rectángulo que dibujar, en orden */
 int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope);
 /* Miniatura (ancho en píxeles): la textura si está; si no, la pide con la prioridad más baja y devuelve NULL. */
 void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h);
+/* La variante anterior equivale a KV_CLARO. El tema forma parte de la clave de la miniatura.
+ * La aplicación aplica el giro de la vista al componer la textura. El préstamo dura hasta el siguiente fotograma. */
+void *kv_teselas_miniatura_tema(kv_teselas *t, int pagina, int ancho, kv_tema tema, int *w, int *h);
 
 #ifdef __cplusplus
 }
