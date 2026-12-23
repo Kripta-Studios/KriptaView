@@ -28,6 +28,12 @@ if(KV_PRUEBAS)
     target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)
     add_test(NAME gtk COMMAND kv_prueba_gtk)
     set_tests_properties(gtk PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
+
+    # Se compila solo si se pide el objetivo. Mide los mismos objetos y observa las piezas que recibe el lienzo.
+    add_executable(kv_medicion EXCLUDE_FROM_ALL medicion.c)
+    set_target_properties(kv_medicion PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_link_libraries(kv_medicion PRIVATE kv_linux)
+    target_link_options(kv_medicion PRIVATE "-Wl,--wrap=kv_teselas_fotograma")
 endif()
 
 install(TARGETS kriptaview_gtk RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
