@@ -85,6 +85,7 @@ static void destruir(documento *ignorado, gpointer datos) {
     kv_teselas_liberar(d->teselas);
     if (d->fondo) kv_doc_cerrar(d->fondo);
     soltar_capas(d);
+    soltar_capas_pdf(d);
     soltar_edicion(d);
     if (d->marcas) g_array_unref(d->marcas);
     if (d->indice) kv_indice_liberar(d->indice, d->n_indice);

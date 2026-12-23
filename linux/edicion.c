@@ -142,9 +142,23 @@ static void preparar_fondo(documento *d, gpointer datos) {
         kv_err e;
         f->pdf = abrir_foto(d, f->foto, &e);
         if (!f->pdf) return;
+        /* La primera consulta puede leer el PDF. Prepararla en este hilo
+         * para poder aplicar el estado más reciente al entregar el fondo. */
+        kv_capa *lista = NULL;
+        int n = kv_doc_capas(f->pdf, &lista);
+        kv_capas_liberar(lista, n);
     }
     kv_plataforma p = plataforma_cairo(d->avisos);
     f->teselas = kv_teselas_nuevas(f->pdf ? f->pdf : d->pdf, &p, 96*MIB);
+}
+
+void cambiar_capa_fondo(documento *d, int id, bool encendida) {
+    kv_doc *copias[] = {d->fondo, d->relevo ? d->relevo->pdf : NULL};
+    for (guint i = 0; i < G_N_ELEMENTS(copias); i++) {
+        if (!copias[i]) continue;
+        if (id) kv_doc_capa_poner(copias[i], id, encendida);
+        else kv_doc_capas_reponer(copias[i]);
+    }
 }
 
 void descartar_relevo(documento *d) {
@@ -190,7 +204,10 @@ static void presentar_fondo(ventana *v, documento *d, gpointer datos) {
     fondo *f = datos;
     d->preparando_fondo = false;
     if (f->foto->aspecto != d->aspecto) { renovar_fondo(v); return; }
-    if (!f->teselas) {
+    GArray *estado = tomar_visibilidad(d);
+    bool listo = f->teselas && (!f->pdf || aplicar_visibilidad(f->pdf, estado));
+    if (estado) g_array_unref(estado);
+    if (!listo) {
         aviso(v, "No se pudo actualizar la vista de las anotaciones. Los cambios siguen en el historial.");
         return;
     }

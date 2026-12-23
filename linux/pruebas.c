@@ -18,13 +18,17 @@ typedef struct guion {
 } guion;
 
 static void preparar(guion *g) {
-    const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\nBT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET\n"
+    const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\n/OC /Norte BDC BT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET EMC\n"
+                         "/OC /Sur BDC q 0 1 0 rg 190 180 40 40 re f Q BT /F1 14 Tf 40 95 Td (Costa sur) Tj ET EMC\n"
                          "BT /F1 14 Tf 235 465 Td (Cumbre) Tj ET\n"
                          "BT /F1 12 Tf 35 245 Td (www.ejemplo.org) Tj ET";
     char *stream = g_strdup_printf("<< /Length %zu >>\nstream\n%s\nendstream", strlen(dibujo), dibujo);
     const char *obj[] = {
-        "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R 13 0 R] >> >>",
-        "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /Resources << /Font << /F1 7 0 R >> >> >>",
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R 13 0 R] >>"
+        " /OCProperties << /OCGs [14 0 R 15 0 R 16 0 R] /D << /OFF [15 0 R] /Locked [16 0 R]"
+        " /Order [14 0 R 15 0 R 16 0 R 14 0 R] /RBGroups [[14 0 R 15 0 R]] >> >> >>",
+        "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /Resources << /Font << /F1 7 0 R >>"
+        " /Properties << /Norte 14 0 R /Sur 15 0 R >> >> >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Contents 6 0 R /Annots [8 0 R 11 0 R 12 0 R 13 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 320] /Contents 6 0 R >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Rotate 180 /Contents 6 0 R >>",
@@ -36,12 +40,15 @@ static void preparar(guion *g) {
         "600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 600 "
         "500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 "
         "500 500 500 500 500 500 500 500 500 500 500] >>",
-        "<< /Type /Annot /Subtype /Link /Rect [20 35 185 50] /Dest [5 0 R /Fit] >>",
+        "<< /Type /Annot /Subtype /Link /OC 14 0 R /Rect [20 35 185 50] /Dest [5 0 R /Fit] >>",
         "<< /Type /Outlines /First 10 0 R /Last 10 0 R /Count 1 >>",
         "<< /Title (Puerto final) /Parent 9 0 R /Dest [5 0 R /Fit] >>",
         "<< /Type /Annot /Subtype /Text /Rect [195 280 220 310] /Contents (Marea alta) >>",
         "<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [30 340 248 375] /T (Ciudad) /V (Oviedo) /P 3 0 R >>",
-        "<< /Type /Annot /Subtype /Widget /FT /Btn /Rect [250 340 285 375] /T (Listo) /V /Off /AS /Off /P 3 0 R >>"
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Rect [250 340 285 375] /T (Listo) /V /Off /AS /Off /P 3 0 R >>",
+        "<< /Type /OCG /Name (Costa norte) >>",
+        "<< /Type /OCG /Name (Costa sur) >>",
+        "<< /Type /OCG /Name (Texto & fondo) >>"
     };
     size_t n;
     uint8_t *pdf = pdf_de(obj, G_N_ELEMENTS(obj), &n);
@@ -97,6 +104,10 @@ static void comprobar_impresion(guion *g) {
             for (int i = 0; i < a*b; i++)
                 rojos += px[4*i] > 145 && px[4*i+1] < 95 && px[4*i+2] < 95;
             COMPROBAR(rojos > 3, "la impresión ha de incluir el trazo rojo de la copia");
+            int verdes = 0;
+            for (int i = 0; i < a*b; i++)
+                verdes += px[4*i] < 60 && px[4*i+1] > 170 && px[4*i+2] < 60;
+            COMPROBAR(verdes > 15, "la impresión debe incluir la capa que se activó, en verde");
         }
         g_free(px);
     }
@@ -206,6 +217,28 @@ static void pulsar_tecla(GtkWidget *w, guint tecla, guint estado) {
     g_signal_emit_by_name(w, "key-press-event", e, &usado);
     COMPROBAR(usado, "atajo %s", gdk_keyval_name(tecla));
     gdk_event_free(e);
+}
+
+static void tecla_capa(ventana *v, int pos) {
+    gtk_stack_set_visible_child_name(GTK_STACK(v->paneles), "capas");
+    GtkWidget *arbol = v->opcionales.arbol;
+    gtk_widget_grab_focus(v->hoja);
+    cambiar_foco(v, false);
+    if (gtk_widget_get_visible(v->buscar)) cambiar_foco(v, false);
+    COMPROBAR(gtk_window_get_focus(GTK_WINDOW(v->marco)) == arbol, "F6 llega a la lista de capas");
+    GtkTreePath *ruta = gtk_tree_path_new_from_indices(pos, -1);
+    gtk_tree_view_set_cursor(GTK_TREE_VIEW(arbol), ruta, NULL, FALSE);
+    gtk_tree_path_free(ruta);
+    pulsar_tecla(arbol, GDK_KEY_space, 0);
+}
+
+static bool sur_visible(kv_doc *pdf) {
+    if (!pdf) return false;
+    kv_capa *lista = NULL;
+    int n = kv_doc_capas(pdf, &lista);
+    bool vale = n == 4 && !lista[0].encendida && lista[1].encendida && lista[2].encendida && !lista[3].encendida;
+    kv_capas_liberar(lista, n);
+    return vale;
 }
 
 static void comprobar_relevo(void) {
@@ -404,7 +437,9 @@ static gboolean continuar(gpointer datos) {
         break;
     }
     case 1: {
-        if (v->copia_pendiente || d->guardando || !d->n_indice || v->completar_indice) break;
+        if (v->copia_pendiente || d->guardando || !d->n_indice || v->completar_indice ||
+            !d->opcionales || v->opcionales.completar) break;
+        COMPROBAR(v->opcionales.hasta == 4 && gtk_widget_get_visible(v->opcionales.panel), "cuatro filas de capas");
         gchar *bytes = NULL;
         gsize longitud = 0;
         COMPROBAR(g_file_get_contents(g->copia, &bytes, &longitud, NULL) &&
@@ -437,8 +472,27 @@ static gboolean continuar(gpointer datos) {
         COMPROBAR(v->actual.pagina == 0, "del último al primero");
         recorrer_busqueda(v, -1);
         COMPROBAR(v->actual.pagina == 2, "del primero al último");
+        seleccionar_documento(v);
+        tecla_capa(v, 2);
+        COMPROBAR(kv_doc_version(d->pdf) == 0 && v->seleccion, "la capa bloqueada no cambia");
+        tecla_capa(v, 1);
+        COMPROBAR(sur_visible(d->pdf) && !v->seleccion && !hay_cambios(d), "exclusión, duplicados y selección");
+        COMPROBAR(!capa_de(d, 2) && v->espera_busqueda, "retirar el texto anterior y repetir la búsqueda");
+        g->paso = 30;
+        break;
+    case 30:
+        if (v->espera_busqueda || v->buscando || !capa_de(d, 2)) break;
+        COMPROBAR(!v->total_resultados, "el texto de la capa oculta ya no se encuentra");
+        gtk_button_clicked(GTK_BUTTON(v->opcionales.reponer));
+        COMPROBAR(!sur_visible(d->pdf) && !gtk_widget_get_sensitive(v->opcionales.reponer), "restablecer capas");
+        gtk_stack_set_visible_child_name(GTK_STACK(v->paneles), "mini");
+        g->paso = 31;
+        break;
+    case 31:
+        if (v->espera_busqueda || v->buscando || v->mostrar_resultado) break;
+        COMPROBAR(v->total_resultados == 3, "recuperar el texto oculto");
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->opciones[0]), TRUE);
-        g->paso++;
+        g->paso = 3;
         break;
     case 3:
         if (v->espera_busqueda || v->buscando) break;
@@ -479,7 +533,7 @@ static gboolean continuar(gpointer datos) {
         break;
     case 5: {
         capa *c = capa_de(d, 0);
-        if (!c || c->n_campos < 2) break;
+        if (!c || c->n_campos < 2 || !d->opcionales || v->opcionales.completar) break;
         cambiar_campo(v, c->campos, "A Coruña");
         editar_campo(v, c, c->campos+1);
         activar(v, "deshacer");
@@ -488,6 +542,7 @@ static gboolean continuar(gpointer datos) {
         activar(v, "rehacer");
         activar(v, "rehacer");
         comprobar_edicion(v, c);
+        tecla_capa(v, 1);
         COMPROBAR(hay_cambios(d) && gtk_widget_get_visible(v->guardar), "hay cambios sin guardar");
         GtkApplication *app = gtk_window_get_application(GTK_WINDOW(v->marco));
         guint n = g_list_length(gtk_application_get_windows(app)), id = v->abrir_id;
@@ -499,8 +554,9 @@ static gboolean continuar(gpointer datos) {
         break;
     }
     case 6: {
-        if (d->guardando || d->preparando_fondo) break;
+        if (d->guardando || d->preparando_fondo || !capa_de(d, 0)) break;
         COMPROBAR(d->fondo && d->aspecto_visible == d->aspecto, "actualizar el dibujo de la nota original");
+        COMPROBAR(sur_visible(d->fondo) && !capa_de(d, 0)->n_pdf, "conservar las capas en el fondo y en los enlaces");
         COMPROBAR(hay_cambios(d), "se debe rechazar sobrescribir el original");
         if (gtk_widget_get_allocated_width(v->guardar) <= 1 && g->espera_boton++ < 80) break;
         COMPROBAR(gtk_widget_get_mapped(v->guardar) && gtk_widget_get_allocated_width(v->guardar) >= 16 &&
@@ -521,6 +577,9 @@ static gboolean continuar(gpointer datos) {
         break;
     case 8:
         if (v->impresiones) break;
+        gtk_button_clicked(GTK_BUTTON(v->opcionales.reponer));
+        COMPROBAR(!sur_visible(d->pdf) && !sur_visible(d->fondo), "restablecer también el fondo de las anotaciones");
+        gtk_stack_set_visible_child_name(GTK_STACK(v->paneles), "mini");
         seleccionar_documento(v);
         copiar_seleccion(v);
         COMPROBAR(cancelar_copia(v), "cancelar la copia en curso");
