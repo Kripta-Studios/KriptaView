@@ -69,7 +69,7 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     int k = kv_doc_campos(d, 0, &v);
     COMPROBAR(k == 12, "%d campos", k);
     const kv_campo *c = campo(v, k, "nombre", 0);
-    COMPROBAR(c->tipo == KV_CAMPO_TEXTO && c->marcas == (KV_CAMPO_OBLIGATORIO | KV_CAMPO_AUTOMATICO) && c->largo == 20 && c->id == 5 && vale(c->rotulo, "Tu nombre"), "nombre");
+    COMPROBAR(c->tipo == KV_CAMPO_TEXTO && (c->marcas & ~KV_CAMPO_SIN_ASPECTO) == (KV_CAMPO_OBLIGATORIO | KV_CAMPO_AUTOMATICO) && c->largo == 20 && c->id == 5 && vale(c->rotulo, "Tu nombre"), "nombre");
     COMPROBAR(c->caja.x0 == 10 && c->caja.y0 == 10 && c->caja.x1 == 110 && c->caja.y1 == 30, "caja");
     VALOR(c, "Ana");
     COMPROBAR(c->giro == 0 && c->alineacion == 1 && !c->fija && c->color == 0 && fabsf(c->cuerpo - 18.0f / 1.35f) < 0.01f, "letra: %g", (double)c->cuerpo);
@@ -80,7 +80,7 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     kv_rect r_nombre = c->caja, r_calle = campo(v, k, "casa.calle", 0)->caja, r_lista = campo(v, k, "lista", 0)->caja;
     VALOR(campo(v, k, "largo", 0), "uno\ndos");
     VALOR(campo(v, k, "casa.calle", 0), "suyo");
-    COMPROBAR(campo(v, k, "largo", 0)->marcas == (KV_CAMPO_VARIAS_LINEAS | KV_CAMPO_AUTOMATICO), "varias líneas");
+    COMPROBAR((campo(v, k, "largo", 0)->marcas & ~KV_CAMPO_SIN_ASPECTO) == (KV_CAMPO_VARIAS_LINEAS | KV_CAMPO_AUTOMATICO), "varias líneas");
     COMPROBAR(!campo(v, k, "casilla", 0)->marcado && campo(v, k, "radio", 1)->marcado && !campo(v, k, "radio", 0)->marcado, "marcas");
     VALOR(campo(v, k, "radio", 0), "a");
     c = campo(v, k, "combo", 0);
@@ -89,12 +89,12 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     COMPROBAR(campo(v, k, "lista", 0)->elegida == 1 && campo(v, k, "lista", 0)->n_opciones == 6, "lista");
     VALOR(campo(v, k, "boton", 0), "Enviar");
     COMPROBAR(campo(v, k, "firma", 0)->tipo == KV_CAMPO_FIRMA && !campo(v, k, "firma", 0)->marcado, "firma");
-    COMPROBAR(campo(v, k, "fijo", 0)->marcas == (KV_CAMPO_SOLO_LECTURA | KV_CAMPO_AUTOMATICO), "fijo");
+    COMPROBAR((campo(v, k, "fijo", 0)->marcas & ~KV_CAMPO_SIN_ASPECTO) == (KV_CAMPO_SOLO_LECTURA | KV_CAMPO_AUTOMATICO), "fijo");
     kv_rect r_pelada = campo(v, k, "pelada", 0)->caja;
     kv_campos_liberar(v, k);
     k = kv_doc_campos(d, 1, &v);
     COMPROBAR(campo(v, k, "casa.calle", 0)->giro == 270, "campo girado");
-    COMPROBAR(k == 3 && campo(v, k, "suelto", 0)->id == 0 && campo(v, k, "clave", 0)->marcas == (KV_CAMPO_CONTRASENA | KV_CAMPO_AUTOMATICO), "página 2: %d", k);
+    COMPROBAR(k == 3 && campo(v, k, "suelto", 0)->id == 0 && (campo(v, k, "clave", 0)->marcas & ~KV_CAMPO_SIN_ASPECTO) == (KV_CAMPO_CONTRASENA | KV_CAMPO_AUTOMATICO), "página 2: %d", k);
     kv_campos_liberar(v, k);
 
     COMPROBAR(kv_doc_guardable(d) == KV_OK, "se puede guardar");

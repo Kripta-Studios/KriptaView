@@ -160,9 +160,14 @@ static void documento(void) {
     COMPROBAR(precio->formato && !campo(v, k, "raro")->formato, "formatos");
     COMPROBAR(campo(v, k, "suma")->marcas & KV_CAMPO_CALCULADO && campo(v, k, "raro")->marcas & KV_CAMPO_SIN_CALCULAR &&
               !(precio->marcas & (KV_CAMPO_CALCULADO | KV_CAMPO_SIN_CALCULAR)), "marcas");
-    char *s = kv_campo_visto(precio, "1234,5");
+    char *s = kv_campo_visto(precio, "1234,5", NULL);
     COMPROBAR(strcmp(s, "1.234,50 €") == 0, "se verá «%s»", s);
     free(s);
+    bool rojo;
+    s = kv_campo_visto(campo(v, k, "total"), "-3", &rojo);
+    COMPROBAR(rojo && strcmp(s, "3,00") == 0, "negativo sin signo: «%s»", s);
+    free(s);
+    COMPROBAR(precio->marcas & KV_CAMPO_SIN_ASPECTO, "sin aspecto");
     kv_campos_liberar(v, k);
 
     const kv_cambio c[] = {{4, "1.234,5"}, {8, "0,5"}, {11, "a mano"}};
@@ -182,6 +187,7 @@ static void documento(void) {
     if (!d) return;
     k = kv_doc_campos(d, 0, &v);
     VALOR(campo(v, k, "precio"), "1234,5");
+    COMPROBAR(!(campo(v, k, "precio")->marcas & KV_CAMPO_SIN_ASPECTO), "al guardar se dibuja");
     VALOR(campo(v, k, "suma"), "1335");
     VALOR(campo(v, k, "total"), "-1615,35");
     VALOR(campo(v, k, "mano"), "a mano");
@@ -225,7 +231,7 @@ static void miles(void) {
     int m = kv_doc_calcular(d, c, 2, &q);
     COMPROBAR(m == 2 && strcmp(q[0].valor, "1,234") == 0 && strcmp(q[1].valor, "3.702") == 0, "%d: %s", m, m ? q[0].valor : "");
     for (int i = 0; i < 2 && m; i++) {
-        char *s = kv_campo_visto(campo(v, k, i ? "viejo" : "total"), i ? c[1].valor : q[0].valor);
+        char *s = kv_campo_visto(campo(v, k, i ? "viejo" : "total"), i ? c[1].valor : q[0].valor, NULL);
         COMPROBAR(strcmp(s, "1,23 €") == 0, "se ve «%s»", s);
         free(s);
     }

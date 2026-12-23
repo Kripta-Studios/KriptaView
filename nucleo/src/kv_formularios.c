@@ -360,6 +360,9 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
         /* para rellenarlo hay que poder sustituir el widget y su campo */
         k->id = c.num[0] > 0 && c.num[c.dueno] > 0 ? c.num[0] : 0;
         k->marcas = (c.ff & F_LECTURA ? KV_CAMPO_SOLO_LECTURA : 0u) | (c.ff & F_OBLIGATORIO ? KV_CAMPO_OBLIGATORIO : 0u);
+        bool boton = c.tipo == KV_CAMPO_CASILLA || c.tipo == KV_CAMPO_RADIO;
+        if (boton ? !estado(&l, &l.t, c.nivel[0]) : !kv_es(kv_de(&l, &l.t, kv_de(&l, &l.t, c.nivel[0], "AP"), "N"), BP_VAL_STREAM))
+            k->marcas |= KV_CAMPO_SIN_ASPECTO;
         k->rotulo = cadena(heredado(&l, &l.t, &c, "TU"), KV_LINEA);
         switch (c.tipo) {
         case KV_CAMPO_TEXTO: {
@@ -420,8 +423,9 @@ void kv_campos_liberar(kv_campo *lista, int n) {
     free(lista);
 }
 
-char *kv_campo_visto(const kv_campo *c, const char *valor) {
-    char *g = kv_formato_guardar(c->formato, valor), *r = g ? visto(c->formato, g, NULL) : NULL;
+char *kv_campo_visto(const kv_campo *c, const char *valor, bool *rojo) {
+    if (rojo) *rojo = false;
+    char *g = kv_formato_guardar(c->formato, valor), *r = g ? visto(c->formato, g, rojo) : NULL;
     free(g);
     return r;
 }
