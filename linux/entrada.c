@@ -51,6 +51,7 @@ void activar(ventana *v, const char *accion) {
     if (!strcmp(accion, "anterior")) paso(v, -1);
     else if (!strcmp(accion, "buscar")) iniciar_busqueda(v);
     else if (!strcmp(accion, "imprimir")) imprimir(v, NULL);
+    else if (!strcmp(accion, "guardar")) guardar_copia(v, false);
     else if (!strcmp(accion, "propiedades")) propiedades(v);
     else if (!strcmp(accion, "cerrar-busqueda")) cerrar_busqueda(v);
     else if (!strcmp(accion, "anterior-resultado")) recorrer_busqueda(v, -1);
@@ -109,6 +110,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     bool intro = k == GDK_KEY_Return || k == GDK_KEY_KP_Enter;
     if ((ctrl && k == GDK_KEY_i) || (alt && intro)) { propiedades(v); return TRUE; }
     if (ctrl && k == GDK_KEY_p) { imprimir(v, NULL); return TRUE; }
+    if (ctrl && k == GDK_KEY_s) { guardar_copia(v, false); return TRUE; }
     if (k == GDK_KEY_F3 || (ctrl && !alt && k == GDK_KEY_g) ||
         (intro && gtk_widget_get_visible(v->buscar) && (foco == v->consulta || foco == v->hoja))) {
         recorrer_busqueda(v, may ? -1 : 1);

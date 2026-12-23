@@ -115,6 +115,7 @@ static void cabecera(ventana *v) {
         { "150 %", "z150", NULL }, { "200 %", "z200", NULL }, { NULL, NULL, NULL }
     };
     static const opcion opciones_doc[] = {
+        { "Guardar una copia…", "guardar", "Ctrl+S" },
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
@@ -135,6 +136,11 @@ static void cabecera(ventana *v) {
     gtk_header_bar_pack_start(barra, abrir_pdf);
     v->alternar_panel = boton(v, "view-list-symbolic", "Miniaturas, índice y marcadores (F4)", "panel");
     gtk_header_bar_pack_start(barra, v->alternar_panel);
+    v->guardar = boton(v, "document-save-as-symbolic", "Guardar una copia con los cambios (Ctrl+S)", "guardar");
+    gtk_widget_show_all(v->guardar);
+    gtk_widget_hide(v->guardar);
+    gtk_widget_set_no_show_all(v->guardar, TRUE);
+    gtk_header_bar_pack_start(barra, v->guardar);
     v->espera = gtk_spinner_new();
     gtk_widget_set_no_show_all(v->espera, TRUE);
     nombre_accesible(v->espera, "Abriendo documento");
@@ -273,6 +279,7 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     gtk_drag_dest_add_uri_targets(v->marco);
     g_signal_connect(v->marco, "drag-data-received", G_CALLBACK(soltar_archivo), v);
     g_signal_connect(v->marco, "destroy", G_CALLBACK(al_cerrar), v);
+    g_signal_connect(v->marco, "delete-event", G_CALLBACK(confirmar_cierre), v);
     gtk_widget_show_all(caja);
     gtk_widget_show_all(v->barra);
     gtk_widget_hide(v->aviso);

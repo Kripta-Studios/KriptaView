@@ -114,6 +114,7 @@ void propiedades(ventana *v) {
 typedef struct impresion {
     ventana *v;
     documento *d;
+    GHashTable *cambios;
     int giro;
     bool fallo;
 } impresion;
@@ -129,6 +130,7 @@ typedef struct pagina_impresa {
 static void soltar_impresion(gpointer datos) {
     impresion *i = datos;
     i->v->impresiones--;
+    if (i->cambios) g_hash_table_unref(i->cambios);
     dejar_documento(i->d);
     dejar_ventana(i->v);
     g_free(i);
@@ -147,6 +149,25 @@ static void orientar(GtkPrintOperation *op, GtkPrintContext *ctx, int pagina, Gt
     gtk_page_setup_set_orientation(papel, w > h ? GTK_PAGE_ORIENTATION_LANDSCAPE : GTK_PAGE_ORIENTATION_PORTRAIT);
 }
 
+static void imprimir_campos(cairo_surface_t *s, documento *d, pagina_impresa *e) {
+    if (!e->trabajo->cambios) return;
+    const kv_pintar *p = &e->p;
+    capa c = {.pagina = p->pagina};
+    c.n_campos = kv_doc_campos(d->pdf, c.pagina, &c.campos);
+    if (c.n_campos > 0) {
+        float w, h;
+        kv_doc_tam(d->pdf, p->pagina, &w, &h);
+        cairo_t *cr = cairo_create(s);
+        if (p->giro == 90 || p->giro == 180) cairo_translate(cr, p->w, 0);
+        if (p->giro == 180 || p->giro == 270) cairo_translate(cr, 0, p->h);
+        cairo_rotate(cr, p->giro*G_PI/180.);
+        cairo_scale(cr, (p->giro%180 ? p->h : p->w)/w, (p->giro%180 ? p->w : p->h)/h);
+        pintar_campos(cr, &c, e->trabajo->cambios, KV_CLARO, true);
+        cairo_destroy(cr);
+    }
+    kv_campos_liberar(c.campos, c.n_campos);
+}
+
 static void preparar_hoja(documento *d, gpointer datos) {
     pagina_impresa *e = datos;
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, e->p.w, e->p.h);
@@ -156,6 +177,7 @@ static void preparar_hoja(documento *d, gpointer datos) {
     int paso = cairo_image_surface_get_stride(s);
     if (kv_doc_pintar(d->pdf, &e->p, px, (size_t)paso)) { cairo_surface_destroy(s); return; }
     cairo_surface_mark_dirty(s);
+    imprimir_campos(s, d, e);
     e->superficie = s;
 }
 
@@ -215,6 +237,7 @@ void imprimir(ventana *v, const char *salida) {
     if (!v->doc) return;
     impresion *i = g_new0(impresion, 1);
     i->d = v->doc;
+    i->cambios = copiar_cambios(v->doc);
     i->d->refs++;
     i->v = v;
     v->refs++;

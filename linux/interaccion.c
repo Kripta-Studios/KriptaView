@@ -11,8 +11,8 @@ typedef struct peticion {
     capa *c;
 } peticion;
 
-static void soltar_capa(capa *c) {
-    if (!c) return;
+void soltar_capa(capa *c) {
+    if (!c || !g_atomic_int_dec_and_test(&c->refs)) return;
     if (c->texto) kv_texto_soltar(c->texto);
     if (c->enlaces) kv_enlaces_liberar(c->enlaces, c->n_enlaces);
     if (c->notas) kv_notas_liberar(c->notas, c->n_notas);
@@ -80,6 +80,7 @@ static void pedir_capa(ventana *v, int p) {
     if (ranura < 0) return;
     peticion *e = g_new0(peticion, 1);
     e->c = g_new0(capa, 1);
+    e->c->refs = 1;
     e->c->pagina = p;
     e->ranura = ranura;
     d->en_curso[ranura] = p+1;
@@ -189,6 +190,7 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
         double z;
         if (matriz(d->vista, p, cr, &z)) {
             notas_y_enlaces(cr, c, v->escala/z);
+            if (c->n_campos) pintar_campos(cr, c, d->cambios, d->tema, false);
             if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
             if (c->texto && seleccion && a.pagina <= p && p <= b.pagina) {
                 cairo_set_source_rgba(cr, .19, .55, 1., .36);
@@ -203,7 +205,7 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
 typedef struct punto {
     int p;
     float x, y;
-    const capa *c;
+    capa *c;
     const kv_enlace *enlace;
     const kv_nota *nota;
     const kv_campo *campo;
@@ -411,7 +413,7 @@ bool soltar_texto(ventana *v, GdkEventButton *e) {
     punto u = localizar(v, e->x, e->y, false);
     if (u.enlace) abrir_destino(v, &u.enlace->destino, u.enlace->uri);
     else if (u.nota) nota(v, u.nota, e->x, e->y);
-    else if (u.campo) aviso(v, u.campo->rotulo ? u.campo->rotulo : u.campo->nombre);
+    else if (u.campo) editar_campo(v, u.c, u.campo);
     return true;
 }
 

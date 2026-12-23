@@ -16,6 +16,7 @@ typedef struct capa capa;
 
 typedef struct cursor { int pagina, posicion; } cursor;
 struct capa {
+    gint refs;
     int pagina;
     guint64 uso;
     const kv_texto *texto;
@@ -45,6 +46,9 @@ struct documento {
     guint64 usos;
     int en_curso[2];
     kv_busqueda *busqueda;
+    GHashTable *cambios;
+    guint64 revision, guardada;
+    bool guardando;
 };
 
 struct ventana {
@@ -54,9 +58,9 @@ struct ventana {
     GtkWidget *horizontal, *vertical, *menu;
     GtkWidget *lateral, *alternar_panel, *paneles, *miniaturas, *indice, *marcas;
     GtkWidget *sin_indice, *sin_marcas, *boton_marca;
-    GtkWidget *lupa, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
+    GtkWidget *lupa, *guardar, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
     kv_hallazgo actual;
-    int origen_busqueda, total_resultados, resultado_elegido;
+    int origen_busqueda, total_resultados, resultado_elegido, pasos_pendientes;
     bool mostrar_resultado, buscando;
     guint espera_busqueda;
     cursor ancla, extremo;
@@ -133,6 +137,15 @@ void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c);
 void mostrar_hallazgo(ventana *v, const capa *c);
 void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n);
 void soltar_capas(documento *d);
+void soltar_capa(capa *c);
+void pintar_campos(cairo_t *cr, const capa *c, GHashTable *cambios, kv_tema tema, bool imprimiendo);
+void editar_campo(ventana *v, capa *c, const kv_campo *campo);
+void cambiar_campo(ventana *v, const kv_campo *campo, const char *valor);
+bool hay_cambios(const documento *d);
+void guardar_copia(ventana *v, bool cerrar);
+void guardar_en(ventana *v, const char *ruta, bool cerrar);
+gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v);
+GHashTable *copiar_cambios(documento *d);
 void cerrar_interaccion(ventana *v);
 capa *capa_de(documento *d, int pagina);
 void instalar_interaccion(ventana *v);

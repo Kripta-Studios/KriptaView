@@ -85,6 +85,7 @@ static void destruir(documento *ignorado, gpointer datos) {
     kv_teselas_liberar(d->teselas);
     soltar_capas(d);
     guardar_marcas(d);
+    if (d->cambios) g_hash_table_unref(d->cambios);
     if (d->marcas) g_array_unref(d->marcas);
     if (d->indice) kv_indice_liberar(d->indice, d->n_indice);
     if (d->vista) kv_vista_liberar(d->vista);
@@ -227,6 +228,10 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
         return;
     }
     if (v->presentacion) presentar(v, false);
+    if (hay_cambios(v->doc)) {
+        aviso(v, "Guarda los cambios antes de sustituir el documento.");
+        return;
+    }
     bool recarga = conservar_lectura(v->doc, a->nuevo);
     desconectar(v);
     documento *d = v->doc = a->nuevo;
@@ -247,6 +252,7 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     gtk_widget_show(v->herramientas);
     gtk_widget_show(v->alternar_panel);
     gtk_widget_show(v->lupa);
+    gtk_widget_hide(v->guardar);
     actualizar_indice(v);
     gtk_widget_set_sensitive(v->menu, TRUE);
     kv_vista_ventana(d->vista, v->ancho, v->alto, v->escala * (96.f/72.f));
@@ -258,6 +264,11 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
 
 void abrir(ventana *v, const char *ruta, const char *clave) {
     if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
+    if (hay_cambios(v->doc)) {
+        /* Una apertura nueva no sustituye un formulario a medio rellenar. */
+        crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), ruta);
+        return;
+    }
     apertura *a = g_new0(apertura, 1);
     a->inicio = g_get_monotonic_time();
     a->id = ++v->abrir_id;

@@ -6,10 +6,11 @@
 #include <glib/gstdio.h>
 
 typedef struct guion {
-    char *carpeta, *entrada, *salida;
+    char *carpeta, *entrada, *salida, *copia;
+    GBytes *original;
     ventana *v;
     documento *antes;
-    int paso;
+    int paso, espera_boton;
     gint64 inicio;
 } guion;
 
@@ -17,9 +18,9 @@ static void preparar(guion *g) {
     const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\nBT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET";
     char *stream = g_strdup_printf("<< /Length %zu >>\nstream\n%s\nendstream", strlen(dibujo), dibujo);
     const char *obj[] = {
-        "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R] >> >>",
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R 13 0 R] >> >>",
         "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /Resources << /Font << /F1 7 0 R >> >> >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Contents 6 0 R /Annots [8 0 R 11 0 R 12 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Contents 6 0 R /Annots [8 0 R 11 0 R 12 0 R 13 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 320] /Contents 6 0 R >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Rotate 180 /Contents 6 0 R >>",
         stream,
@@ -34,12 +35,15 @@ static void preparar(guion *g) {
         "<< /Type /Outlines /First 10 0 R /Last 10 0 R /Count 1 >>",
         "<< /Title (Puerto final) /Parent 9 0 R /Dest [5 0 R /Fit] >>",
         "<< /Type /Annot /Subtype /Text /Rect [195 280 220 310] /Contents (Marea alta) >>",
-        "<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [30 340 248 375] /T (Ciudad) /V (Oviedo) /P 3 0 R >>"
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [30 340 248 375] /T (Ciudad) /V (Oviedo) /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /Rect [250 340 285 375] /T (Listo) /V /Off /AS /Off /P 3 0 R >>"
     };
     size_t n;
     uint8_t *pdf = pdf_de(obj, G_N_ELEMENTS(obj), &n);
     g->entrada = g_build_filename(g->carpeta, "puertos.pdf", NULL);
     g->salida = g_build_filename(g->carpeta, "impreso.pdf", NULL);
+    g->copia = g_build_filename(g->carpeta, "copia.pdf", NULL);
+    g->original = g_bytes_new(pdf, n);
     COMPROBAR(g_file_set_contents(g->entrada, (const char *)pdf, (gssize)n, NULL), "escribir el PDF de prueba");
     g_free(stream);
     free(pdf);
@@ -67,6 +71,25 @@ static void comprobar_impresion(guion *g) {
     kv_doc_cerrar(d);
 }
 
+static void comprobar_copia(guion *g) {
+    char *datos;
+    gsize n;
+    if (g_file_get_contents(g->entrada, &datos, &n, NULL)) {
+        GBytes *ahora = g_bytes_new_take(datos, n);
+        COMPROBAR(g_bytes_equal(g->original, ahora), "el original cambió al guardar");
+        g_bytes_unref(ahora);
+    } else COMPROBAR(false, "leer el documento de partida");
+    kv_err error;
+    kv_doc *d = kv_doc_abrir(g->copia, &error);
+    COMPROBAR(d, "abrir la copia guardada, error %d", error);
+    if (!d) return;
+    kv_campo *v = NULL;
+    int total = kv_doc_campos(d, 0, &v);
+    COMPROBAR(total == 2 && !g_strcmp0(v[0].valor, "A Coruña") && v[1].marcado, "valores al reabrir");
+    kv_campos_liberar(v, total);
+    kv_doc_cerrar(d);
+}
+
 static gboolean continuar(gpointer datos) {
     guion *g = datos;
     ventana *v = g->v;
@@ -81,7 +104,7 @@ static gboolean continuar(gpointer datos) {
         if (!d || v->primera_pintura || !capa_de(d, 0)) break;
         const capa *c = capa_de(d, 0);
         COMPROBAR(d->paginas == 3 && c->texto && kv_texto_n(c->texto), "contenido de la primera página");
-        COMPROBAR(c->n_notas == 1 && c->n_enlaces == 1 && c->n_campos == 1, "anotaciones, enlaces y formulario");
+        COMPROBAR(c->n_notas == 1 && c->n_enlaces == 1 && c->n_campos == 2, "anotaciones, enlaces y formulario");
         seleccionar_pagina(v);
         copiar_seleccion(v);
         activar(v, "panel");
@@ -130,10 +153,35 @@ static gboolean continuar(gpointer datos) {
         if (d == g->antes || v->primera_pintura) break;
         COMPROBAR(kv_vista_pagina(d->vista) == 2 && kv_vista_giro_actual(d->vista) == 90, "posición y giro al recargar");
         COMPROBAR(d->tema == KV_SEPIA && d->marcas->len == 1, "tema y marcadores al recargar");
+        ir_a(v, 0);
+        g->paso++;
+        break;
+    case 5: {
+        capa *c = capa_de(d, 0);
+        if (!c || c->n_campos < 2) break;
+        cambiar_campo(v, c->campos, "A Coruña");
+        editar_campo(v, c, c->campos+1);
+        COMPROBAR(hay_cambios(d) && gtk_widget_get_visible(v->guardar), "hay cambios sin guardar");
+        guardar_en(v, g->entrada, false);
+        g->paso++;
+        break;
+    }
+    case 6:
+        if (d->guardando) break;
+        COMPROBAR(hay_cambios(d), "se debe rechazar sobrescribir el original");
+        if (gtk_widget_get_allocated_width(v->guardar) <= 1 && g->espera_boton++ < 80) break;
+        COMPROBAR(gtk_widget_get_mapped(v->guardar) && gtk_widget_get_allocated_width(v->guardar) >= 16 &&
+                  gtk_widget_get_allocated_height(v->guardar) >= 16, "el botón de guardar debe quedar visible");
+        guardar_en(v, g->copia, false);
+        g->paso++;
+        break;
+    case 7:
+        if (d->guardando) break;
+        COMPROBAR(!hay_cambios(d), "guardar copia del formulario");
         imprimir(v, g->salida);
         g->paso++;
         break;
-    case 5:
+    case 8:
         if (v->impresiones) break;
         /* Cierre con la extracción y la búsqueda aún en curso. */
         iniciar_busqueda(v);
@@ -170,9 +218,10 @@ int main(int argc, char **argv) {
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
-    if (!r && g.paso == 5) comprobar_impresion(&g);
+    if (!r && g.paso == 8) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
     g_remove(g.salida);
+    g_remove(g.copia);
     g_remove(g.entrada);
     char *id = g_compute_checksum_for_string(G_CHECKSUM_SHA256, g.entrada, -1);
     char *marcas = g_build_filename(g.carpeta, "kriptaview", "marcadores", id, NULL);
@@ -185,7 +234,8 @@ int main(int argc, char **argv) {
     g_rmdir(datos);
     g_rmdir(g.carpeta);
     g_free(id); g_free(marcas); g_free(sub); g_free(datos); g_free(recientes);
-    g_free(g.entrada); g_free(g.salida); g_free(g.carpeta);
+    g_free(g.entrada); g_free(g.salida); g_free(g.carpeta); g_free(g.copia);
+    g_bytes_unref(g.original);
     if (!fallos) puts("GTK: búsqueda, copia, índice, recarga, impresión y cierre correctos.");
     return fallos ? 1 : 0;
 }

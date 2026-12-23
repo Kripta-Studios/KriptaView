@@ -28,6 +28,7 @@ static void cancelar(ventana *v) {
     v->espera_busqueda = 0;
     v->mostrar_resultado = v->buscando = false;
     v->total_resultados = 0;
+    v->pasos_pendientes = 0;
     v->actual.pagina = v->resultado_elegido = -1;
     documento *d = v->doc;
     if (d && d->busqueda) {
@@ -79,10 +80,9 @@ static void contador(ventana *v) {
     gtk_label_set_text(GTK_LABEL(v->resultado), texto);
 }
 
-static void elegir_resultado(ventana *v, int numero) {
+static void elegir_resultado(ventana *v, kv_hallazgo resultado) {
     documento *d = v->doc;
-    if (!kv_busqueda_leer(d->busqueda, numero, &v->actual, 1)) return;
-    v->resultado_elegido = numero;
+    v->actual = resultado;
     v->mostrar_resultado = true;
     detener_gestos(v);
     quitar_seleccion(v);
@@ -95,21 +95,39 @@ static void elegir_resultado(ventana *v, int numero) {
 }
 
 void actualizar_busqueda(ventana *v) {
-    if (!v->doc || !v->doc->busqueda || !v->buscando) return;
+    if (!v->doc || !v->doc->busqueda || (!v->buscando && !v->pasos_pendientes)) return;
     kv_busqueda *b = v->doc->busqueda;
-    bool fin;
-    int n;
-    kv_busqueda_estado(b, &n, NULL, &fin);
-    if (!fin && n == v->total_resultados) return;
-    v->buscando = !fin;
-    v->total_resultados = n;
-    if (n && v->actual.pagina < 0) {
-        int i = posicion(b, n, v->origen_busqueda, 0);
-        elegir_resultado(v, i == n ? 0 : i);
-    } else {
-        if (n) v->resultado_elegido = MIN(n-1, posicion(b, n, v->actual.pagina, v->actual.desde));
-        contador(v);
+    /* Los resultados solo se añaden. Si el total cambió entre localizar y
+     * leer, pudo insertarse una página por delante del resultado elegido.
+     * Reintentar de forma acotada sin esperar al hilo de búsqueda. */
+    for (int intento = 0; intento < 3; intento++) {
+        bool fin;
+        int n, i = -1;
+        kv_busqueda_estado(b, &n, NULL, &fin);
+        if (!fin && n == v->total_resultados && !v->pasos_pendientes) return;
+        bool inicial = v->actual.pagina < 0;
+        bool elegir = n && (inicial || v->pasos_pendientes);
+        kv_hallazgo h = {0};
+        if (n) {
+            i = inicial ? posicion(b, n, v->origen_busqueda, 0) :
+                          posicion(b, n, v->actual.pagina, v->actual.desde);
+            i = (i + n + (inicial ? 0 : v->pasos_pendientes % n)) % n;
+            if (elegir && !kv_busqueda_leer(b, i, &h, 1)) continue;
+        }
+        if (!fin) {
+            int despues;
+            kv_busqueda_estado(b, &despues, NULL, &fin);
+            if (despues != n) continue;
+        }
+        v->buscando = !fin;
+        v->total_resultados = n;
+        v->resultado_elegido = i;
+        v->pasos_pendientes = 0;
+        if (elegir) elegir_resultado(v, h);
+        else contador(v);
+        return;
     }
+    avisar_interfaz(v->doc->avisos);
 }
 
 static gboolean consultar(gpointer datos) {
@@ -122,7 +140,6 @@ static gboolean consultar(gpointer datos) {
     static const unsigned opciones[] = {KV_BUSCAR_MAYUSCULAS, KV_BUSCAR_ACENTOS, KV_BUSCAR_PALABRA};
     for (guint i = 0; i < G_N_ELEMENTS(opciones); i++)
         if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(v->opciones[i]))) op |= opciones[i];
-    v->origen_busqueda = kv_vista_pagina(d->vista);
     d->busqueda = kv_busqueda_nueva(d->pdf, s, op, v->origen_busqueda, avisar_interfaz, d->avisos);
     if (!d->busqueda) {
         gtk_label_set_text(GTK_LABEL(v->resultado), "No disponible");
@@ -137,8 +154,10 @@ static gboolean consultar(gpointer datos) {
 static void al_cambiar(GtkWidget *w, ventana *v) {
     (void)w;
     cancelar(v);
-    if (v->doc && gtk_widget_get_visible(v->buscar) && *gtk_entry_get_text(GTK_ENTRY(v->consulta)))
+    if (v->doc && gtk_widget_get_visible(v->buscar) && *gtk_entry_get_text(GTK_ENTRY(v->consulta))) {
+        v->origen_busqueda = kv_vista_pagina(v->doc->vista);
         v->espera_busqueda = g_timeout_add(140, consultar, v);
+    }
 }
 
 void iniciar_busqueda(ventana *v) {
@@ -160,10 +179,10 @@ void recorrer_busqueda(ventana *v, int paso) {
         consultar(v);
         return;
     }
-    actualizar_busqueda(v);
-    int n = v->total_resultados;
-    if (!n) return;
-    elegir_resultado(v, (v->resultado_elegido+paso+n)%n);
+    if (v->doc->busqueda) {
+        v->pasos_pendientes += paso;
+        actualizar_busqueda(v);
+    }
 }
 
 void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c) {
