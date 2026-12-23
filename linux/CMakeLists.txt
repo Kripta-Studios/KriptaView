@@ -12,7 +12,7 @@ add_custom_command(OUTPUT "${recursos}"
     DEPENDS recursos.xml "${icono}" VERBATIM)
 add_library(kv_linux OBJECT ventana.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
     formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
-    extraer.c imagenes.c "${recursos}")
+    extraer.c imagenes.c firma.c "${recursos}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
 target_include_directories(kv_linux PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/src")
 target_compile_options(kv_linux PUBLIC -Wall -Wextra -Wformat=2)

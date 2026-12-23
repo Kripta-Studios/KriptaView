@@ -168,6 +168,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     if (ctrl && !alt && k == GDK_KEY_f) { iniciar_busqueda(v); return TRUE; }
     bool intro = k == GDK_KEY_Return || k == GDK_KEY_KP_Enter;
     if (ctrl && may && !alt && k == GDK_KEY_i) { elegir_imagen(v); return TRUE; }
+    if (ctrl && may && !alt && k == GDK_KEY_d) { dibujar_firma(v, -1, (kv_rect){0}); return TRUE; }
     if ((ctrl && k == GDK_KEY_i) || (alt && intro)) { propiedades(v); return TRUE; }
     if (ctrl && !may && k == GDK_KEY_p) { imprimir(v, NULL); return TRUE; }
     if (ctrl && k == GDK_KEY_s) { guardar_copia(v, false); return TRUE; }
@@ -293,7 +294,7 @@ static void frenar(ventana *v) {
 
 void detener_gestos(ventana *v) {
     cancelar_toque(v);
-    cancelar_posicion(v);
+    interrumpir_posicion(v);
     if (v->dedo.moviendo) parar_seleccion(v);
     ocultar_acciones(v);
     frenar(v);
@@ -383,7 +384,7 @@ static void interrumpir_tacto(GtkGesture *g, GdkEventSequence *secuencia, ventan
     frenar(v);
     cancelar_toque(v);
     cancelar_trazo(v);
-    cancelar_posicion(v);
+    interrumpir_posicion(v);
     if (v->notas.seleccion_tactil || v->dedo.palabra) quitar_seleccion(v);
     else if (v->dedo.moviendo) {
         v->ancla = v->dedo.inicio;

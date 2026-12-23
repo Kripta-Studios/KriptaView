@@ -304,7 +304,7 @@ static void comprobar_geometria(void) {
     COMPROBAR(sobre_nota(&lapiz, 12, 31, 1) && !sobre_nota(&lapiz, 20, 15, 1), "dos trazos sin puente entre ellos");
 }
 
-static GtkWidget *buscar_hijo(GtkWidget *w, GType tipo) {
+GtkWidget *buscar_hijo(GtkWidget *w, GType tipo) {
     if (G_TYPE_CHECK_INSTANCE_TYPE(w, tipo)) return w;
     if (!GTK_IS_CONTAINER(w)) return NULL;
     GList *hijos = gtk_container_get_children(GTK_CONTAINER(w));

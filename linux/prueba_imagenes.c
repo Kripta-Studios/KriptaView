@@ -6,6 +6,7 @@
 #include <glib/gstdio.h>
 
 void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
+void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y);
 
 static bool preparar(const char *archivo, const char *png, const char *jpg) {
     const char *obj[] = {
@@ -191,6 +192,120 @@ static void comprobar_png(ventana *v, capa *c) {
               "rehacer el sello y su descripción");
 }
 
+GtkWidget *buscar_hijo(GtkWidget *w, GType tipo);
+
+static void dedo(GtkWidget *papel, GdkEventType tipo, int x, int y) {
+    static int id;
+    GdkEvent *e = gdk_event_new(tipo);
+    e->touch.window = g_object_ref(gtk_widget_get_window(papel));
+    e->touch.sequence = (GdkEventSequence *)&id;
+    e->touch.x = x;
+    e->touch.y = y;
+    gboolean usado = FALSE;
+    g_signal_emit_by_name(papel, "touch-event", e, &usado);
+    COMPROBAR(usado, "el papel recibe el contacto");
+    gdk_event_free(e);
+}
+
+static void comenzar_firma(ventana *v, capa *c) {
+    pulsar_tecla(v->marco, GDK_KEY_D, GDK_CONTROL_MASK | GDK_SHIFT_MASK);
+    GtkWidget *dlg = v->notas.editor;
+    COMPROBAR(dlg && !gtk_widget_get_sensitive(gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT)),
+              "el botón de colocar espera al primer trazo");
+    if (dlg) gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CANCEL);
+    COMPROBAR(!v->notas.editor && !v->notas.pos && !hay_cambios(v->doc), "cancelar no deja una imagen");
+    if (c->n_campos != 1) { COMPROBAR(false, "falta el campo de firma"); return; }
+    char *t = describir_campo(c, 0, v->doc);
+    COMPROBAR(strstr(t, "sin firmar") && strstr(t, "imagen"), "explicar el campo en F8");
+    g_free(t);
+    kv_campo firmado = c->campos[0];
+    firmado.marcado = true;
+    COMPROBAR(!permite_firma_visible(v->doc, &firmado), "respetar un campo firmado");
+    firmado.marcado = false;
+    firmado.marcas |= KV_CAMPO_SOLO_LECTURA;
+    COMPROBAR(!permite_firma_visible(v->doc, &firmado), "respetar el campo de solo lectura");
+    double x, y;
+    kv_vista_a_pantalla(v->doc->vista, 0, 200, 180, &x, &y);
+    COMPROBAR(abrir_elemento(v, x/v->escala, y/v->escala) && v->notas.editor, "abrir la firma en su recuadro");
+}
+
+static void verificar_firma(ventana *v) {
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 400, 360);
+    cairo_t *cr = cairo_create(s);
+    cairo_set_source_rgb(cr, .2, .8, .4);
+    cairo_paint(cr);
+    dibujar_sellos(v->doc, 0, cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(s);
+    int tinta = 0, fondo = 0;
+    for (int y = 155; y < 205; y++) {
+        const guint32 *p = (const guint32 *)(cairo_image_surface_get_data(s)+y*cairo_image_surface_get_stride(s));
+        for (int x = 135; x < 265; x++) {
+            if (((p[x]>>8)&255) < 150) tinta++;
+            if (p[x] == 0xff33cc66U) fondo++;
+        }
+    }
+    COMPROBAR(tinta > 60 && fondo > 5300, "firma de tinta transparente sin papel: %d de tinta y %d de fondo", tinta, fondo);
+    cairo_surface_destroy(s);
+
+    foto_edicion *f = tomar_foto(v->doc);
+    kv_err error;
+    kv_doc *d = abrir_foto(v->doc, f, &error);
+    soltar_foto(f);
+    if (!d) { COMPROBAR(false, "componer la copia con la firma visible"); return; }
+    kv_nota *notas = NULL;
+    int n = kv_doc_notas(d, 0, &notas);
+    COMPROBAR(n == 1 && notas[0].clase == KV_NOTA_SELLO, "la rúbrica es un sello");
+    if (n == 1) {
+        kv_rect r = notas[0].caja;
+        COMPROBAR(r.x0 >= 135 && r.x1 <= 265 && r.y0 >= 155 && r.y1 <= 205 &&
+                  fabs(r.x0+r.x1-400) < .02 && fabs(r.y0+r.y1-360) < .02,
+                  "firma ajustada al rectángulo reservado");
+    }
+    kv_notas_liberar(notas, n);
+    kv_campo *campos = NULL;
+    int m = kv_doc_campos(d, 0, &campos);
+    COMPROBAR(m == 1 && campos[0].tipo == KV_CAMPO_FIRMA && !campos[0].marcado, "la firma digital sigue vacía");
+    kv_campos_liberar(campos, m);
+    kv_doc_cerrar(d);
+}
+
+static void terminar_firma(ventana *v, GtkWidget *papel) {
+    GtkWidget *dlg = v->notas.editor;
+    GtkWidget *ok = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+    dedo(papel, GDK_TOUCH_BEGIN, 15, 20);
+    dedo(papel, GDK_TOUCH_UPDATE, 280, 70);
+    dedo(papel, GDK_TOUCH_CANCEL, 280, 70);
+    COMPROBAR(!gtk_widget_get_sensitive(ok), "el contacto cancelado no forma parte del dibujo");
+    dedo(papel, GDK_TOUCH_BEGIN, 80, 95);
+    dedo(papel, GDK_TOUCH_UPDATE, 140, 32);
+    dedo(papel, GDK_TOUCH_UPDATE, 205, 132);
+    dedo(papel, GDK_TOUCH_UPDATE, 270, 41);
+    dedo(papel, GDK_TOUCH_UPDATE, 345, 122);
+    dedo(papel, GDK_TOUCH_END, 420, 91);
+    COMPROBAR(gtk_widget_get_sensitive(ok), "el primer trazo permite continuar");
+    pulsar_tecla(dlg, GDK_KEY_z, GDK_CONTROL_MASK);
+    COMPROBAR(!gtk_widget_get_sensitive(ok) && !hay_cambios(v->doc), "deshacer dentro del diálogo");
+    pulsar_tecla(dlg, GDK_KEY_Z, GDK_CONTROL_MASK | GDK_SHIFT_MASK);
+    COMPROBAR(gtk_widget_get_sensitive(ok), "rehacer dentro del diálogo");
+    pulsar_tecla(dlg, GDK_KEY_Return, GDK_CONTROL_MASK);
+    COMPROBAR(!v->notas.editor && colocando(v) && !hay_cambios(v->doc), "presentar la firma antes de confirmar");
+    if (fallos) return;
+    double x, y;
+    kv_vista_a_pantalla(v->doc->vista, 0, 60, 75, &x, &y);
+    x /= v->escala; y /= v->escala;
+    contacto(v, GDK_TOUCH_BEGIN, 0, x, y);
+    contacto(v, GDK_TOUCH_UPDATE, 0, x+55, y+30);
+    contacto(v, GDK_TOUCH_CANCEL, 0, x+55, y+30);
+    COMPROBAR(colocando(v) && !hay_cambios(v->doc), "cancelar el contacto conserva la firma");
+    ir_a(v, 0);
+    COMPROBAR(colocando(v), "navegar no descarta un dibujo pendiente");
+    pulsar_tecla(v->marco, GDK_KEY_Return, 0);
+    verificar_firma(v);
+    activar(v, "deshacer");
+    COMPROBAR(!hay_cambios(v->doc), "retirar la firma en una sola operación");
+}
+
 int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta) {
     static char *ruta, *png, *jpg, *salida, *papel;
     static int paso;
@@ -213,16 +328,26 @@ int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta) {
     switch (paso) {
     case 0:
         ajustar(v, KV_AJUSTE_PAGINA);
+        comenzar_firma(v, c);
+        break;
+    case 1: {
+        GtkWidget *papel_firma = buscar_hijo(v->notas.editor, GTK_TYPE_DRAWING_AREA);
+        COMPROBAR(papel_firma, "zona de dibujo");
+        if (fallos) goto fin;
+        if (gtk_widget_get_allocated_width(papel_firma) < 400) return 0;
+        terminar_firma(v, papel_firma);
+        if (fallos) goto fin;
         cargar(v, jpg);
         pulsar_tecla(v->marco, GDK_KEY_Escape, 0);
         COMPROBAR(!v->notas.pendiente && !colocando(v), "cancelar la lectura");
         cargar(v, png);
         break;
-    case 1:
+    }
+    case 2:
         comprobar_png(v, c);
         if (!fallos) cargar(v, jpg);
         break;
-    case 2:
+    case 3:
         COMPROBAR(colocando(v), "colocar la foto girada");
         if (fallos) goto fin;
         desplazar_imagen(v, 348, 90);
