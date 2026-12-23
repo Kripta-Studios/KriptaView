@@ -22,6 +22,12 @@ size_t orden_bytes(int n);
 orden *orden_inicial(int originales, int actual, const char **error);
 /* Números del PDF original desde 1, con intervalos en ambos sentidos. */
 orden *orden_intervalos(int originales, const char *texto, const char **error);
+/* Los PDF de origen se numeran uno a continuación de otro. Un deshacer
+ * recupera el total anterior sin copiar una ruta por cada página. */
+orden *orden_agregar_pdf(const orden *o, int paginas, const char **error);
+/* Intervalos respecto de un solo PDF que ya está incorporado. Al añadir
+ * se selecciona el tramo nuevo, listo para desplazarlo o girarlo. */
+orden *orden_desde_pdf(const orden *o, int base, int paginas, const char *texto, bool agregar, const char **error);
 /* Conserva el estado anterior para deshacer. En OR_MOVER, destino es la
  * posición final de la primera hoja del grupo en la copia, desde cero. */
 orden *orden_cambiar(const orden *o, paso_orden paso, int destino, const char **error);
