@@ -40,6 +40,7 @@ static void error_texto(editor *e, const char *mensaje) {
 }
 
 static int color_actual(editor *e) {
+    if (!e->color || !gtk_widget_get_sensitive(e->color)) return e->rgb;
     GdkRGBA c;
     gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(e->color), &c);
     return ((int)lround(c.red*255)<<16) | ((int)lround(c.green*255)<<8) | (int)lround(c.blue*255);
@@ -183,6 +184,26 @@ static gboolean al_teclear(GtkWidget *dlg, GdkEventKey *k, editor *e) {
     return TRUE;
 }
 
+static void elegir_color(editor *e, GtkWidget *fila, const kv_nota *nota) {
+    GtkWidget *etiqueta = gtk_label_new_with_mnemonic("Co_lor");
+    gtk_container_add(GTK_CONTAINER(fila), etiqueta);
+    GdkRGBA color = {((e->rgb>>16)&255)/255., ((e->rgb>>8)&255)/255., (e->rgb&255)/255., 1};
+    e->color = gtk_color_button_new_with_rgba(&color);
+    if (nota && nota->id > 0 && !nota->recolorea) {
+        gtk_widget_set_sensitive(e->color, FALSE);
+        gtk_widget_set_tooltip_text(e->color, "Esta anotación no admite otro color.");
+    }
+    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(e->color), FALSE);
+    gtk_color_button_set_title(GTK_COLOR_BUTTON(e->color), "Color de la anotación");
+    gtk_label_set_mnemonic_widget(GTK_LABEL(etiqueta), e->color);
+    nombre_accesible(e->color, "Color de la anotación");
+    gtk_container_add(GTK_CONTAINER(fila), e->color);
+    if (e->vista) {
+        g_signal_connect_swapped(e->color, "color-set", G_CALLBACK(gtk_widget_queue_draw), e->vista);
+        preparar_previa(e);
+    }
+}
+
 static void dialogo(ventana *v, int pagina, kv_nota_clase clase, kv_rect caja, const kv_nota *nota) {
     if (v->notas.editor || !permite_editar(v)) return;
     editor *e = g_new0(editor, 1);
@@ -192,7 +213,8 @@ static void dialogo(ventana *v, int pagina, kv_nota_clase clase, kv_rect caja, c
     e->clase = clase;
     e->caja = caja;
     e->id = nota ? nota->id : 0;
-    e->rgb = nota && nota->color >= 0 ? nota->color : v->notas.colores[clase];
+    if (clase != KV_NOTA_SELLO)
+        e->rgb = nota && nota->color >= 0 ? nota->color : v->notas.colores[clase];
     e->anterior = g_strdup(nota && nota->texto ? nota->texto : "");
     const char *titulo = nota ? clase_nota(nota) : pagina < 0 ? "Comentar selección" :
                          clase == KV_NOTA_ICONO ? "Añadir nota" : "Añadir texto";
@@ -239,23 +261,7 @@ static void dialogo(ventana *v, int pagina, kv_nota_clase clase, kv_rect caja, c
     gtk_box_pack_start(GTK_BOX(c), e->error, FALSE, FALSE, 0);
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(c), fila, FALSE, FALSE, 0);
-    GtkWidget *etiqueta = gtk_label_new_with_mnemonic("Co_lor");
-    gtk_container_add(GTK_CONTAINER(fila), etiqueta);
-    GdkRGBA color = {((e->rgb>>16)&255)/255., ((e->rgb>>8)&255)/255., (e->rgb&255)/255., 1};
-    e->color = gtk_color_button_new_with_rgba(&color);
-    if (nota && nota->id > 0 && !nota->recolorea) {
-        gtk_widget_set_sensitive(e->color, FALSE);
-        gtk_widget_set_tooltip_text(e->color, "Esta anotación no admite otro color.");
-    }
-    gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(e->color), FALSE);
-    gtk_color_button_set_title(GTK_COLOR_BUTTON(e->color), "Color de la anotación");
-    gtk_label_set_mnemonic_widget(GTK_LABEL(etiqueta), e->color);
-    nombre_accesible(e->color, "Color de la anotación");
-    gtk_container_add(GTK_CONTAINER(fila), e->color);
-    if (e->vista) {
-        g_signal_connect_swapped(e->color, "color-set", G_CALLBACK(gtk_widget_queue_draw), e->vista);
-        preparar_previa(e);
-    }
+    if (clase != KV_NOTA_SELLO) elegir_color(e, fila, nota);
     if (nota) {
         GtkWidget *borrar = gtk_button_new_with_mnemonic("_Eliminar");
         gtk_widget_set_tooltip_text(borrar, "Eliminar la anotación y sus respuestas. Ctrl+Z para deshacer");

@@ -323,6 +323,14 @@ static void comprobar_texto_libre(ventana *v, capa *c) {
     COMPROBAR(color && !gtk_widget_get_sensitive(color), "no recolorear una nota que no se puede redibujar");
     if (dlg) gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CANCEL);
 
+    guint64 revision = v->doc->revision;
+    kv_nota sello = {.id=12, .clase=KV_NOTA_SELLO, .caja={75,120,160,144}, .color=-1};
+    editar_nota(v, 0, &sello);
+    dlg = v->notas.editor;
+    COMPROBAR(dlg && !buscar_hijo(dlg, GTK_TYPE_COLOR_BUTTON), "sello sin selector de color");
+    if (dlg) gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+    COMPROBAR(v->doc->revision == revision, "aceptar un sello sin cambios respeta su dibujo");
+
     nueva_nota(v, 0, 85, 477, KV_NOTA_TEXTO);
     dlg = v->notas.editor;
     GtkWidget *texto = dlg ? gtk_window_get_focus(GTK_WINDOW(dlg)) : NULL;
