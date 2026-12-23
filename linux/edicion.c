@@ -13,6 +13,7 @@ typedef struct apunte {
     int id;                         /* negativo hasta que se guarda una nota nueva */
     kv_nota_nueva nueva;
     kv_nota_renglones *renglones;
+    imagen_nota *imagen;
     kv_nota_cambio cambio;          /* id positivo: la anotación venía del PDF */
     kv_rect destino;                /* si se movió, cambio.caja apunta aquí */
 } apunte;
@@ -27,6 +28,7 @@ static void soltar_apunte(gpointer datos) {
     apunte *a = datos;
     if (!g_atomic_int_dec_and_test(&a->refs)) return;
     free(a->renglones);
+    soltar_imagen(a->imagen);
     g_free((char *)a->nueva.texto);
     g_free((char *)a->nueva.autor);
     g_free((kv_cuad *)a->nueva.cuadros);
@@ -333,7 +335,8 @@ static kv_punto *copiar_tinta(const kv_punto *p, int n, kv_rect origen, const kv
     return r;
 }
 
-static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id, const kv_rect *destino) {
+static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id, const kv_rect *destino, imagen_nota *imagen) {
+    if (q->clase == KV_NOTA_SELLO && !imagen) return NULL;
     kv_nota_renglones *renglones = NULL;
     if (q->clase == KV_NOTA_TEXTO) {
         const char *error = disponer_texto(v->doc->pdf, q, true, &renglones);
@@ -344,6 +347,8 @@ static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id, const kv_rect *
     a->id = id;
     kv_nota_nueva *n = &a->nueva;
     *n = *q;
+    a->imagen = retener_imagen(imagen);
+    n->imagen = imagen ? &imagen->original : NULL;
     a->renglones = renglones;
     if (renglones) n->caja = renglones->caja;
     n->texto = g_strdup(q->texto);
@@ -368,12 +373,12 @@ static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id, const kv_rect *
     return a;
 }
 
-void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n) {
+static void agregar_lote(ventana *v, const kv_nota_nueva *notas, int n, imagen_nota *imagen) {
     if (!notas || n <= 0 || !permite_editar(v)) return;
     documento *d = v->doc;
     GPtrArray *lote = g_ptr_array_new_with_free_func(soltar_apunte);
     for (int i = 0; i < n; i++) {
-        apunte *a = nuevo(v, notas+i, --d->id_apunte, NULL);
+        apunte *a = nuevo(v, notas+i, --d->id_apunte, NULL, imagen);
         if (!a) { g_ptr_array_unref(lote); return; }
         g_ptr_array_add(lote, a);
     }
@@ -385,6 +390,15 @@ void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n) {
         g_ptr_array_unref(lote);
     }
     terminar_edicion(v, false);
+}
+
+void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n) {
+    agregar_lote(v, notas, n, NULL);
+}
+
+void agregar_sello(ventana *v, int pagina, kv_rect caja, imagen_nota *imagen) {
+    kv_nota_nueva q = {.pagina=pagina, .clase=KV_NOTA_SELLO, .caja=caja, .opacidad=1};
+    agregar_lote(v, &q, 1, imagen);
 }
 
 void agregar_nota(ventana *v, const kv_nota_nueva *nota) {
@@ -412,7 +426,7 @@ static bool cambiar_nota(ventana *v, int pagina, int id, const char *texto, int 
             if (texto) q.texto = texto;
             if (color >= 0) q.color = color;
             if (destino && q.clase != KV_NOTA_TRAZO) q.caja = *destino;
-            a = nuevo(v, &q, id, destino);
+            a = nuevo(v, &q, id, destino, anterior->imagen);
             if (!a) return false;
         }
     } else {
@@ -462,7 +476,8 @@ int notas_pagina(documento *d, capa *c, const kv_nota **notas) {
             if (a->id < 0) {
                 const kv_nota_nueva *q = &a->nueva;
                 if (q->pagina != c->pagina) continue;
-                kv_nota n = {.caja=q->caja, .clase=q->clase, .id=a->id, .color=q->color, .recolorea=true,
+                kv_nota n = {.caja=q->caja, .clase=q->clase, .id=a->id,
+                             .color=a->imagen ? -1 : q->color, .recolorea=!a->imagen,
                              .opacidad=q->opacidad, .autor=(char *)q->autor, .texto=(char *)q->texto,
                              .cuadros=(kv_cuad *)q->cuadros, .n_cuadros=q->n_cuadros,
                              .puntos=(kv_punto *)q->puntos, .tramos=(int *)q->tramos,
@@ -556,6 +571,14 @@ static void color_nota(cairo_t *cr, int rgb, double opacidad) {
     cairo_set_source_rgba(cr, ((rgb>>16)&255)/255., ((rgb>>8)&255)/255., (rgb&255)/255., opacidad);
 }
 
+void dibujar_sellos(documento *d, int pagina, cairo_t *cr) {
+    for (guint i = 0; d->apuntes && i < d->apuntes->len; i++) {
+        const apunte *a = g_ptr_array_index(d->apuntes, i);
+        if (a->imagen && a->nueva.pagina == pagina)
+            pintar_imagen(cr, a->imagen, a->nueva.caja, 1.);
+    }
+}
+
 void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
     documento *d = v->doc;
     double x0, y0, x1, y1;
@@ -563,7 +586,7 @@ void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
     for (guint i = 0; d->apuntes && i < d->apuntes->len; i++) {
         const apunte *a = g_ptr_array_index(d->apuntes, i);
         const kv_nota_nueva *q = &a->nueva;
-        if (a->id >= 0 || q->pagina != pagina || q->clase == KV_NOTA_ICONO) continue;
+        if (a->id >= 0 || q->pagina != pagina || q->clase == KV_NOTA_ICONO || a->imagen) continue;
         if (q->caja.x0 > x1 || q->caja.x1 < x0 || q->caja.y0 > y1 || q->caja.y1 < y0) continue;
         cairo_save(cr);
         color_nota(cr, q->color, q->opacidad > 0 ? q->opacidad : 1.);

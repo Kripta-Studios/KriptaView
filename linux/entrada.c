@@ -167,6 +167,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     }
     if (ctrl && !alt && k == GDK_KEY_f) { iniciar_busqueda(v); return TRUE; }
     bool intro = k == GDK_KEY_Return || k == GDK_KEY_KP_Enter;
+    if (ctrl && may && !alt && k == GDK_KEY_i) { elegir_imagen(v); return TRUE; }
     if ((ctrl && k == GDK_KEY_i) || (alt && intro)) { propiedades(v); return TRUE; }
     if (ctrl && !may && k == GDK_KEY_p) { imprimir(v, NULL); return TRUE; }
     if (ctrl && k == GDK_KEY_s) { guardar_copia(v, false); return TRUE; }

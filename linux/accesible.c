@@ -641,6 +641,7 @@ void atajos(ventana *v) {
     grupo(s, "Anotar", (const tecla[]){
         {"Resaltar", "Ctrl+Mayús+H"}, {"Subrayar", "Ctrl+U"}, {"Tachar", "Ctrl+Mayús+X"},
         {"Comentar la selección o dejar una nota", "Ctrl+Mayús+M"}, {"Lápiz", "Ctrl+Mayús+P"},
+        {"Insertar imagen", "Ctrl+Mayús+I"},
         {"Colocar la nota en el centro", "Intro"}, {"Confirmar comentario", "Ctrl+Intro"},
         {"Menú de la selección", "Mayús+F10"}, {"Editar la anotación abierta en F8", "Ctrl+E"},
         {"Mover la anotación", "Flechas"}, {"Mover diez puntos", "Mayús+Flechas"},

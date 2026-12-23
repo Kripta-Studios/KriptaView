@@ -254,12 +254,14 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
             double z = hypot(m.xx, m.yx);
             dibujar_apuntes(v, p, cr, v->escala/z);
             if (!c) {
+                dibujar_sellos(d, p, cr);
                 dibujar_posicion(v, p, cr, v->escala/z);
                 cairo_restore(cr);
                 continue;
             }
             if (!v->presentacion) notas_y_enlaces(v, cr, c, v->escala/z);
             if (c->n_campos) pintar_campos(cr, c, d, v->presentacion);
+            dibujar_sellos(d, p, cr);
             cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
             cairo_set_line_width(cr, v->escala/z);
             if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
@@ -295,12 +297,19 @@ static punto localizar(ventana *v, double x, double y, bool cerca) {
     if (!dentro && !cerca) return u;
     u.c = capa_de(v->doc, u.p);
     if (!dentro || !u.c) return u;
+    const kv_nota *notas;
+    int n = notas_pagina(v->doc, u.c, &notas);
+    /* Un sello que se acaba de colocar puede cubrir una casilla de firma.
+     * El campo sigue disponible desde la lista de elementos (F8). */
+    for (int i = n-1; i >= 0 && notas[i].id < 0; i--)
+        if (notas[i].clase == KV_NOTA_SELLO && contiene(notas[i].caja, u.x, u.y)) {
+            u.nota = notas+i;
+            return u;
+        }
     for (int i = u.c->n_campos-1; i >= 0; i--)
         if (contiene(u.c->campos[i].caja, u.x, u.y)) { u.campo = u.c->campos+i; return u; }
     for (int i = u.c->n_adjuntos-1; i >= 0; i--)
         if (contiene(u.c->adjuntos[i].caja, u.x, u.y)) { u.adjunto = u.c->adjuntos+i; return u; }
-    const kv_nota *notas;
-    int n = notas_pagina(v->doc, u.c, &notas);
     float margen = 4.f*v->escala/(v->densidad*kv_vista_zoom_actual(v->doc->vista));
     for (int i = n-1; i >= 0; i--)
         if (sobre_nota(notas+i, u.x, u.y, margen)) { u.nota = notas+i; return u; }
