@@ -12,6 +12,7 @@ typedef struct apunte {
     gint refs;
     int id;                         /* negativo hasta que se guarda una nota nueva */
     kv_nota_nueva nueva;
+    kv_nota_renglones *renglones;
     kv_nota_cambio cambio;          /* id positivo: la anotación venía del PDF */
 } apunte;
 
@@ -24,6 +25,7 @@ struct foto_edicion {
 static void soltar_apunte(gpointer datos) {
     apunte *a = datos;
     if (!g_atomic_int_dec_and_test(&a->refs)) return;
+    free(a->renglones);
     g_free((char *)a->nueva.texto);
     g_free((char *)a->nueva.autor);
     g_free((kv_cuad *)a->nueva.cuadros);
@@ -307,12 +309,19 @@ static void abarcar(kv_rect *c, float x, float y) {
     c->y0 = fminf(c->y0, y); c->y1 = fmaxf(c->y1, y);
 }
 
-static apunte *nuevo(const kv_nota_nueva *q, int id) {
+static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id) {
+    kv_nota_renglones *renglones = NULL;
+    if (q->clase == KV_NOTA_TEXTO) {
+        const char *error = disponer_texto(v->doc->pdf, q, true, &renglones);
+        if (error) { aviso(v, error); return NULL; }
+    }
     apunte *a = g_new0(apunte, 1);
     a->refs = 1;
     a->id = id;
     kv_nota_nueva *n = &a->nueva;
     *n = *q;
+    a->renglones = renglones;
+    if (renglones) n->caja = renglones->caja;
     n->texto = g_strdup(q->texto);
     n->autor = g_strdup(q->autor);
     n->cuadros = duplicar(q->cuadros, q->n_cuadros, sizeof(kv_cuad));
@@ -338,9 +347,19 @@ static apunte *nuevo(const kv_nota_nueva *q, int id) {
 void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n) {
     if (!notas || n <= 0 || !permite_editar(v)) return;
     documento *d = v->doc;
+    GPtrArray *lote = g_ptr_array_new_with_free_func(soltar_apunte);
+    for (int i = 0; i < n; i++) {
+        apunte *a = nuevo(v, notas+i, --d->id_apunte);
+        if (!a) { g_ptr_array_unref(lote); return; }
+        g_ptr_array_add(lote, a);
+    }
     antes_de_editar(d);
-    if (!d->apuntes) d->apuntes = g_ptr_array_new_with_free_func(soltar_apunte);
-    for (int i = 0; i < n; i++) g_ptr_array_add(d->apuntes, nuevo(notas+i, --d->id_apunte));
+    if (!d->apuntes) d->apuntes = lote;
+    else {
+        for (guint i = 0; i < lote->len; i++) g_ptr_array_add(d->apuntes, g_ptr_array_index(lote, i));
+        g_ptr_array_set_free_func(lote, NULL);
+        g_ptr_array_unref(lote);
+    }
     terminar_edicion(v, false);
 }
 
@@ -367,7 +386,8 @@ void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color
             kv_nota_nueva q = anterior->nueva;
             if (texto) q.texto = texto;
             if (color >= 0) q.color = color;
-            a = nuevo(&q, id);
+            a = nuevo(v, &q, id);
+            if (!a) return;
         }
     } else {
         const kv_nota_cambio *antes = anterior ? &anterior->cambio : NULL;
@@ -400,7 +420,7 @@ int notas_pagina(documento *d, capa *c, const kv_nota **notas) {
             if (a->id < 0) {
                 const kv_nota_nueva *q = &a->nueva;
                 if (q->pagina != c->pagina) continue;
-                kv_nota n = {.caja=q->caja, .clase=q->clase, .id=a->id, .color=q->color,
+                kv_nota n = {.caja=q->caja, .clase=q->clase, .id=a->id, .color=q->color, .recolorea=true,
                              .opacidad=q->opacidad, .autor=(char *)q->autor, .texto=(char *)q->texto,
                              .cuadros=(kv_cuad *)q->cuadros, .n_cuadros=q->n_cuadros,
                              .puntos=(kv_punto *)q->puntos, .tramos=(int *)q->tramos,
@@ -503,18 +523,8 @@ void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
                 k += n;
             }
             cairo_stroke(cr);
-        } else if (q->clase == KV_NOTA_TEXTO && q->texto) {
-            PangoLayout *l = pango_cairo_create_layout(cr);
-            PangoFontDescription *letra = pango_font_description_from_string("Sans");
-            pango_font_description_set_absolute_size(letra, (q->cuerpo > 0 ? q->cuerpo : 12)*PANGO_SCALE);
-            pango_layout_set_font_description(l, letra);
-            pango_font_description_free(letra);
-            pango_layout_set_width(l, (int)((q->caja.x1-q->caja.x0)*PANGO_SCALE));
-            pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
-            pango_layout_set_text(l, q->texto, -1);
-            cairo_move_to(cr, q->caja.x0, q->caja.y0);
-            pango_cairo_show_layout(cr, l);
-            g_object_unref(l);
+        } else if (q->clase == KV_NOTA_TEXTO) {
+            dibujar_renglones(cr, a->renglones, q->cuerpo);
         } else if (q->clase == KV_NOTA_RESALTADO) {
             cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
             for (int j = 0; j < q->n_cuadros; j++) {
