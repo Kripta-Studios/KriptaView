@@ -3,21 +3,6 @@
 #include <math.h>
 #include <string.h>
 
-/* El núcleo busca desde la página actual hasta el final y vuelve al
- * principio. Los hallazgos añadidos al principio desplazan los índices:
- * conservar la página y el carácter para no saltar a otra coincidencia. */
-static int posicion(kv_busqueda *b, int n, int pagina, int desde) {
-    int i = 0;
-    while (i < n) {
-        int m = i+(n-i)/2;
-        kv_hallazgo h;
-        if (!kv_busqueda_leer(b, m, &h, 1)) return i;
-        if (h.pagina < pagina || (h.pagina == pagina && h.desde < desde)) i = m+1;
-        else n = m;
-    }
-    return i;
-}
-
 static void parar(documento *d, gpointer datos) {
     (void)d;
     kv_busqueda_cerrar(datos);
@@ -53,6 +38,31 @@ void cerrar_busqueda(ventana *v) {
     }
 }
 
+/* La barra no debe cambiar la escala ni tapar la coincidencia elegida.
+ * Si no hay margen de desplazamiento (por ejemplo, con la página entera
+ * encajada), se traslada la barra al otro extremo de la ventana. */
+static void apartar_barra(ventana *v, int pagina, kv_rect r) {
+    GtkWidget *b = v->buscar;
+    if (!gtk_widget_get_mapped(b)) return;
+    kv_vista *a = v->doc->vista;
+    double x0, y0, x1, y1;
+    kv_vista_a_pantalla(a, pagina, r.x0, r.y0, &x0, &y0);
+    kv_vista_a_pantalla(a, pagina, r.x1, r.y1, &x1, &y1);
+    int x, y;
+    if (!gtk_widget_translate_coordinates(b, v->hoja, 0, 0, &x, &y)) return;
+    int z = v->escala, ancho = gtk_widget_get_allocated_width(b), alto = gtk_widget_get_allocated_height(b);
+    if (fmax(x0,x1) < x*z || fmin(x0,x1) > (x+ancho)*z ||
+        fmax(y0,y1) < y*z || fmin(y0,y1) > (y+alto)*z) return;
+    bool arriba = gtk_widget_get_valign(b) == GTK_ALIGN_START;
+    double dy = arriba ? fmin(y0,y1)-(y+alto+8)*z : fmax(y0,y1)-(y-8)*z;
+    double resto;
+    kv_vista_desplazar(a, 0., dy, NULL, &resto);
+    if (fabs(resto) > .5) {
+        kv_vista_desplazar(a, 0., resto-dy, NULL, NULL);
+        gtk_widget_set_valign(b, arriba ? GTK_ALIGN_END : GTK_ALIGN_START);
+    }
+}
+
 void mostrar_hallazgo(ventana *v, const capa *c) {
     if (!v->mostrar_resultado || !c || c->pagina != v->actual.pagina || !c->texto) return;
     v->mostrar_resultado = false;
@@ -66,6 +76,7 @@ void mostrar_hallazgo(ventana *v, const capa *c) {
         r.y1 = fmaxf(r.y1, q.y[i]);
     }
     kv_vista_mostrar(v->doc->vista, c->pagina, r);
+    apartar_barra(v, c->pagina, r);
     actualizar(v);
 }
 
@@ -103,37 +114,41 @@ static void elegir_resultado(ventana *v, kv_hallazgo resultado) {
 void actualizar_busqueda(ventana *v) {
     if (!v->doc || !v->doc->busqueda || (!v->buscando && !v->pasos_pendientes)) return;
     kv_busqueda *b = v->doc->busqueda;
-    /* Los resultados solo se añaden. Si el total cambió entre localizar y
-     * leer, pudo insertarse una página por delante del resultado elegido.
-     * Reintentar de forma acotada sin esperar al hilo de búsqueda. */
-    for (int intento = 0; intento < 3; intento++) {
-        bool fin;
-        int n, i = -1;
-        kv_busqueda_estado(b, &n, NULL, &fin);
-        if (!fin && n == v->total_resultados && !v->pasos_pendientes) return;
-        bool inicial = v->actual.pagina < 0;
-        bool elegir = n && (inicial || v->pasos_pendientes);
-        kv_hallazgo h = {0};
-        if (n) {
-            i = inicial ? posicion(b, n, v->origen_busqueda, 0) :
-                          posicion(b, n, v->actual.pagina, v->actual.desde);
-            i = (i + n + (inicial ? 0 : v->pasos_pendientes % n)) % n;
-            if (elegir && !kv_busqueda_leer(b, i, &h, 1)) continue;
-        }
-        if (!fin) {
-            int despues;
-            kv_busqueda_estado(b, &despues, NULL, &fin);
-            if (despues != n) continue;
-        }
-        v->buscando = !fin;
-        v->total_resultados = n;
-        v->resultado_elegido = i;
-        v->pasos_pendientes = 0;
-        if (elegir) elegir_resultado(v, h);
-        else contador(v);
-        return;
+    bool fin;
+    int n, i;
+    kv_busqueda_estado(b, &n, NULL, &fin);
+    if (!fin && n == v->total_resultados && !v->pasos_pendientes) return;
+
+    /* Al dar la vuelta, las páginas añadidas por delante cambian la
+     * numeración. Pedir el hallazgo y su número en una sola consulta. */
+    bool inicial = v->actual.pagina < 0;
+    kv_hallazgo h;
+    kv_busqueda_cercano(b, inicial ? v->origen_busqueda : v->actual.pagina,
+                        inicial ? 0 : v->actual.desde, 0, &h, &i, &n);
+    bool elegir = inicial && n;
+    if (fin) v->pasos_pendientes = n ? v->pasos_pendientes % n : 0;
+    int pasos = 0;
+    while (n && v->pasos_pendientes && pasos < 64) {
+        int sentido = v->pasos_pendientes > 0 ? 1 : -1;
+        kv_hallazgo nuevo;
+        int j, m;
+        /* Si aún faltan páginas entre el punto de partida y el destino,
+         * esperar al siguiente aviso sin volver al primer resultado. */
+        if (kv_busqueda_cercano(b, h.pagina, h.desde+(sentido > 0), sentido,
+                                &nuevo, &j, &m) != KV_CERCA_SEGURO) break;
+        h = nuevo;
+        n = m;
+        i = j;
+        elegir = true;
+        v->pasos_pendientes -= sentido;
+        pasos++;
     }
-    avisar_interfaz(v->doc->avisos);
+    v->buscando = !fin;
+    v->total_resultados = n;
+    v->resultado_elegido = i;
+    if (elegir) elegir_resultado(v, h);
+    else contador(v);
+    if (pasos == 64 && v->pasos_pendientes) avisar_interfaz(v->doc->avisos);
 }
 
 static gboolean consultar(gpointer datos) {
@@ -171,6 +186,7 @@ void iniciar_busqueda(ventana *v) {
     if (!v->doc) return;
     if (v->presentacion) presentar(v, false);
     if (!gtk_widget_get_visible(v->buscar)) {
+        gtk_widget_set_valign(v->buscar, GTK_ALIGN_START);
         gtk_widget_show(v->buscar);
         al_cambiar(v->consulta, v);
     }
@@ -196,18 +212,17 @@ void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c) {
     kv_busqueda *b = v->doc->busqueda;
     int n = v->total_resultados;
     if (!n) return;
-    int i = posicion(b, n, c->pagina, 0);
     /* Mantener acotado el coste de un fotograma al buscar una sola letra.
      * El resultado activo se pinta siempre y al final, también si es lejano. */
     kv_hallazgo lista[512];
-    int m = kv_busqueda_leer(b, i, lista, G_N_ELEMENTS(lista));
-    cairo_set_source_rgba(cr, 1., .82, .09, .43);
-    for (int k = 0; k < m && lista[k].pagina == c->pagina; k++) {
+    int m = kv_busqueda_pagina(b, c->pagina, lista, G_N_ELEMENTS(lista));
+    cairo_set_source_rgba(cr, 1., .82, .09, v->doc->tema == KV_OSCURO ? .32 : .43);
+    for (int k = 0; k < m; k++) {
         if (v->actual.pagina == c->pagina && lista[k].desde == v->actual.desde) continue;
         pintar_rango(v, cr, c, lista[k].desde, lista[k].hasta);
     }
     if (v->actual.pagina == c->pagina) {
-        cairo_set_source_rgba(cr, 1., .37, .04, .56);
+        cairo_set_source_rgba(cr, 1., .37, .04, v->doc->tema == KV_OSCURO ? .49 : .56);
         pintar_rango(v, cr, c, v->actual.desde, v->actual.hasta);
     }
 }
@@ -218,30 +233,36 @@ static void dejar_de_buscar(GtkWidget *w, ventana *v) {
 }
 
 void instalar_busqueda(ventana *v, GtkWidget *contenedor) {
-    v->buscar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_container_set_border_width(GTK_CONTAINER(v->buscar), 6);
-    gtk_box_pack_start(GTK_BOX(contenedor), v->buscar, FALSE, FALSE, 0);
-    GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_box_set_center_widget(GTK_BOX(v->buscar), fila);
+    v->buscar = gtk_event_box_new();
+    gtk_style_context_add_class(gtk_widget_get_style_context(v->buscar), "kv-busqueda");
+    gtk_widget_set_halign(v->buscar, GTK_ALIGN_END);
+    gtk_widget_set_valign(v->buscar, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(v->buscar, 10);
+    gtk_widget_set_margin_end(v->buscar, 22);
+    gtk_widget_set_margin_bottom(v->buscar, 18);
+    gtk_overlay_add_overlay(GTK_OVERLAY(contenedor), v->buscar);
+    GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+    gtk_container_set_border_width(GTK_CONTAINER(fila), 7);
+    gtk_container_add(GTK_CONTAINER(v->buscar), fila);
     v->consulta = gtk_search_entry_new();
-    gtk_entry_set_width_chars(GTK_ENTRY(v->consulta), 24);
+    gtk_entry_set_width_chars(GTK_ENTRY(v->consulta), 19);
     gtk_entry_set_max_length(GTK_ENTRY(v->consulta), 1024);
     gtk_entry_set_placeholder_text(GTK_ENTRY(v->consulta), "Buscar en el documento");
     nombre_accesible(v->consulta, "Buscar en el documento");
     gtk_box_pack_start(GTK_BOX(fila), v->consulta, TRUE, TRUE, 0);
     v->resultado = gtk_label_new(NULL);
-    gtk_label_set_width_chars(GTK_LABEL(v->resultado), 13);
+    gtk_label_set_width_chars(GTK_LABEL(v->resultado), 11);
     atk_object_set_role(gtk_widget_get_accessible(v->resultado), ATK_ROLE_STATUSBAR);
     gtk_style_context_add_class(gtk_widget_get_style_context(v->resultado), "dim-label");
     gtk_box_pack_start(GTK_BOX(fila), v->resultado, FALSE, FALSE, 0);
     GtkWidget *nav = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_style_context_add_class(gtk_widget_get_style_context(nav), "linked");
     v->previo = boton(v, "go-up-symbolic", "Resultado anterior (Mayús+F3)", "anterior-resultado");
     v->proximo = boton(v, "go-down-symbolic", "Resultado siguiente (F3)", "siguiente-resultado");
     gtk_container_add(GTK_CONTAINER(nav), v->previo);
     gtk_container_add(GTK_CONTAINER(nav), v->proximo);
     gtk_box_pack_start(GTK_BOX(fila), nav, FALSE, FALSE, 0);
     GtkWidget *menu = gtk_menu_button_new();
+    gtk_button_set_relief(GTK_BUTTON(menu), GTK_RELIEF_NONE);
     GtkWidget *icono = gtk_image_new_from_icon_name("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_image(GTK_BUTTON(menu), icono);
     nombre_accesible(menu, "Opciones de búsqueda");
@@ -261,7 +282,7 @@ void instalar_busqueda(ventana *v, GtkWidget *contenedor) {
     gtk_box_pack_start(GTK_BOX(fila), menu, FALSE, FALSE, 0);
     GtkWidget *cerrar = boton(v, "window-close-symbolic", "Cerrar búsqueda (Esc)", "cerrar-busqueda");
     gtk_button_set_relief(GTK_BUTTON(cerrar), GTK_RELIEF_NONE);
-    gtk_box_pack_end(GTK_BOX(v->buscar), cerrar, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(fila), cerrar, FALSE, FALSE, 0);
     g_signal_connect(v->consulta, "changed", G_CALLBACK(al_cambiar), v);
     g_signal_connect(v->consulta, "stop-search", G_CALLBACK(dejar_de_buscar), v);
     gtk_widget_show_all(v->buscar);

@@ -130,6 +130,7 @@ void actualizar_indice(ventana *v);
 void limpiar_panel(ventana *v);
 void alternar_panel(ventana *v);
 void marcar_pagina(ventana *v);
+bool pagina_marcada(documento *d, int p);
 void leer_marcas(documento *d);
 void guardar_marcas(documento *d);
 void abrir_destino(ventana *v, const kv_destino *destino, const char *uri);

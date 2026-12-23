@@ -117,7 +117,6 @@ static bool matriz(kv_vista *a, int p, cairo_t *cr, double *escala) {
 }
 
 void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta) {
-    (void)v;
     if (!c->texto || desde >= hasta) return;
     kv_cuad local[32], *cajas = local;
     int n = kv_texto_cajas(c->texto, desde, hasta, cajas, G_N_ELEMENTS(local));
@@ -132,7 +131,15 @@ void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta) 
         for (int k = 1; k < 4; k++) cairo_line_to(cr, q->x[k], q->y[k]);
         cairo_close_path(cr);
     }
-    cairo_fill(cr);
+    if (v->doc->busqueda && v->actual.pagina == c->pagina &&
+        v->actual.desde == desde && v->actual.hasta == hasta) {
+        cairo_fill_preserve(cr);
+        cairo_save(cr);
+        cairo_set_source_rgb(cr, v->doc->tema == KV_OSCURO ? 1. : .78, .35, .02);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_stroke(cr);
+        cairo_restore(cr);
+    } else cairo_fill(cr);
     if (cajas != local) g_free(cajas);
 }
 
@@ -194,6 +201,8 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
         if (matriz(d->vista, p, cr, &z)) {
             notas_y_enlaces(cr, c, v->escala/z);
             if (c->n_campos) pintar_campos(cr, c, d->cambios, d->tema, false);
+            cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
+            cairo_set_line_width(cr, v->escala/z);
             if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
             if (c->texto && seleccion && a.pagina <= p && p <= b.pagina) {
                 cairo_set_source_rgba(cr, .19, .55, 1., .36);

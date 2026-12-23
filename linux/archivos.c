@@ -226,6 +226,7 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
         const char *razon = a->error == KV_E_MEMORIA ? "No hay suficiente memoria para abrir este documento." :
                             a->error == KV_E_FICHERO ? "No se puede leer el archivo. Comprueba la ruta y sus permisos." :
                             "No se pudo abrir el documento. Comprueba que sea un PDF válido.";
+        if (!v->doc) cargar_recientes(v);
         aviso(v, razon);
         return;
     }
@@ -234,6 +235,9 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
         aviso(v, "Guarda los cambios antes de sustituir el documento.");
         return;
     }
+    /* Quitar el foco de la entrada de página antes de traspasar la vista.
+     * El evento de salida necesita consultar la página del documento viejo. */
+    if (v->doc) gtk_widget_grab_focus(v->hoja);
     bool recarga = conservar_lectura(v->doc, a->nuevo);
     desconectar(v);
     documento *d = v->doc = a->nuevo;
@@ -267,6 +271,13 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
 void abrir(ventana *v, const char *ruta, const char *clave) {
     if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
     if (hay_cambios(v->doc)) {
+        char *destino = g_canonicalize_filename(ruta, NULL);
+        bool recarga = g_str_equal(v->doc->ruta, destino);
+        g_free(destino);
+        if (recarga) {
+            aviso(v, "Guarda una copia de los cambios antes de volver a cargar el documento.");
+            return;
+        }
         /* Una apertura nueva no sustituye un formulario a medio rellenar. */
         crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), ruta);
         return;
@@ -331,6 +342,9 @@ static gint mas_reciente(gconstpointer a, gconstpointer b) {
 }
 
 void cargar_recientes(ventana *v) {
+    GList *hijos = gtk_container_get_children(GTK_CONTAINER(v->recientes));
+    for (GList *p = hijos; p; p = p->next) gtk_widget_destroy(p->data);
+    g_list_free(hijos);
     GList *items = gtk_recent_manager_get_items(gtk_recent_manager_get_default());
     items = g_list_sort(items, mas_reciente);
     int cantidad = 0;

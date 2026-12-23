@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #include "lector.h"
+#include <locale.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,6 +44,7 @@ static void pulsado(GtkButton *b, ventana *v) {
 
 GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *accion) {
     GtkWidget *b = gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON);
+    gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     gtk_widget_set_tooltip_text(b, ayuda);
     nombre_accesible(b, ayuda);
     g_object_set_data(G_OBJECT(b), "accion", (gpointer)accion);
@@ -52,18 +54,101 @@ GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *a
 
 typedef struct opcion { const char *texto, *accion, *atajo; } opcion;
 
-static GtkWidget *opciones(ventana *v, const opcion *lista, const char *nombre) {
-    GtkWidget *b = gtk_menu_button_new();
-    GtkWidget *pop = gtk_popover_new(b);
+static void elegir_escala(GtkEntry *e, ventana *v) {
+    if (!v->doc) return;
+    char *s = g_strdup(gtk_entry_get_text(e));
+    g_strstrip(s);
+    g_strdelimit(s, ",", '.');
+    char *fin;
+    double porcentaje = g_ascii_strtod(s, &fin);
+    while (g_ascii_isspace(*fin)) fin++;
+    if (*fin == '%') fin++;
+    bool valido = !*fin && porcentaje >= 5. && porcentaje <= 6400.;
+    g_free(s);
+    if (!valido) {
+        gtk_entry_set_icon_from_icon_name(e, GTK_ENTRY_ICON_SECONDARY, "dialog-warning-symbolic");
+        gtk_entry_set_icon_tooltip_text(e, GTK_ENTRY_ICON_SECONDARY, "Indica un valor entre 5 y 6400 %.");
+        gtk_editable_select_region(GTK_EDITABLE(e), 0, -1);
+        anunciar(GTK_WIDGET(e), "Indica un valor entre 5 y 6400 por ciento.");
+        return;
+    }
+    GtkWidget *pop = gtk_widget_get_ancestor(GTK_WIDGET(e), GTK_TYPE_POPOVER);
+    gtk_popover_popdown(GTK_POPOVER(pop));
+    gtk_widget_grab_focus(v->hoja);
+    kv_vista_zoom(v->doc->vista, (float)(porcentaje/100.), v->ancho/2.f, v->alto/2.f);
+    actualizar(v);
+}
+
+static void llenar_escala(GtkWidget *e, ventana *v) {
+    if (!v->doc) return;
+    char s[32];
+    g_snprintf(s, sizeof(s), "%.2f", kv_vista_zoom_actual(v->doc->vista)*100.);
+    char *fin = s+strlen(s);
+    while (fin > s && fin[-1] == '0') *--fin = 0;
+    if (fin > s && (fin[-1] == ',' || fin[-1] == '.')) *--fin = 0;
+    gtk_entry_set_text(GTK_ENTRY(e), s);
+    gtk_entry_set_icon_from_icon_name(GTK_ENTRY(e), GTK_ENTRY_ICON_SECONDARY, NULL);
+    gtk_editable_select_region(GTK_EDITABLE(e), 0, -1);
+}
+
+static void estado_opcion(GtkWidget *fila, ventana *v) {
+    documento *d = v->doc;
+    if (!d) return;
+    const char *accion = g_object_get_data(G_OBJECT(fila), "accion");
+    GtkWidget *texto = g_object_get_data(G_OBJECT(fila), "texto");
+    const char *s = NULL;
+    if (!strcmp(accion, "modo")) s = d->modo == KV_PAGINA ? "Ver en continuo" : "Ver página a página";
+    if (!strcmp(accion, "doble")) s = d->columnas == 2 ? "Ver una página" : "Ver dos páginas";
+    if (!strcmp(accion, "portada")) s = d->portada ? "Emparejar desde la primera" : "Separar la portada";
+    if (!strcmp(accion, "panel")) s = gtk_widget_get_visible(v->lateral) ? "Ocultar panel lateral" : "Mostrar panel lateral";
+    if (!strcmp(accion, "marcar")) s = pagina_marcada(d, kv_vista_pagina(d->vista)) ? "Quitar marcador" : "Añadir marcador";
+    if (s) {
+        gtk_label_set_text(GTK_LABEL(texto), s);
+        nombre_accesible(fila, s);
+    }
+    GtkWidget *marca = g_object_get_data(G_OBJECT(fila), "marca");
+    if (marca) {
+        bool activo = d->tema == (kv_tema)(accion[1]-'0');
+        gtk_widget_set_opacity(marca, activo ? 1. : 0.);
+        atk_object_set_description(gtk_widget_get_accessible(fila), activo ? "Tema en uso" : "");
+    }
+}
+
+static GtkWidget *pagina_menu(ventana *v, const opcion *lista, bool escala) {
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 520);
     GtkWidget *caja = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
     gtk_container_set_border_width(GTK_CONTAINER(caja), 6);
-    gtk_container_add(GTK_CONTAINER(pop), caja);
+    clase(caja, "kv-menu");
+    gtk_container_add(GTK_CONTAINER(scroll), caja);
+    if (escala) {
+        GtkWidget *e = gtk_entry_new();
+        gtk_entry_set_width_chars(GTK_ENTRY(e), 8);
+        gtk_entry_set_max_length(GTK_ENTRY(e), 12);
+        gtk_entry_set_input_purpose(GTK_ENTRY(e), GTK_INPUT_PURPOSE_NUMBER);
+        gtk_widget_set_margin_bottom(e, 6);
+        gtk_widget_set_tooltip_text(e, "Porcentaje entre 5 y 6400. Pulsa Intro para aplicar.");
+        nombre_accesible(e, "Zoom en porcentaje");
+        g_signal_connect(e, "map", G_CALLBACK(llenar_escala), v);
+        g_signal_connect(e, "activate", G_CALLBACK(elegir_escala), v);
+        gtk_container_add(GTK_CONTAINER(caja), e);
+    }
     for (const opcion *p = lista; p->texto; p++) {
         if (!p->accion) {
             GtkWidget *linea = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
             gtk_widget_set_margin_top(linea, 4);
             gtk_widget_set_margin_bottom(linea, 4);
             gtk_container_add(GTK_CONTAINER(caja), linea);
+            continue;
+        }
+        if (*p->accion == '>') {
+            GtkWidget *boton_menu = gtk_model_button_new();
+            bool atras = !strcmp(p->accion+1, "main");
+            g_object_set(boton_menu, "text", p->texto, "menu-name", p->accion+1,
+                         "inverted", atras, "centered", atras, NULL);
+            gtk_container_add(GTK_CONTAINER(caja), boton_menu);
             continue;
         }
         GtkWidget *fila = gtk_button_new();
@@ -77,13 +162,35 @@ static GtkWidget *opciones(ventana *v, const opcion *lista, const char *nombre) 
             clase(atajo, "dim-label");
             gtk_box_pack_end(GTK_BOX(contenido), atajo, FALSE, FALSE, 0);
         }
+        if (*p->accion == 't' && g_ascii_isdigit(p->accion[1])) {
+            GtkWidget *marca = gtk_image_new_from_icon_name("object-select-symbolic", GTK_ICON_SIZE_BUTTON);
+            gtk_box_pack_end(GTK_BOX(contenido), marca, FALSE, FALSE, 0);
+            g_object_set_data(G_OBJECT(fila), "marca", marca);
+        }
         gtk_container_add(GTK_CONTAINER(fila), contenido);
         nombre_accesible(fila, p->texto);
+        g_object_set_data(G_OBJECT(fila), "texto", etiqueta);
         g_object_set_data(G_OBJECT(fila), "accion", (gpointer)p->accion);
+        g_signal_connect(fila, "map", G_CALLBACK(estado_opcion), v);
         g_signal_connect(fila, "clicked", G_CALLBACK(pulsado), v);
         gtk_container_add(GTK_CONTAINER(caja), fila);
     }
-    gtk_widget_show_all(caja);
+    gtk_widget_show_all(scroll);
+    return scroll;
+}
+
+static GtkWidget *opciones(ventana *v, const opcion *lista, const opcion *vista, const char *nombre) {
+    GtkWidget *b = gtk_menu_button_new();
+    gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+    GtkWidget *pop = gtk_popover_menu_new();
+    GtkWidget *principal = pagina_menu(v, lista, !vista);
+    gtk_container_add(GTK_CONTAINER(pop), principal);
+    gtk_container_child_set(GTK_CONTAINER(pop), principal, "submenu", "main", NULL);
+    if (vista) {
+        GtkWidget *detalle = pagina_menu(v, vista, false);
+        gtk_container_add(GTK_CONTAINER(pop), detalle);
+        gtk_container_child_set(GTK_CONTAINER(pop), detalle, "submenu", "vista", NULL);
+    }
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(b), pop);
     gtk_widget_set_tooltip_text(b, nombre);
     nombre_accesible(b, nombre);
@@ -94,15 +201,16 @@ static void solicitar_pagina(GtkEntry *e, ventana *v) {
     const char *s = gtk_entry_get_text(e);
     char *fin;
     gint64 n = g_ascii_strtoll(s, &fin, 10);
+    bool valido = *s && !*fin;
     gtk_widget_grab_focus(v->hoja);
     if (!v->doc) return;
-    if (*s && !*fin && n >= 1 && n <= v->doc->paginas) ir_a(v, (int)n-1);
+    if (valido && n >= 1 && n <= v->doc->paginas) ir_a(v, (int)n-1);
     else { aviso(v, "Indica un número de página del documento."); actualizar(v); }
 }
 
 static gboolean restaurar_pagina(GtkWidget *w, GdkEventFocus *ev, ventana *v) {
     (void)ev;
-    if (v->doc) {
+    if (v->doc && v->doc->vista) {
         char texto[32];
         g_snprintf(texto, sizeof(texto), "%d", kv_vista_pagina(v->doc->vista)+1);
         gtk_entry_set_text(GTK_ENTRY(w), texto);
@@ -124,13 +232,18 @@ static void cabecera(ventana *v) {
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
         { "Leer el texto", "leer", "F7" }, { "Enlaces, notas y campos", "elementos", "F8" },
         { "Panel lateral", "panel", "F4" }, { "", NULL, NULL },
-        { "Girar a la derecha", "girar", "R" }, { "Girar a la izquierda", "antigiro", "Mayús+R" },
-        { "Cambiar modo de página", "modo", "C" }, { "Alternar doble página", "doble", "D" },
-        { "Alternar portada suelta", "portada", "Mayús+D" },
-        { "Cambiar tema del papel", "tema", "I" }, { "", NULL, NULL },
+        { "Vista y tema", ">vista", NULL },
         { "Pantalla completa", "completa", "F11" }, { "Presentación", "presentar", "F5" },
         { "", NULL, NULL }, { "Volver a cargar", "recargar", "Ctrl+R" },
         { "Atajos de teclado", "atajos", "F1" }, { "Cerrar", "cerrar", "Ctrl+W" }, { NULL, NULL, NULL }
+    };
+    static const opcion vista[] = {
+        { "Vista y tema", ">main", NULL }, { "", NULL, NULL },
+        { "Girar a la derecha", "girar", "R" }, { "Girar a la izquierda", "antigiro", "Mayús+R" },
+        { "", NULL, NULL }, { "Ver página a página", "modo", "C" }, { "Ver dos páginas", "doble", "D" },
+        { "Separar la portada", "portada", "Mayús+D" }, { "", NULL, NULL },
+        { "Papel claro", "t0", NULL }, { "Papel sepia", "t1", NULL }, { "Papel oscuro", "t2", NULL },
+        { NULL, NULL, NULL }
     };
     v->barra = gtk_header_bar_new();
     GtkHeaderBar *barra = GTK_HEADER_BAR(v->barra);
@@ -155,7 +268,7 @@ static void cabecera(ventana *v) {
     v->atras = boton(v, "go-previous-symbolic", "Página anterior (P)", "anterior");
     v->adelante = boton(v, "go-next-symbolic", "Página siguiente (N)", "siguiente");
     v->pagina = gtk_entry_new();
-    gtk_entry_set_width_chars(GTK_ENTRY(v->pagina), 4);
+    gtk_entry_set_width_chars(GTK_ENTRY(v->pagina), 3);
     gtk_entry_set_max_width_chars(GTK_ENTRY(v->pagina), 8);
     gtk_entry_set_max_length(GTK_ENTRY(v->pagina), 10);
     gtk_entry_set_alignment(GTK_ENTRY(v->pagina), .5f);
@@ -172,9 +285,8 @@ static void cabecera(ventana *v) {
     gtk_container_add(GTK_CONTAINER(centro), v->adelante);
     GtkWidget *grupo = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_margin_start(grupo, 12);
-    clase(grupo, "linked");
     gtk_container_add(GTK_CONTAINER(grupo), boton(v, "zoom-out-symbolic", "Alejar (Ctrl+−)", "menos"));
-    GtkWidget *escala = opciones(v, zoom, "Escala de la página");
+    GtkWidget *escala = opciones(v, zoom, NULL, "Escala de la página");
     GtkWidget *anterior = gtk_bin_get_child(GTK_BIN(escala));
     if (anterior) gtk_container_remove(GTK_CONTAINER(escala), anterior);
     GtkWidget *valor = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
@@ -187,7 +299,7 @@ static void cabecera(ventana *v) {
     gtk_container_add(GTK_CONTAINER(grupo), boton(v, "zoom-in-symbolic", "Acercar (Ctrl++)", "mas"));
     gtk_container_add(GTK_CONTAINER(centro), grupo);
     gtk_header_bar_set_custom_title(barra, centro);
-    v->menu = opciones(v, opciones_doc, "Opciones del documento");
+    v->menu = opciones(v, opciones_doc, vista, "Opciones del documento");
     gtk_button_set_image(GTK_BUTTON(v->menu), gtk_image_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_BUTTON));
     gtk_header_bar_pack_end(barra, v->menu);
     v->lupa = boton(v, "edit-find-symbolic", "Buscar en el documento (Ctrl+F)", "buscar");
@@ -243,6 +355,9 @@ static void soltar_archivo(GtkWidget *w, GdkDragContext *ctx, int x, int y, GtkS
 static void al_cerrar(GtkWidget *w, ventana *v) {
     (void)w;
     permitir_reposo(v);
+    /* Al desmontar la cabecera el foco de la entrada puede cambiar después
+     * de que se haya liberado la última referencia de la ventana. */
+    g_signal_handlers_disconnect_by_data(v->pagina, v);
     v->marco = NULL;
     if (v->ocultar_id) g_source_remove(v->ocultar_id);
     desconectar(v);
@@ -273,10 +388,12 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     gtk_label_set_line_wrap(GTK_LABEL(v->mensaje), TRUE);
     gtk_container_add(GTK_CONTAINER(gtk_info_bar_get_content_area(GTK_INFO_BAR(v->aviso))), v->mensaje);
     gtk_box_pack_start(GTK_BOX(caja), v->aviso, FALSE, FALSE, 0);
-    instalar_busqueda(v, caja);
+    GtkWidget *superpuesto = gtk_overlay_new();
+    gtk_box_pack_start(GTK_BOX(caja), superpuesto, TRUE, TRUE, 0);
     v->pila = gtk_stack_new();
     gtk_stack_set_homogeneous(GTK_STACK(v->pila), FALSE);
-    gtk_box_pack_start(GTK_BOX(caja), v->pila, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(superpuesto), v->pila);
+    instalar_busqueda(v, superpuesto);
     bienvenida(v);
     instalar_lienzo(v);
     instalar_interaccion(v);
@@ -300,6 +417,9 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
 
 static void iniciar(GtkApplication *app, gpointer ctx) {
     (void)app; (void)ctx;
+    /* GTK ha activado el idioma del escritorio. Los números que lee y
+     * escribe el motor siguen la sintaxis de PDF, siempre con punto. */
+    setlocale(LC_NUMERIC, "C");
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_data(css,
         ".kv .kv-titulo {font-size: 24pt; font-weight: 700; letter-spacing: -0.5px;}"
@@ -309,6 +429,12 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
         ".kv .kv-pestanas button {min-width: 46px; padding: 5px 7px;}"
         ".kv headerbar {min-height: 44px;}"
+        ".kv headerbar entry:not(:focus):not(:hover) {background-color: transparent; background-image: none;"
+        "    border-color: alpha(currentColor,0.17); box-shadow: none;}"
+        ".kv-menu button {padding: 3px 8px; min-height: 23px;}"
+        ".kv-busqueda {background-color: @theme_bg_color; color: @theme_fg_color;"
+        "    border: 1px solid alpha(currentColor,0.24); border-radius: 9px;}"
+        ".kv-busqueda button {min-width: 22px; min-height: 24px; padding: 3px 5px;}"
         ".kv headerbar entry {padding: 3px 4px;}", -1, NULL);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -320,6 +446,7 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
 GtkApplication *nueva_aplicacion(void) {
     inicio = g_get_monotonic_time();
     metricas = g_strcmp0(g_getenv("KV_METRICAS"), "1") == 0;
+    g_set_prgname(KV_ID);
     g_set_application_name("KriptaView");
     GtkApplication *app = gtk_application_new(KV_ID, G_APPLICATION_HANDLES_OPEN);
     g_signal_connect(app, "startup", G_CALLBACK(iniciar), NULL);

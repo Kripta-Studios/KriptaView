@@ -65,6 +65,10 @@ static bool es_marca(documento *d, int pag, int i) {
     return i >= 0 && (guint)i < d->marcas->len && g_array_index(d->marcas, int, i) == pag;
 }
 
+bool pagina_marcada(documento *d, int p) {
+    return es_marca(d, p, posicion_marca(d, p));
+}
+
 static GtkTreeStore *modelo(GtkWidget *arbol) {
     return GTK_TREE_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(arbol)));
 }
@@ -228,7 +232,7 @@ static void ajustar_tira(ventana *v, int alto, bool seguir) {
 void actualizar_panel(ventana *v, bool seguir) {
     if (!v->doc || !gtk_widget_get_visible(v->lateral)) return;
     int p = kv_vista_pagina(v->doc->vista);
-    bool si = es_marca(v->doc, p, posicion_marca(v->doc, p));
+    bool si = pagina_marcada(v->doc, p);
     gtk_button_set_label(GTK_BUTTON(v->boton_marca), si ? "Quitar marcador" : "Añadir marcador");
     ajustar_tira(v, gtk_widget_get_allocated_height(v->miniaturas), seguir);
     char texto[96];
@@ -337,7 +341,7 @@ static gboolean pintar_mini(GtkWidget *w, cairo_t *cr, ventana *v) {
             if (gtk_widget_has_visible_focus(w)) gtk_render_focus(estilo, cr, 5, y+2, ancho-10, FILA-4);
         }
         char texto[48];
-        g_snprintf(texto, sizeof(texto), es_marca(d, p, posicion_marca(d, p)) ? "★  %d" : "%d", p+1);
+        g_snprintf(texto, sizeof(texto), pagina_marcada(d, p) ? "★  %d" : "%d", p+1);
         pango_layout_set_text(numero, texto, -1);
         int num_w;
         pango_layout_get_pixel_size(numero, &num_w, NULL);
