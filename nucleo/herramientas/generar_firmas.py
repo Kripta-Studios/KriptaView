@@ -57,15 +57,15 @@ i=f1.index(b'/Contents <')+11 if b'/Contents <' in f1 else f1.index(b'/Contents<
 q=g.rstrip(b'\0'); y=bytearray(f1); j=i+2*(len(q)-20); y[j]=ord('0') if y[j]!=ord('0') else ord('1'); guarda('mal_firma',bytes(y))
 w=W(io.BytesIO(f1)); w.root['/Marca']=generic.pdf_name('/Anadida'); w.update_root(); r=io.BytesIO(); w.write(r); guarda('ampliada',r.getvalue())
 # formatos antiguos y BER, a mano
-def amano(sub,hace,extra=b''):
+def amano(sub,hace,extra=b'',g=0): # g=1: también se firman los ángulos de /Contents
     b=base(); n=b.rindex(b'startxref'); prev=int(b[n:].split()[1]); L=16384
     p={}; z=b
     p[1]=len(z); z+=b'1 0 obj\n<</Type/Catalog/Pages 2 0 R/AcroForm<</SigFlags 3/Fields[6 0 R]>>>>\nendobj\n'
     p[3]=len(z); z+=b'3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>/Annots[6 0 R]>>\nendobj\n'
     p[6]=len(z); z+=b'6 0 obj\n<</Type/Annot/Subtype/Widget/FT/Sig/T(Firma)/Rect[300 60 540 120]/V 7 0 R>>\nendobj\n'
     p[7]=len(z); z+=b'7 0 obj\n<</Type/Sig/Filter/Adobe.PPKLite/SubFilter/'+sub+b'/M(D:20261201112030+01\'00\')'+extra+b'/ByteRange[0 '; rr=len(z); z+=b' '*40+b']/Contents '; a=len(z); z+=b'<'+b'0'*L+b'>'; e=len(z); z+=b'>>\nendobj\n'
-    q=len(z); z+=b'xref\n'+b''.join(b'%d 1\n%010d 00000 n \n'%(k,p[k]) for k in sorted(p))+b'trailer\n<</Size 8/Root 1 0 R/Prev %d>>\nstartxref\n%d\n%%%%EOF\n'%(prev,q)
-    t=b'%d %d %d'%(a,e,len(z)-e); z=z[:rr]+t.ljust(40)+z[rr+40:]; m=z[:a]+z[e:]; h=hace(m).hex().encode(); return z[:a+1]+h.ljust(L,b'0')+z[e-1:]
+    a+=g; e-=g; q=len(z); z+=b'xref\n'+b''.join(b'%d 1\n%010d 00000 n \n'%(k,p[k]) for k in sorted(p))+b'trailer\n<</Size 8/Root 1 0 R/Prev %d>>\nstartxref\n%d\n%%%%EOF\n'%(prev,q)
+    t=b'%d %d %d'%(a,e,len(z)-e); z=z[:rr]+t.ljust(40)+z[rr+40:]; m=z[:a]+z[e:]; h=hace(m).hex().encode(); return z[:a+1-g]+h.ljust(L,b'0')+z[e-1+g:]
 der=lambda c:c.public_bytes(serialization.Encoding.DER)
 oct_=lambda b:cms.OctetString(b).dump()
 guarda('x509_sha1',amano(b'adbe.x509.rsa_sha1',lambda m:oct_(k1.sign(m,padding.PKCS1v15(),hashes.SHA1())),b'/Cert<'+der(c1).hex().encode()+b'>'))
@@ -83,6 +83,7 @@ def sd(m,sha1=False,ski=False,ber=False,atributos=True):
         x=cms.ContentInfo.load(d); x['content'].native; s=x['content'].contents; s=s if s[:1]==b'\x02' else cms.SignedData.load(s).contents; d=b'\x30\x80'+x['content_type'].dump()+b'\xa0\x80\x30\x80'+s+b'\0\0'*3
     return d
 guarda('pkcs7_sha1',amano(b'adbe.pkcs7.sha1',lambda m:sd(m,True))); guarda('ski',amano(b'adbe.pkcs7.detached',lambda m:sd(m,ski=True))); guarda('ber',amano(b'adbe.pkcs7.detached',lambda m:sd(m,ber=True))); guarda('sin_atributos',amano(b'adbe.pkcs7.detached',lambda m:sd(m,atributos=False)))
+guarda('sin_angulos',amano(b'adbe.pkcs7.detached',lambda m:sd(m),g=1))
 guarda('mal_dentro',amano(b'adbe.pkcs7.detached',lambda m:sd(b'otra cosa',True)))
 guarda('vacia',amano(b'adbe.pkcs7.detached',lambda m:b''))
 # cifrado y firmado

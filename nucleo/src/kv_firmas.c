@@ -511,7 +511,8 @@ static void recorrer(recorrido *x, const bp_val *ref, const bp_val *tipo, const 
     bp_arena_free(&a);
 }
 
-/* /Contents tal como está en el fichero, en el hueco de lo firmado: es lo único que no se firma. */
+/* /Contents tal como está en el fichero, en el hueco de lo firmado: es lo único que no se firma. Los ángulos que lo encierran
+ * suelen quedar en el hueco, pero algunos programas los firman. */
 static uint8_t *hueco(const kv_doc *d, const puesta *w, size_t *n) {
     const int64_t *r = w->r;
     int64_t total = (int64_t)d->n_archivo, largo = r[2] - r[1];
@@ -520,8 +521,10 @@ static uint8_t *hueco(const kv_doc *d, const puesta *w, size_t *n) {
     if (!b) return NULL;
     size_t k = 0;
     int medio = -1;
-    bool bien = leer_archivo(d, r[1], b, (size_t)largo) && b[0] == '<' && b[largo - 1] == '>';
-    for (int64_t i = 1; bien && i < largo - 1; i++) {
+    bool bien = leer_archivo(d, r[1], b, (size_t)largo), dentro = bien && b[0] == '<' && b[largo - 1] == '>';
+    uint8_t antes, luego;
+    bien = dentro || (bien && leer_archivo(d, r[1] - 1, &antes, 1) && leer_archivo(d, r[2], &luego, 1) && antes == '<' && luego == '>');
+    for (int64_t i = dentro; bien && i < largo - dentro; i++) {
         uint8_t c = b[i], q = (uint8_t)(c | 0x20);
         int x = c >= '0' && c <= '9' ? c - '0' : q >= 'a' && q <= 'f' ? q - 'a' + 10 : -1;
         if (x < 0) bien = c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == 0;

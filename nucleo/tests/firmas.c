@@ -29,6 +29,7 @@ static const struct { const char *fichero; int marcas; kv_firma_estado estado; c
     {"ski", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"ber", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"sin_atributos", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
+    {"sin_angulos", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"cifrada", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"ampliada", 0, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"mal_contenido", E, KV_FIRMA_NO_CUADRA, "Ana Núñez Ibáñez"},
