@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Metadatos, etiquetas de página, índice, enlaces y anotaciones.
+/* Metadatos, etiquetas de página, índice y enlaces.
  *
  * Las consultas leen los objetos con las funciones internas del motor, sobre el documento de lectura, y pasan por un
  * kv_lector, que lleva la cuenta de lo leído. Lo que sale caro de averiguar se guarda en kv_nav la primera vez: qué
@@ -11,7 +11,6 @@
 enum {
     TOPE_INDICE = 1 << 18,      /* entradas del índice */
     TOPE_NIVEL = 64,            /* más hondo, todo en ese nivel */
-    TOPE_ANOTACIONES = 1 << 16, /* por página */
     TOPE_CUADROS = 256,         /* /QuadPoints de un enlace */
     TOPE_XMP = 4 << 20,
     PROFUNDIDAD = 64,           /* árboles de páginas y de nombres */
@@ -113,7 +112,7 @@ bp_val *kv_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k) {
 
 static bool es_numero(const bp_val *v) { return v && (v->type == BP_VAL_INT || v->type == BP_VAL_REAL); }
 
-static bool numeros(kv_lector *l, bp_arena *ar, const bp_val *v, int desde, int n, double *r) {
+bool kv_numeros(kv_lector *l, bp_arena *ar, const bp_val *v, int desde, int n, double *r) {
     if (!kv_es(v, BP_VAL_ARRAY) || v->u.arr.len - desde < n) return false;
     for (int i = 0; i < n; i++) {
         const bp_val *e = kv_res(l, ar, v->u.arr.items[desde + i]);
@@ -125,7 +124,7 @@ static bool numeros(kv_lector *l, bp_arena *ar, const bp_val *v, int desde, int 
 }
 
 bool kv_rect_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, double r[4]) {
-    return numeros(l, ar, kv_de(l, ar, dic, k), 0, 4, r);
+    return kv_numeros(l, ar, kv_de(l, ar, dic, k), 0, 4, r);
 }
 
 char *kv_texto_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, kv_limpieza modo) {
@@ -339,8 +338,7 @@ bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
     return true;
 }
 
-/* Lo que se ve de la página, en los puntos de kv.h: siempre empieza en (0, 0). */
-static void tamano(const bp_page_resolved *p, double *w, double *h) {
+void kv_tamano(const bp_page_resolved *p, double *w, double *h) {
     double c[4], u = p->user_unit > 0.0 && p->user_unit < 1e6 ? p->user_unit : 1.0;
     kv_caja_visible(p, c);
     bool tumbada = p->rotate % 180 != 0;
@@ -353,7 +351,7 @@ bool kv_caja(const bp_page_resolved *p, const double r[4], kv_rect *c) {
     double x0, y0, x1, y1, w, h;
     bp_mat_apply(m, r[0], r[1], &x0, &y0);
     bp_mat_apply(m, r[2], r[3], &x1, &y1);
-    tamano(p, &w, &h);
+    kv_tamano(p, &w, &h);
     c->x0 = (float)fmax(fmin(x0, x1), 0.0);
     c->y0 = (float)fmax(fmin(y0, y1), 0.0);
     c->x1 = (float)fmin(fmax(x0, x1), w);
@@ -742,7 +740,7 @@ static bool situar(kv_lector *l, bp_arena *ar, const crudo *c, kv_destino *r) {
     }
     bp_mat m = kv_matriz_pagina(&p);
     double w, h;
-    tamano(&p, &w, &h);
+    kv_tamano(&p, &w, &h);
     /* con la página tumbada, el alto del PDF es el ancho de la pantalla: lo que falte se queda en NAN */
     double px = (m.a != 0.0 ? m.a * x : m.c * y) + m.e, py = (m.d != 0.0 ? m.d * y : m.b * x) + m.f;
     if (!isnan(px)) r->x = (float)bp_clampd(px, 0.0, w);
@@ -881,7 +879,7 @@ static int cuadros(kv_lector *l, bp_arena *ar, const bp_val *an, const double r[
     double x0 = fmin(r[0], r[2]) - 1, x1 = fmax(r[0], r[2]) + 1, y0 = fmin(r[1], r[3]) - 1, y1 = fmax(r[1], r[3]) + 1;
     for (int i = 0; i < n; i++) {
         double p[8];
-        if (!numeros(l, ar, q, i * 8, 8, p)) return 0;
+        if (!kv_numeros(l, ar, q, i * 8, 8, p)) return 0;
         c[i][0] = fmin(fmin(p[0], p[2]), fmin(p[4], p[6]));
         c[i][1] = fmin(fmin(p[1], p[3]), fmin(p[5], p[7]));
         c[i][2] = fmax(fmax(p[0], p[2]), fmax(p[4], p[6]));
@@ -935,69 +933,6 @@ int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista) {
 
 void kv_enlaces_liberar(kv_enlace *lista, int n) {
     for (int i = 0; lista && i < n; i++) free(lista[i].uri);
-    free(lista);
-}
-
-static char *texto_nota(kv_lector *l, const bp_val *an) {
-    enum { TOPE = 1 << 20 };
-    char *s = kv_texto_de(l, &l->t, an, "Contents", KV_PARRAFO);
-    if (s) return s;
-    const bp_val *rc = kv_de(l, &l->t, an, "RC");
-    size_t n = 0;
-    char *x = NULL;
-    if (kv_es(rc, BP_VAL_STR)) x = kv_cadena((const uint8_t *)rc->u.str.s, rc->u.str.len, KV_CRUDO);
-    else if (kv_es(rc, BP_VAL_STREAM)) x = (char *)kv_flujo(l, &l->t, rc, TOPE, &n);
-    if (x) {
-        s = kv_xml_texto((const uint8_t *)x, n ? n : strlen(x), KV_PARRAFO);
-        free(x);
-    }
-    return s ? s : kv_texto_de(l, &l->t, kv_de(l, &l->t, an, "Popup"), "Contents", KV_PARRAFO);
-}
-
-int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
-    static const char *const sin_nota[] = {"Link", "Widget", "PrinterMark", "TrapNet", "Watermark"};
-    if (!lista) return 0;
-    *lista = NULL;
-    kv_lector l;
-    if (!kv_lector_abrir(&l, d)) return 0;
-    kv_nota *v = NULL;
-    int n = 0, cap = 0;
-    bp_page_resolved p;
-    const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
-    int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
-    for (int i = 0; i < total && n < TOPE_ANOTACIONES && kv_paso(&l); i++) {
-        const bp_val *an = kv_dic(kv_res(&l, &l.t, ans->u.arr.items[i])), *tipo = kv_de(&l, &l.t, an, "Subtype");
-        if (!kv_es(tipo, BP_VAL_NAME)) continue;
-        bool vale = true;
-        for (size_t k = 0; k < sizeof(sin_nota) / sizeof(*sin_nota); k++) vale &= !bp_val_is_name(tipo, sin_nota[k]);
-        /* el texto de una ventana es el de su anotación, y las de /StateModel son marcas de revisión («Aceptado») */
-        if (bp_val_is_name(tipo, "Popup") && bp_dict_get(an, "Parent")) vale = false;
-        if (!vale || bp_dict_get(an, "StateModel") || !kv_anotacion_visible(&l, &l.t, an)) continue;
-        char *texto = texto_nota(&l, an);
-        if (!texto) continue;
-        kv_nota *w = kv_crecer(v, n, &cap, sizeof(kv_nota));
-        if (!w) {
-            free(texto);
-            break;
-        }
-        v = w;
-        double r[4];
-        v[n] = (kv_nota){.tipo = kv_texto_de(&l, &l.t, an, "Subtype", KV_LINEA),
-                         .autor = kv_texto_de(&l, &l.t, an, "T", KV_LINEA), .texto = texto};
-        if (kv_rect_de(&l, &l.t, an, "Rect", r)) (void)kv_caja(&p, r, &v[n].caja);
-        n++;
-    }
-    kv_lector_cerrar(&l);
-    *lista = v;
-    return n;
-}
-
-void kv_notas_liberar(kv_nota *lista, int n) {
-    for (int i = 0; lista && i < n; i++) {
-        free(lista[i].tipo);
-        free(lista[i].autor);
-        free(lista[i].texto);
-    }
     free(lista);
 }
 

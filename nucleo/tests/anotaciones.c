@@ -1,0 +1,334 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Anotaciones: crear, cambiar y borrar, guardando en un fichero nuevo que se vuelve a abrir y se dibuja. */
+#include <locale.h>
+#include <unistd.h>
+
+#include "prueba.h"
+
+/* Tres páginas: derecha, girada 90 con /UserUnit 2 y girada 270. La primera, con anotaciones de otros programas. */
+static const char *const OBJ[] = {
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [20 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 300 300] >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Annots 7 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Rotate 90 /UserUnit 2 >>",
+    "<< /Type /Page /Parent 2 0 R /Rotate 270 /Annots 7 0 R >>",
+    "<< /Length 28 >>\nstream\n0 g 100 280 30 10 re f      \nendstream",
+    "[8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R "
+    "<< /Subtype /Highlight /Contents (suelta) /Rect [0 0 9 9] >> 19 0 R 20 0 R]",
+    /* 8: en el orden de la norma y con ventana, respuesta, respuesta de la respuesta y marca de revisión */
+    "<< /Subtype /Highlight /Rect [10 100 60 110] /QuadPoints [10 100 60 100 60 110 10 110] /C [0 1 0] /CA 0.5 /Popup 9 0 R /T (Eva) /M (D:20240131120000Z) >>",
+    "<< /Subtype /Popup /Parent 8 0 R /Contents (de la ventana) /Rect [0 0 9 9] >>",
+    "<< /Subtype /Text /IRT 8 0 R /Contents (respuesta) /Rect [10 100 20 110] >>",
+    "<< /Subtype /Text /IRT 10 0 R /RT /R /Contents (otra) /Rect [10 100 20 110] >>",
+    "<< /Subtype /Text /IRT 8 0 R /StateModel (Review) /State (Accepted) /Contents (Aceptado) /Rect [10 100 20 110] >>",
+    "<< /Subtype /Square /IRT 8 0 R /RT /Group /Contents (del grupo) /Rect [70 100 80 110] >>",
+    "<< /Subtype /Ink /InkList [[10 60 40 60] [] [50 50 50 60 60 60 60 50]] /BS << /W 4 >> /Rect [5 45 65 65] >>",
+    "<< /Subtype /FreeText /Rect [100 40 200 80] /RD [40 5 5 5] /CL [102 42 130 60 140 60] /LE /OpenArrow /DA (0 0 1 rg /Cour 9 Tf) "
+    "/DS (color:#00F) /RC (<body><p>Con <b>formato</b></p></body>) /C [1 1 0.5] /BS << /W 2 >> >>",
+    "<< /Subtype /Underline /Rect [10 20 60 30] /QuadPoints [10 20 60 20 10 30 60 30] /F 128 /Contents (cerrada) /C [1 0 0] >>",
+    "<< /Subtype /StrikeOut /Rect [10 20 60 30] /C [0 0 0 1] >>",
+    "<< /Subtype /Text /Rect [250 10 250 10] /F 28 /Contents (vieja) /C [0.5] >>",
+    "<< /Subtype /Highlight /Rect [0 0 1 1] /QuadPoints [1 (a) 3] /InkList 19 0 R /C 19 0 R /CA (x) >>",
+    "<< /Subtype /Widget /FT /Tx /T (campo) /Rect [200 200 290 220] >>",
+};
+enum { N = sizeof(OBJ) / sizeof(*OBJ), LADO = 300 };
+
+static char ruta[64], ruta2[64];
+#ifdef KV_MOTOR_FUNDE
+enum { FUNDE = 1 };
+#else
+enum { FUNDE = 0 }; /* este motor no funde lo que pinta un aspecto con la página */
+#endif
+
+static bool vale(const char *a, const char *b) { return a && b ? strcmp(a, b) == 0 : a == b; }
+
+static const kv_nota *nota(const kv_nota *v, int n, int id) {
+    for (int i = 0; i < n; i++)
+        if (v[i].id == id) return &v[i];
+    static const kv_nota nada = {.tipo = "", .texto = "(no está)", .color = -2};
+    COMPROBAR(false, "falta la nota %d", id);
+    return &nada;
+}
+
+static bool esta(kv_doc *d, int pagina, const char *texto) {
+    kv_nota *v;
+    int n = kv_doc_notas(d, pagina, &v);
+    bool r = false;
+    for (int i = 0; i < n; i++) r |= vale(v[i].texto, texto);
+    kv_notas_liberar(v, n);
+    return r;
+}
+
+static uint8_t px[LADO * LADO * 4];
+static void pintar(kv_doc *d, int pagina) {
+    float w, h;
+    kv_doc_tam(d, pagina, &w, &h);
+    kv_pintar p = {.pagina = pagina, .ancho = (int)w, .alto = (int)h, .w = LADO, .h = LADO, .hilos = 1};
+    /* el motor escribe con printf dónde va cada aspecto, y con coma decimal no lo entiende */
+    char idioma[64];
+    snprintf(idioma, sizeof(idioma), "%s", setlocale(LC_NUMERIC, NULL));
+    setlocale(LC_NUMERIC, "C");
+    COMPROBAR(kv_doc_pintar(d, &p, px, LADO * 4) == 0, "pintar %d", pagina);
+    setlocale(LC_NUMERIC, idioma);
+}
+static uint32_t pixel(int x, int y) {
+    const uint8_t *q = px + (y * LADO + x) * 4;
+    return (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2];
+}
+static bool parecido(uint32_t a, uint32_t b) { /* cada motor suaviza los bordes a su manera */
+    for (int i = 0; i < 24; i += 8)
+        if (abs((int)(a >> i & 255) - (int)(b >> i & 255)) > 60) return false;
+    return true;
+}
+static int tinta(int x0, int y0, int x1, int y1, uint32_t color) { /* 0: lo que no sea blanco */
+    int n = 0;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) n += color ? parecido(pixel(x, y), color) : pixel(x, y) != 0xFFFFFF;
+    return n;
+}
+
+static kv_cuad cuad(float x0, float y0, float x1, float y1) { return (kv_cuad){{x0, x1, x1, x0}, {y0, y0, y1, y1}}; }
+
+static kv_doc *guardar_y_abrir(kv_doc *d, const kv_edicion *c, const char *r) {
+    kv_err e = kv_doc_guardar(d, c, r, -1);
+    COMPROBAR(e == KV_OK, "guardar: %d", e);
+    kv_doc_cerrar(d);
+    d = kv_doc_abrir(r, &e);
+    COMPROBAR(d, "reabrir: %d", e);
+    return d;
+}
+
+static void crear(const uint8_t *pdf, size_t n) {
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    COMPROBAR(d, "abrir: %d", e);
+    if (!d) return;
+    /* dos renglones que se pisan; el segundo, de derecha a izquierda */
+    const kv_cuad dos[2] = {cuad(90, 5, 140, 25), cuad(140, 20, 90, 35)}, uno = cuad(10, 50, 60, 70), otro = cuad(20, 40, 120, 60);
+    const kv_punto pt[] = {{200, 40}, {210, 60}, {220, 40}, {230, 60}, {250, 80}, {260, 45}, {290, 45}};
+    const int tramos[] = {4, 1, 2};
+    kv_nota_nueva v[] = {
+        {.clase = KV_NOTA_RESALTADO, .color = 0xFFFF00, .cuadros = dos, .n_cuadros = 2, .texto = "Ojo\r\nañadido 日本", .autor = "Íñigo\n"},
+        {.clase = KV_NOTA_SUBRAYADO, .color = 0xFF0000, .cuadros = &uno, .n_cuadros = 1},
+        {.clase = KV_NOTA_TACHADO, .color = 0x0000FF, .cuadros = &uno, .n_cuadros = 1, .opacidad = 0.5f},
+        {.clase = KV_NOTA_ICONO, .color = 0xFFCC00, .caja = {150, 5, 0, 0}, .texto = "Una nota"},
+        {.clase = KV_NOTA_TEXTO, .color = 0x008000, .caja = {150, 100, 220, 101}, .texto = "Texto (libre) en\nvarios renglones, €"},
+        {.clase = KV_NOTA_TRAZO, .color = 0xFF00FF, .puntos = pt, .n_puntos = 7, .tramos = tramos, .n_tramos = 3, .grosor = 3},
+        {.pagina = 1, .clase = KV_NOTA_SUBRAYADO, .color = 0xFF0000, .cuadros = &otro, .n_cuadros = 1},
+        {.pagina = 1, .clase = KV_NOTA_TEXTO, .color = 0, .caja = {20, 100, 0, 0}, .texto = "IIIIIIIIII", .cuerpo = 20},
+        {.pagina = 1, .clase = KV_NOTA_ICONO, .color = 0xFFCC00, .caja = {150, 10, 0, 0}},
+        {.pagina = 2, .clase = KV_NOTA_TEXTO, .color = 0, .caja = {20, 100, 0, 0}, .texto = "IIIIIIIIII", .cuerpo = 20},
+    };
+    enum { NUEVAS = sizeof(v) / sizeof(*v) };
+    int ids[NUEVAS];
+    const kv_cambio campo = {20, "Relleno"};
+    const kv_edicion c = {.campos = &campo, .n_campos = 1, .nuevas = v, .n_nuevas = NUEVAS, .ids = ids};
+    d = guardar_y_abrir(d, &c, ruta);
+    if (!d) return;
+
+    FILE *f = fopen(ruta, "rb");
+    uint8_t *copia = malloc(n);
+    COMPROBAR(f && fread(copia, 1, n, f) == n && memcmp(copia, pdf, n) == 0, "el original, intacto");
+    if (f) fclose(f);
+    free(copia);
+
+    kv_nota *w;
+    int k = kv_doc_notas(d, 0, &w);
+    const kv_nota *a = nota(w, k, ids[0]);
+    COMPROBAR(a->clase == KV_NOTA_RESALTADO && a->color == 0xFFFF00 && a->opacidad == 1.0f && vale(a->tipo, "Highlight"), "resaltado");
+    COMPROBAR(vale(a->texto, "Ojo\nañadido 日本") && vale(a->autor, "Íñigo"), "«%s» de «%s»", a->texto, a->autor);
+    COMPROBAR(a->fecha && strlen(a->fecha) >= 20 && a->fecha[10] == 'T' && a->fecha[0] == '2', "fecha %s", a->fecha ? a->fecha : "-");
+    COMPROBAR(a->caja.x0 == 90 && a->caja.y0 == 5 && a->caja.x1 == 140 && a->caja.y1 == 35, "caja del resaltado");
+    a = nota(w, k, ids[2]);
+    COMPROBAR(a->clase == KV_NOTA_TACHADO && a->opacidad == 0.5f && !a->texto && !a->autor, "tachado");
+    COMPROBAR(nota(w, k, ids[3])->caja.x1 - nota(w, k, ids[3])->caja.x0 == 24, "icono de 24");
+    a = nota(w, k, ids[4]);
+    COMPROBAR(a->color == 0x008000 && a->caja.x0 == 150 && a->caja.y0 == 100 && a->caja.x1 == 220 && a->caja.y1 > 140, "texto: hasta %g", (double)a->caja.y1);
+    COMPROBAR(nota(w, k, ids[5])->clase == KV_NOTA_TRAZO, "trazo");
+    kv_notas_liberar(w, k);
+
+    pintar(d, 0);
+    COMPROBAR(pixel(95, 10) == 0xFFFF00 && pixel(95, 23) == 0xFFFF00 && pixel(95, 32) == 0xFFFF00, "resaltado: %06X", pixel(95, 23));
+    if (FUNDE) COMPROBAR(pixel(115, 15) == 0, "se ve lo de debajo: %06X", pixel(115, 15));
+    COMPROBAR(tinta(10, 50, 60, 58, 0) == 0 && tinta(10, 64, 60, 72, 0xFF0000) >= 40, "subrayado, abajo");
+    COMPROBAR(tinta(10, 58, 60, 64, 0) >= 45 && tinta(10, 58, 60, 64, 0x0000FF) == 0, "tachado, a medias y translúcido");
+    COMPROBAR(tinta(150, 5, 170, 25, 0xFFCC00) > 100, "icono");
+    bool letras = hay_letras();
+    COMPROBAR(!letras || tinta(150, 100, 220, 145, 0) > 200, "texto");
+    COMPROBAR(tinta(195, 35, 235, 65, 0xFF00FF) > 100 && tinta(248, 78, 252, 82, 0xFF00FF) >= 4, "trazo y punto");
+    COMPROBAR(!letras || tinta(200, 80, 290, 100, 0) > 40, "el campo, en el mismo fichero");
+
+    /* giradas, todo sale derecho según se mira */
+    pintar(d, 1);
+    COMPROBAR(tinta(20, 40, 120, 52, 0) == 0 && tinta(20, 54, 120, 62, 0xFF0000) >= 95, "subrayado en la girada");
+    COMPROBAR(tinta(150, 10, 170, 30, 0xFFCC00) > 100, "icono en la girada");
+    for (int p = 1; p < 3; p++) {
+        k = kv_doc_notas(d, p, &w);
+        a = nota(w, k, ids[p == 1 ? 7 : 9]);
+        COMPROBAR(fabsf(a->caja.x0 - 20) < 0.1f && fabsf(a->caja.y0 - 100) < 0.1f && a->caja.x1 > 70 && a->caja.x1 < 90 && a->caja.y1 < 135,
+                  "texto en la página %d: %g %g", p, (double)a->caja.x1, (double)a->caja.y1);
+        kv_notas_liberar(w, k);
+        pintar(d, p);
+        int palos = 0; /* diez íes: a media altura se cruzan diez */
+        for (int x = 21; x < 90; x++) palos += pixel(x, 111) != 0xFFFFFF && pixel(x - 1, 111) == 0xFFFFFF;
+        COMPROBAR(!letras || palos == 10, "derecho en la página %d: %d", p, palos);
+    }
+    COMPROBAR(esta(d, 2, "respuesta") && !esta(d, 2, "Una nota"), "la lista era de dos páginas, y solo cambia en una");
+    kv_doc_cerrar(d);
+}
+
+static void cambiar(const uint8_t *pdf, size_t n) {
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    kv_nota *w;
+    int k = kv_doc_notas(d, 0, &w), sin_id = 0;
+    for (int i = 0; i < k; i++) sin_id += w[i].id == 0;
+    COMPROBAR(k == 11 && sin_id == 3, "%d notas, %d sin id", k, sin_id); /* el cuadrado, la cerrada y la suelta */
+    const kv_nota *a = nota(w, k, 8);
+    COMPROBAR(a->color == 0x00FF00 && a->opacidad == 0.5f && vale(a->texto, "de la ventana") && vale(a->fecha, "2024-01-31T12:00:00Z"), "ajena");
+    a = nota(w, k, 15);
+    COMPROBAR(a->clase == KV_NOTA_TEXTO && a->color == 0x0000FF && vale(a->texto, "Con formato"), "texto ajeno: «%s»", a->texto);
+    COMPROBAR(nota(w, k, 17)->color == 0 && nota(w, k, 14)->color == -1 && nota(w, k, 18)->color == 0x808080, "colores");
+    kv_notas_liberar(w, k);
+
+    /* lo que no vale no escribe nada */
+    static const kv_nota_cambio malos[] = {
+        {0, 13, false, 0xFF, NULL}, {0, 16, true, -1, NULL}, {0, 20, true, -1, NULL}, {0, 9, true, -1, NULL}, {0, 999, true, -1, NULL},
+        {1, 8, true, -1, NULL}, {9, 8, true, -1, NULL}, {0, 8, false, 0x1000000, NULL}, {0, 15, false, -1, ""}, {0, 0, true, -1, NULL},
+        {-1, 8, true, -1, NULL}, {0, 3, true, -1, NULL},
+    };
+    remove(ruta2);
+    for (size_t i = 0; i < sizeof(malos) / sizeof(*malos); i++) {
+        const kv_nota_cambio dos[2] = {{0, 14, true, -1, NULL}, malos[i]};
+        e = kv_doc_guardar(d, &(kv_edicion){.notas = dos, .n_notas = 2}, ruta2, -1);
+        COMPROBAR(e == KV_E_ARGUMENTO && access(ruta2, F_OK) != 0, "malo %zu: %d", i, e);
+    }
+    const kv_cuad nan = cuad(0, 0, NAN, 5), lejos = cuad(0, 0, 1e30f, 5), nada = cuad(5, 5, 5, 5), bien = cuad(5, 5, 9, 9);
+    const kv_punto pt[2] = {{1, 1}, {2, INFINITY}};
+    const int tramos[2] = {1, 2};
+    const kv_nota_nueva malas[] = {
+        {.clase = KV_NOTA_OTRA, .cuadros = &bien, .n_cuadros = 1}, {.clase = (kv_nota_clase)7}, {.clase = KV_NOTA_RESALTADO},
+        {.clase = KV_NOTA_RESALTADO, .cuadros = &nan, .n_cuadros = 1}, {.clase = KV_NOTA_TACHADO, .cuadros = &lejos, .n_cuadros = 1},
+        {.clase = KV_NOTA_RESALTADO, .cuadros = &nada, .n_cuadros = 1}, {.clase = KV_NOTA_RESALTADO, .cuadros = &bien, .n_cuadros = -1},
+        {.clase = KV_NOTA_RESALTADO, .cuadros = &bien, .n_cuadros = 1, .pagina = 3},
+        {.clase = KV_NOTA_RESALTADO, .cuadros = &bien, .n_cuadros = 1, .color = -1},
+        {.clase = KV_NOTA_RESALTADO, .cuadros = &bien, .n_cuadros = 1, .opacidad = NAN},
+        {.clase = KV_NOTA_TEXTO, .texto = ""}, {.clase = KV_NOTA_TEXTO, .texto = "x", .cuerpo = -1}, {.clase = KV_NOTA_ICONO, .caja = {NAN, 0, 0, 0}},
+        {.clase = KV_NOTA_TRAZO}, {.clase = KV_NOTA_TRAZO, .puntos = pt, .n_puntos = 2},
+        {.clase = KV_NOTA_TRAZO, .puntos = pt, .n_puntos = 2, .tramos = tramos, .n_tramos = 2},
+    };
+    for (size_t i = 0; i < sizeof(malas) / sizeof(*malas); i++) {
+        e = kv_doc_guardar(d, &(kv_edicion){.nuevas = &malas[i], .n_nuevas = 1}, ruta2, -1);
+        COMPROBAR(e == KV_E_ARGUMENTO && access(ruta2, F_OK) != 0, "mala %zu: %d", i, e);
+    }
+    const kv_nota_nueva japones = {.clase = KV_NOTA_TEXTO, .texto = "日本"};
+    COMPROBAR(kv_doc_guardar(d, &(kv_edicion){.nuevas = &japones, .n_nuevas = 1}, ruta2, -1) == KV_E_LETRA, "sin letra");
+
+    /* varios a la misma se juntan */
+    static const kv_nota_cambio v[] = {{0, 8, false, 0xFF0000, NULL}, {0, 8, false, -1, "nuevo"}, {0, 14, false, 0x00FF00, NULL},
+                                       {0, 15, false, 0xFF00FF, NULL}, {0, 17, false, 0xFF8000, ""}, {0, 18, false, 0x00FFFF, "vieja y nueva"},
+                                       {0, 19, false, 0x0000FF, "rota"}};
+    d = guardar_y_abrir(d, &(kv_edicion){.notas = v, .n_notas = 7}, ruta);
+    if (!d) return;
+    k = kv_doc_notas(d, 0, &w);
+    COMPROBAR(k == 11, "siguen siendo %d", k);
+    a = nota(w, k, 8);
+    COMPROBAR(a->color == 0xFF0000 && a->opacidad == 0.5f && vale(a->texto, "nuevo") && vale(a->autor, "Eva") && a->fecha && strncmp(a->fecha, "2024-01-31", 10) != 0, "cambiada");
+    a = nota(w, k, 15);
+    COMPROBAR(a->color == 0xFF00FF && vale(a->texto, "Con formato"), "texto cambiado: «%s»", a->texto);
+    COMPROBAR(vale(nota(w, k, 18)->texto, "vieja y nueva") && nota(w, k, 18)->caja.x1 > nota(w, k, 18)->caja.x0, "icono sin tamaño");
+    COMPROBAR(nota(w, k, 19)->color == 0x0000FF, "sin /QuadPoints que valgan, su /Rect");
+    kv_notas_liberar(w, k);
+    pintar(d, 0);
+    COMPROBAR(tinta(10, 190, 60, 200, 0xFF8080) > 300, "resaltado a medias: %06X", pixel(50, 195));
+    COMPROBAR(tinta(10, 238, 40, 242, 0x00FF00) > 60, "trazo de otro");
+    COMPROBAR(tinta(140, 225, 195, 255, 0xFF00FF) > 100 && tinta(140, 225, 195, 255, 0xFFFF80) > 500, "texto de otro, con su borde y su fondo");
+    COMPROBAR(tinta(102, 240, 130, 258, 0xFF00FF) > 10, "y su línea");
+
+    /* al borrar se van la ventana y las respuestas; lo del grupo, que es de otra clase, no se toca */
+    static const kv_nota_cambio b[] = {{0, 8, true, -1, NULL}, {0, 8, false, 0xFF, NULL}, {0, 14, false, 0xFF, NULL}, {0, 14, true, -1, NULL}};
+    d = guardar_y_abrir(d, &(kv_edicion){.notas = b, .n_notas = 4}, ruta); /* sobre el que está abierto */
+    if (!d) return;
+    COMPROBAR(!esta(d, 0, "nuevo") && !esta(d, 0, "respuesta") && !esta(d, 0, "otra") && !esta(d, 0, "de la ventana"), "borrada con lo suyo");
+    COMPROBAR(esta(d, 0, "del grupo") && esta(d, 0, "suelta") && esta(d, 0, "cerrada") && esta(d, 0, "vieja y nueva"), "lo demás sigue");
+    COMPROBAR(esta(d, 2, "respuesta"), "y en la otra página, también");
+    kv_doc_cerrar(d);
+}
+
+/* Muchas veces seguidas: los números de objeto crecen lo justo. */
+static void seguidas(const uint8_t *pdf, size_t n) {
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    int id = 0;
+    for (int i = 0; i < 25 && d; i++) {
+        const kv_cuad c = cuad(10, (float)i * 10, 100, (float)i * 10 + 8);
+        const kv_nota_nueva v = {.pagina = 1, .clase = KV_NOTA_RESALTADO, .color = 0x80FF80, .cuadros = &c, .n_cuadros = 1, .texto = "una"};
+        const kv_nota_cambio q = {1, id, false, 0xFF8080, "otra"};
+        d = guardar_y_abrir(d, &(kv_edicion){.nuevas = &v, .n_nuevas = 1, .notas = &q, .n_notas = i > 0, .ids = &id}, i & 1 ? ruta : ruta2);
+    }
+    if (!d) return;
+    kv_nota *w;
+    int k = kv_doc_notas(d, 1, &w), bien = 0;
+    for (int i = 0; i < k; i++) bien += vale(w[i].texto, i < 24 ? "otra" : "una") && w[i].color == (i < 24 ? 0xFF8080 : 0x80FF80);
+    COMPROBAR(k == 25 && bien == 25, "%d, y bien %d", k, bien);
+    COMPROBAR(id < N + 25 * 5, "el último objeto es el %d", id);
+    kv_notas_liberar(w, k);
+    kv_doc_cerrar(d);
+}
+
+/* Con la tabla de referencias dañada, y además sin cabecera, se guarda la copia arreglada. */
+static void danado(const uint8_t *pdf, size_t n) {
+    for (int sin_cabecera = 0; sin_cabecera < 2; sin_cabecera++) {
+        size_t desde = sin_cabecera ? 9 : 0, m = n - desde;
+        uint8_t *mal = malloc(m), *copia = malloc(m + 9);
+        memcpy(mal, pdf + desde, m);
+        for (size_t i = m - 9; i > m - 40; i--)
+            if (memcmp(mal + i, "startxref", 9) == 0) memset(mal + i + 10, '9', 2);
+        FILE *f = fopen(ruta2, "wb");
+        COMPROBAR(f && fwrite(mal, 1, m, f) == m, "escribir");
+        if (f) fclose(f);
+        kv_err e;
+        kv_doc *d = kv_doc_abrir(ruta2, &e);
+        COMPROBAR(d && kv_doc_guardable(d) == KV_OK, "abrir el dañado: %d", e);
+        const kv_cuad c = cuad(10, 50, 60, 70);
+        const kv_nota_nueva v = {.clase = KV_NOTA_RESALTADO, .color = 0xFFFF00, .cuadros = &c, .n_cuadros = 1, .texto = "arreglado"};
+        const kv_cambio campo = {20, "Relleno"};
+        for (int i = 0; i < 2 && d; i++)
+            d = guardar_y_abrir(d, &(kv_edicion){.nuevas = &v, .n_nuevas = 1, .campos = &campo, .n_campos = 1}, ruta);
+        kv_nota *w;
+        int k = d ? kv_doc_notas(d, 0, &w) : 0, bien = 0;
+        for (int i = 0; i < k; i++) bien += vale(w[i].texto, "arreglado");
+        COMPROBAR(bien == 2 && kv_doc_paginas(d) == 3, "en el dañado, %d", bien);
+        if (d) kv_notas_liberar(w, k);
+        kv_doc_cerrar(d);
+        f = fopen(ruta, "rb");
+        size_t antes = sin_cabecera ? 9 : 0;
+        COMPROBAR(f && fread(copia, 1, m + antes, f) == m + antes && memcmp(copia + antes, mal, m) == 0, "el original, dentro");
+        if (f) fclose(f);
+        free(copia);
+        free(mal);
+    }
+}
+
+int main(void) {
+    const char *tmp = getenv("KV_PRUEBA_GUARDA");
+    snprintf(ruta, sizeof(ruta), "%s/kv_anot_%d.pdf", tmp ? tmp : "/tmp", (int)getpid());
+    snprintf(ruta2, sizeof(ruta2), "%s/kv_anot_%d_b.pdf", tmp ? tmp : "/tmp", (int)getpid());
+    size_t n;
+    uint8_t *pdf = pdf_de(OBJ, N, &n);
+    crear(pdf, n);
+    if (tmp) return fallos != 0; /* para mirar el resultado con otro lector */
+    cambiar(pdf, n);
+    seguidas(pdf, n);
+    danado(pdf, n);
+    free(pdf);
+    if (!setlocale(LC_ALL, "es_ES.UTF-8")) setlocale(LC_ALL, "de_DE.UTF-8"); /* coma decimal */
+    pdf = pdf_flujo(OBJ, N, &n);
+    crear(pdf, n);
+    cambiar(pdf, n);
+    seguidas(pdf, n);
+    free(pdf);
+    remove(ruta);
+    remove(ruta2);
+    return fallos != 0;
+}

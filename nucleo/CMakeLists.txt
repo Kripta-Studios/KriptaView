@@ -1,11 +1,13 @@
 # Núcleo común del lector. Todo lo que toca las tripas del motor pasa por kv_interno.h.
 add_library(kriptaview STATIC
     src/kv_ajeno.c
+    src/kv_anotaciones.c
     src/kv_busqueda.c
     src/kv_cadenas.c
     src/kv_cid.c
     src/kv_cifrado.c
     src/kv_doc.c
+    src/kv_escribir.c
     src/kv_formularios.c
     src/kv_nav.c
     src/kv_reparar.c

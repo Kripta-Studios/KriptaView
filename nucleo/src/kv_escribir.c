@@ -1,0 +1,599 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Guardar un documento con cambios.
+ *
+ * No se toca el fichero abierto: se escribe otro con los mismos bytes y, detrás, una sola actualización incremental
+ * (ISO 32000-1, 7.5.6) con los objetos que cambian y los aspectos nuevos. */
+#include "kv_escribir.h"
+
+#include <stdarg.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <sys/clonefile.h>
+#endif
+
+/* ==================== Sintaxis ==================== */
+
+void kv_esc_nombre(kv_buf *b, const char *s) {
+    kv_buf_car(b, '/');
+    for (; *s; s++) {
+        uint8_t c = (uint8_t)*s;
+        if (c <= ' ' || c >= 0x7F || strchr("#()<>[]{}/%", c)) kv_buf_f(b, "#%02X", c);
+        else kv_buf_car(b, c);
+    }
+}
+
+void kv_esc_hex(kv_buf *b, const void *datos, size_t n) {
+    static const char h[] = "0123456789ABCDEF";
+    const uint8_t *s = datos;
+    kv_buf_car(b, '<');
+    for (size_t i = 0; i < n; i++) {
+        char d[2] = {h[s[i] >> 4], h[s[i] & 15]};
+        kv_buf_mas(b, d, 2);
+    }
+    kv_buf_car(b, '>');
+}
+
+/* Números y dibujo sin printf("%f"): con el idioma del proceso puesto en español pondría comas. */
+void kv_esc_num(kv_buf *b, double x) {
+    if (!isfinite(x)) x = 0.0;
+    if (fabs(x) >= 1e12) {
+        kv_buf_f(b, "%.0f", x);
+        return;
+    }
+    long long m = llround(fabs(x) * 1e6);
+    if (x < 0.0 && m > 0) kv_buf_car(b, '-');
+    kv_buf_f(b, "%lld", m / 1000000);
+    if (m % 1000000 == 0) return;
+    char s[8];
+    int n = snprintf(s, sizeof(s), "%06d", (int)(m % 1000000));
+    while (s[n - 1] == '0') n--;
+    kv_buf_car(b, '.');
+    kv_buf_mas(b, s, (size_t)n);
+}
+
+void kv_dibujar(kv_buf *b, const char *f, ...) {
+    va_list v;
+    va_start(v, f);
+    for (; *f; f++) {
+        if (*f == '#') kv_esc_num(b, round(va_arg(v, double) * 1000.0) / 1000.0);
+        else kv_buf_car(b, (uint8_t)*f);
+    }
+    va_end(v);
+}
+
+void kv_esc_valor(kv_buf *b, const bp_val *v) {
+    switch (v ? v->type : BP_VAL_NULL) {
+    case BP_VAL_BOOL: kv_buf_f(b, "%s", v->u.b ? "true" : "false"); break;
+    case BP_VAL_INT: kv_buf_f(b, "%lld", (long long)v->u.i); break;
+    case BP_VAL_REAL: kv_esc_num(b, v->u.r); break;
+    case BP_VAL_NAME: kv_esc_nombre(b, v->u.str.s); break;
+    case BP_VAL_STR: kv_esc_hex(b, v->u.str.s, v->u.str.len); break;
+    case BP_VAL_REF: kv_buf_f(b, "%d %d R", v->u.ref.num, v->u.ref.gen); break;
+    case BP_VAL_ARRAY:
+        kv_buf_car(b, '[');
+        for (int i = 0; i < v->u.arr.len; i++) {
+            if (i) kv_buf_car(b, ' ');
+            kv_esc_valor(b, v->u.arr.items[i]);
+        }
+        kv_buf_car(b, ']');
+        break;
+    case BP_VAL_DICT:
+        kv_buf_f(b, "<<");
+        for (int i = 0; i < v->u.dict.len; i++) {
+            kv_esc_nombre(b, v->u.dict.kvs[i].key);
+            kv_buf_car(b, ' ');
+            kv_esc_valor(b, v->u.dict.kvs[i].val);
+        }
+        kv_buf_f(b, ">>");
+        break;
+    default: kv_buf_f(b, "null"); break;
+    }
+}
+void kv_esc_texto(kv_buf *b, const char *s) { /* ASCII tal cual y lo demás en UTF-16 */
+    kv_buf t = {0};
+    const uint8_t *p = (const uint8_t *)s, *fin = p + strlen(s);
+    bool ascii = true;
+    for (const uint8_t *q = p; q < fin; q++) ascii &= *q < 0x80;
+    if (ascii) {
+        kv_esc_hex(b, p, (size_t)(fin - p));
+        return;
+    }
+    kv_buf_mas(&t, "\xFE\xFF", 2);
+    while (p < fin) {
+        uint32_t u = kv_utf8_leer(&p, fin);
+        uint16_t v[2] = {(uint16_t)u, 0};
+        int n = 1;
+        if (u >= 0x10000) {
+            v[0] = (uint16_t)(0xD800 + ((u - 0x10000) >> 10));
+            v[1] = (uint16_t)(0xDC00 + ((u - 0x10000) & 0x3FF));
+            n = 2;
+        }
+        for (int i = 0; i < n; i++) kv_buf_mas(&t, (const uint8_t[2]){(uint8_t)(v[i] >> 8), (uint8_t)v[i]}, 2);
+    }
+    kv_esc_hex(b, t.s, t.n);
+    if (t.mal) b->mal = true;
+    free(t.s);
+}
+
+char *kv_texto_limpio(const char *s, bool saltos) {
+    char *t = s ? kv_cadena((const uint8_t *)s, strlen(s), KV_CRUDO) : NULL, *fin = t;
+    if (!t) return calloc(1, 1);
+    for (const char *p = t; *p; p++) {
+        if (p[0] == '\r' && p[1] == '\n') continue;
+        *fin++ = saltos && (*p == '\r' || *p == '\n') ? '\n' : (uint8_t)*p < ' ' ? ' ' : *p;
+    }
+    *fin = '\0';
+    return t;
+}
+
+/* ==================== Letra ==================== */
+
+/* Anchos de Helvetica en WinAnsiEncoding, de 32 a 255 (métricas públicas de Adobe). */
+static const uint16_t ANCHOS[224] = {
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556,
+    556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
+    556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584, 350,
+    556, 350, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 350, 611, 350, 350, 222, 222, 333, 333, 350, 556,
+    1000, 333, 1000, 500, 333, 944, 350, 500, 667, 278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737,
+    333, 400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611, 667, 667, 667, 667, 667, 667, 1000,
+    722, 667, 667, 667, 667, 278, 278, 278, 278, 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667,
+    611, 556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278, 556, 556, 556, 556, 556, 556, 556,
+    584, 611, 556, 556, 556, 556, 500, 556, 500,
+};
+
+uint8_t *kv_winansi(const char *s, size_t *n, int *faltan) {
+    static const uint16_t alto[32] = {
+        0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+        0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+    };
+    const uint8_t *p = (const uint8_t *)s, *fin = p + strlen(s);
+    uint8_t *r = malloc((size_t)(fin - p) + 1);
+    *n = 0;
+    while (r && p < fin) {
+        uint32_t u = kv_utf8_leer(&p, fin);
+        uint8_t c = 0;
+        if (u == '\n' || (u >= 32 && u < 127) || (u >= 160 && u < 256)) c = (uint8_t)u;
+        for (int i = 0; !c && i < 32; i++)
+            if (alto[i] == u) c = (uint8_t)(128 + i);
+        if (!c) {
+            c = '?';
+            ++*faltan;
+        }
+        r[(*n)++] = c;
+    }
+    return r;
+}
+
+double kv_ancho(const kv_estilo *e, const uint8_t *s, size_t n) { /* a cuerpo 1 */
+    double w = 0.0;
+    for (size_t i = 0; i < n; i++) w += e->fija ? 600 : s[i] >= 32 ? ANCHOS[s[i] - 32] : 0;
+    return w / 1000.0;
+}
+
+void kv_leer_da(kv_estilo *e, bp_arena *ar, const char *s, size_t n) {
+    char pieza[64];
+    double num[4] = {0};
+    int nn = 0;
+    bool fija = false;
+    for (size_t i = 0; i < n;) {
+        while (i < n && (uint8_t)s[i] <= ' ') i++;
+        size_t j = i;
+        while (j < n && (uint8_t)s[j] > ' ' && (j == i || s[j] != '/')) j++;
+        if (j == i) break;
+        size_t k = j - i < sizeof(pieza) - 1 ? j - i : sizeof(pieza) - 1;
+        memcpy(pieza, s + i, k);
+        pieza[k] = '\0';
+        i = j;
+        size_t q = 0;
+        const bp_val *z = pieza[0] == '/' ? NULL : bp_parse_obj_at(NULL, ar, (const uint8_t *)pieza, k, &q);
+        if (z && q == k && (z->type == BP_VAL_INT || z->type == BP_VAL_REAL) && isfinite(bp_val_num(z, 0.0))) {
+            if (nn == 4) {
+                memmove(num, num + 1, 3 * sizeof(double));
+                nn = 3;
+            }
+            num[nn++] = bp_val_num(z, 0.0);
+            continue;
+        }
+        int c = strcmp(pieza, "g") == 0 ? 1 : strcmp(pieza, "rg") == 0 ? 3 : strcmp(pieza, "k") == 0 ? 4 : 0;
+        if (pieza[0] == '/') {
+            fija = strncmp(pieza, "/Cour", 5) == 0;
+        } else if (strcmp(pieza, "Tf") == 0 && nn > 0) {
+            e->cuerpo = bp_clampd(fabs(num[nn - 1]), 0.0, 1000.0);
+            e->fija = fija;
+        } else if (c && nn >= c) {
+            e->n_color = c;
+            for (int t = 0; t < c; t++) e->color[t] = bp_clampd(num[nn - c + t], 0.0, 1.0);
+        }
+        nn = 0;
+    }
+}
+
+int kv_leer_color(kv_lector *l, const bp_val *mk, const char *k, double c[4]) {
+    const bp_val *v = kv_de(l, &l->t, mk, k);
+    int n = kv_es(v, BP_VAL_ARRAY) ? v->u.arr.len : 0;
+    if (n != 1 && n != 3 && n != 4) return 0;
+    for (int i = 0; i < n; i++) c[i] = bp_clampd(bp_val_num(kv_res(l, &l->t, v->u.arr.items[i]), 0.0), 0.0, 1.0);
+    return n;
+}
+
+void kv_poner_color(kv_buf *b, const double *c, int n, bool trazo) {
+    static const char *const op[2][5] = {{"", "g", "", "rg", "k"}, {"", "G", "", "RG", "K"}};
+    for (int i = 0; i < n; i++) {
+        kv_esc_num(b, c[i]);
+        kv_buf_car(b, ' ');
+    }
+    if (n) kv_buf_f(b, "%s\n", op[trazo][n]);
+}
+
+void kv_circulo(kv_buf *b, double x, double y, double r) {
+    double k = r * 0.5523;
+    kv_dibujar(b, "# # m # # # # # # c # # # # # # c ", x + r, y, x + r, y + k, x + k,
+             y + r, x, y + r, x - k, y + r, x - r, y + k, x - r, y);
+    kv_dibujar(b, "# # # # # # c # # # # # # c h\n", x - r, y - k, x - k, y - r, x, y - r,
+             x + k, y - r, x + r, y - k, x + r, y);
+}
+
+void kv_fondo(kv_buf *b, const kv_estilo *e, bool redondo) {
+    double m = e->borde / 2.0, r = fmin(e->w, e->h) / 2.0;
+    if (e->n_fondo) {
+        kv_poner_color(b, e->fondo, e->n_fondo, false);
+        if (redondo) kv_circulo(b, e->w / 2, e->h / 2, r);
+        else kv_dibujar(b, "0 0 # # re ", e->w, e->h);
+        kv_buf_f(b, "f\n");
+    }
+    if (e->n_marco && e->borde > 0.0) {
+        kv_poner_color(b, e->marco, e->n_marco, true);
+        kv_dibujar(b, "# w ", e->borde);
+        if (redondo) kv_circulo(b, e->w / 2, e->h / 2, r - m);
+        else kv_dibujar(b, "# # # # re ", m, m, e->w - e->borde, e->h - e->borde);
+        kv_buf_f(b, "S\n");
+    }
+}
+
+int kv_partir(const kv_estilo *e, const uint8_t *s, size_t n, double tope, kv_renglon **v) {
+    int k = 0, cap = 0;
+    size_t i = 0;
+    *v = NULL;
+    do {
+        size_t j = i, corte = 0;
+        double w = 0.0;
+        while (j < n && s[j] != '\n') {
+            w += kv_ancho(e, s + j, 1);
+            if (w > tope && j > i) break;
+            if (s[j] == ' ') corte = j + 1;
+            j++;
+        }
+        size_t fin = j;
+        if (j < n && s[j] != '\n' && corte > i) fin = j = corte;
+        kv_renglon *nv = kv_crecer(*v, k, &cap, sizeof(kv_renglon));
+        if (!nv) return -1;
+        *v = nv;
+        while (fin > i && s[fin - 1] == ' ') fin--;
+        nv[k++] = (kv_renglon){i, fin - i};
+        i = j + (j < n && s[j] == '\n');
+        if (j < n && s[j] == '\n' && i == n) { /* acaba en salto: un renglón vacío más */
+            if (!(nv = kv_crecer(*v, k, &cap, sizeof(kv_renglon)))) return -1;
+            *v = nv;
+            nv[k++] = (kv_renglon){n, 0};
+        }
+    } while (i < n);
+    return k;
+}
+
+void kv_escribir_renglon(kv_buf *b, const kv_estilo *e, const uint8_t *s, size_t n, double cuerpo, double margen, double y) {
+    double sobra = e->w - 2.0 * margen - kv_ancho(e, s, n) * cuerpo;
+    double x = margen + (e->q == 0 || sobra < 0.0 ? 0.0 : e->q == 1 ? sobra / 2.0 : sobra);
+    kv_dibujar(b, "1 0 0 1 # # Tm ", x, y);
+    kv_esc_hex(b, s, n);
+    kv_buf_f(b, " Tj\n");
+}
+
+/* ==================== Obra ==================== */
+
+static kv_obj *nuevo_objeto(kv_obra *o, int num) {
+    kv_obj *w = kv_crecer(o->v, o->n, &o->cap, sizeof(kv_obj));
+    if (!w) {
+        o->mal = true;
+        return NULL;
+    }
+    o->v = w;
+    w[o->n] = (kv_obj){.num = num};
+    return &w[o->n++];
+}
+
+void kv_obra_cambiar(kv_obra *o, int num, const char *k, char *txt, bool quitar) {
+    kv_obj *b = NULL;
+    if (!txt && !quitar) o->mal = true;
+    for (int i = 0; i < o->n && !b; i++)
+        if (o->v[i].num == num) b = &o->v[i];
+    if (!b && (b = nuevo_objeto(o, num)) != NULL) b->dic = kv_objeto(o->l, &o->l->a, num);
+    if (!b || !kv_es(b->dic, BP_VAL_DICT)) {
+        o->raro = true;
+        free(txt);
+        return;
+    }
+    int i = 0;
+    while (i < b->n && strcmp(b->c[i].k, k) != 0) i++;
+    if (i == (int)(sizeof(b->c) / sizeof(*b->c))) {
+        o->mal = true;
+        free(txt);
+        return;
+    }
+    if (i == b->n) b->n++;
+    else free(b->c[i].txt);
+    b->c[i] = (kv_clave){k, txt};
+}
+
+int kv_obra_nuevo(kv_obra *o, kv_buf *b) {
+    char *s = kv_buf_fin(b);
+    kv_obj *n = s ? nuevo_objeto(o, o->sig) : NULL;
+    if (n) n->nuevo = s;
+    else free(s);
+    if (!n) o->mal = true;
+    *b = (kv_buf){0};
+    return o->sig++;
+}
+
+int kv_obra_aspecto(kv_obra *o, kv_buf *claves, kv_buf *dibujo) {
+    kv_buf b = {0};
+    kv_buf_f(&b, "<</Type/XObject/Subtype/Form");
+    kv_buf_mas(&b, claves->s, claves->n);
+    kv_buf_f(&b, "/Length %zu>>\nstream\n", dibujo->n);
+    kv_buf_mas(&b, dibujo->s, dibujo->n);
+    kv_buf_f(&b, "\nendstream");
+    b.mal |= claves->mal || dibujo->mal;
+    free(claves->s);
+    free(dibujo->s);
+    return kv_obra_nuevo(o, &b);
+}
+
+int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool letra, double alfa) {
+    static const int giros[4][4] = {{1, 0, 0, 1}, {0, 1, -1, 0}, {-1, 0, 0, -1}, {0, -1, 1, 0}};
+    const int *g = giros[e->giro / 90 % 4];
+    kv_buf b = {0};
+    kv_buf_f(&b, "/Matrix[%d %d %d %d ", g[0], g[1], g[2], g[3]);
+    kv_dibujar(&b, "# #]/BBox[0 0 # #]/Resources<<", e->giro == 90 || e->giro == 180 ? e->w_rect : 0.0,
+               e->giro == 180 || e->giro == 270 ? e->h_rect : 0.0, e->w, e->h);
+    if (letra)
+        kv_buf_f(&b, "/Font<</KvF<</Type/Font/Subtype/Type1/BaseFont/%s/Encoding/WinAnsiEncoding>>>>",
+                 e->fija ? "Courier" : "Helvetica");
+    if (alfa < 1.0) kv_dibujar(&b, "/ExtGState<</G<</Type/ExtGState/ca #/CA #>>>>", alfa, alfa);
+    kv_buf_f(&b, ">>");
+    return kv_obra_aspecto(o, &b, dibujo);
+}
+
+/* ==================== Fichero ==================== */
+
+static int cmp_objeto(const void *a, const void *b) { return ((const kv_obj *)a)->num - ((const kv_obj *)b)->num; }
+
+/* Generación con que está escrito un objeto suelto; 0 si va en un object stream. */
+int kv_generacion(kv_lector *l, int num) {
+    const bp_doc *b = l->b;
+    size_t p = 0;
+    if (num <= 0 || num >= b->xref_cap) return 0;
+    if (b->xref32) p = b->xref32[num] < 0x80000000u ? b->xref32[num] : 0;
+    else if (BP_XREF_TYPE(b->xref[num]) == 1) p = (size_t)BP_XREF_HIGH(b->xref[num]);
+    if (p == 0 || p >= b->data_len) return 0;
+    (void)bp_parse_obj_at(l->b, &l->t, b->data, b->data_len, &p);
+    int64_t g = bp_val_int(bp_parse_obj_at(l->b, &l->t, b->data, b->data_len, &p), 0);
+    return g > 0 && g < 65536 ? (int)g : 0;
+}
+
+/* La actualización entera: objetos, tabla XRef (del mismo tipo que la última del fichero) y tráiler. */
+static void componer(kv_obra *o, const bp_val *tr, int64_t prev, bool flujo, kv_buf *b) {
+    static const char *const heredar[] = {"Root", "Info"};
+    size_t base = o->l->b->data_len;
+    kv_buf_car(b, '\n');
+    qsort(o->v, (size_t)o->n, sizeof(kv_obj), cmp_objeto);
+    for (int i = 0; i < o->n; i++) {
+        kv_obj *x = &o->v[i];
+        if (!x->nuevo) x->gen = kv_generacion(o->l, x->num);
+        x->pos = base + b->n;
+        kv_buf_f(b, "%d %d obj\n", x->num, x->gen);
+        if (x->nuevo) {
+            kv_buf_mas(b, x->nuevo, strlen(x->nuevo));
+        } else {
+            kv_buf_f(b, "<<");
+            for (int k = 0; k < x->dic->u.dict.len; k++) {
+                const char *nombre = x->dic->u.dict.kvs[k].key;
+                bool cambia = false;
+                for (int j = 0; j < x->n; j++) cambia |= strcmp(x->c[j].k, nombre) == 0;
+                if (cambia) continue;
+                kv_esc_nombre(b, nombre);
+                kv_buf_car(b, ' ');
+                kv_esc_valor(b, x->dic->u.dict.kvs[k].val);
+            }
+            for (int j = 0; j < x->n; j++)
+                if (x->c[j].txt) kv_buf_f(b, "/%s %s", x->c[j].k, x->c[j].txt);
+            kv_buf_f(b, ">>");
+        }
+        kv_buf_f(b, "\nendobj\n");
+    }
+    size_t xref = base + b->n;
+    int total = o->sig + (flujo ? 1 : 0), ancho = xref <= UINT32_MAX ? 4 : 8; /* de las posiciones, en bytes */
+    if (flujo) {
+        kv_buf_f(b, "%d 0 obj\n<</Type/XRef/W[1 %d 2]/Length %d/Index[", o->sig, ancho, (o->n + 1) * (3 + ancho));
+        for (int i = 0; i < o->n; i++) kv_buf_f(b, "%d 1 ", o->v[i].num);
+        kv_buf_f(b, "%d 1]", o->sig);
+    } else {
+        kv_buf_f(b, "xref\n");
+        for (int i = 0; i < o->n; i++) kv_buf_f(b, "%d 1\n%010zu %05d n \n", o->v[i].num, o->v[i].pos, o->v[i].gen);
+        kv_buf_f(b, "trailer\n<<");
+    }
+    kv_buf_f(b, "/Size %d/Prev %lld", total, (long long)prev);
+    for (size_t i = 0; i < sizeof(heredar) / sizeof(*heredar); i++) {
+        const bp_val *v = bp_dict_get(tr, heredar[i]);
+        if (!v) continue;
+        kv_buf_f(b, "/%s ", heredar[i]);
+        kv_esc_valor(b, v);
+    }
+    const bp_val *id = kv_res(o->l, &o->l->a, bp_dict_get(tr, "ID"));
+    if (kv_es(id, BP_VAL_ARRAY) && id->u.arr.len == 2) {
+        /* el primero identifica el documento; el segundo, esta versión */
+        uint64_t h[2] = {14695981039346656037u, 1099511628211u};
+        for (size_t i = 0; i < b->n; i++) h[i & 1] = (h[i & 1] ^ (uint8_t)b->s[i]) * 1099511628211u;
+        kv_buf_f(b, "/ID[");
+        kv_esc_valor(b, kv_res(o->l, &o->l->a, id->u.arr.items[0]));
+        kv_buf_f(b, "<%016llX%016llX>]", (unsigned long long)h[0], (unsigned long long)h[1]);
+    }
+    kv_buf_f(b, ">>\n");
+    if (flujo) {
+        kv_buf_f(b, "stream\n");
+        for (int i = 0; i <= o->n; i++) {
+            uint64_t pos = i < o->n ? o->v[i].pos : xref;
+            unsigned gen = i < o->n ? (unsigned)o->v[i].gen : 0;
+            uint8_t e[11] = {1};
+            for (int k = 0; k < ancho; k++) e[1 + k] = (uint8_t)(pos >> (8 * (ancho - 1 - k)));
+            e[1 + ancho] = (uint8_t)(gen >> 8);
+            e[2 + ancho] = (uint8_t)gen;
+            kv_buf_mas(b, e, (size_t)ancho + 3);
+        }
+        kv_buf_f(b, "\nendstream\nendobj\n");
+    }
+    kv_buf_f(b, "startxref\n%zu\n%%%%EOF\n", xref);
+}
+
+static bool escribir_todo(int fd, const uint8_t *s, size_t n) {
+    while (n > 0) {
+        ssize_t k = write(fd, s, n < 1 << 30 ? n : 1 << 30);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return false;
+        s += k;
+        n -= (size_t)k;
+    }
+    return true;
+}
+
+/* Primer número de objeto libre. La tabla del motor crece doblándose: lo que sobra no cuenta, o cada vez que se guardara
+ * el fichero diría tener el doble de objetos. 0 si no cabe. */
+static int primer_libre(const bp_doc *b, const bp_val *tr) {
+    int64_t n = bp_val_int(bp_dict_get(tr, "Size"), 0);
+    int usado = b->xref_cap;
+    while (usado > 0 && usado > n && (b->xref32 ? b->xref32[usado - 1] == 0 : BP_XREF_TYPE(b->xref[usado - 1]) == 0)) usado--;
+    if (n < usado) n = usado;
+    return n > 0 && n <= INT32_MAX / 2 ? (int)n : 0;
+}
+
+static void liberar_obra(kv_obra *o) {
+    for (int i = 0; i < o->n; i++) {
+        for (int k = 0; k < o->v[i].n; k++) free(o->v[i].c[k].txt);
+        free(o->v[i].nuevo);
+    }
+    free(o->v);
+}
+
+/* Lo que hace falta para añadir una actualización: la última tabla XRef y su tráiler. */
+typedef struct final { const bp_val *tr; int64_t prev; bool flujo; int libre; } final;
+
+static kv_err leer_final(kv_lector *l, final *f) {
+    /* Lo que lee el motor es una copia en claro: escribirla quitaría la protección sin avisar. De uno reparado
+     * (kv_reparar.c) se guarda la copia con su tabla nueva, que es lo que lo arregla. */
+    if (l->d->descifrado) return KV_E_CONTRASENA;
+#if defined(KV_MOTOR_CIFRA)
+    if (l->b->cifra_tr != 0) return KV_E_CONTRASENA;
+#endif
+    f->prev = kv_ultimo_xref(l);
+    f->tr = kv_trailer(l, &l->a, f->prev, &f->flujo);
+    if (!f->tr || !kv_es(bp_dict_get(f->tr, "Root"), BP_VAL_REF)) return KV_E_FORMATO;
+    if (bp_dict_get(f->tr, "Encrypt")) return KV_E_CONTRASENA;
+    f->libre = primer_libre(l->b, f->tr);
+    return f->libre ? KV_OK : KV_E_FORMATO;
+}
+
+kv_err kv_doc_guardable(kv_doc *d) {
+    kv_lector l;
+    final f = {0};
+    if (!d) return KV_E_ARGUMENTO;
+    if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
+    kv_err err = leer_final(&l, &f);
+    kv_lector_cerrar(&l);
+    return err;
+}
+
+/* En APFS, el fichero de partida como un clon del original: no se copia nada, y con cien megas se nota. Solo si el motor
+ * lee del descriptor, que entonces es una foto fija (fijar, en kv_doc.c). Da el fichero abierto al final, o -1. */
+static int clonar(const kv_doc *d, const char *tmp, size_t largo) {
+#if defined(__APPLE__)
+    struct stat st;
+    if (d->datos || d->fd < 0 || fclonefileat(d->fd, AT_FDCWD, tmp, CLONE_NOOWNERCOPY) != 0) return -1;
+    int fd = open(tmp, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (fd >= 0 && fstat(fd, &st) == 0 && (uint64_t)st.st_size == largo) return fd;
+    if (fd >= 0) close(fd);
+    unlink(tmp);
+#else
+    (void)d;
+    (void)tmp;
+    (void)largo;
+#endif
+    return -1;
+}
+
+/* A un temporal al lado y luego a su sitio, para no dejar nunca un fichero a medias. */
+static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, size_t largo, const kv_buf *b) {
+    size_t k = strlen(ruta);
+    char *tmp = malloc(k + 8);
+    if (!tmp) return false;
+    memcpy(tmp, ruta, k);
+    memcpy(tmp + k, ".XXXXXX", 8);
+    struct stat de; /* si ya había uno en ese sitio, el nuevo conserva sus permisos */
+    mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
+    int fd = mkstemp(tmp), clon = -1;
+    if (fd >= 0 && unlink(tmp) == 0 && (clon = clonar(d, tmp, largo)) < 0) {
+        close(fd);
+        fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    }
+    if (clon >= 0) {
+        close(fd);
+        fd = clon;
+    }
+    bool bien = fd >= 0 && fchmod(fd, modo) == 0 && (clon >= 0 || escribir_todo(fd, datos, largo)) &&
+                escribir_todo(fd, (const uint8_t *)b->s, b->n) && fsync(fd) == 0;
+    if (fd >= 0) {
+        bien &= close(fd) == 0;
+        bien = bien && rename(tmp, ruta) == 0;
+        if (!bien) unlink(tmp);
+    }
+    free(tmp);
+    return bien;
+}
+
+kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
+    static const kv_edicion nada;
+    if (!c) c = &nada;
+    if (!d || (!ruta && fd < 0) || c->n_campos < 0 || c->n_nuevas < 0 || c->n_notas < 0 || (!c->campos && c->n_campos > 0) ||
+        (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0))
+        return KV_E_ARGUMENTO;
+    kv_lector l;
+    if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
+    const uint8_t *datos = l.b->data;
+    size_t largo = l.b->data_len;
+    kv_buf b = {0};
+    final f = {0};
+    kv_err err = leer_final(&l, &f);
+    if (err == KV_OK) {
+        kv_obra o = {.l = &l, .sig = f.libre};
+        o.acro = kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm"));
+        err = kv_rellenar(&o, c->campos, c->n_campos);
+        if (err == KV_OK) err = kv_anotar(&o, c);
+        /* agotado el presupuesto o sin memoria, lo que parecía un cambio imposible puede ser solo algo sin leer */
+        if (o.raro || l.agotado) err = KV_E_FORMATO;
+        else if (o.mal) err = KV_E_MEMORIA;
+        if (err == KV_OK && o.n > 0) componer(&o, f.tr, f.prev, f.flujo, &b);
+        if (err == KV_OK && b.mal) err = KV_E_MEMORIA;
+        liberar_obra(&o);
+    }
+    kv_lector_cerrar(&l);
+
+    /* Los datos del documento viven hasta que se cierre: escribirlos no necesita el cerrojo. */
+    if (err == KV_OK && !(ruta ? sustituir(d, ruta, datos, largo, &b)
+                               : escribir_todo(fd, datos, largo) && escribir_todo(fd, (const uint8_t *)b.s, b.n)))
+        err = KV_E_FICHERO;
+    free(b.s);
+    return err;
+}
+
+kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd) {
+    return kv_doc_guardar(d, &(kv_edicion){.campos = campos, .n_campos = n}, ruta, fd);
+}

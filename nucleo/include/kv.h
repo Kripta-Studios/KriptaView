@@ -36,7 +36,8 @@ typedef enum kv_err {
     KV_E_FORMATO,      /* no es un PDF o está demasiado dañado */
     KV_E_CONTRASENA,   /* cifrado: falta la contraseña o no es esa (o usa un cifrado que no conocemos) */
     KV_E_MEMORIA,
-    KV_E_ARGUMENTO
+    KV_E_ARGUMENTO,
+    KV_E_LETRA         /* texto con caracteres que no se pueden escribir en el documento */
 } kv_err;
 
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /* bloquea */
@@ -78,7 +79,7 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 struct kv_motor;
 kv_err kv_doc_acoplar_motor(kv_doc *d, const struct kv_motor *motor, const char *contrasena);
 
-/* ==================== Índice, enlaces y formularios (kv_nav.c) ==================== */
+/* ==================== Índice y enlaces (kv_nav.c) ==================== */
 
 /* Los destinos salen ya resueltos: con nombre (/Dests y /Names) o por acción GoTo. NextPage y PrevPage dan la página de al
  * lado de la del enlace; FirstPage y LastPage, la primera y la última. Lo demás (otros ficheros, programas, JavaScript,
@@ -101,8 +102,28 @@ typedef struct kv_enlace { kv_rect caja; kv_destino destino; char *uri; } kv_enl
 int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista); /* bloquea */
 void kv_enlaces_liberar(kv_enlace *lista, int n);
 
-typedef struct kv_nota { kv_rect caja; char *tipo, *autor, *texto; } kv_nota; /* anotaciones con texto que leer */
-/* `tipo` es el /Subtype («Text», «Highlight»...); `autor` puede ser NULL; `caja`, toda a 0 si no se ve en la página. */
+/* ==================== Anotaciones (kv_anotaciones.c) ==================== */
+
+/* Las que se pueden crear, cambiar y borrar. */
+typedef enum kv_nota_clase {
+    KV_NOTA_OTRA = 0,      /* cualquier otra: solo se lee */
+    KV_NOTA_RESALTADO, KV_NOTA_SUBRAYADO, KV_NOTA_TACHADO,
+    KV_NOTA_ICONO,         /* un icono con un comentario detrás */
+    KV_NOTA_TEXTO,         /* texto escrito sobre la página */
+    KV_NOTA_TRAZO          /* a mano */
+} kv_nota_clase;
+
+/* Salen las de esas clases y, de las demás, las que tengan texto que leer. */
+typedef struct kv_nota {
+    kv_rect caja;              /* toda a 0 si no se ve en la página */
+    char *tipo;                /* el /Subtype: «Text», «Highlight»... */
+    char *autor, *texto;       /* pueden ser NULL: un resaltado sin comentario también sale */
+    char *fecha;               /* del último cambio, en ISO 8601 como en kv_doc_meta; puede ser NULL */
+    kv_nota_clase clase;
+    int id;                    /* para kv_nota_cambio, y el mismo después de guardar; 0: no se puede cambiar */
+    int color;                 /* 0xRRGGBB, en KV_NOTA_TEXTO el de la letra; -1: no lo dice */
+    float opacidad;            /* de 0 a 1 */
+} kv_nota;
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);
 
@@ -115,7 +136,9 @@ typedef enum kv_campo_tipo {
 enum {
     KV_CAMPO_SOLO_LECTURA = 1, KV_CAMPO_OBLIGATORIO = 2, KV_CAMPO_VARIAS_LINEAS = 4, KV_CAMPO_CONTRASENA = 8,
     KV_CAMPO_EDITABLE = 16,    /* desplegable en el que también se puede escribir */
-    KV_CAMPO_VARIOS = 32       /* lista con varias elegidas; aquí solo se da y se cambia la primera */
+    KV_CAMPO_VARIOS = 32,      /* lista con varias elegidas; aquí solo se da y se cambia la primera */
+    KV_CAMPO_CASILLAS = 64,    /* texto con un carácter en cada una de sus `largo` casillas iguales */
+    KV_CAMPO_AUTOMATICO = 128  /* el tamaño de la letra depende del texto: kv_campo_cuerpo */
 };
 
 typedef struct kv_campo {
@@ -129,20 +152,80 @@ typedef struct kv_campo {
     bool marcado;              /* casilla o radio; en una firma, si está firmado */
     char **opciones; int n_opciones, elegida; /* desplegable y lista; elegida: -1 si ninguna */
     int largo;                 /* máximo de caracteres del texto; 0 = sin tope */
+    /* Cómo se escribe al guardar, para que mientras se rellena se vea igual */
+    float cuerpo;              /* tamaño de la letra con el valor de ahora, en puntos de la página como se ve */
+    bool fija;                 /* Courier; si no, Helvetica */
+    int color;                 /* de la letra, 0xRRGGBB */
+    int alineacion;            /* 0 izquierda, 1 centro, 2 derecha */
+    int giro;                  /* 0, 90, 180 o 270: cómo se ve girado el texto, en sentido horario; casi siempre 0 */
+    float borde;               /* grosor del marco; el texto deja a los lados el doble, y al menos 2 */
+    float unidad;              /* el /UserUnit de la página */
 } kv_campo;
 int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista); /* bloquea; los visibles */
 void kv_campos_liberar(kv_campo *lista, int n);
+/* El tamaño que tendría la letra con otro valor. No toca el documento. */
+float kv_campo_cuerpo(const kv_campo *c, const char *valor);
 
-/* Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es editable). Casilla y
- * radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
+/* ==================== Guardar cambios (kv_escribir.c) ==================== */
+
+/* Un campo relleno. Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es
+ * editable). Casilla y radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
 typedef struct kv_cambio { int id; const char *valor; } kv_cambio;
-/* Escribe un documento nuevo, que se abre como cualquier otro, con esos campos rellenos: el original intacto y detrás una
- * actualización incremental. En `ruta`, que se sustituye de una vez al acabar, o, si es NULL, en `fd` (que no puede ser
- * el fichero abierto). O se aplican todos los cambios o no se escribe nada: KV_E_ARGUMENTO si alguno no vale (campo de
- * solo lectura o de contraseña, opción que no existe, texto demasiado largo), KV_E_CONTRASENA si va cifrado y
- * KV_E_FORMATO si el formulario está dañado. No ejecuta el JavaScript del formulario, y una firma anterior deja de
- * cubrir el documento entero. Bloquea. */
-kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *cambios, int n, const char *ruta, int fd);
+
+typedef struct kv_punto { float x, y; } kv_punto;
+
+/* Una anotación nueva. Coordenadas, tamaños y grosores, en puntos de la página como se ve (los de todo kv.h). Lo que no
+ * use su clase se deja a 0. */
+typedef struct kv_nota_nueva {
+    int pagina;
+    kv_nota_clase clase;
+    int color;                 /* 0xRRGGBB; en KV_NOTA_TEXTO, el de la letra */
+    float opacidad;            /* de 0 a 1; 0 vale por 1 */
+    const char *texto;         /* el comentario, que puede faltar; en KV_NOTA_TEXTO, lo que se escribe */
+    const char *autor;         /* puede ser NULL */
+    const kv_cuad *cuadros;    /* resaltado, subrayado y tachado: los de kv_texto_cajas */
+    int n_cuadros;
+    kv_rect caja;              /* icono: su esquina (x0, y0), y mide 24 x 24. Texto: dónde va; si no es bastante alta, crece
+                                * hacia abajo, y si no tiene ancho, el que haga falta */
+    float cuerpo;              /* texto: tamaño de la letra; 0 vale por 12 */
+    const kv_punto *puntos;    /* trazo: los de todos los tramos, seguidos */
+    const int *tramos;         /* cuántos puntos tiene cada tramo; NULL si hay uno solo */
+    int n_puntos, n_tramos;
+    float grosor;              /* trazo: 0 vale por 1 */
+} kv_nota_nueva;
+
+/* Una anotación de antes, de este programa o de otro, si kv_doc_notas le da un id. Al cambiarla se rehace su aspecto
+ * con el estilo de las nuevas. Borrarla borra también sus respuestas y su ventana. */
+typedef struct kv_nota_cambio {
+    int pagina, id;
+    bool borrar;
+    int color;                 /* 0xRRGGBB; -1: el que tenga */
+    const char *texto;         /* NULL: el que tenga; "": sin comentario (en KV_NOTA_TEXTO no vale: se borra) */
+} kv_nota_cambio;
+
+typedef struct kv_edicion {
+    const kv_cambio *campos; int n_campos;
+    const kv_nota_nueva *nuevas; int n_nuevas;
+    const kv_nota_cambio *notas; int n_notas;
+    int *ids;                  /* NULL o sitio para n_nuevas: el id de cada una en el documento guardado */
+} kv_edicion;
+
+/* Escribe un documento nuevo, que se abre como cualquier otro, con todos los cambios: el original intacto y detrás una
+ * sola actualización incremental. En `ruta`, que se sustituye de una vez al acabar (puede ser la del fichero abierto), o,
+ * si es NULL, en `fd` (que no puede ser el fichero abierto). O se aplican todos o no se escribe nada:
+ *   KV_E_ARGUMENTO   alguno no vale: campo de solo lectura o de contraseña, opción que no existe, texto demasiado largo,
+ *                    anotación que no está o no se puede cambiar, medidas imposibles
+ *   KV_E_LETRA       una anotación de texto tiene caracteres que no se podrían dibujar (solo hay letra latina occidental)
+ *   KV_E_CONTRASENA  va cifrado: no se reescriben
+ *   KV_E_FORMATO     el documento o el formulario están dañados
+ * No ejecuta el JavaScript del formulario, y una firma anterior deja de cubrir el documento entero. Para seguir, se
+ * vuelve a abrir el fichero y se le da a la vista con kv_vista_cambiar_doc. Bloquea. */
+kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd);
+/* Lo mismo, solo con campos. */
+kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd);
+/* ¿Se le pueden guardar cambios a este documento? KV_OK, KV_E_CONTRASENA o KV_E_FORMATO, como kv_doc_guardar. No lee
+ * más que el final del fichero, pero bloquea. */
+kv_err kv_doc_guardable(kv_doc *d);
 
 /* ==================== Texto (kv_texto.c) ==================== */
 

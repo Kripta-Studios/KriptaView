@@ -11,7 +11,7 @@ static const char *const OBJ[] = {
     "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 300] >>",
     "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 7 0 R 9 0 R 10 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R] >>",
     "<< /Type /Page /Parent 2 0 R /Annots [8 0 R << /Subtype /Widget /FT /Tx /T (suelto) /Rect [0 0 9 9] >> 21 0 R] >>",
-    "<< /Subtype /Widget /FT /Tx /T (nombre) /TU (Tu nombre) /V (Ana) /MaxLen 20 /Rect [10 270 110 290] /Ff 2 >>",
+    "<< /Subtype /Widget /FT /Tx /T (nombre) /TU (Tu nombre) /V (Ana) /MaxLen 20 /Q 1 /Rect [10 270 110 290] /Ff 2 >>",
     "<< /T (casa) /Kids [22 0 R] >>",
     "<< /Subtype /Widget /Parent 22 0 R /Rect [10 240 110 260] /MK << /BG [1 1 0] /BC [0] >> >>",
     "<< /Subtype /Widget /Parent 22 0 R /Rect [10 240 110 260] /MK << /R 90 >> >>",
@@ -33,29 +33,6 @@ static const char *const OBJ[] = {
 enum { N = sizeof(OBJ) / sizeof(*OBJ) };
 
 static char ruta[64], ruta2[64];
-
-/* El mismo documento con un flujo XRef sin comprimir en vez de la tabla. */
-static uint8_t *pdf_flujo(size_t *largo) {
-    size_t n, xref = 0;
-    uint8_t *p = pdf_de(OBJ, N, &n);
-    for (size_t i = 0; i + 6 < n; i++)
-        if (memcmp(p + i, "\nxref\n", 6) == 0) xref = i + 1;
-    uint8_t *q = malloc(xref + 2048);
-    memcpy(q, p, xref);
-    int k = snprintf((char *)q + xref, 1024, "%d 0 obj\n<< /Type /XRef /W [1 4 1] /Size %d /Root 1 0 R /ID [<00> <00>] /Length %d >>\nstream\n",
-                     N + 1, N + 2, (N + 2) * 6);
-    size_t m = xref + (size_t)k;
-    for (int i = 0; i < N + 2; i++) {
-        size_t off = i == N + 1 ? xref : i ? strtoul((char *)p + xref + 5 + 5 + (size_t)i * 20 - (N + 1 < 10), NULL, 10) : 0;
-        q[m++] = i != 0;
-        for (int b = 24; b >= 0; b -= 8) q[m++] = (uint8_t)(off >> b);
-        q[m++] = 0;
-    }
-    m += (size_t)snprintf((char *)q + m, 200, "\nendstream\nendobj\nstartxref\n%zu\n%%%%EOF", xref);
-    free(p);
-    *largo = m;
-    return q;
-}
 
 static const kv_campo *campo(const kv_campo *v, int n, const char *nombre, int cual) {
     for (int i = 0; i < n; i++)
@@ -83,25 +60,6 @@ static int tinta(kv_doc *d, int pagina, kv_rect c, uint32_t color) {
     return n;
 }
 
-/* El motor v1.0.0 no dibuja en Linux las fuentes estándar que no van incrustadas. */
-static bool hay_letras(void) {
-    static const char *const obj[] = {
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>",
-        "<< /Length 33 >>\nstream\nBT /F 40 Tf 20 100 Td (HHH) Tj ET \nendstream",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    };
-    size_t n;
-    uint8_t *pdf = pdf_con(obj, 5, "", &n);
-    kv_err e;
-    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
-    bool hay = d && tinta(d, 0, (kv_rect){0, 0, 200, 200}, 0) > 0;
-    if (d) kv_doc_cerrar(d);
-    free(pdf);
-    return hay;
-}
-
 static void ciclo(const uint8_t *pdf, size_t n) {
     kv_err e;
     kv_campo *v;
@@ -111,13 +69,17 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     int k = kv_doc_campos(d, 0, &v);
     COMPROBAR(k == 12, "%d campos", k);
     const kv_campo *c = campo(v, k, "nombre", 0);
-    COMPROBAR(c->tipo == KV_CAMPO_TEXTO && c->marcas == KV_CAMPO_OBLIGATORIO && c->largo == 20 && c->id == 5 && vale(c->rotulo, "Tu nombre"), "nombre");
+    COMPROBAR(c->tipo == KV_CAMPO_TEXTO && c->marcas == (KV_CAMPO_OBLIGATORIO | KV_CAMPO_AUTOMATICO) && c->largo == 20 && c->id == 5 && vale(c->rotulo, "Tu nombre"), "nombre");
     COMPROBAR(c->caja.x0 == 10 && c->caja.y0 == 10 && c->caja.x1 == 110 && c->caja.y1 == 30, "caja");
     VALOR(c, "Ana");
+    COMPROBAR(c->giro == 0 && c->alineacion == 1 && !c->fija && c->color == 0 && fabsf(c->cuerpo - 18.0f / 1.35f) < 0.01f, "letra: %g", (double)c->cuerpo);
+    COMPROBAR(kv_campo_cuerpo(c, "Ana") == c->cuerpo && kv_campo_cuerpo(c, "Una frase que no cabe a ese tamaño") < 8.0f, "cuerpo automático");
+    COMPROBAR(campo(v, k, "casa.calle", 0)->fija && campo(v, k, "casa.calle", 0)->cuerpo == 10.0f && campo(v, k, "casa.calle", 0)->color == 0xFF0000 &&
+              kv_campo_cuerpo(campo(v, k, "casa.calle", 0), "Una frase muy larga que no cabe a ese tamaño") == 10.0f, "letra fijada");
     COMPROBAR(tinta(d, 0, c->caja, 0) == 0, "sin aspecto no se dibuja");
     kv_rect r_nombre = c->caja, r_calle = campo(v, k, "casa.calle", 0)->caja, r_lista = campo(v, k, "lista", 0)->caja;
     VALOR(campo(v, k, "largo", 0), "uno\ndos");
-    COMPROBAR(campo(v, k, "largo", 0)->marcas == KV_CAMPO_VARIAS_LINEAS, "varias líneas");
+    COMPROBAR(campo(v, k, "largo", 0)->marcas == (KV_CAMPO_VARIAS_LINEAS | KV_CAMPO_AUTOMATICO), "varias líneas");
     COMPROBAR(!campo(v, k, "casilla", 0)->marcado && campo(v, k, "radio", 1)->marcado && !campo(v, k, "radio", 0)->marcado, "marcas");
     VALOR(campo(v, k, "radio", 0), "a");
     c = campo(v, k, "combo", 0);
@@ -126,12 +88,15 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     COMPROBAR(campo(v, k, "lista", 0)->elegida == 1 && campo(v, k, "lista", 0)->n_opciones == 6, "lista");
     VALOR(campo(v, k, "boton", 0), "Enviar");
     COMPROBAR(campo(v, k, "firma", 0)->tipo == KV_CAMPO_FIRMA && !campo(v, k, "firma", 0)->marcado, "firma");
-    COMPROBAR(campo(v, k, "fijo", 0)->marcas == KV_CAMPO_SOLO_LECTURA, "fijo");
+    COMPROBAR(campo(v, k, "fijo", 0)->marcas == (KV_CAMPO_SOLO_LECTURA | KV_CAMPO_AUTOMATICO), "fijo");
     kv_rect r_pelada = campo(v, k, "pelada", 0)->caja;
     kv_campos_liberar(v, k);
     k = kv_doc_campos(d, 1, &v);
-    COMPROBAR(k == 3 && campo(v, k, "suelto", 0)->id == 0 && campo(v, k, "clave", 0)->marcas == KV_CAMPO_CONTRASENA, "página 2: %d", k);
+    COMPROBAR(campo(v, k, "casa.calle", 0)->giro == 270, "campo girado");
+    COMPROBAR(k == 3 && campo(v, k, "suelto", 0)->id == 0 && campo(v, k, "clave", 0)->marcas == (KV_CAMPO_CONTRASENA | KV_CAMPO_AUTOMATICO), "página 2: %d", k);
     kv_campos_liberar(v, k);
+
+    COMPROBAR(kv_doc_guardable(d) == KV_OK, "se puede guardar");
 
     /* lo que no vale no escribe nada */
     static const kv_cambio malos[] = {{18, "x"}, {21, "x"}, {14, "Francia"}, {5, "123456789012345678901"}, {3, "x"}, {999, "x"},
@@ -231,7 +196,7 @@ int main(int argc, char **argv) {
     free(pdf);
     if (tmp) return fallos != 0; /* para mirar el resultado con otro lector */
     if (!setlocale(LC_ALL, "es_ES.UTF-8")) setlocale(LC_ALL, "de_DE.UTF-8"); /* coma decimal */
-    pdf = pdf_flujo(&n);
+    pdf = pdf_flujo(OBJ, N, &n);
     ciclo(pdf, n);
     free(pdf);
     rotos();
@@ -240,7 +205,7 @@ int main(int argc, char **argv) {
         kv_err e;
         snprintf(c, sizeof(c), "%s/aes_128.pdf", argv[1]);
         kv_doc *d = kv_doc_abrir_clave(c, -1, "clavé", &e); /* NULL con un motor sin cifrado */
-        if (d) COMPROBAR(kv_doc_rellenar(d, NULL, 0, ruta, -1) == KV_E_CONTRASENA, "un cifrado no se reescribe en claro");
+        if (d) COMPROBAR(kv_doc_guardable(d) == KV_E_CONTRASENA && kv_doc_rellenar(d, NULL, 0, ruta, -1) == KV_E_CONTRASENA, "un cifrado no se reescribe en claro");
         kv_doc_cerrar(d);
     }
     return fallos != 0;
