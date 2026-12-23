@@ -21,8 +21,7 @@ final class Letras {
         File a = new File(c.getCodeCacheDir(), CARPETA);
         AssetManager m = c.getAssets();
         try {
-            //noinspection ResultOfMethodCallIgnored
-            a.mkdirs();
+            if (!a.isDirectory() && !a.mkdirs()) throw new IOException(a.getPath());
             for (String n : m.list(CARPETA)) {
                 File f = new File(a, n), nuevo = new File(a, n + ".nuevo");
                 if (f.exists()) continue;
