@@ -72,7 +72,16 @@ bool preparando_anotacion(ventana *v) {
     return true;
 }
 
-static void terminar_marcas(ventana *v) {
+GCancellable *iniciar_anotacion(ventana *v) {
+    v->notas.pendiente = g_cancellable_new();
+    v->notas.temporal = !gtk_widget_get_visible(v->notas.barra);
+    gtk_widget_show(v->notas.barra);
+    estado_anotador(v);
+    anunciar(v->hoja, "Preparando la anotación. Esc para cancelar");
+    return g_object_ref(v->notas.pendiente);
+}
+
+void terminar_anotacion(ventana *v) {
     anotador *a = &v->notas;
     g_clear_object(&a->pendiente);
     if (a->temporal) gtk_widget_hide(a->barra);
@@ -84,7 +93,7 @@ static void aceptar_marcas(ventana *v, documento *d, gpointer datos) {
     (void)d;
     marcado *m = datos;
     if (m->cancelar != v->notas.pendiente) return;
-    terminar_marcas(v);
+    terminar_anotacion(v);
     if (m->error) { aviso(v, m->error); return; }
     if (!m->notas->len) { aviso(v, "La selección no contiene texto que se pueda marcar."); return; }
     agregar_notas(v, (kv_nota_nueva *)m->notas->data, (int)m->notas->len);
@@ -119,12 +128,7 @@ void marcar_seleccion(ventana *v, kv_nota_clase clase, int color, const char *co
         aceptar_marcas(v, v->doc, m);
         soltar_marcas(m);
     } else {
-        v->notas.pendiente = g_cancellable_new();
-        m->cancelar = g_object_ref(v->notas.pendiente);
-        v->notas.temporal = !gtk_widget_get_visible(v->notas.barra);
-        gtk_widget_show(v->notas.barra);
-        estado_anotador(v);
-        anunciar(v->hoja, "Preparando la anotación. Esc para cancelar");
+        m->cancelar = iniciar_anotacion(v);
         tarea(v, v->doc, m, preparar_marcas, aceptar_marcas, soltar_marcas);
     }
 }
@@ -145,6 +149,7 @@ void estado_anotador(ventana *v) {
     }
     a->ajustando = false;
     gtk_widget_set_sensitive(a->color, !a->pendiente);
+    gtk_widget_set_sensitive(a->insertar, !a->pendiente);
     gtk_widget_set_sensitive(a->deshacer, !a->pendiente && v->doc && v->doc->deshacer.length);
     gtk_widget_set_sensitive(a->rehacer, !a->pendiente && v->doc && v->doc->rehacer.length);
     bool ajustar = colocando(v);
@@ -203,7 +208,7 @@ bool salir_anotador(ventana *v) {
     }
     if (a->pendiente) {
         g_cancellable_cancel(a->pendiente);
-        terminar_marcas(v);
+        terminar_anotacion(v);
         anunciar(v->hoja, "Anotación cancelada");
     } else if (a->trazo) cancelar_trazo(v);
     else if (a->activo) {
@@ -520,6 +525,8 @@ void instalar_anotador(ventana *v, GtkWidget *contenedor) {
         g_signal_connect(b, "clicked", G_CALLBACK(pulsar_util), v);
         gtk_container_add(GTK_CONTAINER(a->herramientas), b);
     }
+    a->insertar = boton_insertar(v);
+    gtk_container_add(GTK_CONTAINER(a->herramientas), a->insertar);
     a->color = boton_color(v);
     gtk_container_add(GTK_CONTAINER(a->herramientas), a->color);
     gtk_container_add(GTK_CONTAINER(a->herramientas), gtk_separator_new(GTK_ORIENTATION_VERTICAL));

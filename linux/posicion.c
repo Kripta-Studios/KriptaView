@@ -7,6 +7,7 @@
 
 struct ubicacion {
     int pagina, id;
+    imagen_nota *imagen;
     guint64 revision;
     kv_nota_clase clase;
     kv_rect origen, caja, inicio;
@@ -44,6 +45,7 @@ bool cancelar_posicion(ventana *v) {
         }
         gtk_widget_queue_draw(v->hoja);
     }
+    soltar_imagen(u->imagen);
     g_free(u);
     return true;
 }
@@ -54,9 +56,16 @@ static void confirmar(ventana *v) {
     kv_rect r = u->caja, o = u->origen;
     int p = u->pagina, id = u->id;
     bool vigente = v->doc && v->doc->revision == u->revision;
+    imagen_nota *im = vigente ? retener_imagen(u->imagen) : NULL;
     cancelar_posicion(v);
-    if (!v->marco || !vigente) return;
+    if (!v->marco || !vigente) { soltar_imagen(im); return; }
     gtk_widget_grab_focus(v->hoja);
+    if (im) {
+        agregar_sello(v, p, r, im);
+        soltar_imagen(im);
+        anunciar(v->hoja, "Imagen insertada. Ctrl+Z para deshacer");
+        return;
+    }
     if (fabs(r.x0-o.x0) < .001 && fabs(r.y0-o.y0) < .001 &&
         fabs(r.x1-o.x1) < .001 && fabs(r.y1-o.y1) < .001) return;
     if (mover_nota(v, p, id, r)) anunciar(v->hoja, "Anotación movida. Ctrl+Z para deshacer");
@@ -173,6 +182,27 @@ static void modo_manual(ventana *v) {
         "Mover con las flechas. Mayús para avanzar diez puntos. Intro para aplicar. Esc para cancelar");
 }
 
+void situar_imagen(ventana *v, imagen_nota *im) {
+    if (!im || !permite_editar(v)) return;
+    elegir_util(v, KV_NOTA_OTRA);
+    quitar_seleccion(v);
+    kv_vista *a = v->doc->vista;
+    int p = kv_vista_pagina(a), centro;
+    float w, h, x, y;
+    kv_doc_tam(v->doc->pdf, p, &w, &h);
+    if (!kv_vista_a_pagina(a, v->ancho/2., v->alto/2., &centro, &x, &y) || centro != p) {
+        x = w/2; y = h/2;
+    }
+    double factor = MIN(MIN(w*.50, 216.)/im->ancho, h*.35/im->alto);
+    double ancho = factor*im->ancho, alto = factor*im->alto;
+    ubicacion *u = preparar(v, p, 0, KV_NOTA_SELLO, (kv_rect){0});
+    u->imagen = retener_imagen(im);
+    ajustar_caja(u, x-ancho/2, y-alto/2, ancho, alto);
+    kv_vista_mostrar(a, p, u->caja);
+    actualizar(v);
+    modo_manual(v);
+}
+
 void situar_nota(ventana *v, int pagina, int id, kv_nota_clase clase, kv_rect caja) {
     if (!permite_editar(v)) return;
     elegir_util(v, KV_NOTA_OTRA);
@@ -245,9 +275,12 @@ void dibujar_posicion(ventana *v, int pagina, cairo_t *cr, double unidad) {
     kv_rect r = u->caja;
     cairo_save(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    if (u->imagen) pintar_imagen(cr, u->imagen, r, 1.);
     cairo_rectangle(cr, r.x0, r.y0, r.x1-r.x0, r.y1-r.y0);
-    cairo_set_source_rgba(cr, .12, .46, .97, .15);
-    cairo_fill_preserve(cr);
+    if (!u->imagen) {
+        cairo_set_source_rgba(cr, .12, .46, .97, .15);
+        cairo_fill_preserve(cr);
+    }
     cairo_set_source_rgb(cr, 1, 1, 1);
     cairo_set_line_width(cr, unidad*4);
     cairo_stroke_preserve(cr);

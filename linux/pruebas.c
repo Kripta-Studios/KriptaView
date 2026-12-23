@@ -498,6 +498,7 @@ static void comprobar_navegacion(ventana *v) {
 
 int prueba_tactil(ventana *v);
 int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta);
+int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta);
 
@@ -758,6 +759,13 @@ static gboolean continuar(gpointer datos) {
         int prueba = prueba_posicion(v, &g->otra, g->carpeta);
         if (!prueba) break;
         COMPROBAR(prueba > 0, "movimiento de anotaciones");
+        g->paso = 174;
+        break;
+    }
+    case 174: {
+        int prueba = prueba_imagenes(v, &g->otra, g->carpeta);
+        if (!prueba) break;
+        COMPROBAR(prueba > 0, "insertar y conservar imágenes");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);
