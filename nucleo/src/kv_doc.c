@@ -177,7 +177,8 @@ static void reparar_si_falta(kv_doc *d) {
     bp_doc *b = kv_abrir_tapado(datos, n, &r, &n_r);
     bool sano = b != NULL;
     if (sano || kv_reparar(datos, n, &r, &n_r)) {
-        if (!sano) b = bp_open_memory(r, n_r, NULL, 0);
+        char error[128] = "";
+        if (!sano) b = bp_open_memory(r, n_r, error, sizeof(error));
         if (sirve(b)) {
             if (d->bp[0]) bp_close(d->bp[0]);
             d->bp[0] = b;
@@ -188,7 +189,7 @@ static void reparar_si_falta(kv_doc *d) {
             d->n_datos = n_r;
             d->copiado = true;
             d->reparado = !sano;
-            d->a_su_manera = false;
+            d->a_su_manera = error[0] != 0; /* la tabla nueva tampoco le ha bastado */
             return;
         }
         if (b) bp_close(b);
