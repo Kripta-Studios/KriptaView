@@ -16,6 +16,15 @@ typedef struct avisador avisador;
 typedef struct capa capa;
 typedef struct lectura lectura;
 typedef struct foto_edicion foto_edicion;
+typedef struct capas_pdf capas_pdf;
+
+typedef struct panel_capas {
+    GtkWidget *panel, *arbol, *reponer;
+    GtkTreeIter *filas, niveles[48], otras;
+    guint completar;
+    int hasta, nivel;
+    bool aparte;
+} panel_capas;
 
 typedef struct cursor { int pagina, posicion; } cursor;
 typedef struct anotador {
@@ -58,6 +67,8 @@ struct documento {
     GArray *marcas;
     struct marcadores *registro;
     bool indice_pedido;
+    bool capas_pedidas;
+    capas_pdf *opcionales;
     kv_entrada *indice;
     int n_indice;
     capa *capas[8];
@@ -80,7 +91,8 @@ struct ventana {
     GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom;
     GtkWidget *atras, *adelante, *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
     GtkWidget *horizontal, *vertical, *menu;
-    GtkWidget *lateral, *alternar_panel, *paneles, *miniaturas, *indice, *marcas;
+    GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
+    panel_capas opcionales;
     GtkWidget *sin_indice, *sin_marcas, *boton_marca;
     GtkWidget *lupa, *guardar, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
     anotador notas;
@@ -155,6 +167,14 @@ bool cubre_vista(const kv_fotograma *f, const kv_pieza *p, int n);
 int piezas_relevo(ventana *v, const kv_fotograma *f, kv_pieza *p, int tope);
 void descartar_relevo(documento *d);
 void instalar_panel(ventana *v, GtkWidget *contenido);
+void ajustar_pestanas(ventana *v);
+void instalar_capas_pdf(ventana *v);
+void solicitar_capas_pdf(ventana *v);
+void limpiar_panel_capas(ventana *v);
+void soltar_capas_pdf(documento *d);
+GArray *tomar_visibilidad(documento *d);
+bool aplicar_visibilidad(kv_doc *pdf, const GArray *cambios);
+void cambiar_capa_fondo(documento *d, int id, bool encendida);
 void actualizar_panel(ventana *v, bool seguir);
 void actualizar_indice(ventana *v);
 void limpiar_panel(ventana *v);
@@ -168,6 +188,7 @@ void abrir_destino(ventana *v, const kv_destino *destino, const char *uri);
 void instalar_busqueda(ventana *v, GtkWidget *contenedor);
 void iniciar_busqueda(ventana *v);
 void cerrar_busqueda(ventana *v);
+void reiniciar_busqueda(ventana *v);
 void recorrer_busqueda(ventana *v, int paso);
 void actualizar_busqueda(ventana *v);
 void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c);

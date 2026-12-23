@@ -90,6 +90,12 @@ Para dejar una nota o escribir sobre una página, elige la herramienta y pulsa e
 
 Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
 
+### Capas en Linux
+
+Si el PDF contiene capas, abre el panel con F4 y elige el icono del ojo. Usa F6 para llegar a la lista, ↑ y ↓ para elegir una capa y Espacio o Intro para cambiar su visibilidad. También puedes pulsar su nombre o su casilla. Las flechas ← y → pliegan y despliegan los grupos. «Restablecer capas» recupera la vista inicial.
+
+El documento puede bloquear una capa o hacer que se apague al encender otra. La búsqueda y la impresión tienen en cuenta las capas visibles. Guardar una copia conserva la configuración de capas original del PDF.
+
 ## Ratón, trackpad y pantalla táctil
 
 | Gesto | Acción |

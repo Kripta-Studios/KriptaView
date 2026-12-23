@@ -8,6 +8,7 @@
 
 typedef struct peticion {
     int ranura;
+    unsigned version;
     capa *c;
 } peticion;
 
@@ -24,7 +25,7 @@ void soltar_capa(capa *c) {
 }
 
 void soltar_capas(documento *d) {
-    for (guint i = 0; i < G_N_ELEMENTS(d->capas); i++) soltar_capa(d->capas[i]);
+    for (guint i = 0; i < G_N_ELEMENTS(d->capas); i++) g_clear_pointer(&d->capas[i], soltar_capa);
 }
 
 capa *capa_de(documento *d, int pagina) {
@@ -63,6 +64,10 @@ static void liberar_peticion(gpointer datos) {
 static void mostrar_capa(ventana *v, documento *d, gpointer datos) {
     peticion *e = datos;
     d->en_curso[e->ranura] = 0;
+    if (e->version != kv_doc_version(d->pdf)) {
+        gtk_widget_queue_draw(v->hoja);
+        return;
+    }
     /* Al alejar mucho el zoom puede haber más páginas que ranuras. Solo
      * renovamos la antigüedad de las que vamos a volver a pedir. */
     int p = kv_vista_pagina(d->vista);
@@ -95,6 +100,7 @@ static void pedir_capa(ventana *v, int p) {
     e->c->refs = 1;
     e->c->pagina = p;
     e->ranura = ranura;
+    e->version = kv_doc_version(d->pdf);
     d->en_curso[ranura] = p+1;
     tarea(v, d, e, extraer, mostrar_capa, liberar_peticion);
 }

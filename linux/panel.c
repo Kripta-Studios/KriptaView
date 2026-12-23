@@ -289,10 +289,12 @@ static void mostrar_indice(ventana *v, documento *d, gpointer datos) {
 static void solicitar_indice(ventana *v) {
     if (!v->doc || v->doc->indice_pedido || !gtk_widget_get_visible(v->lateral)) return;
     v->doc->indice_pedido = true;
+    solicitar_capas_pdf(v);
     tarea(v, v->doc, g_new0(entradas, 1), obtener_indice, mostrar_indice, liberar_indice);
 }
 
 void limpiar_panel(ventana *v) {
+    limpiar_panel_capas(v);
     if (v->completar_indice) g_source_remove(v->completar_indice);
     v->completar_indice = 0;
     v->indice_hasta = 0;
@@ -475,12 +477,45 @@ static void anotar(GtkButton *b, ventana *v) {
     marcar_pagina(v);
 }
 
+/* Mantener los rótulos en documentos sencillos. Con más secciones,
+ * usar los iconos del tema sin ocupar más ancho ni cambiar el zoom. */
+void ajustar_pestanas(ventana *v) {
+    static const char *const paginas[] = {"mini", "indice", "marcas", "capas"};
+    static const char *const iconos[] = {"view-grid-symbolic", "view-list-bullet-symbolic",
+                                         "user-bookmarks-symbolic", "view-reveal-symbolic"};
+    static const char *const titulos[] = {"Páginas", "Índice", "Marcadores", "Capas"};
+    bool compactar = gtk_widget_get_visible(v->opcionales.panel);
+    GtkStyleContext *estilo = gtk_widget_get_style_context(v->pestanas);
+    if (compactar) gtk_style_context_add_class(estilo, "kv-compactas");
+    else gtk_style_context_remove_class(estilo, "kv-compactas");
+    GList *botones = gtk_container_get_children(GTK_CONTAINER(v->pestanas));
+    for (guint i = 0; i < G_N_ELEMENTS(paginas); i++) {
+        GtkWidget *pagina = gtk_stack_get_child_by_name(GTK_STACK(v->paneles), paginas[i]);
+        const char *titulo = !compactar && i == 2 ? "Marcas" : titulos[i];
+        gtk_container_child_set(GTK_CONTAINER(v->paneles), pagina, "title", titulo,
+                                "icon-name", compactar ? iconos[i] : NULL, NULL);
+        GtkWidget *boton = g_list_nth_data(botones, i);
+        if (boton) {
+            gtk_widget_set_tooltip_text(boton, titulos[i]);
+            nombre_accesible(boton, titulos[i]);
+        }
+    }
+    g_list_free(botones);
+}
+
+static void al_cambiar_pestana(GtkStack *pila, GParamSpec *propiedad, ventana *v) {
+    (void)propiedad;
+    if (!v->marco) return;
+    GtkWidget *activa = gtk_stack_get_visible_child(pila);
+    gtk_widget_set_visible(v->boton_marca, activa != v->opcionales.panel);
+}
+
 void instalar_panel(ventana *v, GtkWidget *contenido) {
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     v->lateral = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_size_request(v->lateral, 218, -1);
     v->paneles = gtk_stack_new();
-    GtkWidget *pestanas = gtk_stack_switcher_new();
+    GtkWidget *pestanas = v->pestanas = gtk_stack_switcher_new();
     gtk_style_context_add_class(gtk_widget_get_style_context(pestanas), "kv-pestanas");
     gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(pestanas), GTK_STACK(v->paneles));
     gtk_widget_set_halign(pestanas, GTK_ALIGN_CENTER);
@@ -504,6 +539,7 @@ void instalar_panel(ventana *v, GtkWidget *contenido) {
     gtk_stack_add_titled(GTK_STACK(v->paneles), mini, "mini", "Páginas");
     gtk_stack_add_titled(GTK_STACK(v->paneles), lista(v, false), "indice", "Índice");
     gtk_stack_add_titled(GTK_STACK(v->paneles), lista(v, true), "marcas", "Marcas");
+    instalar_capas_pdf(v);
     gtk_box_pack_start(GTK_BOX(v->lateral), pestanas, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(v->lateral), v->paneles, TRUE, TRUE, 0);
     v->boton_marca = gtk_button_new_with_label("Añadir marcador");
@@ -515,6 +551,8 @@ void instalar_panel(ventana *v, GtkWidget *contenido) {
     gtk_box_pack_start(GTK_BOX(fila), v->lateral, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fila), contenido, TRUE, TRUE, 0);
     gtk_widget_show_all(v->lateral);
+    ajustar_pestanas(v);
+    g_signal_connect(v->paneles, "notify::visible-child", G_CALLBACK(al_cambiar_pestana), v);
     gtk_widget_hide(v->lateral);
     gtk_widget_set_no_show_all(v->lateral, TRUE);
     gtk_stack_add_named(GTK_STACK(v->pila), fila, "documento");

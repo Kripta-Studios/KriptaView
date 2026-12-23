@@ -252,7 +252,7 @@ static void cabecera(ventana *v) {
     gtk_header_bar_set_title(barra, "KriptaView");
     GtkWidget *abrir_pdf = boton(v, "document-open-symbolic", "Abrir un PDF (Ctrl+O)", "abrir");
     gtk_header_bar_pack_start(barra, abrir_pdf);
-    v->alternar_panel = boton(v, "view-list-symbolic", "Miniaturas, índice y marcadores (F4)", "panel");
+    v->alternar_panel = boton(v, "view-list-symbolic", "Panel del documento (F4)", "panel");
     gtk_header_bar_pack_start(barra, v->alternar_panel);
     v->guardar = boton(v, "document-save-as-symbolic", "Guardar una copia con los cambios (Ctrl+S)", "guardar");
     gtk_widget_show_all(v->guardar);
@@ -358,6 +358,7 @@ static void al_cerrar(GtkWidget *w, ventana *v) {
     /* Al desmontar la cabecera el foco de la entrada puede cambiar después
      * de que se haya liberado la última referencia de la ventana. */
     g_signal_handlers_disconnect_by_data(v->pagina, v);
+    g_signal_handlers_disconnect_by_data(v->paneles, v);
     v->marco = NULL;
     if (v->ocultar_id) g_source_remove(v->ocultar_id);
     desconectar(v);
@@ -431,6 +432,7 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv-lectura {font-size: 13pt;}"
         ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
         ".kv .kv-pestanas button {min-width: 46px; padding: 5px 7px;}"
+        ".kv .kv-pestanas.kv-compactas button {min-width: 24px; padding: 6px 7px;}"
         ".kv headerbar {min-height: 44px;}"
         ".kv headerbar entry:not(:focus):not(:hover) {background-color: transparent; background-image: none;"
         "    border-color: alpha(currentColor,0.17); box-shadow: none;}"

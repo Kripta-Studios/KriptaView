@@ -116,6 +116,7 @@ typedef struct impresion {
     ventana *v;
     documento *d;
     foto_edicion *foto;
+    GArray *capas;
     kv_doc *copia;
     GMutex mu;
     int giro;
@@ -140,6 +141,7 @@ static void soltar_impresion(gpointer datos) {
     i->v->impresiones--;
     if (i->copia) tarea(NULL, NULL, i->copia, cerrar_pdf_impreso, NULL, NULL);
     soltar_foto(i->foto);
+    if (i->capas) g_array_unref(i->capas);
     g_mutex_clear(&i->mu);
     dejar_documento(i->d);
     dejar_ventana(i->v);
@@ -167,6 +169,10 @@ static kv_doc *pdf_para_imprimir(impresion *i) {
     if (!i->copia) {
         kv_err e;
         i->copia = abrir_foto(i->d, i->foto, &e);
+        if (i->copia && !aplicar_visibilidad(i->copia, i->capas)) {
+            kv_doc_cerrar(i->copia);
+            i->copia = NULL;
+        }
     }
     kv_doc *pdf = i->copia;
     g_mutex_unlock(&i->mu);
@@ -252,7 +258,10 @@ void imprimir(ventana *v, const char *salida) {
     impresion *i = g_new0(impresion, 1);
     i->d = v->doc;
     g_mutex_init(&i->mu);
-    if (i->d->revision) i->foto = tomar_foto(i->d);
+    if (i->d->revision) {
+        i->foto = tomar_foto(i->d);
+        i->capas = tomar_visibilidad(i->d);
+    }
     i->d->refs++;
     i->v = v;
     v->refs++;

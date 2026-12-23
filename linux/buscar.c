@@ -187,6 +187,10 @@ static void al_cambiar(GtkWidget *w, ventana *v) {
     }
 }
 
+void reiniciar_busqueda(ventana *v) {
+    al_cambiar(v->consulta, v);
+}
+
 void iniciar_busqueda(ventana *v) {
     if (!v->doc) return;
     if (v->presentacion) presentar(v, false);

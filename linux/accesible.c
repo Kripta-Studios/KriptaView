@@ -488,6 +488,7 @@ void cambiar_foco(ventana *v, bool atras) {
         if (zonas[siguiente] == v->lateral) {
             if (gtk_widget_get_mapped(v->indice)) destinos[siguiente] = v->indice;
             else if (gtk_widget_get_mapped(v->marcas)) destinos[siguiente] = v->marcas;
+            else if (gtk_widget_get_mapped(v->opcionales.arbol)) destinos[siguiente] = v->opcionales.arbol;
             else if (!gtk_widget_get_mapped(v->miniaturas)) destinos[siguiente] = v->boton_marca;
         }
         GtkWidget *w = destinos[siguiente];
