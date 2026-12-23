@@ -10,7 +10,7 @@ add_custom_command(OUTPUT "${recursos}"
     COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}"
             "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
     DEPENDS recursos.xml "${icono}" VERBATIM)
-add_executable(kriptaview_gtk main.c archivos.c lienzo.c entrada.c "${recursos}")
+add_executable(kriptaview_gtk main.c archivos.c lienzo.c entrada.c panel.c "${recursos}")
 set_target_properties(kriptaview_gtk PROPERTIES OUTPUT_NAME kriptaview
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(kriptaview_gtk PRIVATE _GNU_SOURCE)

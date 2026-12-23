@@ -22,6 +22,7 @@ void presentar(ventana *v, bool si) {
         v->ajuste_antes = kv_vista_ajuste_actual(d->vista);
         v->zoom_antes = kv_vista_zoom_actual(d->vista);
         v->completa_antes = v->completa;
+        v->panel_antes = gtk_widget_get_visible(v->lateral);
         d->modo = KV_PAGINA;
         d->columnas = 1;
     } else {
@@ -29,6 +30,7 @@ void presentar(ventana *v, bool si) {
         d->columnas = v->columnas_antes;
     }
     completa(v, si || v->completa_antes);
+    gtk_widget_set_visible(v->lateral, !si && v->panel_antes);
     kv_vista_modo(d->vista, d->modo, d->columnas, true);
     if (si || v->ajuste_antes != KV_LIBRE) kv_vista_ajustar(d->vista, si ? KV_AJUSTE_PAGINA : v->ajuste_antes);
     else kv_vista_zoom(d->vista, v->zoom_antes, v->ancho/2.f, v->alto/2.f);
@@ -51,6 +53,8 @@ void activar(ventana *v, const char *accion) {
     else if (!strcmp(accion, "ancho")) ajustar(v, KV_AJUSTE_ANCHO);
     else if (!strcmp(accion, "pagina")) ajustar(v, KV_AJUSTE_PAGINA);
     else if (!strcmp(accion, "auto")) ajustar(v, KV_AJUSTE_AUTO);
+    else if (!strcmp(accion, "panel")) alternar_panel(v);
+    else if (!strcmp(accion, "marcar")) marcar_pagina(v);
     else if (*accion == 'z') kv_vista_zoom(a, atoi(accion+1)/100.f, x, y);
     else if (!strcmp(accion, "girar")) kv_vista_giro(a, (kv_vista_giro_actual(a)+90)%360);
     else if (!strcmp(accion, "antigiro")) kv_vista_giro(a, (kv_vista_giro_actual(a)+270)%360);
@@ -108,13 +112,15 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         case GDK_KEY_9: accion = "ancho"; break;
         case GDK_KEY_8: accion = "pagina"; break;
         case GDK_KEY_r: accion = "recargar"; break;
+        case GDK_KEY_d: accion = "marcar"; break;
         case GDK_KEY_Page_Down: accion = "siguiente"; break;
         case GDK_KEY_Page_Up: accion = "anterior"; break;
         case GDK_KEY_Home: ir_a(v, 0); break;
         case GDK_KEY_End: ir_a(v, d->paginas-1); break;
         default: return FALSE;
         }
-    } else if (k == GDK_KEY_F11) accion = "completa";
+    } else if (k == GDK_KEY_F4 || k == GDK_KEY_F9) accion = "panel";
+    else if (k == GDK_KEY_F11) accion = "completa";
     else if (k == GDK_KEY_F5) accion = "presentar";
     else if (foco != v->hoja) return FALSE;
     else {
@@ -191,6 +197,7 @@ static void frenar(ventana *v) {
 
 void detener_gestos(ventana *v) {
     frenar(v);
+    v->t_rueda = 0;
     if (v->fin_gesto) g_source_remove(v->fin_gesto);
     v->fin_gesto = 0;
     v->en_gesto = v->arrastre = false;
@@ -238,6 +245,14 @@ static void soltar_tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
     } else frenar(v);
 }
 
+void velocidad_rueda(ventana *v, double dy) {
+    gint64 ahora = g_get_monotonic_time();
+    double dt = CLAMP((ahora-v->t_rueda)/1e6, .008, .067);
+    v->t_rueda = ahora;
+    frenar(v);
+    v->vy = dy / dt;
+}
+
 static gboolean rueda(GtkWidget *w, GdkEventScroll *e, ventana *v) {
     (void)w;
     if (!v->doc) return FALSE;
@@ -261,7 +276,7 @@ static gboolean rueda(GtkWidget *w, GdkEventScroll *e, ventana *v) {
     } else {
         if (e->state & GDK_SHIFT_MASK) { dx += dy; dy = 0; }
         double unidad = v->escala * (suave ? 44. : 68.);
-        v->vy = dy * unidad * 15.;
+        velocidad_rueda(v, dy * unidad);
         desplazar(v, dx*unidad, dy*unidad, !suave);
     }
     return TRUE;

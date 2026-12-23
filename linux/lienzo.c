@@ -73,17 +73,12 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     (void)w;
     documento *d = v->doc;
     if (!d || v->ancho < 1 || v->alto < 1) return FALSE;
-    kv_hoja hojas[64], cercanas[64];
+    kv_hoja hojas[64];
     kv_pieza piezas[256];
-    int visibles = kv_vista_hojas(d->vista, 0, hojas, G_N_ELEMENTS(hojas));
-    int n = visibles;
-    if (d->modo == KV_CONTINUO && !v->en_gesto) {
-        int cerca = kv_vista_hojas(d->vista, v->alto * .9, cercanas, G_N_ELEMENTS(cercanas));
-        for (int i = 0; i < cerca && n < (int)G_N_ELEMENTS(hojas); i++) {
-            kv_hoja a = cercanas[i];
-            if (a.y >= v->alto || a.y + a.alto <= 0) hojas[n++] = a;
-        }
-    }
+    if (!v->inercia && !v->arrastre && g_get_monotonic_time() - v->t_rueda > 90000) v->vy = 0;
+    int visibles = 0;
+    int n = kv_vista_fotograma(d->vista, v->en_gesto ? 0 : v->alto * 1.5, v->vy,
+                               hojas, G_N_ELEMENTS(hojas), &visibles);
     kv_fotograma f = { .hojas = hojas, .n = n, .n_visibles = visibles, .ventana_w = v->ancho,
         .ventana_h = v->alto, .giro = kv_vista_giro_actual(d->vista), .tema = d->tema,
         .velocidad = v->vy, .en_gesto = v->en_gesto };
@@ -103,8 +98,12 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
 }
 
 static void cambiar_barra(GtkAdjustment *ajuste, ventana *v) {
-    (void)ajuste;
     if (v->actualizando || !v->doc) return;
+    if (ajuste == v->y) {
+        double y;
+        kv_vista_posicion(v->doc->vista, NULL, &y, NULL, NULL);
+        velocidad_rueda(v, gtk_adjustment_get_value(v->y) - y);
+    }
     kv_vista_poner(v->doc->vista, gtk_adjustment_get_value(v->x), gtk_adjustment_get_value(v->y));
     actualizar(v);
 }
@@ -146,7 +145,7 @@ void instalar_lienzo(ventana *v) {
     gtk_grid_attach(GTK_GRID(rejilla), v->hoja, 0, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(rejilla), v->vertical, 1, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(rejilla), v->horizontal, 0, 1, 1, 1);
-    gtk_stack_add_named(GTK_STACK(v->pila), rejilla, "documento");
+    instalar_panel(v, rejilla);
     g_signal_connect(v->x, "value-changed", G_CALLBACK(cambiar_barra), v);
     g_signal_connect(v->y, "value-changed", G_CALLBACK(cambiar_barra), v);
     g_signal_connect(v->hoja, "draw", G_CALLBACK(pintar), v);
@@ -184,6 +183,7 @@ void actualizar(ventana *v) {
         g_snprintf(texto, sizeof(texto), "Página %d de %d", pagina + 1, d->paginas);
         nombre_accesible(v->hoja, texto);
         v->pagina_anterior = pagina;
+        actualizar_panel(v, true);
     }
     g_snprintf(texto, sizeof(texto), "%.0f %%", kv_vista_zoom_actual(d->vista) * 100.);
     if (g_strcmp0(gtk_label_get_text(GTK_LABEL(v->zoom)), texto))
@@ -200,8 +200,8 @@ void ajustar(ventana *v, kv_ajuste a) {
 
 void ir_a(ventana *v, int pagina) {
     if (!v->doc) return;
-    kv_destino destino = { .pagina = CLAMP(pagina, 0, v->doc->paginas-1), .x = NAN, .y = 0 };
-    kv_vista_ir(v->doc->vista, &destino);
+    detener_gestos(v);
+    kv_vista_ir_pagina(v->doc->vista, CLAMP(pagina, 0, v->doc->paginas-1));
     actualizar(v);
 }
 

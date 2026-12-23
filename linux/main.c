@@ -115,6 +115,8 @@ static void cabecera(ventana *v) {
         { "150 %", "z150", NULL }, { "200 %", "z200", NULL }, { NULL, NULL, NULL }
     };
     static const opcion opciones_doc[] = {
+        { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
+        { "Panel lateral", "panel", "F4" }, { "", NULL, NULL },
         { "Girar a la derecha", "girar", "R" }, { "Girar a la izquierda", "antigiro", "Mayús+R" },
         { "Cambiar modo de página", "modo", "C" }, { "Alternar doble página", "doble", "D" },
         { "Cambiar tema del papel", "tema", "I" }, { "", NULL, NULL },
@@ -129,6 +131,8 @@ static void cabecera(ventana *v) {
     gtk_header_bar_set_title(barra, "KriptaView");
     GtkWidget *abrir_pdf = boton(v, "document-open-symbolic", "Abrir un PDF (Ctrl+O)", "abrir");
     gtk_header_bar_pack_start(barra, abrir_pdf);
+    v->alternar_panel = boton(v, "view-list-symbolic", "Miniaturas, índice y marcadores (F4)", "panel");
+    gtk_header_bar_pack_start(barra, v->alternar_panel);
     v->espera = gtk_spinner_new();
     gtk_widget_set_no_show_all(v->espera, TRUE);
     nombre_accesible(v->espera, "Abriendo documento");
@@ -267,6 +271,7 @@ static ventana *crear(GtkApplication *app, const char *ruta) {
     gtk_widget_show_all(v->barra);
     gtk_widget_hide(v->aviso);
     gtk_widget_hide(v->herramientas);
+    gtk_widget_hide(v->alternar_panel);
     if (ruta) abrir(v, ruta, NULL);
     else cargar_recientes(v);
     gtk_widget_show(v->marco);
@@ -290,6 +295,7 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv .kv-titulo {font-size: 24pt; font-weight: 700; letter-spacing: -0.5px;}"
         ".kv .kv-abrir {padding: 9px 22px; font-weight: bold;}"
         ".kv .kv-seccion {font-weight: bold; margin-top: 6px;}"
+        ".kv .kv-pestanas button {min-width: 46px; padding: 5px 7px;}"
         ".kv headerbar {min-height: 44px;}"
         ".kv headerbar entry {padding: 3px 4px;}", -1, NULL);
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
