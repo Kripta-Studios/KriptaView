@@ -12,15 +12,13 @@ import java.util.function.IntConsumer;
  * hilo de interfaz, que nunca espera: si no están, no están.
  */
 final class Textos {
-    static final class Enlace {
-        float x0, y0, x1, y1;
+    static final class Enlace extends Caja {
         int pagina = -1;
         float x, y, zoom;
         String uri;
     }
 
-    static final class Nota {
-        float x0, y0, x1, y1;
+    static final class Nota extends Caja {
         String autor, texto;
     }
 
@@ -39,7 +37,9 @@ final class Textos {
         }
     }
 
-    private static final int TOPE = 24;
+    /** Cuántas se guardan y cuántas de las que se ven se piden: con las páginas muy pequeñas caben más de las que se
+     *  guardan, y pedirlas todas sería leerlas sin fin. Sobra sitio para la de la selección y la de la búsqueda. */
+    private static final int TOPE = 24, A_LA_VEZ = 16;
     private final Documento doc;
     private final SparseArray<Pagina> paginas = new SparseArray<>();
     private final Handler interfaz = new Handler(Looper.getMainLooper());
@@ -84,6 +84,18 @@ final class Textos {
         });
     }
 
+    /** Pide, de las que se están viendo, las más cercanas a la actual. true: ya han llegado todas esas. */
+    boolean pedir(int[] vistas, int n, int actual) {
+        int i = 0;
+        while (i < n && vistas[i] < actual) i++;
+        boolean todas = true;
+        for (int k = i = Documento.primera(n, i, A_LA_VEZ); k < n && k < i + A_LA_VEZ; k++) {
+            pedir(vistas[k]);
+            todas &= pagina(vistas[k]) != null;
+        }
+        return todas;
+    }
+
     private void leer(Pagina q) {
         q.texto = Nucleo.texto(doc.s, q.n);
         Object[] e = Nucleo.enlaces(doc.s, q.n);
@@ -94,10 +106,7 @@ final class Textos {
         for (int i = 0; i < en.length; i++) {
             Enlace x = en[i] = new Enlace();
             int o = i * 7;
-            x.x0 = v[o];
-            x.y0 = v[o + 1];
-            x.x1 = v[o + 2];
-            x.y1 = v[o + 3];
+            x.poner(v[o], v[o + 1], v[o + 2], v[o + 3]);
             x.x = v[o + 4];
             x.y = v[o + 5];
             x.zoom = v[o + 6];
@@ -113,10 +122,7 @@ final class Textos {
             if (texto[i] == null) continue; /* un resaltado sin comentario: no hay nada que leer */
             Nota x = new Nota();
             no.add(x);
-            x.x0 = c[i * 4];
-            x.y0 = c[i * 4 + 1];
-            x.x1 = c[i * 4 + 2];
-            x.y1 = c[i * 4 + 3];
+            x.poner(c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]);
             x.autor = Nucleo.cadena((byte[]) autor[i]);
             x.texto = Nucleo.cadena((byte[]) texto[i]);
         }
@@ -139,34 +145,14 @@ final class Textos {
     Enlace enlace(int n, float x, float y, float margen) {
         Pagina p = pagina(n);
         if (p == null) return null;
-        Enlace mejor = null;
-        float d = margen;
-        for (Enlace e : p.enlaces) {
-            float dx = Math.max(0, Math.max(e.x0 - x, x - e.x1)), dy = Math.max(0, Math.max(e.y0 - y, y - e.y1));
-            float q = Math.max(dx, dy);
-            if (q <= d && (mejor == null || q < d)) {
-                mejor = e;
-                d = q;
-            }
-        }
-        return mejor;
+        return Caja.en(p.enlaces, x, y, margen, e -> true);
     }
 
     /** El campo que se puede rellenar más cercano al punto. */
     Formulario.Campo campo(int n, float x, float y, float margen) {
         Pagina p = pagina(n);
         if (p == null) return null;
-        Formulario.Campo mejor = null;
-        float d = margen;
-        for (Formulario.Campo c : p.campos) {
-            if (!c.rellenable()) continue;
-            float q = Math.max(Math.max(0, Math.max(c.x0 - x, x - c.x1)), Math.max(0, Math.max(c.y0 - y, y - c.y1)));
-            if (q <= d && (mejor == null || q < d)) {
-                mejor = c;
-                d = q;
-            }
-        }
-        return mejor;
+        return Caja.en(p.campos, x, y, margen, Formulario.Campo::rellenable);
     }
 
     /** La de la selección no se descarta; -1: ninguna. */

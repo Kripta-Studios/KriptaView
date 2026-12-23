@@ -62,6 +62,11 @@ final class Documento {
         paginas = Nucleo.paginas(s);
     }
 
+    /** De `n` cosas seguidas, la primera de las `tope` que se atienden para que `actual` quede en medio. */
+    static int primera(int n, int actual, int tope) {
+        return Math.max(0, Math.min(actual - tope / 2, n - tope));
+    }
+
     /** Bloquea. El descriptor sigue siendo de quien llama. */
     static Documento abrir(int descriptor, byte[] clave, Texturas texturas, long tope) throws NoSeAbre {
         int[] error = new int[1];

@@ -23,7 +23,7 @@ final class Accesibilidad extends AccessibilityNodeProvider {
 
     private final VistaDocumento v;
     private final AccessibilityManager servicio;
-    private final int[] visibles = new int[16], donde = new int[2];
+    private final int[] visibles = new int[VistaDocumento.HOJAS], donde = new int[2];
     private final float[] caja = new float[4];
     private final double[] punto = new double[2];
     /* párrafos de las últimas páginas consultadas */
@@ -263,6 +263,7 @@ final class Accesibilidad extends AccessibilityNodeProvider {
                 if (foco == id) return false;
                 if (foco != NADIE) enviar(evento(foco, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED), foco);
                 foco = id;
+                if (id % POR_PAGINA == 0) v.textos.pedir(paginaDe(id)); /* con muchas a la vista no se piden todas */
                 enviar(evento(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED), id);
                 return true;
             case AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS:

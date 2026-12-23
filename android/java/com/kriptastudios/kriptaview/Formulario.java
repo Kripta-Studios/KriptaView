@@ -14,9 +14,8 @@ final class Formulario {
     static final int TEXTO = 0, CASILLA = 1, RADIO = 2, DESPLEGABLE = 3, LISTA = 4;
     static final int SOLO_LECTURA = 1, OBLIGATORIO = 2, VARIAS_LINEAS = 4, CONTRASENA = 8, EDITABLE = 16;
 
-    static final class Campo {
+    static final class Campo extends Caja {
         int pagina, tipo, marcas, id, elegida = -1, largo;
-        float x0, y0, x1, y1;
         String nombre = "", rotulo, valor;
         boolean marcado;
         String[] opciones = {};
@@ -46,6 +45,8 @@ final class Formulario {
         /** Texto u opción; en casillas y radios, lo que representa la marcada. */
         final String valor;
         final boolean marcable, marca;
+        /** Deja el campo como está en el documento abierto. Solo hace falta apuntarlo mientras se guarda otra cosa. */
+        boolean original;
         /** Lo ya compuesto para enseñarlo en la página: es de quien dibuja. */
         Object dibujo;
 
@@ -55,9 +56,13 @@ final class Formulario {
             this.marcable = marcable;
             this.marca = marca;
         }
+
+        boolean igual(Cambio c) { return id == c.id && marcable == c.marcable && marca == c.marca && valor.equals(c.valor); }
     }
 
     private final Map<String, Cambio> cambios = new LinkedHashMap<>();
+    /** Lo que se está escribiendo ahora en el documento nuevo; vacío si no se está guardando. */
+    private Map<String, Cambio> guardandose = new LinkedHashMap<>();
 
     boolean hay() { return !cambios.isEmpty(); }
 
@@ -87,24 +92,45 @@ final class Formulario {
         if (!si && c.tipo == RADIO) return false; /* de un grupo de radios siempre queda uno */
         boolean habia = false;
         for (Campo o : pagina) habia |= o.marcado && o.clave().equals(c.clave());
-        if (si ? c.marcado : !habia && !c.marcado) cambios.remove(c.clave()); /* vuelve a estar como en el documento */
-        else cambios.put(c.clave(), new Cambio(c.id, c.valor, true, si));
+        poner(c, new Cambio(c.id, c.valor, true, si), si ? c.marcado : !habia && !c.marcado);
         return true;
     }
 
     void escribir(Campo c, String s) {
         if (!c.rellenable() || c.marcable()) return;
-        String antes = c.valor == null ? "" : c.valor;
-        if (s.equals(antes)) cambios.remove(c.clave());
-        else if (!s.equals(valor(c))) cambios.put(c.clave(), new Cambio(c.id, s, false, false));
+        if (!s.equals(valor(c))) poner(c, new Cambio(c.id, s, false, false), s.equals(c.valor == null ? "" : c.valor));
+    }
+
+    /** `original`: vuelve a estar como en el documento, y no hay nada que guardar... salvo que se esté guardando otra cosa. */
+    private void poner(Campo c, Cambio x, boolean original) {
+        x.original = original;
+        if (original && !guardandose.containsKey(c.clave())) cambios.remove(c.clave());
+        else cambios.put(c.clave(), x);
     }
 
     /* ---------- para guardar ---------- */
 
-    List<Cambio> foto() { return new ArrayList<>(cambios.values()); }
+    /** Lo que hay que guardar. Se empieza: después, `guardados` o `noGuardados`. */
+    List<Cambio> foto() {
+        guardandose = new LinkedHashMap<>(cambios);
+        return new ArrayList<>(cambios.values());
+    }
 
-    /** Ya están en el documento; lo que se haya cambiado mientras se guardaba sigue pendiente. */
-    void guardados(List<Cambio> v) { cambios.values().removeAll(v); }
+    /** Lo de la última foto ya está en el documento; lo que se haya cambiado mientras se guardaba sigue pendiente. */
+    void guardados() {
+        for (Map.Entry<String, Cambio> e : guardandose.entrySet()) {
+            Cambio c = cambios.get(e.getKey());
+            if (c != null && c.igual(e.getValue())) cambios.remove(e.getKey());
+        }
+        for (Cambio c : cambios.values()) c.original = false;
+        guardandose = new LinkedHashMap<>();
+    }
+
+    /** El documento sigue como estaba. */
+    void noGuardados() {
+        cambios.values().removeIf(c -> c.original);
+        guardandose = new LinkedHashMap<>();
+    }
 
     static int[] ids(List<Cambio> v) {
         int[] r = new int[v.size()];
@@ -161,10 +187,7 @@ final class Formulario {
             c.marcado = a[i * 6 + 3] != 0;
             c.elegida = a[i * 6 + 4];
             c.largo = a[i * 6 + 5];
-            c.x0 = b[i * 4];
-            c.y0 = b[i * 4 + 1];
-            c.x1 = b[i * 4 + 2];
-            c.y1 = b[i * 4 + 3];
+            c.poner(b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]);
             String t = Nucleo.cadena((byte[]) nombre[i]);
             if (t != null) c.nombre = t;
             c.rotulo = Nucleo.cadena((byte[]) rotulo[i]);

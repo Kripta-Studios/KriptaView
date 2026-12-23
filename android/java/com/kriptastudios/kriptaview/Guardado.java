@@ -81,6 +81,7 @@ final class Guardado {
             int r = error;
             interfaz.post(() -> {
                 if (r != Nucleo.OK) {
+                    formulario.noGuardados();
                     borrar(hecho);
                     if (recien) Hilos.fondo(() -> quitar(app, destino));
                     acabar(r, null);
@@ -95,7 +96,7 @@ final class Guardado {
                     return;
                 }
                 pantalla.relevar(a.doc, () -> {
-                    formulario.guardados(v);
+                    formulario.guardados();
                     ap.doc = a.doc;
                     ap.descriptor = a.descriptor;
                     sigue.run();

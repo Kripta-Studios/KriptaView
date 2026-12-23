@@ -68,7 +68,11 @@ public final class ActividadInicio extends Activity {
         if (Build.VERSION.SDK_INT >= 28) titulo.setAccessibilityHeading(true);
 
         LinearLayout columna = Ui.caja(this, true);
-        columna.addView(titulo);
+        LinearLayout arriba = Ui.caja(this, false);
+        arriba.addView(titulo, Ui.reparte());
+        arriba.addView(Ui.icono(this, R.drawable.ic_info, R.string.acerca, v -> startActivity(new Intent(this, ActividadAcerca.class))));
+        arriba.setPaddingRelative(0, 0, Ui.dp(this, 12), 0);
+        columna.addView(arriba);
         columna.addView(rejilla, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         raiz.addView(columna);
 
@@ -87,7 +91,8 @@ public final class ActividadInicio extends Activity {
         s.setGravity(Gravity.CENTER);
         s.setMaxWidth(Ui.dp(this, 300));
         s.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 64));
-        vacio.addView(s);
+        /* con el ancho por omisión, el de la columna, sería el del dibujo y se cortaría */
+        vacio.addView(s, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         vacio.setVisibility(View.GONE);
         raiz.addView(vacio, Ui.marco(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
