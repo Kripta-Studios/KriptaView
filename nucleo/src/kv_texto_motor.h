@@ -50,6 +50,7 @@ typedef struct kvf_fuente {
     int n_varios, cap_varios;
     uint16_t *gid_uni;           /* CID -> Unicode sacado del cmap de la fuente incrustada, si no hay otra cosa */
     int n_gid_uni;
+    int orden;                   /* 1: los glifos siguen el orden de Mac; 2: el de Arial, más largo */
     kvf_anchos w, w2;
     float dw, dw2_vy, dw2_w1;
     kvf_codigo *pag[256];        /* memoria de los códigos de dos bytes ya vistos */

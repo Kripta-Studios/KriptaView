@@ -349,27 +349,28 @@ static void leer_tounicode(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *
 
 /* Nombres de TeX que no están en la lista de Adobe. Los de tamaños crecientes (parenleftBig, radicalbigg...) se buscan
  * sin el sufijo. */
+static const struct { const char *s; uint16_t u; } tex[] = {
+    {"bardbl", 0x2225}, {"negationslash", 0x338}, {"mapsto", 0x21A6}, {"epsilon1", 0x3F5}, {"lscript", 0x2113},
+    {"triangleq", 0x225C}, {"vector", 0x20D7}, {"tie", 0x2040}, {"follows", 0x227B}, {"precedes", 0x227A},
+    {"followsequal", 0x2AB0}, {"precedesequal", 0x2AAF}, {"lessorequalslant", 0x2A7D}, {"greaterorequalslant", 0x2A7E},
+    {"lessmuch", 0x226A}, {"greatermuch", 0x226B}, {"similarequal", 0x2243}, {"asymptequal", 0x224D},
+    {"equalorsimilar", 0x2243}, {"turnstileleft", 0x22A2}, {"turnstileright", 0x22A3}, {"latticetop", 0x22A4},
+    {"floorleft", 0x230A}, {"floorright", 0x230B}, {"ceilingleft", 0x2308}, {"ceilingright", 0x2309},
+    {"angbracketleft", 0x27E8}, {"angbracketright", 0x27E9}, {"circlemultiply", 0x2297}, {"circleplus", 0x2295},
+    {"circleminus", 0x2296}, {"circledot", 0x2299}, {"circledivide", 0x2298}, {"openbullet", 0x25E6},
+    {"diamondmath", 0x22C4}, {"unionmulti", 0x228E}, {"intersectionsq", 0x2293}, {"unionsq", 0x2294},
+    {"subsetsqequal", 0x2291}, {"supersetsqequal", 0x2292}, {"coproduct", 0x2A3F}, {"contintegral", 0x222E},
+    {"arrowdblright", 0x21D2}, {"arrowdblleft", 0x21D0}, {"arrownortheast", 0x2197}, {"arrowsoutheast", 0x2198},
+    {"arrownorthwest", 0x2196}, {"arrowsouthwest", 0x2199}, {"arrowbothv", 0x2195}, {"arrowdblboth", 0x21D4},
+    {"planckover2pi1", 0x210F}, {"planckover2pi", 0x210F}, {"square", 0x25A1}, {"squaresolid", 0x25A0},
+    {"triangle", 0x25B3}, {"triangleinv", 0x25BD}, {"triangleleft", 0x25C1}, {"triangleright", 0x25B7},
+    {"star", 0x22C6}, {"vextendsingle", 0x7C}, {"vextenddouble", 0x2225}, {"visiblespace", 0x20}, {"hatwide", 0x302},
+    {"tildewide", 0x303}, {"summation", 0x2211}, {"product", 0x220F}, {"integral", 0x222B}, {"union", 0x222A},
+    {"intersection", 0x2229}, {"logicaland", 0x2227}, {"logicalor", 0x2228}};
+
 static uint32_t de_nombre_tex(const char *s, size_t n) {
-    static const struct { const char *s; uint16_t u; } t[] = {
-        {"bardbl", 0x2225}, {"negationslash", 0x338}, {"mapsto", 0x21A6}, {"epsilon1", 0x3F5}, {"lscript", 0x2113},
-        {"triangleq", 0x225C}, {"vector", 0x20D7}, {"tie", 0x2040}, {"follows", 0x227B}, {"precedes", 0x227A},
-        {"followsequal", 0x2AB0}, {"precedesequal", 0x2AAF}, {"lessorequalslant", 0x2A7D}, {"greaterorequalslant", 0x2A7E},
-        {"lessmuch", 0x226A}, {"greatermuch", 0x226B}, {"similarequal", 0x2243}, {"asymptequal", 0x224D},
-        {"equalorsimilar", 0x2243}, {"turnstileleft", 0x22A2}, {"turnstileright", 0x22A3}, {"latticetop", 0x22A4},
-        {"floorleft", 0x230A}, {"floorright", 0x230B}, {"ceilingleft", 0x2308}, {"ceilingright", 0x2309},
-        {"angbracketleft", 0x27E8}, {"angbracketright", 0x27E9}, {"circlemultiply", 0x2297}, {"circleplus", 0x2295},
-        {"circleminus", 0x2296}, {"circledot", 0x2299}, {"circledivide", 0x2298}, {"openbullet", 0x25E6},
-        {"diamondmath", 0x22C4}, {"unionmulti", 0x228E}, {"intersectionsq", 0x2293}, {"unionsq", 0x2294},
-        {"subsetsqequal", 0x2291}, {"supersetsqequal", 0x2292}, {"coproduct", 0x2A3F}, {"contintegral", 0x222E},
-        {"arrowdblright", 0x21D2}, {"arrowdblleft", 0x21D0}, {"arrownortheast", 0x2197}, {"arrowsoutheast", 0x2198},
-        {"arrownorthwest", 0x2196}, {"arrowsouthwest", 0x2199}, {"arrowbothv", 0x2195}, {"arrowdblboth", 0x21D4},
-        {"planckover2pi1", 0x210F}, {"planckover2pi", 0x210F}, {"square", 0x25A1}, {"squaresolid", 0x25A0},
-        {"triangle", 0x25B3}, {"triangleinv", 0x25BD}, {"triangleleft", 0x25C1}, {"triangleright", 0x25B7},
-        {"star", 0x22C6}, {"vextendsingle", 0x7C}, {"vextenddouble", 0x2225}, {"visiblespace", 0x20}, {"hatwide", 0x302},
-        {"tildewide", 0x303}, {"summation", 0x2211}, {"product", 0x220F}, {"integral", 0x222B}, {"union", 0x222A},
-        {"intersection", 0x2229}, {"logicaland", 0x2227}, {"logicalor", 0x2228}};
-    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
-        if (strlen(t[i].s) == n && memcmp(t[i].s, s, n) == 0) return t[i].u;
+    for (size_t i = 0; i < sizeof(tex) / sizeof(tex[0]); i++)
+        if (strlen(tex[i].s) == n && memcmp(tex[i].s, s, n) == 0) return tex[i].u;
     static const char *const sufijo[] = {"bigg", "Bigg", "big", "Big", "text", "display"};
     for (size_t i = 0; i < 6; i++) {
         size_t m = strlen(sufijo[i]);
@@ -478,6 +479,22 @@ static void codificacion_propia(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_
                 for (int c = 0; c < 256; c++)
                     if (gid[c] == g && !u[c]) u[c] = kfp_unicode_base(t, k);
             }
+        }
+        /* y los de TeX: ligaduras, griego y signos */
+        static const char *const otros[] = {
+            "ff", "ffi", "ffl", "dotlessj", "Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi",
+            "Omega", "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu",
+            "nu", "xi", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega", "theta1", "phi1", "sigma1",
+            "omega1", "arrowleft", "arrowright", "arrowup", "arrowdown", "arrowboth", "infinity", "element", "minus",
+            "lessequal", "greaterequal", "equivalence", "approxequal", "similar", "propersubset", "propersuperset",
+            "reflexsubset", "reflexsuperset", "universal", "existential", "emptyset", "partialdiff", "gradient", "radical",
+            "proportional", "perpendicular", "asteriskmath", "prime", "aleph"};
+        size_t n_otros = sizeof(otros) / sizeof(otros[0]), n_tex = sizeof(tex) / sizeof(tex[0]);
+        for (size_t k = 0; k < n_otros + n_tex; k++) {
+            const char *s = k < n_otros ? otros[k] : tex[k - n_otros].s;
+            int g = kfp_gid_nombre(p, s);
+            for (int c = 0; g > 0 && c < 256; c++)
+                if (gid[c] == g && !u[c]) u[c] = k < n_otros ? kfp_unicode_de_nombre(s) : tex[k - n_otros].u;
         }
     }
     if (p) kfp_cerrar(p);
@@ -696,6 +713,93 @@ static void unicode_del_programa(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp
     free(d);
 }
 
+/* Carácter de un glifo en el orden con que Microsoft numera sus TrueType, que es el de Mac sin el espacio duro ni la
+ * manzana. Con `arial`, además, los que comparten Arial, Times New Roman y Courier New: latino ampliado, griego, ruso y
+ * hebreo. */
+static uint32_t orden_de_mac(uint32_t g, bool arial) {
+    static const uint16_t mac[] = { /* desde el 98 */
+        0xC4, 0xC5, 0xC7, 0xC9, 0xD1, 0xD6, 0xDC, 0xE1, 0xE0, 0xE2, 0xE4, 0xE3, 0xE5, 0xE7, 0xE9, 0xE8, 0xEA, 0xEB,
+        0xED, 0xEC, 0xEE, 0xEF, 0xF1, 0xF3, 0xF2, 0xF4, 0xF6, 0xF5, 0xFA, 0xF9, 0xFB, 0xFC, 0x2020, 0xB0, 0xA2, 0xA3,
+        0xA7, 0x2022, 0xB6, 0xDF, 0xAE, 0xA9, 0x2122, 0xB4, 0xA8, 0x2260, 0xC6, 0xD8, 0x221E, 0xB1, 0x2264, 0x2265,
+        0xA5, 0xB5, 0x2202, 0x2211, 0x220F, 0x3C0, 0x222B, 0xAA, 0xBA, 0x2126, 0xE6, 0xF8, 0xBF, 0xA1, 0xAC, 0x221A,
+        0x192, 0x2248, 0x2206, 0xAB, 0xBB, 0x2026, 0xC0, 0xC3, 0xD5, 0x152, 0x153, 0x2013, 0x2014, 0x201C, 0x201D,
+        0x2018, 0x2019, 0xF7, 0x25CA, 0xFF, 0x178, 0x2044, 0x20AC, 0x2039, 0x203A, 0xFB01, 0xFB02, 0x2021, 0xB7, 0x201A,
+        0x201E, 0x2030, 0xC2, 0xCA, 0xC1, 0xCB, 0xC8, 0xCD, 0xCE, 0xCF, 0xCC, 0xD3, 0xD4, 0xD2, 0xDA, 0xDB, 0xD9, 0x131,
+        0x2C6, 0x2DC, 0x2C9, 0x2D8, 0x2D9, 0x2DA, 0xB8, 0x2DD, 0x2DB, 0x2C7};
+    static const struct { uint16_t a, b, u; } t[] = {
+        {224, 225, 0x141}, {226, 227, 0x160}, {228, 229, 0x17D}, {230, 230, 0xA6}, {231, 231, 0xD0}, {232, 232, 0xF0},
+        {233, 233, 0xDD}, {234, 234, 0xFD}, {235, 235, 0xDE}, {236, 236, 0xFE}, {237, 237, 0x2212}, {238, 238, 0xD7},
+        {239, 239, 0xB9}, {240, 241, 0xB2}, {242, 242, 0xBD}, {243, 243, 0xBC}, {244, 244, 0xBE}, {245, 245, 0x20A3},
+        {246, 247, 0x11E}, {248, 248, 0x130}, {249, 250, 0x15E}, {251, 252, 0x106}, {253, 254, 0x10C},
+        {255, 255, 0x111}, {256, 256, 0xAF}, {257, 257, 0xB7}, {258, 261, 0x102}, {262, 264, 0x10E}, {265, 268, 0x118},
+        {269, 270, 0x139}, {271, 274, 0x13D}, {275, 276, 0x143}, {277, 278, 0x147}, {279, 280, 0x150},
+        {281, 282, 0x154}, {283, 286, 0x158}, {287, 290, 0x162}, {291, 294, 0x16E}, {295, 298, 0x179},
+        {299, 299, 0x393}, {300, 300, 0x398}, {301, 301, 0x3A6}, {302, 302, 0x3B1}, {303, 304, 0x3B4},
+        {305, 306, 0x3C3}, {307, 307, 0x3C6}, {308, 308, 0x2017}, {309, 309, 0x203C}, {310, 310, 0x207F},
+        {311, 311, 0x20A7}, {312, 317, 0x2190}, {318, 318, 0x21A8}, {319, 319, 0x221F}, {320, 320, 0x2229},
+        {321, 321, 0x2261}, {322, 322, 0x2302}, {323, 323, 0x2310}, {324, 325, 0x2320}, {326, 326, 0x2500},
+        {327, 327, 0x2502}, {328, 328, 0x250C}, {329, 329, 0x2510}, {330, 330, 0x2514}, {331, 331, 0x2518},
+        {332, 332, 0x251C}, {333, 333, 0x2524}, {334, 334, 0x252C}, {335, 335, 0x2534}, {336, 336, 0x253C},
+        {337, 365, 0x2550}, {366, 366, 0x2580}, {367, 367, 0x2584}, {368, 368, 0x2588}, {369, 369, 0x258C},
+        {370, 373, 0x2590}, {374, 374, 0x25A0}, {375, 375, 0x25AC}, {376, 376, 0x25B2}, {377, 377, 0x25BA},
+        {378, 378, 0x25BC}, {379, 379, 0x25C4}, {380, 380, 0x25CB}, {381, 382, 0x25D8}, {383, 385, 0x263A},
+        {386, 386, 0x2640}, {387, 387, 0x2642}, {388, 388, 0x2660}, {389, 389, 0x2663}, {390, 391, 0x2665},
+        {392, 393, 0x266A}, {394, 395, 0x132}, {396, 396, 0x149}, {397, 398, 0x2032}, {399, 399, 0x2105},
+        {400, 400, 0x2113}, {401, 401, 0x25A1}, {402, 403, 0x25AA}, {404, 404, 0x25CF}, {405, 405, 0x25E6},
+        {406, 407, 0x100}, {408, 411, 0x108}, {412, 417, 0x112}, {418, 419, 0x11C}, {420, 435, 0x120},
+        {436, 440, 0x134}, {441, 442, 0x13B}, {443, 444, 0x145}, {445, 450, 0x14A}, {451, 452, 0x156},
+        {453, 454, 0x15C}, {455, 462, 0x166}, {463, 468, 0x172}, {469, 469, 0x17F}, {470, 475, 0x1FA},
+        {476, 476, 0x387}, {477, 482, 0x1E80}, {483, 484, 0x1EF2}, {485, 485, 0x201B}, {486, 486, 0x203E},
+        {487, 487, 0x20A4}, {488, 488, 0x212E}, {489, 492, 0x215B}, {495, 497, 0x384}, {498, 500, 0x388},
+        {501, 501, 0x38C}, {502, 506, 0x38E}, {507, 510, 0x394}, {511, 519, 0x399}, {520, 522, 0x3A3},
+        {523, 532, 0x3A7}, {533, 534, 0x3B2}, {535, 544, 0x3B6}, {545, 546, 0x3C1}, {547, 547, 0x3C5},
+        {548, 555, 0x3C7}, {556, 567, 0x401}, {568, 633, 0x40E}, {634, 645, 0x451}, {646, 647, 0x45E},
+        {648, 649, 0x490}, {650, 650, 0x2015}, {651, 651, 0x2116}, {652, 652, 0x3C0}, {653, 662, 0x5B0},
+        {663, 671, 0x5BB}, {672, 698, 0x5D0}, {699, 703, 0x5F0}, {704, 704, 0x20AA}};
+    if (g >= 3 && g < 98) return g + 29;
+    if (g >= 98 && g < 98 + sizeof(mac) / sizeof(mac[0])) return mac[g - 98];
+    if (g > 257 && !arial) return 0;
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+        if (g >= t[i].a && g <= t[i].b) return t[i].u + (g - t[i].a);
+    return 0;
+}
+
+/* Glifos que se quedan sin carácter: los que no salen en un /ToUnicode incompleto y los de una fuente sin incrustar que
+ * no lo trae. Solo si consta que siguen el orden de Mac: por lo que sí dice el /ToUnicode, o por el nombre. */
+static void mirar_orden(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *cidf, const bp_val *desc) {
+    if (f->corte != KVF_DOS || f->codigo_es_unicode || f->coleccion >= 0 || f->gid_uni) return;
+    if (!bp_val_is_name(bp_dict_get_resolved(b, a, cidf, "Subtype"), "CIDFontType2")) return;
+    const bp_val *m = bp_dict_get_resolved(b, a, cidf, "CIDToGIDMap");
+    if (m && m->type == BP_VAL_STREAM) return;
+    if (f->uni.n > 0) {
+        int si = 0, no = 0;
+        for (uint32_t g = 4; g <= 225; g++) {
+            uint32_t u = uni_de(f, g);
+            if (u) *(u == orden_de_mac(g, false) ? &si : &no) += 1;
+        }
+        f->orden = si >= 8 && no * 10 <= si ? 1 : 0;
+        return;
+    }
+    if (bp_dict_get_resolved(b, a, desc, "FontFile2") || bp_dict_get_resolved(b, a, desc, "FontFile3")) return;
+    const bp_val *bf = bp_dict_get_resolved(b, a, cidf, "BaseFont");
+    if (!bf || bf->type != BP_VAL_NAME) return;
+    static const char *const arial[] = {"Arial", "TimesNewRoman", "CourierNew"};
+    static const char *const otras[] = {"Verdana", "Tahoma", "Georgia"};
+    char s[64];
+    size_t n = 0;
+    for (const char *p = bf->u.str.s; *p && n + 1 < sizeof(s); p++)
+        if (*p != ' ') s[n++] = *p;
+    s[n] = 0;
+    for (int i = 0; i < 3 && !f->orden; i++) {
+        size_t r = strlen(arial[i]), l = strlen(otras[i]);
+        /* «ArialNarrow» o «ArialUnicodeMS» van por su cuenta */
+        if (strncmp(s, arial[i], r) == 0 && (!s[r] || strchr(",-", s[r]) || !strncmp(s + r, "MT", 2) || !strncmp(s + r, "PS", 2)))
+            f->orden = 2;
+        else if (strncmp(s, otras[i], l) == 0 && (!s[l] || strchr(",-", s[l])))
+            f->orden = 1;
+    }
+}
+
 /* CMap predefinido y, antes, aquel en que se apoya. */
 static void cmap_fijo_leer(kvf_fuente *f, int i) {
     kv_cmap_lector l;
@@ -768,6 +872,7 @@ static void cargar_compuesta(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val
     const bp_val *orden = bp_dict_get_resolved(b, a, info, "Ordering");
     if (f->coleccion < 0 && orden && orden->type == BP_VAL_STR) f->coleccion = kv_cid_coleccion(orden->u.str.s, orden->u.str.len);
     if (f->uni.n == 0 && !f->codigo_es_unicode && f->coleccion < 0) unicode_del_programa(f, b, a, cidf, desc);
+    mirar_orden(f, b, a, cidf, desc);
     f->dw = (float)(numero(bp_dict_get_resolved(b, a, cidf, "DW"), 1000) / 1000);
     leer_anchos(&f->w, b, a, bp_dict_get_resolved(b, a, cidf, "W"), 1);
     f->dw2_vy = 0.88f;
@@ -897,6 +1002,8 @@ static kvf_codigo resolver(kvf_fuente *f, uint32_t cod) {
         if (n > 0) c.u = n == 1 ? u[0] : varios_mas(f, u, n);
     } else if (f->gid_uni && cid < (uint32_t)f->n_gid_uni) {
         c.u = f->gid_uni[cid];
+    } else if (f->orden && !rango_buscar(&f->uni, cod)) { /* lo que el /ToUnicode deja vacío a propósito, vacío queda */
+        c.u = orden_de_mac(cid, f->orden == 2);
     }
     return c;
 }

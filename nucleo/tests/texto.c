@@ -88,6 +88,28 @@ static void unicode(void) {
     ESPERA("\xe6\x97\xa5\xe6\x9c\xac", .contenido = "BT /F2 12 Tf 50 700 Td <65E5672C> Tj ET",
            .f2 = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /UniJIS-UCS2-H /DescendantFonts [7 0 R] >>",
            .mas = {"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /X >>"});
+    /* CFF incrustado con la codificación de TeX: 0x0E es «ffi» y '2' es alfa */
+    ESPERA("ffi\xce\xb1x", .contenido = "BT /F2 12 Tf 50 700 Td (\\0162x) Tj ET",
+           .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /X /FirstChar 14 /Widths [500] /FontDescriptor 7 0 R >>",
+           .mas = {"<< /Type /FontDescriptor /FontName /X /Flags 4 /MissingWidth 500 /FontFile3 8 0 R >>",
+                   "<< /Subtype /Type1C /Filter /ASCIIHexDecode /Length 151 >>\nstream\n"
+                   "01000401000101010241000101011E1D000000380F1D0000003D101D00000041111D000000001D0000000012000101010661"
+                   "6C706861000000010B018700020E32000301010203040E0E0E"
+                   ">\nendstream"});
+#define IDENTIDAD(fuente, mas) "<< /Type /Font /Subtype /Type0 /BaseFont /" fuente " /Encoding /Identity-H " mas " /DescendantFonts [7 0 R] >>"
+#define SUELTA(fuente) {"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /" fuente " /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) >> /DW 500 >>"}
+    /* sin incrustar y sin /ToUnicode: el orden de los glifos de Microsoft */
+    ESPERA("Año \xd0\xa3\xd0\xb3\xc4\x9b\xc3\x93\xe2\x82\xac", .contenido = "BT /F2 12 Tf 50 700 Td <0024 0078 0052 0003 024D 025D 010C 00CF 00BC> Tj ET",
+           .f2 = IDENTIDAD("Arial,Bold", ""), .mas = SUELTA("Arial,Bold"));
+    ESPERA("A\xef\xbf\xbd", .contenido = "BT /F2 12 Tf 50 700 Td <0024024D> Tj ET", .f2 = IDENTIDAD("Verdana", ""), .mas = SUELTA("Verdana"));
+    ESPERA("\xef\xbf\xbd", .contenido = "BT /F2 12 Tf 50 700 Td <0024> Tj ET", .f2 = IDENTIDAD("ArialNarrow", ""), .mas = SUELTA("ArialNarrow"));
+    /* /ToUnicode incompleto: se completa si sigue ese orden, y si no, no */
+#define TU(cuerpo) {SUELTA_("X"), "<< /Length 200 >>\nstream\n" cuerpo "                    \nendstream"}
+#define SUELTA_(fuente) "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /" fuente " /DW 500 >>"
+    ESPERA("AK_", .contenido = "BT /F2 12 Tf 50 700 Td <0024002E0042> Tj ET", .f2 = IDENTIDAD("X", "/ToUnicode 8 0 R"),
+           .mas = TU("1 beginbfrange <0024> <002E> <0041> endbfrange"));
+    ESPERA("BL\xef\xbf\xbd", .contenido = "BT /F2 12 Tf 50 700 Td <0024002E0042> Tj ET", .f2 = IDENTIDAD("X", "/ToUnicode 8 0 R"),
+           .mas = TU("1 beginbfrange <0024> <002E> <0042> endbfrange"));
     /* Type3: ancho con su /FontMatrix */
     ESPERA("aa a", .contenido = "BT /F2 10 Tf 50 700 Td (aa) Tj 16 0 Td (a) Tj ET",
            .f2 = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 0 0] /FontMatrix [0.1 0 0 0.1 0 0] /FirstChar 97 /LastChar 97 /Widths [6] "
