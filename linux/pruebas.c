@@ -488,6 +488,8 @@ static void comprobar_navegacion(ventana *v) {
     gdk_event_free(e);
 }
 
+int prueba_tactil(ventana *v);
+
 static void comprobar_toque(ventana *v) {
     kv_vista *a = v->doc->vista;
     double x, y;
@@ -1051,13 +1053,21 @@ static gboolean continuar(gpointer datos) {
         g->paso++;
         break;
     }
-    case 17: {
+    case 17:
         if (!capa_de(d, 0)) break;
         comprobar_navegacion(v);
+        g->paso = 170;
+        break;
+    case 170: {
+        int tacto = prueba_tactil(v);
+        if (!tacto) break;
+        COMPROBAR(tacto > 0, "gestos táctiles en el lienzo");
+        if (v->barra_oculta) pulsar_tecla(v->marco, GDK_KEY_Escape, 0);
+        COMPROBAR(gtk_widget_get_visible(v->barra), "recuperar la cabecera con Esc");
         comprobar_toque(v);
         COMPROBAR(marcas_en_disco(g), "guardar las marcas antes del cierre");
         g->otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), g->entrada);
-        g->paso++;
+        g->paso = 18;
         break;
     }
     case 18: {

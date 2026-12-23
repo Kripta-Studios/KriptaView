@@ -324,6 +324,10 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     v->t_apertura = a->inicio;
     v->pagina_anterior = -1;
     v->zoom_doble = 0;
+    if (!recarga && !v->completa && v->barra_oculta) {
+        v->barra_oculta = false;
+        gtk_widget_show(v->barra);
+    }
     gtk_widget_hide(v->aviso);
     char *nombre = g_filename_display_basename(d->ruta);
     char *titulo = g_strdup_printf("%s — KriptaView", nombre);

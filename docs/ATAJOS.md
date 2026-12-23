@@ -119,3 +119,7 @@ Algunos PDF permiten leer las páginas y piden una contraseña para guardar los 
 | ⇧+clic | ampliar la selección |
 | Pulsación larga (táctil) | seleccionar palabra, con tiradores |
 | Un toque (táctil) | seguir un enlace, leer una nota o editar un campo. En una zona libre, mostrar u ocultar los controles |
+
+En Linux, mantén pulsada una palabra y desliza el dedo para ampliar la selección. Al soltar, puedes copiar el texto y, si el documento permite editarlo, resaltarlo, subrayarlo, tacharlo o comentarlo. Arrastra los círculos de los extremos para ajustar la selección por caracteres. Si desaparecen las acciones, toca el texto seleccionado para volver a verlas. Toca fuera para cancelar la selección.
+
+En pantalla completa un toque en una zona libre vuelve a la ventana. En una presentación toca el tercio izquierdo para retroceder o el resto de la página para avanzar. Mantén pulsada la página para salir de la presentación.

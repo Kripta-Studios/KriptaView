@@ -366,6 +366,7 @@ static void al_cerrar(GtkWidget *w, ventana *v) {
     g_clear_object(&v->pinza);
     g_clear_object(&v->toque);
     g_clear_object(&v->deslizar);
+    g_clear_object(&v->dedo.larga);
     dejar_ventana(v);
 }
 
