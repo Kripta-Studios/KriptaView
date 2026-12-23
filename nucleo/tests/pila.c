@@ -6,8 +6,8 @@
 
 enum { HONDO = 120 };
 
-/* con AddressSanitizer cada función ocupa varias veces más */
-#if defined(__SANITIZE_ADDRESS__)
+/* con los saneadores cada función ocupa varias veces más */
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define CORTA (4u << 20)
 #else
 #define CORTA (512u << 10)

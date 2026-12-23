@@ -63,6 +63,19 @@ static bool dice(kv_doc *d, const char *que) {
     return r;
 }
 
+/* Lo mismo, con la búsqueda del documento, que guarda las letras aparte. */
+static int hallados(kv_doc *d, const char *que) {
+    kv_busqueda *b = kv_busqueda_nueva(d, que, 0, 0, NULL, NULL);
+    int n = -1;
+    bool fin = false;
+    for (int i = 0; b && !fin && i < 20000; i++) {
+        kv_busqueda_estado(b, &n, NULL, &fin);
+        if (!fin) nanosleep(&(struct timespec){0, 500000}, NULL);
+    }
+    kv_busqueda_cerrar(b);
+    return fin ? n : -1;
+}
+
 static int enlaces(kv_doc *d) {
     kv_enlace *v;
     int n = kv_doc_enlaces(d, 0, &v);
@@ -108,6 +121,7 @@ static void cambiar(kv_doc *d) {
     char s[64];
     COMPROBAR(!strcmp(colores(d, s), "r-bn"), "al abrir: %s", s);
     COMPROBAR(dice(d, "uno") && !dice(d, "dos") && enlaces(d) == 0, "texto y enlaces al abrir");
+    COMPROBAR(hallados(d, "uno") == 1 && hallados(d, "dos") == 0, "búsqueda al abrir");
     COMPROBAR(kv_doc_version(d) == 0, "versión al abrir");
     lista(d);
 
@@ -125,6 +139,7 @@ static void cambiar(kv_doc *d) {
     COMPROBAR(!strcmp(encendidas(d, s), "6 7 6 13 "), "grupo de radio: %s", s);
     COMPROBAR(!strcmp(colores(d, s), "-gan"), "con la 6: %s", s);
     COMPROBAR(!dice(d, "uno") && dice(d, "dos") && enlaces(d) == 1, "texto y enlaces con la 6");
+    COMPROBAR(hallados(d, "uno") == 0 && hallados(d, "dos") == 1, "búsqueda con la 6");
     kv_doc_soltar_memoria(d);
     COMPROBAR(!strcmp(colores(d, s), "-gan") && dice(d, "dos"), "tras soltar memoria: %s", s);
     COMPROBAR(kv_doc_capa_poner(d, 7, false) == KV_OK && !strcmp(colores(d, s), "-g-n"), "sin la 7: %s", s);
@@ -216,6 +231,7 @@ static void *usar(void *arg) {
         } else if (que == 2) {
             (void)dice(doc, "uno");
             (void)enlaces(doc);
+            (void)hallados(doc, "uno");
         } else {
             kv_doc_soltar_memoria(doc);
             nanosleep(&(struct timespec){0, 300000}, NULL);
@@ -233,7 +249,7 @@ static void hilos(const uint8_t *pdf, size_t n) {
     for (int i = 0; i < 200; i++) {
         bool si = i % 2;
         COMPROBAR(kv_doc_capa_poner(doc, 5, si) == KV_OK, "poner");
-        if (i % 10 < 2) COMPROBAR(!strcmp(colores(doc, s), si ? "r-bn" : "--b-") && dice(doc, "uno") == si, "vuelta %d: %s", i, s);
+        if (i % 10 < 2) COMPROBAR(!strcmp(colores(doc, s), si ? "r-bn" : "--b-") && dice(doc, "uno") == si && hallados(doc, "uno") == si, "vuelta %d: %s", i, s);
     }
     atomic_store(&parar, true);
     for (int i = 0; i < 4; i++) pthread_join(h[i], NULL);

@@ -371,7 +371,7 @@ typedef struct hoja {
     kv_buf mas;             /* las nuevas */
 } hoja;
 
-typedef struct taller { kv_obra *o; hoja *v; int n, cap; char fecha[32]; uint64_t sello; } taller;
+typedef struct taller { kv_obra *o; hoja *v; int n, cap; char fecha[80]; uint64_t sello; } taller;
 
 static hoja *hoja_de(taller *t, int pagina) {
     kv_lector *l = t->o->l;
@@ -544,7 +544,7 @@ static void esc_rect(kv_buf *b, const double r[4]) { kv_dibujar(b, "[# # # #]", 
 
 static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
     kv_obra *o = t->o;
-    if (q->clase <= KV_NOTA_OTRA || q->clase >= CLASES || q->color < 0 || q->color > 0xFFFFFF || !(q->opacidad >= 0.0f) ||
+    if (q->clase <= KV_NOTA_OTRA || (int)q->clase >= CLASES || q->color < 0 || q->color > 0xFFFFFF || !(q->opacidad >= 0.0f) ||
         q->opacidad > 1.0f)
         return KV_E_ARGUMENTO;
     kv_paso(o->l);
