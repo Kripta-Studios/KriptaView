@@ -3,7 +3,7 @@
  * campos repetidos comparten el nombre completo. Para los anónimos se usa
  * el identificador de su widget. El PDF de partida nunca se sobrescribe. */
 #include "lector.h"
-#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <glib/gstdio.h>
 
@@ -72,23 +72,21 @@ static bool editable(const kv_campo *c) {
            c->tipo != KV_CAMPO_FIRMA && c->tipo != KV_CAMPO_BOTON;
 }
 
-char *describir_campo(const kv_campo *k, GHashTable *cambios) {
-    const valor *e = buscado(cambios, k);
-    const char *nombre = k->rotulo && *k->rotulo ? k->rotulo : *k->nombre ? k->nombre : "Sin nombre";
-    const char *tipo = "Campo";
-    const char *s = e ? e->texto : k->valor;
-    if (k->marcas & KV_CAMPO_CONTRASENA) s = "contenido oculto";
-    else if (casilla(k)) {
-        tipo = k->tipo == KV_CAMPO_RADIO ? "Opción" : "Casilla";
-        s = marcado(k, e) ? "marcada" : "sin marcar";
-    } else if (k->tipo == KV_CAMPO_FIRMA) {
-        tipo = "Firma";
-        s = k->marcado ? "sin verificar" : "sin firmar";
-    } else if (k->tipo == KV_CAMPO_BOTON) tipo = "Botón";
-    else if (k->tipo == KV_CAMPO_LISTA || k->tipo == KV_CAMPO_DESPLEGABLE) tipo = "Lista";
-    return g_strdup_printf("%s · %s · %s%s%s", tipo, nombre, s && *s ? s : "vacío",
-                           k->marcas & KV_CAMPO_OBLIGATORIO ? " · obligatorio" : "",
-                           editable(k) ? "" : " · solo lectura");
+static const char *total_de(const documento *d, const kv_campo *k) {
+    return d->calculados && (k->marcas & KV_CAMPO_CALCULADO) ?
+           g_hash_table_lookup(d->calculados, k->nombre) : NULL;
+}
+
+estado_campo consultar_campo(const documento *d, const kv_campo *k) {
+    const valor *e = buscado(d->cambios, k);
+    const char *total = e ? NULL : total_de(d, k);
+    return (estado_campo){
+        .texto = e ? e->texto : total ? total : k->valor ? k->valor : "",
+        .manual = e != NULL, .cambio = e || total, .editable = editable(k),
+        .casilla = casilla(k), .marcado = casilla(k) && marcado(k, e),
+        .espera = !e && (k->marcas & KV_CAMPO_CALCULADO) && d->calculando &&
+                  d->cambios && g_hash_table_size(d->cambios)
+    };
 }
 
 bool hay_cambios(const documento *d) {
@@ -120,6 +118,12 @@ void actualizar_estado(ventana *v) {
     gtk_widget_queue_draw(v->hoja);
 }
 
+static bool sustituye_calculo(const documento *d, const kv_campo *k, bool manual) {
+    /* Volver al valor inicial de un total también puede ser una corrección
+     * manual si los otros campos ya producen un resultado distinto. */
+    return (k->marcas & KV_CAMPO_CALCULADO) && d->cambios && g_hash_table_size(d->cambios) > (manual ? 1u : 0u);
+}
+
 void cambiar_campo(ventana *v, const kv_campo *c, const char *texto) {
     documento *d = v->doc;
     if (!d || !editable(c) || !texto || !permite_editar(v)) return;
@@ -129,89 +133,14 @@ void cambiar_campo(ventana *v, const kv_campo *c, const char *texto) {
     const valor *anterior = buscado(d->cambios, c);
     if (anterior && anterior->id == c->id && !strcmp(anterior->texto, texto)) return;
     bool igual = casilla(c) ? c->marcado == (*texto != 0) : !strcmp(c->valor ? c->valor : "", texto);
+    if (sustituye_calculo(d, c, anterior != NULL)) igual = false;
     if (igual && !anterior) return;
     antes_de_editar(d);
     if (igual) g_hash_table_remove(d->cambios, k);
     else g_hash_table_replace(d->cambios, g_strdup(k), nuevo_valor(c->id, texto));
     terminar_edicion(v, false);
-}
-
-static void marcar(cairo_t *cr, bool radio, double w, double h, bool si) {
-    double l = fmin(w, h);
-    cairo_set_line_width(cr, l*.06);
-    if (radio) cairo_arc(cr, w*.5, h*.5, l*.435, 0, 2*G_PI);
-    else cairo_rectangle(cr, .07*l, .07*l, w-.14*l, h-.14*l);
-    cairo_stroke(cr);
-    if (!si) return;
-    if (radio) {
-        cairo_arc(cr, w*.5, h*.5, l*.26, 0, 2*G_PI);
-        cairo_fill(cr);
-    } else {
-        cairo_set_line_width(cr, l*.11);
-        cairo_move_to(cr, w*.21, h*.52);
-        cairo_line_to(cr, w*.42, h*.73);
-        cairo_line_to(cr, w*.80, h*.25);
-        cairo_stroke(cr);
-    }
-}
-
-static void rotular(cairo_t *cr, const char *texto, double w, double h, bool varias) {
-    if (!texto || !*texto || w <= 3 || h <= 2) return;
-    PangoLayout *l = pango_cairo_create_layout(cr);
-    PangoFontDescription *f = pango_font_description_new();
-    pango_font_description_set_family(f, "Sans");
-    pango_font_description_set_absolute_size(f, fmin(11., h*.68)*PANGO_SCALE);
-    pango_layout_set_font_description(l, f);
-    pango_font_description_free(f);
-    pango_layout_set_width(l, (int)fmin((w-3)*PANGO_SCALE, G_MAXINT));
-    pango_layout_set_height(l, varias ? (int)fmin((h-2)*PANGO_SCALE, G_MAXINT) : -1);
-    pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
-    pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
-    pango_layout_set_single_paragraph_mode(l, !varias);
-    pango_layout_set_text(l, texto, -1);
-    int alto;
-    pango_layout_get_size(l, NULL, &alto);
-    cairo_move_to(cr, 2, varias ? 1 : (h-(double)alto/PANGO_SCALE)*.5);
-    pango_cairo_show_layout(cr, l);
-    g_object_unref(l);
-}
-
-void pintar_campos(cairo_t *cr, const capa *c, GHashTable *cambios, kv_tema tema, bool imprimiendo) {
-    double x0, y0, x1, y1;
-    cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
-    for (int j = 0; j < c->n_campos; j++) {
-        const kv_campo *k = c->campos+j;
-        kv_rect r = k->caja;
-        if (r.x1 <= x0 || r.x0 >= x1 || r.y1 <= y0 || r.y0 >= y1 ||
-            k->tipo == KV_CAMPO_FIRMA || k->tipo == KV_CAMPO_BOTON || (k->marcas & KV_CAMPO_CONTRASENA)) continue;
-        double w = r.x1-r.x0, h = r.y1-r.y0;
-        if (w <= 0 || h <= 0) continue;
-        const valor *e = buscado(cambios, k);
-        if (imprimiendo && !e) continue;
-        if (!editable(k) && !e) continue;
-        cairo_save(cr);
-        cairo_translate(cr, r.x0, r.y0);
-        cairo_rectangle(cr, 0, 0, w, h);
-        cairo_clip(cr);
-        if (imprimiendo) cairo_set_source_rgb(cr, 1, 1, 1);
-        else if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .14, .20, .29);
-        else if (tema == KV_SEPIA) cairo_set_source_rgb(cr, .93, .90, .82);
-        else cairo_set_source_rgb(cr, .91, .95, 1.);
-        cairo_paint(cr);
-        if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .90, .93, .99);
-        else cairo_set_source_rgb(cr, .08, .16, .26);
-        if (casilla(k)) marcar(cr, k->tipo == KV_CAMPO_RADIO, w, h, marcado(k, e));
-        else {
-            const char *s = e ? e->texto : k->valor;
-            rotular(cr, s, w, h, k->marcas & KV_CAMPO_VARIAS_LINEAS);
-            if (!imprimiendo) {
-                cairo_set_source_rgba(cr, .18, .45, .82, e ? .9 : .52);
-                cairo_rectangle(cr, 0, h-1., w, 1.);
-                cairo_fill(cr);
-            }
-        }
-        cairo_restore(cr);
-    }
+    d->revision_campos = d->revision;
+    recalcular(v);
 }
 
 /* El diálogo retiene la capa, para que una actualización del encuadre no
@@ -221,8 +150,8 @@ typedef struct editor {
     documento *d;
     capa *c;
     const kv_campo *campo;
-    GtkWidget *control, *error;
-    guint cargar;
+    GtkWidget *control, *error, *muestra;
+    guint cargar, anuncio;
     int hasta;
     char *inicial;
 } editor;
@@ -230,6 +159,7 @@ typedef struct editor {
 static void soltar_editor(gpointer datos) {
     editor *e = datos;
     if (e->cargar) g_source_remove(e->cargar);
+    if (e->anuncio) g_source_remove(e->anuncio);
     soltar_capa(e->c);
     g_free(e->inicial);
     g_free(e);
@@ -248,6 +178,34 @@ static gboolean opciones(gpointer datos) {
     if (e->hasta < e->campo->n_opciones) return G_SOURCE_CONTINUE;
     e->cargar = 0;
     return G_SOURCE_REMOVE;
+}
+
+static gboolean anunciar_formato(gpointer datos) {
+    editor *e = datos;
+    e->anuncio = 0;
+    anunciar(e->muestra, gtk_label_get_text(GTK_LABEL(e->muestra)));
+    return G_SOURCE_REMOVE;
+}
+
+static void ocultar_formato(GtkWidget *w, editor *e) {
+    (void)w;
+    if (e->anuncio) g_source_remove(e->anuncio);
+    e->anuncio = 0;
+}
+
+static void mostrar_formato(GtkEntry *entrada, editor *e) {
+    const char *s = gtk_entry_get_text(entrada);
+    bool rojo;
+    char *t = kv_campo_visto(e->campo, s, &rojo);
+    char *mensaje = g_strdup_printf("Vista previa · %s%s", t && *t ? t : "vacío", rojo ? " · negativo" : "");
+    gtk_label_set_text(GTK_LABEL(e->muestra), mensaje);
+    /* Leer una sola vez cuando se hace una pausa, no después de cada cifra. */
+    if (gtk_widget_get_mapped(e->muestra)) {
+        ocultar_formato(NULL, e);
+        e->anuncio = g_timeout_add(550, anunciar_formato, e);
+    }
+    g_free(mensaje);
+    free(t);
 }
 
 static void respuesta_campo(GtkDialog *dlg, int respuesta, editor *e) {
@@ -290,9 +248,9 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
         return;
     }
     if (!permite_editar(v)) return;
-    const valor *anterior = buscado(v->doc->cambios, k);
-    if (casilla(k)) {
-        bool si = marcado(k, anterior);
+    estado_campo estado = consultar_campo(v->doc, k);
+    if (estado.casilla) {
+        bool si = estado.marcado;
         if (k->tipo == KV_CAMPO_RADIO && si) return;
         cambiar_campo(v, k, si ? "" : k->valor && *k->valor ? k->valor : "Yes");
         return;
@@ -303,7 +261,7 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
     e->campo = k;
     e->c = c;
     g_atomic_int_inc(&c->refs);
-    e->inicial = g_strdup(anterior ? anterior->texto : k->valor ? k->valor : "");
+    e->inicial = g_strdup(estado.texto);
     GtkWidget *dlg = gtk_dialog_new_with_buttons("Rellenar formulario", GTK_WINDOW(v->marco),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         "_Cancelar", GTK_RESPONSE_CANCEL, "_Aplicar", GTK_RESPONSE_OK, NULL);
@@ -347,6 +305,25 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
     nombre_accesible(e->control, nombre);
     gtk_widget_set_size_request(e->control, 310, -1);
     gtk_box_pack_start(GTK_BOX(caja), envoltorio ? envoltorio : e->control, TRUE, TRUE, 0);
+    if (k->formato && GTK_IS_ENTRY(e->control)) {
+        e->muestra = gtk_label_new(NULL);
+        gtk_label_set_xalign(GTK_LABEL(e->muestra), 0);
+        gtk_label_set_max_width_chars(GTK_LABEL(e->muestra), 42);
+        gtk_label_set_ellipsize(GTK_LABEL(e->muestra), PANGO_ELLIPSIZE_END);
+        gtk_container_add(GTK_CONTAINER(caja), e->muestra);
+        mostrar_formato(GTK_ENTRY(e->control), e);
+        atk_object_add_relationship(gtk_widget_get_accessible(e->control), ATK_RELATION_DESCRIBED_BY,
+                                    gtk_widget_get_accessible(e->muestra));
+        g_signal_connect(e->control, "changed", G_CALLBACK(mostrar_formato), e);
+        g_signal_connect(e->muestra, "destroy", G_CALLBACK(ocultar_formato), e);
+    }
+    if (k->marcas & KV_CAMPO_CALCULADO) {
+        GtkWidget *aviso = gtk_label_new("Si cambias este valor, se usará en lugar del cálculo automático.");
+        gtk_label_set_max_width_chars(GTK_LABEL(aviso), 42);
+        gtk_label_set_line_wrap(GTK_LABEL(aviso), TRUE);
+        gtk_label_set_xalign(GTK_LABEL(aviso), 0);
+        gtk_container_add(GTK_CONTAINER(caja), aviso);
+    }
     e->error = gtk_label_new(NULL);
     gtk_widget_set_no_show_all(e->error, TRUE);
     gtk_container_add(GTK_CONTAINER(caja), e->error);

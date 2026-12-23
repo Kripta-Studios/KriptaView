@@ -67,6 +67,7 @@ struct capa {
     GArray *notas_visibles;
     guint64 revision_notas;
     kv_campo *campos;
+    struct rotulo_campo *rotulos;
     kv_adjunto *adjuntos;
     int n_enlaces, n_pdf, n_notas, n_campos, n_adjuntos;
 };
@@ -94,7 +95,9 @@ struct documento {
     guint64 usos;
     int en_curso[2];
     kv_busqueda *busqueda;
-    GHashTable *cambios;
+    GHashTable *cambios, *calculados;
+    guint64 revision_campos, version_campos;
+    bool calculando, aviso_calculo;
     GPtrArray *apuntes;
     GQueue deshacer, rehacer;
     guint64 revision, guardada, secuencia, aspecto, aspecto_visible;
@@ -240,8 +243,17 @@ void abrir_lectura(ventana *v, bool elementos);
 void cerrar_lectura(ventana *v);
 void cambiar_foco(ventana *v, bool atras);
 void atajos(ventana *v);
-char *describir_campo(const kv_campo *k, GHashTable *cambios);
-void pintar_campos(cairo_t *cr, const capa *c, GHashTable *cambios, kv_tema tema, bool imprimiendo);
+typedef struct estado_campo {
+    const char *texto;
+    bool manual, cambio, editable, casilla, marcado, espera;
+} estado_campo;
+estado_campo consultar_campo(const documento *d, const kv_campo *k);
+void refrescar_campos_lectura(ventana *v);
+void recalcular(ventana *v);
+void avisar_calculo(ventana *v, const capa *c);
+void soltar_rotulos(capa *c);
+char *describir_campo(capa *c, int indice, const documento *d);
+void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion);
 void editar_campo(ventana *v, capa *c, const kv_campo *campo);
 void cambiar_campo(ventana *v, const kv_campo *campo, const char *valor);
 bool hay_cambios(const documento *d);

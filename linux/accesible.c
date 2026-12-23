@@ -33,7 +33,8 @@ struct lectura {
     const kv_nota *notas;
     int n_notas;
     GCancellable *pendiente;
-    guint continuar;
+    guint continuar, refrescar;
+    int proximo_campo, hasta_campo;
     int agregado;
     int puntos;
     size_t bytes;
@@ -50,7 +51,9 @@ typedef struct consulta_pagina {
 
 static void cancelar_lote(lectura *l) {
     if (l->continuar) g_source_remove(l->continuar);
+    if (l->refrescar) g_source_remove(l->refrescar);
     l->continuar = 0;
+    l->refrescar = 0;
 }
 
 static void soltar_pagina(lectura *l) {
@@ -109,7 +112,7 @@ static char *rotulo(lectura *l, int i) {
                                n->autor && *n->autor ? " · " : "", n->texto && *n->texto ? n->texto : "Sin comentario");
     }
     i -= l->n_notas;
-    if (i < c->n_campos) return describir_campo(c->campos+i, l->v->doc->cambios);
+    if (i < c->n_campos) return describir_campo(l->c, i, l->v->doc);
     const kv_adjunto *a = c->adjuntos+i-c->n_campos;
     return g_strdup_printf("Adjunto · %s%s%s", a->nombre, a->descripcion ? " · " : "",
                            a->descripcion ? a->descripcion : "");
@@ -128,6 +131,36 @@ static void estado(lectura *l, const char *s) {
 
 static GtkListStore *modelo(lectura *l) {
     return GTK_LIST_STORE(gtk_tree_view_get_model(GTK_TREE_VIEW(l->lista)));
+}
+
+/* La lista puede estar ya abierta cuando llegan los totales. Actualizar
+ * las filas creadas sin perder la selección ni empezar otra vez por arriba. */
+static gboolean refrescar_campos(gpointer datos) {
+    lectura *l = datos;
+    int fin = MIN(l->hasta_campo, l->proximo_campo+80);
+    GtkTreeIter it;
+    GtkListStore *tabla = modelo(l);
+    if (gtk_tree_model_iter_nth_child(GTK_TREE_MODEL(tabla), &it, NULL, l->proximo_campo)) {
+        while (l->proximo_campo < fin) {
+            char *s = rotulo(l, l->proximo_campo++);
+            g_strdelimit(s, "\r\n\t", ' ');
+            gtk_list_store_set(tabla, &it, ROTULO, s, -1);
+            g_free(s);
+            if (!gtk_tree_model_iter_next(GTK_TREE_MODEL(tabla), &it)) break;
+        }
+        if (l->proximo_campo < l->hasta_campo) return G_SOURCE_CONTINUE;
+    }
+    l->refrescar = 0;
+    return G_SOURCE_REMOVE;
+}
+
+void refrescar_campos_lectura(ventana *v) {
+    lectura *l = v->lector;
+    if (!l || !l->c || !l->elementos || !l->c->n_campos) return;
+    l->proximo_campo = l->c->n_enlaces+l->n_notas;
+    l->hasta_campo = MIN(l->agregado, l->proximo_campo+l->c->n_campos);
+    if (!l->refrescar && l->proximo_campo < l->hasta_campo)
+        l->refrescar = g_idle_add(refrescar_campos, l);
 }
 
 /* Mantener interactiva la ventana también con una lista larga de enlaces

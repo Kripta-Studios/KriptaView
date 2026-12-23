@@ -19,6 +19,7 @@ void soltar_capa(capa *c) {
     if (c->automaticos) kv_enlaces_liberar(c->automaticos, c->n_enlaces - c->n_pdf);
     if (c->notas) kv_notas_liberar(c->notas, c->n_notas);
     if (c->notas_visibles) g_array_unref(c->notas_visibles);
+    soltar_rotulos(c);
     if (c->campos) kv_campos_liberar(c->campos, c->n_campos);
     kv_adjuntos_liberar(c->adjuntos, c->n_adjuntos);
     free(c->etiqueta);
@@ -83,6 +84,7 @@ static void mostrar_capa(ventana *v, documento *d, gpointer datos) {
     e->c = d->capas[lugar];
     d->capas[lugar] = c;
     if (c->n_adjuntos) ofrecer_adjuntos(v);
+    if (c->n_campos) avisar_calculo(v, c);
     mostrar_hallazgo(v, c);
     if (c->pagina == p && c->etiqueta && *c->etiqueta) {
         gtk_widget_set_tooltip_text(v->total, c->etiqueta);
@@ -252,7 +254,7 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
             dibujar_apuntes(v, p, cr, v->escala/z);
             if (!c) { cairo_restore(cr); continue; }
             if (!v->presentacion) notas_y_enlaces(v, cr, c, v->escala/z);
-            if (c->n_campos) pintar_campos(cr, c, d->cambios, d->tema, v->presentacion);
+            if (c->n_campos) pintar_campos(cr, c, d, v->presentacion);
             cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
             cairo_set_line_width(cr, v->escala/z);
             if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
@@ -311,6 +313,7 @@ const char *clase_nota(const kv_nota *n) {
     case KV_NOTA_ICONO: return "Nota";
     case KV_NOTA_TEXTO: return "Texto";
     case KV_NOTA_TRAZO: return "Trazo";
+    case KV_NOTA_SELLO: return "Sello";
     default: return "Anotación";
     }
 }
