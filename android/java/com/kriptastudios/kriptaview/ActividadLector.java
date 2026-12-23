@@ -38,6 +38,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -102,7 +103,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private EditorCampo editor;
     private int teclado;
     private View mensaje;
-    private boolean conBarras = true;
+    private static final long DESPIERTA = 10 * 60_000;
+    private boolean conBarras = true, reanudada, despierta;
     private int margenSup, margenInf, margenIzq, margenDer;
     private int paginaMostrada = -1;
 
@@ -181,6 +183,41 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             pintarMarca(); /* puede haber cambiado en otra ventana */
         }
     }
+
+    @Override protected void onResume() {
+        super.onResume();
+        reanudada = true;
+        despertar();
+    }
+
+    @Override protected void onPause() {
+        reanudada = false;
+        despertar();
+        super.onPause();
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        despertar();
+    }
+
+    /** Leyendo a pantalla completa, la pantalla aguanta encendida hasta DESPIERTA ms después del último toque. */
+    private void despertar() {
+        interfaz.removeCallbacks(dormir);
+        if (!reanudada || conBarras || ses == null) {
+            dormir.run();
+            return;
+        }
+        interfaz.postDelayed(dormir, DESPIERTA);
+        if (despierta) return; /* repetirlo obligaría a recolocar la ventana en cada toque */
+        despierta = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private final Runnable dormir = () -> {
+        if (despierta) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        despierta = false;
+    };
 
     @Override protected void onStop() {
         super.onStop();
@@ -625,6 +662,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         Ui.aparecer(barraInf, si && ses != null && editor.campo() == null, t);
         if (si) Ui.aparecer(pildora, false, t);
         sistema(si);
+        despertar();
     }
 
     @SuppressWarnings("deprecation")
