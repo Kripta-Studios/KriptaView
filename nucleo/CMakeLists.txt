@@ -7,6 +7,7 @@ add_library(kriptaview STATIC
     src/kv_doc.c
     src/kv_formularios.c
     src/kv_nav.c
+    src/kv_reparar.c
     src/kv_teselas.c
     src/kv_texto.c
     src/kv_texto_extraer.c

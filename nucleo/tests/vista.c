@@ -145,6 +145,19 @@ int main(void) {
     COMPROBAR(y >= 0 && y < 100, "adelante vuelve al destino: %g", y);
     COMPROBAR(!kv_vista_adelante(v), "no hay más adelante");
 
+    /* un destino que solo da la página lleva a su cabecera, también girada */
+    for (int g = 0; g < 360; g += 90) {
+        kv_vista_giro(v, g);
+        kv_vista_ir_pagina(v, 300);
+        double px, fila, ahora, at, al;
+        kv_vista_posicion(v, &px, &fila, &at, &al);
+        kv_vista_ir_pagina(v, 10);
+        kv_vista_ir(v, &(kv_destino){.pagina = 300, .x = NAN, .y = NAN});
+        kv_vista_posicion(v, &px, &ahora, &at, &al);
+        COMPROBAR(fabs(ahora - fila) < 1.0, "destino sin coordenadas con giro %d: %g y no %g", g, ahora, fila);
+    }
+    kv_vista_giro(v, 0);
+
     kv_vista_mostrar(v, 700, (kv_rect){10, 600, 60, 620});
     kv_vista_a_pantalla(v, 700, 10, 600, &x, &y);
     COMPROBAR(y > 0 && y < 700, "mostrar: %g", y);

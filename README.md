@@ -16,7 +16,7 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 
 Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · claro, sepia y oscuro · PDF con contraseña · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
 
-Faltan los formularios. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
+Los formularios ya se leen y se rellenan en el núcleo; falta llevarlos a las aplicaciones. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
 
 ## Compilar
 

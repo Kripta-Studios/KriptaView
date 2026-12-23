@@ -39,11 +39,12 @@ bp_mat kv_matriz_pagina(const bp_page_resolved *p) {
     }
 }
 
-static void medir(bp_doc *b, int pagina, float t[2]) {
+/* false si la página no existe o no se puede leer: queda en carta. */
+static bool medir(bp_doc *b, int pagina, float t[2]) {
     bp_page_box c;
     t[0] = 612.0f;
     t[1] = 792.0f;
-    if (bp_page_info(b, pagina, &c) != 0) return;
+    if (bp_page_info(b, pagina, &c) != 0) return false;
     double w = fabs(c.x1 - c.x0), h = fabs(c.y1 - c.y0), u = unidad(c.user_unit);
     if (!(w > 1e-9)) w = 612.0;
     if (!(h > 1e-9)) h = 792.0;
@@ -51,6 +52,7 @@ static void medir(bp_doc *b, int pagina, float t[2]) {
     /* topes para que una página absurda no desborde la disposición */
     t[0] = (float)fmin(fmax(w * u, 1.0), 1e6);
     t[1] = (float)fmin(fmax(h * u, 1.0), 1e6);
+    return true;
 }
 
 /* Los cerrojos no guardan turno: quien lo suelta y lo vuelve a pedir al momento se lo suele quedar. Este hilo deja pasar
@@ -62,16 +64,22 @@ static void ceder(kv_doc *d) {
     }
 }
 
+enum { PERDIDAS = 2000 }; /* seguidas */
+
 static void *hilo_tamanos(void *arg) {
     kv_doc *d = arg;
-    int i = atomic_load(&d->n_tam);
+    int i = atomic_load(&d->n_tam), malas = 0;
     while (i < d->n && !atomic_load(&d->cerrando)) {
         bp_doc *b = kv_lectura_tomar(d);
         if (!b) break;
         int hasta = i + 64 < d->n ? i + 64 : d->n;
-        for (; i < hasta; i++) medir(b, i, d->tam + 2 * (size_t)i);
+        for (; i < hasta; i++) malas = medir(b, i, d->tam + 2 * (size_t)i) ? 0 : malas + 1;
         kv_lectura_dejar(d);
         atomic_store_explicit(&d->n_tam, i, memory_order_release);
+        if (malas >= PERDIDAS) { /* un /Count falso puede anunciar millones: las que faltan, como la primera */
+            for (; i < d->n; i++) memcpy(d->tam + 2 * (size_t)i, d->tam0, sizeof(d->tam0));
+            atomic_store_explicit(&d->n_tam, i, memory_order_release);
+        }
         ceder(d);
     }
     return NULL;
@@ -113,6 +121,46 @@ static bp_doc *abrir_motor(kv_doc *d) {
         return bp_open_file(ruta, NULL, 0);
     }
     return bp_open_memory(d->datos, d->n_datos, NULL, 0);
+}
+
+/* ¿Abre y encuentra la primera página? */
+static bool sirve(bp_doc *b) {
+    bp_page_box c;
+    return b && (pide_contrasena(b) || (bp_page_count(b) > 0 && bp_page_info(b, 0, &c) == 0));
+}
+
+/* Con la tabla de referencias dañada el motor no abre el fichero o no encuentra sus páginas: se rehace y se vuelve a
+ * intentar. Si tampoco así, el documento queda como estaba. */
+static void reparar_si_falta(kv_doc *d) {
+    if (sirve(d->bp[0])) return;
+    const uint8_t *datos = d->datos;
+    size_t n = d->n_datos;
+    struct stat st;
+    if (!datos) {
+        if (fstat(d->fd, &st) != 0 || st.st_size <= 0) return;
+        n = (size_t)st.st_size;
+        void *m = mmap(NULL, n, PROT_READ, MAP_PRIVATE, d->fd, 0);
+        if (m == MAP_FAILED) return;
+        datos = m;
+    }
+    uint8_t *r;
+    size_t n_r;
+    if (kv_reparar(datos, n, &r, &n_r)) {
+        bp_doc *b = bp_open_memory(r, n_r, NULL, 0);
+        if (sirve(b)) {
+            if (d->bp[0]) bp_close(d->bp[0]);
+            d->bp[0] = b;
+            soltar_datos(d);
+            if (!d->datos) munmap((void *)(uintptr_t)datos, n);
+            d->datos = r;
+            d->n_datos = n_r;
+            d->copiado = d->reparado = true;
+            return;
+        }
+        if (b) bp_close(b);
+        free(r);
+    }
+    if (!d->datos) munmap((void *)(uintptr_t)datos, n);
 }
 
 /* `d->bp[0]` ya está abierto. */
@@ -209,13 +257,14 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     d->bp[0] = abrir_motor(d);
     if (!d->bp[0] && !d->datos) {
         /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
-        void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+        void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (m == MAP_FAILED) return fallo(d, err, KV_E_FICHERO);
         d->datos = m;
         d->n_datos = (size_t)st.st_size;
         d->proyectado = true;
         d->bp[0] = abrir_motor(d);
     }
+    reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, contrasena, err);
 }
@@ -238,6 +287,7 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     d->datos = datos;
     d->n_datos = n;
     d->bp[0] = abrir_motor(d);
+    reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, NULL, err);
 }

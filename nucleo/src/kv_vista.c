@@ -535,7 +535,8 @@ void kv_vista_ir(kv_vista *v, const kv_destino *dst) {
         aplicar_ajuste(v);
     }
     bool gira = v->giro != 0;
-    ir_a(v, p, hay_x && !gira ? fx : -1.0, hay_y || gira ? fy : 0.0);
+    /* Girada, el punto cae en otro sitio de la hoja; sin coordenadas, siempre la cabecera. */
+    ir_a(v, p, hay_x && !gira ? fx : -1.0, hay_y || (gira && hay_x) ? fy : 0.0);
     v->hist[v->h_i] = aqui(v);
     v->h_n = v->h_i + 1;
 }
