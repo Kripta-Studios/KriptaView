@@ -48,7 +48,7 @@ static void preparar(guion *g) {
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Contents 6 0 R"
         " /Annots [8 0 R 11 0 R 12 0 R 13 0 R 21 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 320] /Contents 6 0 R >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Rotate 180 /Contents 6 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Rotate 180 /Contents 6 0 R /Annots [23 0 R] >>",
         stream,
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 122 /Widths ["
         "280 300 300 300 300 300 300 300 300 300 300 300 300 300 300 300 "
@@ -70,7 +70,9 @@ static void preparar(guion *g) {
         "<< /Type /EmbeddedFile /Length 12 /Params << /Size 12 >> >>\nstream\nhola archivo\nendstream",
         "<< /Type /Filespec /F (aviso.txt) /EF << /F 20 0 R >> >>",
         "<< /Type /EmbeddedFile /Length 12 >>\nstream\naviso de hoy\nendstream",
-        "<< /Type /Annot /Subtype /FileAttachment /Rect [230 285 250 305] /FS 19 0 R /OC 14 0 R >>"
+        "<< /Type /Annot /Subtype /FileAttachment /Rect [230 285 250 305] /FS 19 0 R /OC 14 0 R >>",
+        "<< /Type /Filespec /F (ruta.csv) /EF << /F 18 0 R >> >>",
+        "<< /Type /Annot /Subtype /FileAttachment /Rect [225 185 245 205] /FS 22 0 R /OC 14 0 R >>"
     };
     size_t n;
     uint8_t *pdf = pdf_de(obj, G_N_ELEMENTS(obj), &n);
@@ -604,8 +606,17 @@ static bool adjunto_protegido(guion *g) {
 static void comprobar_panel_adjuntos(ventana *v) {
     panel_adjuntos *p = &v->adjuntos;
     GtkTreeModel *m = gtk_tree_view_get_model(GTK_TREE_VIEW(p->lista));
-    COMPROBAR(p->total == 2 && gtk_tree_model_iter_n_children(m, NULL) == 2 &&
-              gtk_widget_get_sensitive(p->guardar), "adjuntos del catálogo y la página");
+    COMPROBAR(p->total == 3 && gtk_tree_model_iter_n_children(m, NULL) == 3 &&
+              gtk_widget_get_sensitive(p->guardar), "adjuntos del catálogo y de páginas no consecutivas");
+    const char *nombres[] = {"mareas.csv", "aviso.txt", "ruta.csv"};
+    int columna = gtk_tree_view_get_search_column(GTK_TREE_VIEW(p->lista));
+    GtkTreeIter fila;
+    for (int i = 0; i < 3 && gtk_tree_model_iter_nth_child(m, &fila, NULL, i); i++) {
+        char *nombre = NULL;
+        gtk_tree_model_get(m, &fila, columna, &nombre, -1);
+        COMPROBAR(!g_strcmp0(nombre, nombres[i]), "orden de los adjuntos al reanudar la lista, fila %d", i+1);
+        g_free(nombre);
+    }
     gtk_widget_grab_focus(v->hoja);
     cambiar_foco(v, false);
     COMPROBAR(gtk_window_get_focus(GTK_WINDOW(v->marco)) == p->lista, "F6 llega a los adjuntos");
@@ -744,7 +755,7 @@ static gboolean continuar(gpointer datos) {
         break;
     case 56:
         if (!v->adjuntos.terminado) break;
-        COMPROBAR(v->adjuntos.total == 1, "quitar el adjunto de la capa oculta");
+        COMPROBAR(v->adjuntos.total == 1, "quitar los adjuntos de la capa oculta");
         gtk_button_clicked(GTK_BUTTON(v->opcionales.reponer));
         COMPROBAR(!sur_visible(d->pdf) && !gtk_widget_get_sensitive(v->opcionales.reponer), "restablecer capas");
         gtk_stack_set_visible_child_name(GTK_STACK(v->paneles), "mini");

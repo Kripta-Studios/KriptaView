@@ -5,16 +5,23 @@
 
 enum { ROTULO, NOMBRE, AYUDA, ID, TAM, COLUMNAS };
 
+typedef struct grupo_adjuntos {
+    kv_adjunto *lista;
+    int pagina, n;
+} grupo_adjuntos;
+
+enum { FILAS_POR_LOTE = 64 };
 typedef struct lote_adjuntos {
     GCancellable *consulta;
-    kv_adjunto *lista;
-    int refs, pagina, siguiente, n, hasta;
+    int refs, siguiente, grupos, actual, hasta;
+    grupo_adjuntos grupo[FILAS_POR_LOTE];
 } lote_adjuntos;
 
 static void soltar_lote(gpointer datos) {
     lote_adjuntos *l = datos;
     if (--l->refs) return;
-    kv_adjuntos_liberar(l->lista, l->n);
+    for (int i = 0; i < l->grupos; i++)
+        kv_adjuntos_liberar(l->grupo[i].lista, l->grupo[i].n);
     g_object_unref(l->consulta);
     g_free(l);
 }
@@ -30,6 +37,9 @@ static bool activa(ventana *v) {
 
 static void estado(ventana *v) {
     panel_adjuntos *p = &v->adjuntos;
+    gint64 ahora = g_get_monotonic_time();
+    if (!p->terminado && ahora < p->proximo_aviso) return;
+    p->proximo_aviso = ahora + 80000;
     char mensaje[96];
     if (!p->terminado) {
         if (p->siguiente <= 0) g_strlcpy(mensaje, "Buscando adjuntos…", sizeof(mensaje));
@@ -49,11 +59,20 @@ void ofrecer_adjuntos(ventana *v) {
 static void leer(documento *d, gpointer datos) {
     lote_adjuntos *l = datos;
     gint64 fin = g_get_monotonic_time()+4000;
-    for (int i = 0; i < 16 && l->siguiente < d->paginas; i++) {
+    /* El catálogo se lee por separado. Agrupar páginas para no despertar
+     * a GTK por cada clip. Si una página trae muchas filas, GTK las
+     * entregará por partes. Cada grupo contiene al menos una fila. */
+    int filas = 0;
+    for (int i = 0; i < 256 && l->siguiente < d->paginas; i++) {
         if (g_cancellable_is_cancelled(l->consulta)) return;
-        l->pagina = l->siguiente++;
-        l->n = kv_doc_adjuntos(d->pdf, l->pagina, &l->lista);
-        if (l->pagina < 0 || l->n || g_get_monotonic_time() >= fin) break;
+        int pagina = l->siguiente++;
+        kv_adjunto *lista = NULL;
+        int n = kv_doc_adjuntos(d->pdf, pagina, &lista);
+        if (n) {
+            l->grupo[l->grupos++] = (grupo_adjuntos){lista, pagina, n};
+            filas += n;
+        } else kv_adjuntos_liberar(lista, 0);
+        if (pagina < 0 || filas >= FILAS_POR_LOTE || g_get_monotonic_time() >= fin) break;
     }
 }
 
@@ -86,11 +105,16 @@ static gboolean completar(gpointer datos) {
     lote_adjuntos *l = p->lote;
     if (activa(v)) {
         gint64 fin = g_get_monotonic_time()+2500;
-        for (int i = 0; i < 80 && l->hasta < l->n; i++) {
-            fila(p, &l->lista[l->hasta++], l->pagina);
+        for (int i = 0; i < 80 && l->actual < l->grupos; i++) {
+            grupo_adjuntos *g = &l->grupo[l->actual];
+            fila(p, &g->lista[l->hasta++], g->pagina);
+            if (l->hasta == g->n) {
+                l->actual++;
+                l->hasta = 0;
+            }
             if (g_get_monotonic_time() >= fin) break;
         }
-        if (l->hasta < l->n) return G_SOURCE_CONTINUE;
+        if (l->actual < l->grupos) return G_SOURCE_CONTINUE;
         g_clear_pointer(&p->lote, soltar_lote);
     }
     p->completar = 0;
@@ -105,7 +129,7 @@ static void entregar(ventana *v, documento *d, gpointer datos) {
     if (p->consulta != l->consulta) return;
     g_clear_object(&p->consulta);
     p->siguiente = l->siguiente;
-    if (l->n) {
+    if (l->grupos) {
         l->refs++;
         p->lote = l;
         ofrecer_adjuntos(v);
@@ -141,6 +165,7 @@ void limpiar_adjuntos(ventana *v, bool recomenzar) {
     g_clear_pointer(&p->lote, soltar_lote);
     p->siguiente = -1;
     p->total = 0;
+    p->proximo_aviso = 0;
     p->terminado = false;
     if (!v->marco) return;
     gtk_list_store_clear(modelo(p));
