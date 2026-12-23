@@ -174,6 +174,11 @@ int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int 
 bool kv_texto_bloque(const kv_texto *t, float x, float y, kv_rect *caja);
 char *kv_texto_utf8(const kv_texto *t, int desde, int hasta); /* free() */
 
+/* Direcciones (http, https, www.) y correos escritos en el texto, como enlaces: uno por línea que ocupen y con el mismo
+ * `uri`. `ya`, los de kv_doc_enlaces de esa página (puede ser NULL): no se repite lo que cubra alguno. Es rápida y no
+ * bloquea, así que lo normal es pintar con los del PDF y añadir estos cuando esté el texto. kv_enlaces_liberar(). */
+int kv_texto_enlaces(const kv_texto *t, const kv_enlace *ya, int n_ya, kv_enlace **lista);
+
 enum { KV_BUSCAR_MAYUSCULAS = 1, KV_BUSCAR_ACENTOS = 2, KV_BUSCAR_PALABRA = 4 }; /* distinguir / palabra entera */
 typedef struct kv_hallazgo { int pagina, desde, hasta; } kv_hallazgo;
 /* Todas las apariciones en una página; devuelve cuántas (tope incluido). No bloquea. */
