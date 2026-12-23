@@ -1,0 +1,13 @@
+KriptaView
+Copyright (C) 2026 Kripta Studios
+
+Código fuente y scripts de compilación
+https://github.com/Kripta-Studios/KriptaView
+
+El lector y el motor KriptaPDF se distribuyen bajo la licencia pública
+general Affero de GNU, versión 3 (AGPL-3.0-only). El texto se incluye en
+LICENSE en esta carpeta.
+
+Los autores, procedencia y licencias de los componentes se detallan en
+NOTICE y en motor/NOTICE. Los textos adicionales del motor están en
+motor/COPYING.libdeflate y motor/LICENSES.

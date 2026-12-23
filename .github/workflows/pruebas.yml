@@ -23,7 +23,7 @@ jobs:
           submodules: recursive
       - name: Dependencias
         if: runner.os == 'Linux' && matrix.modo == 'normal'
-        run: sudo apt-get update -q && sudo apt-get install -qy libgtk-3-dev libglib2.0-dev-bin desktop-file-utils xvfb xauth locales
+        run: sudo apt-get update -q && sudo apt-get install -qy libgtk-3-dev libglib2.0-dev-bin desktop-file-utils dpkg-dev file xvfb xauth locales
       - name: Compilar
         run: |
           if [ "${{ matrix.modo }}" = saneadores ]; then
@@ -49,9 +49,16 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             mac/empaquetar.sh "$PWD"
           else
-            desktop-file-validate linux/*.desktop
-            DESTDIR="$PWD/raiz" cmake --install build --prefix /usr
-            tar czf KriptaView-linux-x86_64.tar.gz -C raiz usr
+            export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+            bash linux/empaquetar.sh build .
+            dpkg-deb -x KriptaView-linux-x86_64.deb raiz
+            mkdir copia
+            tar xzf KriptaView-linux-x86_64.tar.gz -C copia
+            diff -r raiz copia
+            desktop-file-validate raiz/usr/share/applications/*.desktop
+            raiz/usr/bin/kriptaview --version
+            test -s raiz/usr/share/doc/kriptaview/motor/NOTICE
+            test -s raiz/usr/share/doc/kriptaview/ATAJOS.md
           fi
       - uses: actions/upload-artifact@v5
         if: matrix.modo == 'normal'

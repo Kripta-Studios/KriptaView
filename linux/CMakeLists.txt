@@ -43,5 +43,26 @@ install(TARGETS kriptaview_gtk RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES com.kriptastudios.KriptaView.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "${icono}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
         RENAME com.kriptastudios.KriptaView.svg)
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/kriptaview")
+set(doc "${CMAKE_INSTALL_DATADIR}/doc/kriptaview")
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE" "${PROJECT_SOURCE_DIR}/docs/ATAJOS.md"
+        DESTINATION "${doc}")
+install(FILES copyright DESTINATION "${doc}")
+install(FILES "${KV_MOTOR_DIR}/NOTICE" "${KV_MOTOR_DIR}/LICENSE" "${KV_MOTOR_DIR}/COPYING.libdeflate"
+        DESTINATION "${doc}/motor")
+install(DIRECTORY "${KV_MOTOR_DIR}/LICENSES" DESTINATION "${doc}/motor")
+
+if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(CPACK_GENERATOR DEB)
+    set(CPACK_PACKAGE_VENDOR "Kripta Studios")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Kripta-Studios/KriptaView")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Lector de PDF con KriptaPDF y GTK")
+    set(CPACK_PACKAGE_FILE_NAME "KriptaView-linux-${CMAKE_SYSTEM_PROCESSOR}")
+    set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+    set(CPACK_STRIP_FILES ON)
+    set(CPACK_DEBIAN_PACKAGE_NAME "kriptaview")
+    set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+    set(CPACK_DEBIAN_COMPRESSION_TYPE xz)
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Kripta Studios")
+    include(CPack)
+endif()
