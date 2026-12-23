@@ -24,7 +24,7 @@
 | `r` / ⇧`r` | girar a la derecha / a la izquierda |
 | `c` | continuo o página a página |
 | `d` | una o dos páginas |
-| `i` | cambiar entre papel claro, sepia y oscuro |
+| `i` | cambiar los colores de la página: los suyos, sepia, gris oscuro e invertidos |
 | F4 (⌥⌘S en macOS) | barra lateral |
 | F11 (⌃⌘F en macOS) | pantalla completa |
 | F5 (⇧⌘P en macOS) | presentación |

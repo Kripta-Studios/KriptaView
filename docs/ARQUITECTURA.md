@@ -30,7 +30,9 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 **Los recortes usan la escala exacta de la página entera.** El motor no estira la página hasta el tamaño redondeado en píxeles: conserva la proporción. Un recorte con el tamaño redondeado sale desplazado hasta medio píxel. `kv_costuras` lo comprueba con documentos reales.
 
-**El modo oscuro invierte la luminosidad y conserva el tono**: un enlace azul sigue siendo azul.
+**Los colores de la página se cambian sobre el dibujo ya hecho** (`kv_color.c`), y por eso nunca llegan al PDF ni a la impresora. Los modos de papel oscuro invierten la luminosidad y conservan el tono: un enlace azul sigue siendo azul. Las fotos se invierten también, porque a esa altura ya son píxeles. No tienen que ver con el aspecto claro u oscuro de la aplicación.
+
+**Las letras que faltan las pone el programa.** Muchos PDF usan Helvetica, Times o Courier sin llevarlas dentro. En Android y Linux el motor las busca en `nucleo/fuentes` (Arimo, Tinos y Cousine, con las mismas medidas), tanto para dibujar como para medir el texto, así que el resultado no depende de lo que haya instalado. En macOS usa las del sistema.
 
 **Guardar no reescribe el documento.** Detrás del original, intacto, se añade una sola actualización incremental con los campos y las anotaciones (`kv_escribir.c`), y el fichero se sustituye de una vez al acabar: o están todos los cambios o no hay ninguno. Después se abre lo guardado y la vista cambia de documento sin moverse.
 

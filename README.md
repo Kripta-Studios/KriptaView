@@ -4,7 +4,7 @@
 
 Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios. Usa el motor [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF).
 
-> La primera versión, la 0.1.0, está en preparación ([qué trae](docs/versiones/0.1.0.md)).
+> La versión actual es la 1.0.0: [descargarla](https://github.com/Kripta-Studios/KriptaView/releases) y [qué trae](docs/versiones/1.0.0.md).
 
 ![KriptaView en Linux: el índice y las miniaturas junto a la página](docs/capturas/linux-lectura.png)
 
@@ -12,11 +12,11 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 
 - Abrir al instante y desplazarse sin tirones: el dibujo va siempre en segundo plano y la interfaz no espera nunca al motor.
 - Pesar poco: un núcleo en C11 común a las tres plataformas y una capa fina de interfaz nativa en cada una (AppKit, vistas de Android, GTK 3).
-- Lo que se espera de un lector, sin ruido: miniaturas, índice, búsqueda, selección y copia, enlaces, modos de página, oscuro y sepia, y atajos de teclado y gestos estándar.
+- Lo que se espera de un lector, sin ruido: miniaturas, índice, búsqueda, selección y copia, enlaces, modos de página, aspecto claro y oscuro, y atajos de teclado y gestos estándar.
 
 ## Qué hace ya
 
-Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · claro, sepia y oscuro · PDF con contraseña, que siguen protegidos al guardar cambios (en Android, los que piden contraseña solo se leen) · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
+Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · aspecto claro u oscuro, y aparte los colores de la página: los suyos, sepia, gris oscuro, invertidos o el fondo que se elija · PDF con contraseña, que siguen protegidos al guardar cambios (en Android, los que piden contraseña solo se leen) · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
 
 En Android y Linux se puede resaltar, subrayar, tachar, comentar y dibujar a mano, con deshacer y rehacer. Las anotaciones se guardan en el propio PDF, sin tocar lo que ya había, y se ven en cualquier otro lector. También se encienden y apagan capas y se guardan aparte los ficheros adjuntos.
 

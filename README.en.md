@@ -4,7 +4,7 @@
 
 A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. It renders with the [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF) engine.
 
-> The first release, 0.1.0, is being prepared ([what is in it](docs/versiones/0.1.0.md), in Spanish).
+> The current version is 1.0.0: [download it](https://github.com/Kripta-Studios/KriptaView/releases) or see [what is in it](docs/versiones/1.0.0.md) (in Spanish).
 
 ![KriptaView on Linux: outline and thumbnails next to the page](docs/capturas/linux-lectura.png)
 
@@ -12,11 +12,11 @@ A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. 
 
 - Open instantly and scroll without stutter: drawing always happens in the background, and the interface never waits for the engine.
 - Stay small: one C11 core shared by the three platforms, with a thin native interface on each (AppKit, Android views, GTK 3).
-- Do what a good reader does, quietly: thumbnails, outline, search, selection and copy, links, page modes, dark and sepia themes, and standard shortcuts and gestures.
+- Do what a good reader does, quietly: thumbnails, outline, search, selection and copy, links, page modes, light and dark appearance, and standard shortcuts and gestures.
 
 ## What works today
 
-Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light, sepia and dark · password-protected PDFs, which stay protected when saved (on Android, those that ask for a password are read-only) · automatic reload when the file changes on disk (macOS) · printing · recent files.
+Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light or dark appearance and, separately, page colours: the original ones, sepia, dark grey, inverted or a background of your choice · password-protected PDFs, which stay protected when saved (on Android, those that ask for a password are read-only) · automatic reload when the file changes on disk (macOS) · printing · recent files.
 
 On Android and Linux you can highlight, underline, strike out, comment and draw by hand, with undo and redo. Annotations are saved inside the PDF itself, leaving what was already there untouched, and show up in any other reader. Layers can be switched on and off, and attached files saved separately.
 
