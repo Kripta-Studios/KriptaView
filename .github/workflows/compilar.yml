@@ -1,0 +1,134 @@
+name: compilar
+on:
+  workflow_call:
+    inputs:
+      completa:
+        type: boolean
+        required: true
+    secrets:
+      KV_ALMACEN_B64:
+        required: false
+      KV_ALMACEN_CLAVE:
+        required: false
+permissions:
+  contents: read
+jobs:
+  escritorio:
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: ${{ fromJSON(inputs.completa && '["ubuntu-24.04","macos-15"]' || '["ubuntu-24.04"]') }}
+        modo: ${{ fromJSON(inputs.completa && '["normal","saneadores"]' || '["normal"]') }}
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Dependencias
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        run: |
+          bash .github/apt.sh libgtk-3-dev libglib2.0-dev-bin desktop-file-utils dpkg-dev file \
+            xvfb xauth locales librsvg2-common adwaita-icon-theme libssl-dev python3-yaml
+      - name: Validar los flujos y los reintentos de apt
+        if: runner.os == 'Linux' && matrix.modo == 'normal'
+        run: /usr/bin/python3 .github/pruebas_ci.py
+      - name: Compilar
+        run: |
+          if [ "${{ matrix.modo }}" = saneadores ]; then
+            export CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g"
+            aplicacion=OFF
+            if [ "$RUNNER_OS" = Linux ]; then aplicacion=ON; fi
+            cmake -B build -DCMAKE_BUILD_TYPE=Debug -DKV_APLICACION="$aplicacion"
+          else
+            cmake -B build
+          fi
+          cmake --build build --parallel 4
+      - name: Probar
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir -p "$RUNNER_TEMP/idiomas"
+            localedef --no-archive -i es_ES -f UTF-8 "$RUNNER_TEMP/idiomas/es_ES.UTF-8"
+            export LOCPATH="$RUNNER_TEMP/idiomas" KV_IDIOMA_PRUEBA=es_ES.UTF-8 KV_PRUEBA_GTK=1 GDK_BACKEND=x11
+            if [ "${{ matrix.modo }}" = saneadores ]; then
+              export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+                ctest --test-dir build --no-tests=error --output-on-failure --parallel 4 -E '^gtk$'
+              # GTK mantiene objetos globales tras cerrar la última ventana.
+              # Solo en la prueba con pantalla se omite la búsqueda de fugas.
+              ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 KV_TRAZA_GTK=1 \
+                xvfb-run -a dbus-run-session -- ctest --test-dir build --no-tests=error --output-on-failure -R '^gtk$' --repeat until-fail:2
+            else
+              xvfb-run -a dbus-run-session -- ctest --test-dir build --no-tests=error --output-on-failure --parallel 4
+            fi
+          else
+            ctest --test-dir build --no-tests=error --output-on-failure --parallel 4
+          fi
+      - name: Empaquetar
+        if: matrix.modo == 'normal'
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            mac/empaquetar.sh "$PWD"
+          else
+            SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+            export SOURCE_DATE_EPOCH
+            bash linux/empaquetar.sh build .
+            dpkg-deb -x KriptaView-linux-x86_64.deb raiz
+            mkdir copia
+            tar xzf KriptaView-linux-x86_64.tar.gz -C copia
+            diff -r raiz copia
+            desktop-file-validate raiz/usr/share/applications/*.desktop
+            raiz/usr/bin/kriptaview --version
+            test -s raiz/usr/share/doc/kriptaview/motor/NOTICE
+            test -s raiz/usr/share/doc/kriptaview/ATAJOS.md
+          fi
+      - name: Ilustrar la guía de Linux
+        if: runner.os == 'Linux' && matrix.modo == 'normal' && inputs.completa
+        run: |
+          cmake --build build --parallel 2 --target kv_capturas
+          bash linux/capturas.sh build/linux/kv_capturas "$RUNNER_TEMP/capturas"
+      - uses: actions/upload-artifact@v5
+        if: runner.os == 'Linux' && matrix.modo == 'normal' && inputs.completa
+        with:
+          name: Capturas-Linux
+          path: ${{ runner.temp }}/capturas/*.png
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        if: matrix.modo == 'normal'
+        with:
+          name: KriptaView-${{ runner.os }}
+          path: KriptaView-*
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Ninja
+        timeout-minutes: 4
+        run: command -v ninja || bash .github/apt.sh ninja-build
+      - name: Probar en la JVM
+        run: android/compilar.sh pruebas
+      - name: Compilar
+        env:
+          ALMACEN: ${{ secrets.KV_ALMACEN_B64 }} # sin él, el APK va con una clave de depuración distinta cada vez
+          KV_ALMACEN_CLAVE: ${{ secrets.KV_ALMACEN_CLAVE }}
+        run: |
+          if [ -n "$ALMACEN" ]; then
+            export KV_ALMACEN="$RUNNER_TEMP/almacen"
+            (umask 077; base64 -d <<<"$ALMACEN" >"$KV_ALMACEN")
+          fi
+          android/compilar.sh
+      - uses: actions/upload-artifact@v5
+        with:
+          name: KriptaView-Android
+          path: android/build/KriptaView.apk
+          if-no-files-found: error

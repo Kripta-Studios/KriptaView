@@ -1,34 +1,61 @@
-# Una etiqueta vX.Y.Z prepara un borrador de versión con los tres paquetes; publicarlo es decisión de una persona.
 name: publicar
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
-  contents: write
+  contents: read
 jobs:
   version:
     runs-on: ubuntu-24.04
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v5
-      - name: La etiqueta coincide con KV_VERSION
-        run: grep -qxF "#define KV_VERSION \"${GITHUB_REF_NAME#v}\"" nucleo/include/kv.h
+      - name: Comprobar la versión
+        run: |
+          version=$(sed -n 's/^#define KV_VERSION "\([^"]*\)"$/\1/p' nucleo/include/kv.h)
+          test -n "$version"
+          echo "KriptaView $version · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
   pruebas:
     needs: version
-    uses: ./.github/workflows/pruebas.yml
-    secrets: inherit
-  borrador:
+    uses: ./.github/workflows/compilar.yml
+    with:
+      completa: true
+    secrets:
+      KV_ALMACEN_B64: ${{ secrets.KV_ALMACEN_B64 }}
+      KV_ALMACEN_CLAVE: ${{ secrets.KV_ALMACEN_CLAVE }}
+  paquetes:
     needs: pruebas
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v5
         with:
+          pattern: KriptaView-*
           path: paquetes
           merge-multiple: true
-      - name: Borrador
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Comprobar los cuatro paquetes
+        working-directory: paquetes
         run: |
-          cd paquetes
-          sha256sum KriptaView* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "KriptaView ${GITHUB_REF_NAME#v}" --generate-notes KriptaView* SHA256SUMS
+          shopt -s nullglob
+          mac=(KriptaView-*.dmg)
+          if (( ${#mac[@]} != 1 )); then
+            echo "::error::Se esperaba una imagen de disco para macOS."
+            exit 1
+          fi
+          archivos=("${mac[0]}" KriptaView.apk KriptaView-linux-x86_64.{deb,tar.gz})
+          for f in "${archivos[@]}"; do test -s "$f"; done
+          sha256sum "${archivos[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: SHA256SUMS
+          path: paquetes/SHA256SUMS
+          if-no-files-found: error
