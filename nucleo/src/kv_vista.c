@@ -8,7 +8,7 @@
  * un tamaño corregido no mueven lo que se está leyendo. */
 #include "kv_interno.h"
 
-#define SEPARACION 12.0      /* entre hojas y en los bordes, en píxeles lógicos (se multiplica por la densidad) */
+#define SEPARACION 12.0      /* la de omisión: entre hojas y en los bordes, en píxeles lógicos */
 #define ZOOM_MIN 0.05
 #define ZOOM_MAX 64.0
 #define HISTORIAL 64
@@ -35,6 +35,10 @@ struct kv_vista {
     int medidas;             /* páginas ya metidas en el árbol con su tamaño real */
 
     double x, y;             /* esquina de la ventana en el documento, en píxeles */
+    /* Lo que el documento está metido en los márgenes (de -inferior a superior), en píxeles: la ventana empieza de verdad
+     * en y - apartado. Va aparte para que `y` diga siempre qué fila se lee, por grandes que sean los márgenes. */
+    double apartado;
+    double separacion, superior, inferior, cabecera; /* en píxeles lógicos */
     marca hist[HISTORIAL];
     int h_n, h_i;            /* entradas y posición actual */
 };
@@ -91,7 +95,8 @@ static double acumulado(const kv_vista *v, int f) { /* suma de las filas [0, f) 
 }
 
 static double escala(const kv_vista *v) { return v->zoom * v->dens; }
-static double hueco(const kv_vista *v) { return SEPARACION * fmax(1.0, v->dens); }
+static double px(const kv_vista *v, double logicos) { return logicos * fmax(1.0, v->dens); }
+static double hueco(const kv_vista *v) { return px(v, v->separacion); }
 static double y_fila(const kv_vista *v, int f) { return acumulado(v, f) * escala(v) + hueco(v) * (f + 1); }
 
 /* La fila que contiene la altura y (el hueco de debajo cuenta como suyo). */
@@ -169,20 +174,39 @@ static void tramo(const kv_vista *v, double *a, double *b) {
     *b = alto < v->vh ? *a : alto - v->vh;
 }
 
+/* Lleva a la altura `q` el borde de arriba: lo que se salga del tramo va a los márgenes, y lo que ni así quepa se
+ * devuelve. Lo que cabe entero no se mueve. */
+static double poner_y(kv_vista *v, double q, double a, double b) {
+    v->y = fmin(fmax(q, a), b);
+    v->apartado = b - a <= 0.5 ? 0.0 : fmin(fmax(v->y - q, -px(v, v->inferior)), px(v, v->superior));
+    return q - (v->y - v->apartado);
+}
+
+/* Lo apartado que conviene conservar en un cambio. Lo que cabía entero no usa los márgenes, pero si deja de caber se
+ * queda como al ir a ello. */
+static double apartado_util(const kv_vista *v) {
+    double a, b;
+    tramo(v, &a, &b);
+    return b - a > 0.5 ? v->apartado : px(v, fila_actual(v) == 0 ? v->superior : v->cabecera);
+}
+
 static void encajar(kv_vista *v) {
     double a, b;
     tramo(v, &a, &b);
-    v->y = fmin(fmax(v->y, a), b);
+    poner_y(v, v->y - v->apartado, a, b);
     v->x = fmin(fmax(v->x, 0.0), ancho_total(v) - v->vw);
 }
 
-/* Punto del documento que no debe moverse: fila y fracción dentro de ella, y horizontal respecto al centro. */
-typedef struct ancla { int fila; double fy, dx, cx, cy; } ancla;
+/* Punto del documento que no debe moverse: fila y fracción dentro de ella, y horizontal respecto al centro. Con
+ * cy = apartado es el que está en `y`: así, al cambiar de zoom, quien está al principio sigue teniendo su margen. */
+typedef struct ancla { int fila; double fy, dx, cx, cy; bool principio; } ancla;
 
 static ancla anclar(const kv_vista *v, double cx, double cy) {
     ancla a;
     a.cx = cx;
     a.cy = cy;
+    a.principio = false;
+    cy -= v->apartado;
     a.fila = fila_en(v, v->y + cy);
     double w, h;
     tam_fila(v, a.fila, &w, &h);
@@ -191,12 +215,29 @@ static ancla anclar(const kv_vista *v, double cx, double cy) {
     return a;
 }
 
+static ancla anclar_arriba(const kv_vista *v) {
+    ancla a = anclar(v, v->vw / 2.0, v->apartado);
+    a.cy = apartado_util(v);
+    double y0, y1;
+    tramo(v, &y0, &y1);
+    a.principio = v->y <= y0 && a.cy >= px(v, v->superior);
+    return a;
+}
+
+/* Al principio de lo que hay, con todo su margen. */
+static void al_principio(kv_vista *v) {
+    double y0, y1;
+    tramo(v, &y0, &y1);
+    poner_y(v, y0 - px(v, v->superior), y0, y1);
+}
+
 static void volver(kv_vista *v, const ancla *a) {
     int f = a->fila < v->filas ? a->fila : v->filas - 1;
     double w, h;
     tam_fila(v, f, &w, &h);
-    v->y = y_fila(v, f) + a->fy * h * escala(v) - a->cy;
+    v->y = y_fila(v, f) + a->fy * h * escala(v) - (a->cy - v->apartado);
     v->x = ancho_total(v) / 2.0 + a->dx * escala(v) - a->cx;
+    if (a->principio && v->superior > 0.0) al_principio(v);
     encajar(v);
 }
 
@@ -244,7 +285,7 @@ static void aplicar_ajuste(kv_vista *v) {
 static void poner_al_dia(kv_vista *v) {
     int k = kv_doc_tam_sabidos(v->d);
     if (k <= v->medidas) return;
-    ancla a = anclar(v, v->vw / 2.0, 0.0);
+    ancla a = anclar_arriba(v);
     int f0 = fila_de(v, v->medidas), f1 = fila_de(v, k - 1);
     double antes = v->ancho_usual;
     /* cuesta menos rehacerlo entero que corregir muchas filas una a una */
@@ -281,6 +322,7 @@ kv_vista *kv_vista_nueva(kv_doc *d) {
     v->zoom = 1.0;
     v->dens = 1.0;
     v->ajuste = KV_AJUSTE_AUTO;
+    v->separacion = SEPARACION;
     construir(v);
     return v;
 }
@@ -293,7 +335,7 @@ bool kv_vista_cambiar_doc(kv_vista *v, kv_doc *nuevo) {
     int f = fila_en(v, v->y);
     tam_fila(v, f, &w, &h);
     fy = (v->y - y_fila(v, f)) / (h * escala(v));
-    double dx = (v->x + v->vw / 2.0 - ancho_total(v) / 2.0) / escala(v);
+    double dx = (v->x + v->vw / 2.0 - ancho_total(v) / 2.0) / escala(v), apartado = apartado_util(v);
     free(v->arbol);
     v->arbol = a;
     v->d = nuevo;
@@ -304,6 +346,7 @@ bool kv_vista_cambiar_doc(kv_vista *v, kv_doc *nuevo) {
     if (f >= v->filas) { f = v->filas - 1; fy = 0.0; }
     tam_fila(v, f, &w2, &h2);
     v->y = y_fila(v, f) + fy * h2 * escala(v);
+    v->apartado = apartado;
     v->x = ancho_total(v) / 2.0 + dx * escala(v) - v->vw / 2.0;
     encajar(v);
     for (int i = 0; i < v->h_n; i++)
@@ -321,15 +364,33 @@ void kv_vista_ventana(kv_vista *v, int ancho, int alto, float densidad) {
     if (ancho <= 0 || alto <= 0 || !(densidad > 0.0f)) return;
     poner_al_dia(v);
     bool primera = v->vw <= 0.0;
-    ancla a = anclar(v, v->vw / 2.0, 0.0);
+    ancla a = anclar_arriba(v);
+    a.cy *= fmax(1.0, densidad) / fmax(1.0, v->dens);
     v->vw = ancho;
     v->vh = alto;
     v->dens = densidad;
     aplicar_ajuste(v);
     v->zoom = limitar(v, v->zoom);
     a.cx = v->vw / 2.0;
-    if (primera) { v->x = (ancho_total(v) - v->vw) / 2.0; v->y = 0.0; encajar(v); }
+    if (primera) { v->x = (ancho_total(v) - v->vw) / 2.0; v->y = 0.0; v->apartado = px(v, v->superior); encajar(v); }
     else volver(v, &a);
+}
+
+void kv_vista_margenes(kv_vista *v, double separacion, double superior, double inferior, double cabecera) {
+    poner_al_dia(v);
+    bool otra = fmax(separacion, 0.0) != v->separacion;
+    ancla a = anclar_arriba(v);
+    v->separacion = fmax(separacion, 0.0);
+    v->superior = fmax(superior, 0.0);
+    v->inferior = fmax(inferior, 0.0);
+    v->cabecera = fmax(cabecera, 0.0);
+    if (v->vw <= 0.0) return; /* sin ventana aún no hay sitio que conservar */
+    if (otra) {
+        aplicar_ajuste(v);
+        v->zoom = limitar(v, v->zoom);
+        volver(v, &a);
+    } else if (a.principio) al_principio(v);
+    encajar(v);
 }
 
 void kv_vista_modo(kv_vista *v, kv_modo modo, int columnas, bool portada) {
@@ -359,7 +420,7 @@ int kv_vista_giro_actual(const kv_vista *v) { return v->giro; }
 void kv_vista_ajustar(kv_vista *v, kv_ajuste a) {
     poner_al_dia(v);
     int p = kv_vista_pagina(v);
-    ancla an = anclar(v, v->vw / 2.0, 0.0);
+    ancla an = anclar_arriba(v);
     v->ajuste = a;
     aplicar_ajuste(v);
     volver(v, &an);
@@ -418,21 +479,21 @@ kv_ajuste kv_vista_ajuste_actual(const kv_vista *v) { return v->ajuste; }
 
 void kv_vista_desplazar(kv_vista *v, double dx, double dy, double *resto_x, double *resto_y) {
     poner_al_dia(v);
-    double qx = v->x + dx, qy = v->y + dy, a, b;
+    double qx = v->x + dx, a, b;
     tramo(v, &a, &b); /* antes de mover: en modo página depende de la fila en curso */
-    v->y = fmin(fmax(qy, a), b);
+    double ry = poner_y(v, v->y - v->apartado + dy, a, b);
     /* lo que ya estuviera fuera del rango (viene de una fila más ancha) no salta: solo puede volver */
     double c, d;
     rango_x(v, v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y),
             v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y + v->vh), &c, &d);
     v->x = dx < 0.0 ? fmax(qx, fmin(v->x, c)) : fmin(qx, fmax(v->x, d));
     if (resto_x) *resto_x = qx - v->x;
-    if (resto_y) *resto_y = qy - v->y;
+    if (resto_y) *resto_y = ry;
 }
 
 void kv_vista_posicion(const kv_vista *v, double *x, double *y, double *ancho, double *alto) {
     if (x) *x = v->x;
-    if (y) *y = v->y;
+    if (y) *y = v->y - v->apartado;
     if (ancho) *ancho = ancho_total(v);
     if (alto) *alto = fmax(v->vh, y_fila(v, v->filas));
 }
@@ -441,6 +502,7 @@ void kv_vista_poner(kv_vista *v, double x, double y) {
     poner_al_dia(v);
     v->x = x;
     v->y = y;
+    v->apartado = 0.0;
     encajar(v);
 }
 
@@ -461,17 +523,14 @@ static void ir_a(kv_vista *v, int pagina, double fx, double fy) { /* fx < 0: hor
     int f = fila_de(v, pagina);
     double w, h;
     tam_fila(v, f, &w, &h);
-    v->y = y_fila(v, f) - hueco(v);
-    double a = -INFINITY, b = INFINITY; /* sin salir de la fila: pasada la mitad, la ventana sería de la siguiente */
-    if (v->modo == KV_PAGINA) {
-        /* coloca primero la fila, porque el tramo depende de ella */
-        v->y = y_fila(v, f) + h * escala(v) / 2.0 - v->vh / 2.0;
-        tramo(v, &a, &b);
-        v->y = a;
-    }
-    double pw, ph;
+    double a, b, q = y_fila(v, f) - hueco(v), pw, ph;
+    if (v->modo == KV_PAGINA) v->y = y_fila(v, f) + h * escala(v) / 2.0 - v->vh / 2.0; /* el tramo, el de su fila */
+    tramo(v, &a, &b);
+    if (v->modo == KV_PAGINA) q = a;
     tam_hoja(v, pagina, &pw, &ph);
-    if (fy > 0.0) v->y = fmin(fmax(y_fila(v, f) + fy * ph * escala(v) - hueco(v), a), b);
+    if (fy > 0.0) q = y_fila(v, f) + fy * ph * escala(v) - hueco(v);
+    /* por debajo de lo que tape la parte de arriba, pero sin abrir el margen del final */
+    poner_y(v, fmin(q - px(v, f == 0 && !(fy > 0.0) ? v->superior : v->cabecera), b), a, b);
     if (fx >= 0.0) {
         double x = ancho_total(v) / 2.0 - (w * escala(v) + hueco(v) * (hojas_en(v, f) - 1)) / 2.0;
         for (int k = primera_de(v, f); k < pagina; k++) {
@@ -503,11 +562,15 @@ static void girar_punto(int giro, double *x, double *y) {
 static marca aqui(const kv_vista *v) {
     marca m;
     double w, h;
+    /* a la altura en la que ir_a deja las cosas, para que volver no mueva nada */
+    double y = v->y - v->apartado + hueco(v), alto = px(v, v->cabecera);
+    if (v->y <= 0.0 && v->apartado > alto) alto = v->apartado;
+    y += alto;
     /* en modo página, una fila centrada empieza más abajo del borde: ahí arriba está la anterior */
-    m.pagina = primera_de(v, v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y + hueco(v)));
+    m.pagina = primera_de(v, v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, y));
     tam_hoja(v, m.pagina, &w, &h);
     m.fx = -1.0;
-    m.fy = (v->y + hueco(v) - y_fila(v, fila_de(v, m.pagina))) / (h * escala(v));
+    m.fy = (y - y_fila(v, fila_de(v, m.pagina))) / (h * escala(v));
     m.zoom = v->zoom;
     m.ajuste = v->ajuste;
     return m;
@@ -573,7 +636,7 @@ static int hojas_de_fila(const kv_vista *v, int f, kv_hoja h[2]) {
         h[i].alto = (int)fmax(1.0, floor(ph * e + 0.5));
         /* a píxel entero: una textura del tamaño justo se ve nítida */
         h[i].x = floor(x - v->x + 0.5);
-        h[i].y = floor(y + (alto - ph) * e / 2.0 - v->y + 0.5);
+        h[i].y = floor(y + (alto - ph) * e / 2.0 - v->y + v->apartado + 0.5);
         x += pw * e + g;
     }
     return n;
@@ -582,7 +645,7 @@ static int hojas_de_fila(const kv_vista *v, int f, kv_hoja h[2]) {
 int kv_vista_hojas(kv_vista *v, double margen, kv_hoja *h, int tope) {
     poner_al_dia(v);
     int n = 0;
-    double y0 = v->y - margen, y1 = v->y + v->vh + margen;
+    double y0 = v->y - v->apartado - margen, y1 = v->y - v->apartado + v->vh + margen;
     int f0 = fila_en(v, y0), f1 = fila_en(v, y1);
     if (v->modo == KV_PAGINA && margen <= 0.0) f0 = f1 = fila_actual(v);
     for (int f = f0; f <= f1 && n < tope; f++) {
@@ -627,7 +690,7 @@ int kv_vista_fotograma(kv_vista *v, double margen, double velocidad, kv_hoja *h,
 
 bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, float *py) {
     kv_hoja h[2], *m = NULL;
-    int f = v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y + y);
+    int f = v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y - v->apartado + y);
     int n = hojas_de_fila(v, f, h);
     double mejor = INFINITY;
     for (int i = 0; i < n; i++) {
@@ -669,9 +732,10 @@ void kv_vista_mostrar(kv_vista *v, int pagina, kv_rect c) {
     kv_vista_a_pantalla(v, pagina, c.x1, c.y1, &x1, &y1);
     if (x1 < x0) { double t = x0; x0 = x1; x1 = t; }
     if (y1 < y0) { double t = y0; y0 = y1; y1 = t; }
-    double m = 3.0 * hueco(v), dx = 0.0, dy = 0.0;
+    double m = 3.0 * hueco(v), dx = 0.0, dy = 0.0, sup = px(v, v->superior), inf = px(v, v->inferior);
+    if (sup + inf > v->vh / 2.0) sup = inf = 0.0; /* en una ventana muy baja no quedaría sitio */
     /* si no se ve, un tercio por debajo del borde de arriba: queda contexto a los dos lados */
-    if (y0 < m || y1 > v->vh - m) dy = y0 - v->vh / 3.0;
+    if (y0 < sup + m || y1 > v->vh - inf - m) dy = y0 - sup - (v->vh - sup - inf) / 3.0;
     if (x0 < m) dx = x0 - m;
     else if (x1 > v->vw - m) dx = fmin(x1 - v->vw + m, x0 - m);
     if (dx != 0.0 || dy != 0.0) kv_vista_desplazar(v, dx, dy, NULL, NULL);

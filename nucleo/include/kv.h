@@ -202,6 +202,12 @@ void kv_vista_liberar(kv_vista *v);
  * donde lo permita el documento nuevo. false si no hay memoria (y se queda con el de antes). */
 bool kv_vista_cambiar_doc(kv_vista *v, kv_doc *nuevo);
 void kv_vista_ventana(kv_vista *v, int ancho, int alto, float densidad); /* densidad: píxeles por punto al 100 % */
+/* En píxeles lógicos: se multiplican por la densidad si pasa de 1. `separacion`, entre hojas y con los bordes: 12 si no se
+ * cambia. Lo demás, 0: sitio para lo que flote encima del documento (barras, cámara, teclado).
+ * `superior` e `inferior`: cuánto se pueden apartar de su borde el principio y el final. `cabecera`: a qué altura se deja
+ * lo que se busca al ir a una página o a un destino (la primera, a la de `superior`). No quitan ventana: los ajustes de
+ * zoom no los descuentan, y lo que cabe entero se queda centrado. Al cambiarlos, quien esté al principio sigue en él. */
+void kv_vista_margenes(kv_vista *v, double separacion, double superior, double inferior, double cabecera);
 void kv_vista_modo(kv_vista *v, kv_modo modo, int columnas, bool portada); /* columnas 1 o 2; portada: la 1.ª, sola */
 void kv_vista_giro(kv_vista *v, int giro);
 void kv_vista_ajustar(kv_vista *v, kv_ajuste a);
@@ -213,6 +219,7 @@ float kv_vista_zoom_actual(const kv_vista *v);
 kv_ajuste kv_vista_ajuste_actual(const kv_vista *v);
 /* Desplaza y devuelve lo que no se ha podido mover (para el rebote o para pasar de página). */
 void kv_vista_desplazar(kv_vista *v, double dx, double dy, double *resto_x, double *resto_y);
+/* `y` va de -superior a alto_total - alto de la ventana + inferior; los totales no cuentan los márgenes. */
 void kv_vista_posicion(const kv_vista *v, double *x, double *y, double *ancho_total, double *alto_total);
 void kv_vista_poner(kv_vista *v, double x, double y);
 int kv_vista_pagina(const kv_vista *v);                 /* la que se está leyendo */

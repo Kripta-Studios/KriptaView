@@ -54,8 +54,221 @@ static void lamina(void) {
     free(pdf);
 }
 
+/* Altura en pantalla del borde de arriba de la página. */
+static double cima(kv_vista *v, int pagina) {
+    double x, y;
+    kv_vista_a_pantalla(v, pagina, 0, 0, &x, &y);
+    return y;
+}
+
+/* Todo lo que se puede ir a buscar, con los márgenes puestos: 60 arriba, 40 abajo y 25 de cabecera. */
+static void margenes_en(kv_doc *d, kv_modo modo, int columnas, int giro, kv_ajuste ajuste, float dens) {
+    enum { VW = 700, VH = 500 };
+    char que[96];
+    snprintf(que, sizeof(que), "modo %d, %d columnas, giro %d, ajuste %d, densidad %g", modo, columnas, giro, ajuste, dens);
+    double k = dens > 1.0f ? dens : 1.0, sup = 60 * k, inf = 40 * k, cab = 25 * k, hueco = 12 * k, y, y2, alto, r;
+    kv_vista *v = kv_vista_nueva(d), *sin = kv_vista_nueva(d);
+    kv_vista *dos[] = {v, sin};
+    kv_vista_margenes(v, 12, 60, 40, 25);
+    for (int i = 0; i < 2; i++) {
+        kv_vista_ventana(dos[i], VW, VH, dens);
+        kv_vista_modo(dos[i], modo, columnas, true);
+        kv_vista_giro(dos[i], giro);
+        kv_vista_ajustar(dos[i], ajuste);
+        kv_vista_ir_pagina(dos[i], 0);
+    }
+    COMPROBAR(kv_vista_zoom_actual(v) == kv_vista_zoom_actual(sin), "%s: los márgenes cambian el zoom", que);
+
+    /* ir a cada página: la altura es la de sin márgenes más la cabecera, salvo lo que cabe entero, que no se mueve */
+    int n = kv_doc_paginas(d);
+    for (int p = 0; p < n; p++) {
+        for (int i = 0; i < 2; i++) kv_vista_ir_pagina(dos[i], p);
+        kv_hoja h[4];
+        int c = kv_vista_hojas(sin, 0.0, h, 4), fila = columnas == 2 ? (p + 1) / 2 : p;
+        double alta = 0.0;
+        for (int i = 0; i < c; i++)
+            if ((columnas == 2 ? (h[i].pagina + 1) / 2 : h[i].pagina) == fila) alta = fmax(alta, h[i].alto);
+        bool cabe = modo == KV_PAGINA && alta + 2 * hueco <= VH;
+        double fin, sitio;
+        kv_vista_posicion(sin, NULL, &y, NULL, &alto);
+        fin = alto - VH;
+        double mas = cabe ? 0.0 : fila == 0 ? sup : cab;
+        /* sin márgenes, el final del documento ya frena la página más abajo de lo que se pide */
+        if (modo == KV_CONTINUO && y >= fin - 0.5) continue;
+        sitio = cima(sin, p) + mas;
+        COMPROBAR(cerca(cima(v, p), sitio, 1), "%s: la página %d queda a %g y no a %g", que, p, cima(v, p), sitio);
+        COMPROBAR(kv_vista_pagina(v) == kv_vista_pagina(sin), "%s: en la %d dice %d", que, p, kv_vista_pagina(v));
+    }
+
+    /* un enlace a media página, y volver al sitio exacto; en doble página, sin ajuste: ir a una fila no lo rehace */
+    if (columnas == 2) kv_vista_zoom(v, kv_vista_zoom_actual(v), 0, 0);
+    for (int p = 4; p < n - 8; p++) {
+        double destino, vuelta;
+        kv_vista_ir_pagina(v, p);
+        if (columnas == 1) kv_vista_ajustar(v, ajuste);
+        if (p % 2) kv_vista_desplazar(v, 0, 33, NULL, NULL);
+        kv_vista_posicion(v, NULL, &y, NULL, NULL);
+        kv_destino dst = {.pagina = p + 5, .x = NAN, .y = p % 3 ? 300 : NAN, .zoom = 0};
+        kv_vista_ir(v, &dst);
+        if (columnas == 1) kv_vista_ajustar(v, ajuste);
+        kv_vista_posicion(v, NULL, &destino, NULL, NULL);
+        COMPROBAR(kv_vista_atras(v), "%s: atrás", que);
+        kv_vista_posicion(v, NULL, &vuelta, NULL, NULL);
+        COMPROBAR(cerca(vuelta, y, 0.01), "%s: atrás deja en %g y no en %g (de la %d)", que, vuelta, y, p);
+        COMPROBAR(kv_vista_adelante(v), "%s: adelante", que);
+        kv_vista_posicion(v, NULL, &vuelta, NULL, NULL);
+        COMPROBAR(cerca(vuelta, destino, 0.01), "%s: adelante deja en %g y no en %g (de la %d)", que, vuelta, destino, p);
+    }
+
+    /* al principio y al final se abren los dos márgenes, ni más ni menos, y lo que sobra se devuelve */
+    if (modo == KV_CONTINUO) {
+        kv_vista_ir_pagina(v, 0);
+        kv_vista_posicion(v, NULL, &y, NULL, &alto);
+        COMPROBAR(cerca(y, -sup, 0.01), "%s: el principio está en %g", que, y);
+        kv_vista_desplazar(v, 0, -10, NULL, &r);
+        COMPROBAR(cerca(r, -10, 0.01), "%s: por encima del principio sobran %g", que, r);
+        kv_vista_desplazar(v, 0, sup + 5, NULL, &r);
+        kv_vista_posicion(v, NULL, &y, NULL, NULL);
+        COMPROBAR(cerca(r, 0, 0.01) && cerca(y, 5, 0.01), "%s: salir del margen deja en %g y sobran %g", que, y, r);
+        kv_vista_desplazar(v, 0, 1e7, NULL, &r);
+        kv_vista_posicion(v, NULL, &y, NULL, NULL);
+        COMPROBAR(cerca(y, alto - VH + inf, 0.01), "%s: el final está en %g y no en %g", que, y, alto - VH + inf);
+        COMPROBAR(kv_vista_pagina(v) >= n - 2, "%s: al final, página %d", que,
+                  kv_vista_pagina(v));
+        kv_vista_poner(v, 0, -1e7);
+        kv_vista_posicion(v, NULL, &y2, NULL, NULL);
+        COMPROBAR(cerca(y2, -sup, 0.01), "%s: poner no pasa de %g", que, y2);
+    }
+
+    /* a_pagina y a_pantalla se corresponden también metidos en el margen */
+    kv_vista_ir_pagina(v, 0);
+    int p;
+    float px, py;
+    double sx, sy;
+    kv_vista_a_pagina(v, VW / 2.0, VH / 2.0, &p, &px, &py);
+    kv_vista_a_pantalla(v, p, px, py, &sx, &sy);
+    COMPROBAR(cerca(sx, VW / 2.0, 1) && cerca(sy, VH / 2.0, 1), "%s: el punto vuelve a (%g, %g)", que, sx, sy);
+
+    /* lo buscado queda a la vista entre los dos márgenes */
+    for (int q = 0; q < n; q += 5) {
+        kv_rect caja = {50, 300, 90, 312};
+        kv_vista_ir_pagina(v, q);
+        kv_vista_mostrar(v, q, caja);
+        double x0, y0, x1, y1;
+        kv_vista_a_pantalla(v, q, caja.x0, caja.y0, &x0, &y0);
+        kv_vista_a_pantalla(v, q, caja.x1, caja.y1, &x1, &y1);
+        if (modo == KV_CONTINUO)
+            COMPROBAR(fmin(y0, y1) >= sup && fmax(y0, y1) <= VH - inf, "%s: en la %d queda tapado: %g a %g", que, q, y0, y1);
+    }
+    kv_vista_liberar(v);
+    kv_vista_liberar(sin);
+}
+
+static void margenes(void) {
+    enum { M = 30 };
+    const char *obj[M + 2];
+    char kids[1024];
+    size_t k = (size_t)snprintf(kids, sizeof(kids), "<< /Type /Pages /Count %d /Kids [", M), n;
+    for (int i = 0; i < M; i++) k += (size_t)snprintf(kids + k, sizeof(kids) - k, "%d 0 R ", i + 3);
+    snprintf(kids + k, sizeof(kids) - k, "] >>");
+    obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+    obj[1] = kids;
+    for (int i = 0; i < M; i++)
+        obj[i + 2] = i % 5 == 4 ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 500] >>"
+                                : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>";
+    uint8_t *pdf = pdf_de(obj, M + 2, &n);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    kv_vista *v = kv_vista_nueva(d);
+    kv_vista_ventana(v, 700, 500, 1.0f);
+    double alto = 0.0, y, y2, z;
+    for (int i = 0; i < 2000 && !cerca(alto, 24.0 * 800 + 6 * 500 + 31 * 12, 0.5); i++) { /* a que lleguen los tamaños */
+        usleep(500);
+        kv_vista_zoom(v, 1.0f, 0, 0);
+        kv_vista_posicion(v, NULL, NULL, NULL, &alto);
+    }
+    COMPROBAR(cerca(alto, 24.0 * 800 + 6 * 500 + 31 * 12, 0.5), "alto de %g", alto);
+    static const float densidades[] = {0.8f, 1.0f, 1.5f};
+    for (int m = 0; m < 2; m++)
+        for (int c = 1; c <= 2; c++)
+            for (int g = 0; g < 360; g += 90)
+                for (int a = 0; a < 2; a++)
+                    for (int s = 0; s < 3; s++)
+                        margenes_en(d, m ? KV_PAGINA : KV_CONTINUO, c, g, a ? KV_AJUSTE_ANCHO : KV_AJUSTE_PAGINA, densidades[s]);
+
+    /* cambiar los márgenes en marcha: al principio se sigue al principio, y a media lectura no se mueve nada */
+    kv_vista_ir_pagina(v, 0);
+    kv_vista_margenes(v, 12, 50, 30, 20);
+    kv_vista_posicion(v, NULL, &y, NULL, NULL);
+    COMPROBAR(cerca(y, -50, 0.01), "aparece la barra y el principio queda en %g", y);
+    kv_vista_margenes(v, 12, 90, 30, 20);
+    kv_vista_zoom(v, 1.3f, 350, 0);
+    kv_vista_margenes(v, 12, 10, 30, 20);
+    kv_vista_posicion(v, NULL, &y, NULL, NULL);
+    COMPROBAR(cerca(y, -10, 0.01), "la barra se encoge y el principio queda en %g", y);
+    kv_vista_ir_pagina(v, 9);
+    kv_vista_posicion(v, NULL, &y, NULL, NULL);
+    kv_vista_margenes(v, 12, 90, 300, 0);
+    kv_vista_posicion(v, NULL, &y2, NULL, NULL);
+    COMPROBAR(y == y2, "sale el teclado y se mueve de %g a %g", y, y2);
+    kv_vista_desplazar(v, 0, 1e7, NULL, NULL);
+    kv_vista_margenes(v, 12, 90, 0, 0);
+    kv_vista_posicion(v, NULL, &y, NULL, &alto);
+    COMPROBAR(cerca(y, alto - 500, 0.01), "sin teclado, el final queda en %g y no en %g", y, alto - 500);
+
+    /* girar la ventana al principio conserva el margen */
+    kv_vista_margenes(v, 12, 60, 40, 25);
+    kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
+    kv_vista_ir_pagina(v, 0);
+    kv_vista_ventana(v, 500, 700, 1.0f);
+    kv_vista_posicion(v, NULL, &y, NULL, NULL);
+    COMPROBAR(cerca(y, -60, 0.01), "al girar la ventana el principio queda en %g", y);
+
+    /* otra separación: el mismo sitio, y los ajustes la descuentan */
+    kv_vista_ir_pagina(v, 9);
+    y = cima(v, 9);
+    z = kv_vista_zoom_actual(v);
+    kv_vista_margenes(v, 0, 60, 40, 25);
+    COMPROBAR(cerca(cima(v, 9), y, 14), "al quitar la separación la página pasa de %g a %g", y, cima(v, 9));
+    COMPROBAR(cerca(kv_vista_zoom_actual(v) / z, 500.0 / 476.0, 0.001), "a sangre, el zoom pasa de %g a %g", z,
+              kv_vista_zoom_actual(v));
+    kv_vista_ir_pagina(v, 2);
+    COMPROBAR(cerca(cima(v, 3) - cima(v, 2), 800 * kv_vista_zoom_actual(v), 1.01), "sin separación, las hojas se tocan");
+    kv_vista_liberar(v);
+    kv_doc_cerrar(d);
+    free(pdf);
+
+    /* más corto que la ventana: centrado, sin márgenes y sin poder moverse; si deja de caber, bajo el margen */
+    const char *uno[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] >>"};
+    pdf = pdf_de(uno, 3, &n);
+    d = kv_doc_abrir_memoria(pdf, n, &e);
+    for (int m = 0; m < 2; m++) {
+        double r;
+        v = kv_vista_nueva(d);
+        kv_vista_margenes(v, 12, 60, 40, 25);
+        kv_vista_ventana(v, 624, 500, 1.0f);
+        kv_vista_modo(v, m ? KV_PAGINA : KV_CONTINUO, 1, false);
+        kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
+        kv_vista_ir_pagina(v, 0);
+        COMPROBAR(cerca(cima(v, 0), 150, 1), "modo %d: el corto queda a %g", m, cima(v, 0));
+        kv_vista_desplazar(v, 0, 70, NULL, &r);
+        COMPROBAR(cerca(r, 70, 0.01) && cerca(cima(v, 0), 150, 1), "modo %d: el corto se mueve %g", m, 70 - r);
+        kv_vista_margenes(v, 12, 100, 200, 25);
+        COMPROBAR(cerca(cima(v, 0), 150, 1), "modo %d: los márgenes mueven el corto a %g", m, cima(v, 0));
+        kv_vista_ventana(v, 624, 180, 1.0f);
+        COMPROBAR(cerca(cima(v, 0), 112, 1), "modo %d: deja de caber y queda a %g", m, cima(v, 0));
+        kv_vista_ventana(v, 624, 500, 1.0f);
+        COMPROBAR(cerca(cima(v, 0), 150, 1), "modo %d: vuelve a caber y queda a %g", m, cima(v, 0));
+        kv_vista_liberar(v);
+    }
+    kv_doc_cerrar(d);
+    free(pdf);
+}
+
 int main(void) {
     lamina();
+    margenes();
     /* páginas de 600 x 800, y cada quinta apaisada de 900 x 500 */
     enum { CAP = N * 12 + 64 };
     char **obj = calloc(N + 2, sizeof(*obj)), *kids = malloc(CAP);
