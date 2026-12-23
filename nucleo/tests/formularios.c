@@ -13,7 +13,7 @@ static const char *const OBJ[] = {
     "<< /Type /Page /Parent 2 0 R /Annots [8 0 R << /Subtype /Widget /FT /Tx /T (suelto) /Rect [0 0 9 9] >> 21 0 R] >>",
     "<< /Subtype /Widget /FT /Tx /T (nombre) /TU (Tu nombre) /V (Ana) /MaxLen 20 /Q 1 /Rect [10 270 110 290] /Ff 2 >>",
     "<< /T (casa) /Kids [22 0 R] >>",
-    "<< /Subtype /Widget /Parent 22 0 R /Rect [10 240 110 260] /MK << /BG [1 1 0] /BC [0] >> >>",
+    "<< /Subtype /Widget /Parent 22 0 R /Rect [10 240 110 260] /V (suyo) /RV (suyo) /MK << /BG [1 1 0] /BC [0] >> >>",
     "<< /Subtype /Widget /Parent 22 0 R /Rect [10 240 110 260] /MK << /R 90 >> >>",
     "<< /Subtype /Widget /FT /Tx /T (largo) /Ff 4096 /Rect [10 180 110 230] /V (uno\\rdos) >>",
     "<< /Subtype /Widget /FT /Btn /T (casilla) /Rect [10 150 30 170] /AS /Off " AP " >>",
@@ -79,6 +79,7 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     COMPROBAR(tinta(d, 0, c->caja, 0) == 0, "sin aspecto no se dibuja");
     kv_rect r_nombre = c->caja, r_calle = campo(v, k, "casa.calle", 0)->caja, r_lista = campo(v, k, "lista", 0)->caja;
     VALOR(campo(v, k, "largo", 0), "uno\ndos");
+    VALOR(campo(v, k, "casa.calle", 0), "suyo");
     COMPROBAR(campo(v, k, "largo", 0)->marcas == (KV_CAMPO_VARIAS_LINEAS | KV_CAMPO_AUTOMATICO), "varias líneas");
     COMPROBAR(!campo(v, k, "casilla", 0)->marcado && campo(v, k, "radio", 1)->marcado && !campo(v, k, "radio", 0)->marcado, "marcas");
     VALOR(campo(v, k, "radio", 0), "a");

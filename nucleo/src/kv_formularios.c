@@ -414,6 +414,15 @@ typedef struct relleno { kv_obra *o; padres pd; } relleno;
 
 /* Los widgets del campo: él mismo o sus /Kids. Llama a `fn` con cada uno. */
 typedef void (*por_widget)(kv_obra *o, const campo *c, void *ctx);
+
+/* El valor va en el campo. El que algunos programas repiten en cada widget taparía al nuevo. */
+static void quitar_propios(kv_obra *o, const campo *c) {
+    static const char *const claves[] = {"V", "RV", "I"};
+    for (int i = 0; i < c->dueno; i++)
+        for (size_t k = 0; c->num[i] > 0 && k < sizeof(claves) / sizeof(*claves); k++)
+            if (bp_dict_get(c->nivel[i], claves[k])) kv_obra_cambiar(o, c->num[i], claves[k], NULL, true);
+}
+
 static void widgets(relleno *f, const campo *c, por_widget fn, void *ctx) {
     kv_obra *o = f->o;
     if (c->dueno == 0) {
@@ -428,6 +437,7 @@ static void widgets(relleno *f, const campo *c, por_widget fn, void *ctx) {
         if (!kv_es(r, BP_VAL_REF) || !leer_campo(o->l, &f->pd, r, &w)) continue;
         if (w.dueno == 0 || w.num[w.dueno] != c->num[c->dueno]) continue; /* un subcampo, o de otro */
         visto |= w.num[0] == c->num[0];
+        quitar_propios(o, &w);
         fn(o, &w, ctx);
     }
     if (!visto) o->raro = true;
