@@ -813,15 +813,15 @@ static void copiar_nombres(copia *c, kv_buf *b) {
     static const char *const sin[] = {"Dests", NULL}, *const ni_adjuntos[] = {"Dests", "EmbeddedFiles", NULL};
     kv_lector *l = &c->f->l;
     const bp_val *n = kv_dic(kv_de(l, &l->a, l->catalogo, "Names")), *d = n ? kv_dic(kv_de(l, &l->a, n, "Dests")) : NULL;
-    kv_buf adjuntos = {0};
-    if (c->n_f > 1) unir_adjuntos(c, &adjuntos);
-    b->mal |= adjuntos.mal;
-    if (n || adjuntos.n) {
+    kv_buf unidos = {0};
+    if (c->n_f > 1) unir_adjuntos(c, &unidos);
+    b->mal |= unidos.mal;
+    if (n || unidos.n) {
         nombres x = {c, {0}};
         if (d) kv_arbol(l, d, "Names", un_nombre, &x);
         kv_buf_f(b, "/Names<<");
         if (n) claves(c, b, n, c->n_f > 1 ? ni_adjuntos : sin);
-        if (adjuntos.n) kv_buf_mas(b, adjuntos.s, adjuntos.n);
+        if (unidos.n) kv_buf_mas(b, unidos.s, unidos.n);
         if (x.b.n) {
             kv_buf_f(b, "/Dests<</Names[");
             kv_buf_mas(b, x.b.s, x.b.n);
@@ -831,7 +831,7 @@ static void copiar_nombres(copia *c, kv_buf *b) {
         b->mal |= x.b.mal;
         free(x.b.s);
     }
-    free(adjuntos.s);
+    free(unidos.s);
     d = kv_dic(kv_de(l, &l->a, l->catalogo, "Dests")); /* los de PDF 1.1 */
     if (!d) return;
     kv_buf_f(b, "/Dests<<");

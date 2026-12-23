@@ -177,13 +177,13 @@ typedef enum filtros { NINGUNO, FLATE, OTROS, OTROS_EXPANDEN } filtros;
 
 static filtros que_filtros(kv_lector *l, const bp_val *flujo) {
     const bp_val *f = kv_de(l, &l->t, flujo, "Filter"), *parm = kv_de(l, &l->t, flujo, "DecodeParms");
-    bool lista = kv_es(f, BP_VAL_ARRAY);
-    int n = lista ? f->u.arr.len : kv_es(f, BP_VAL_NAME);
+    bool varios = kv_es(f, BP_VAL_ARRAY);
+    int n = varios ? f->u.arr.len : kv_es(f, BP_VAL_NAME);
     if (n == 0) return NINGUNO;
     if (kv_es(parm, BP_VAL_ARRAY)) parm = parm->u.arr.len ? kv_res(l, &l->t, parm->u.arr.items[0]) : NULL;
     bool expande = false, flate = false;
     for (int i = 0; i < n && i < 16; i++) {
-        const bp_val *x = lista ? kv_res(l, &l->t, f->u.arr.items[i]) : f;
+        const bp_val *x = varios ? kv_res(l, &l->t, f->u.arr.items[i]) : f;
         flate = bp_val_is_name(x, "FlateDecode") || bp_val_is_name(x, "Fl");
         expande = expande || flate || bp_val_is_name(x, "LZWDecode") || bp_val_is_name(x, "LZW");
     }

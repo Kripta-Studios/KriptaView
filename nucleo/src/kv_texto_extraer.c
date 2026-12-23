@@ -510,10 +510,10 @@ static const uint8_t *tras_imagen(const uint8_t *p, const uint8_t *e) {
         if (!(q = memchr(q, 'E', (size_t)(e - q)))) return e;
         if (e - q < 2) return e;
         if (q[1] != 'I' || (q > p && clase[q[-1]] != C_BLANCO && !filtro) || (e - q > 2 && clase[q[2]] != C_BLANCO)) continue;
-        bool texto = true; /* lo que sigue ha de parecer contenido y no más imagen */
+        bool contenido = true; /* lo que sigue ha de parecer contenido y no más imagen */
         for (const uint8_t *z = q + 2; z < e && z < q + 14; z++)
-            if (*z > 126 || (*z < 32 && clase[*z] != C_BLANCO) || (*z == 0)) texto = false;
-        if (texto) return q + 2;
+            if (*z > 126 || (*z < 32 && clase[*z] != C_BLANCO) || (*z == 0)) contenido = false;
+        if (contenido) return q + 2;
     }
     return e;
 }
