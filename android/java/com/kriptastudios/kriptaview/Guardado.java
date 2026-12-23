@@ -17,7 +17,6 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.List;
 
 /**
  * Los cambios pendientes de un documento y cómo se guardan. Pasa de una actividad a la que la sustituye.
@@ -35,6 +34,7 @@ final class Guardado {
     }
 
     final Formulario formulario = new Formulario();
+    final Anotaciones notas = new Anotaciones();
     Pantalla pantalla;
     boolean enMarcha;
     /** Ha fallado al escribir encima del original: puede haber quedado cortado. */
@@ -43,21 +43,19 @@ final class Guardado {
     private File temporal;
     private final Handler interfaz = new Handler(Looper.getMainLooper());
 
-    boolean hay() { return temporal != null || formulario.hay(); }
+    boolean hay() { return temporal != null || sinEscribir(); }
 
-    /** La única llamada con la que se escribe un documento cambiado. Bloquea. */
-    static int escribir(Documento d, List<Formulario.Cambio> v, File f) {
-        return Nucleo.guardar(d.s, Formulario.ids(v), Formulario.valores(v), Nucleo.utf8(f.getPath()));
-    }
+    /** Si lo que se ve no está entero en el documento abierto. */
+    boolean sinEscribir() { return formulario.hay() || notas.hay(); }
 
     /** `recien`: el destino lo acaba de crear el selector y, si no se llega a escribir, se quita. */
     void guardar(Context c, Apertura ap, Uri destino, boolean recien) {
         if (enMarcha) return;
         enMarcha = true;
         Context app = c.getApplicationContext();
-        List<Formulario.Cambio> v = formulario.foto();
+        Edicion e = new Edicion(formulario, notas);
         Documento viejo = ap.doc;
-        if (v.isEmpty() || !viejo.tomar()) {
+        if (e.vacia() || !viejo.tomar()) {
             Hilos.fondo(() -> llevar(app, viejo, destino, recien));
             return;
         }
@@ -67,12 +65,12 @@ final class Guardado {
             int error;
             try {
                 f = File.createTempFile("guardado", ".pdf", app.getCacheDir());
-                error = escribir(viejo, v, f);
+                error = e.escribir(viejo.s, f.getPath());
                 if (error == Nucleo.OK) a.abrirTemporal(app, f);
-            } catch (Documento.NoSeAbre e) {
-                error = e.error;
-            } catch (IOException | RuntimeException e) {
-                Log.w("KriptaView", "guardar", e);
+            } catch (Documento.NoSeAbre x) {
+                error = x.error;
+            } catch (IOException | RuntimeException x) {
+                Log.w("KriptaView", "guardar", x);
                 error = Nucleo.E_FICHERO;
             } finally {
                 viejo.dejar();
@@ -82,6 +80,7 @@ final class Guardado {
             interfaz.post(() -> {
                 if (r != Nucleo.OK) {
                     formulario.noGuardados();
+                    notas.noGuardadas();
                     borrar(hecho);
                     if (recien) Hilos.fondo(() -> quitar(app, destino));
                     acabar(r, null);
@@ -97,6 +96,7 @@ final class Guardado {
                 }
                 pantalla.relevar(a.doc, () -> {
                     formulario.guardados();
+                    notas.guardadas(e.ids());
                     ap.doc = a.doc;
                     ap.descriptor = a.descriptor;
                     sigue.run();

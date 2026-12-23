@@ -44,8 +44,9 @@ final class Nucleo {
     static native Object[] campos(long s, int pagina);
     /** Si se le pueden guardar cambios: OK, o por qué no. */
     static native int guardable(long s);
-    /** Escribe en `ruta` el documento con los campos cambiados. Solo la llama Guardado.escribir. */
-    static native int guardar(long s, int[] campos, byte[][] valores, byte[] ruta);
+    /** Escribe en `ruta` el documento con los cambios. Solo la llama Edicion. */
+    static native int guardar(long s, int[] campos, byte[][] valores, int[] que, float[] medidas, byte[][] texto, float[][] puntos,
+            int[][] tramos, int[] cual, byte[][] otro, int[] ids, byte[] ruta);
     static native long texto(long s, int pagina);
     static native void soltarMemoria(long s);
     static native void buscarCerrar(long b);
@@ -65,6 +66,7 @@ final class Nucleo {
     static native int textoParrafos(long t, int largo, int[] finales);
     static native float cuerpo(int tipo, int marcas, int giro, boolean fija, float[] medidas, byte[] valor);
     static native boolean textoCaja(long t, int desde, int hasta, float[] caja);
+    static native float[] textoCuadros(long t, int desde, int hasta);
     static native boolean columna(long t, float x, float y, float[] caja);
     static native long buscar(long s, Escucha e, byte[] consulta, int opciones, int pagina, int generacion);
     /** El hallazgo más cercano a un sitio: página, desde, hasta, número y total. */

@@ -117,7 +117,7 @@ final class Formulario {
         else cambios.put(c.clave(), x);
     }
 
-    /* ---------- para guardar ---------- */
+    /* ---------- para guardar (Edicion) ---------- */
 
     /** Lo que hay que guardar. Se empieza: después, `guardados` o `noGuardados`. */
     List<Cambio> foto() {

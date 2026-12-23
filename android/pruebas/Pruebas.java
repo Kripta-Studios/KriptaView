@@ -53,6 +53,7 @@ final class Pruebas {
             recientes(tmp);
             marcas(tmp);
             mientrasSeGuarda();
+            anotaciones();
             cajas();
             System.loadLibrary("kriptaview_jni");
             colores();
@@ -67,6 +68,7 @@ final class Pruebas {
             errores(raiz, tmp);
             carreras(pdf);
             formulario(raiz, tmp);
+            anotar(pdf, tmp);
         } finally {
             File[] f = tmp.listFiles();
             if (f != null) for (File x : f) x.delete();
@@ -328,6 +330,151 @@ final class Pruebas {
             f.guardados();
             comprobar(!f.hay(), "si acaba igual que lo guardado, nada pendiente");
         }
+    }
+
+    /** Guarda sin documento: los identificadores, seguidos desde `id`. */
+    private static Edicion guardar(Anotaciones a, int id) {
+        Edicion e = new Edicion(new Formulario(), a);
+        int[] ids = new int[e.nuevas.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = id + i;
+        a.guardadas(ids);
+        return e;
+    }
+
+    private static void anotaciones() throws IOException {
+        float[] dos = {10, 10, 90, 10, 90, 20, 10, 20, 10, 22, 40, 22, 40, 32, 10, 32};
+        Nota m = Nota.marca(Nota.RESALTADO, 3, Nota.CLAROS[0], dos, null);
+        comprobar(m.x0 == 10 && m.y1 == 32 && m.opacidad == 0.45f && m.distancia(80, 30) > 5 && m.distancia(80, 15) == 0, "se toca el renglón, no la caja entera");
+        Nota t = Nota.trazo(3, Nota.VIVOS[0], 2, new float[] {0, 0, 100, 0, 100, 100});
+        cerca(t.distancia(50, 5), 4, 1e-4, "distancia al trazo");
+        comprobar(t.distancia(20, 80) > 50, "por dentro no es trazo");
+        Nota i = Nota.icono(0, 611, 3, 612, 792, "hola");
+        comprobar(i.x1 == 612 && i.y0 == 0 && i.x1 - i.x0 == 24, "la nota, dentro de la página");
+
+        Anotaciones a = new Anotaciones();
+        Anotaciones.Ficha f = a.anadir(m);
+        comprobar(a.hay() && a.en(3, new Nota[0], true, 50, 15, 1) == f && a.en(2, new Nota[0], true, 50, 15, 1) == null, "recién puesta");
+        a.cambiar(f, Nota.CLAROS[1], "mira");
+        a.borrar(f);
+        comprobar(!a.hay() && a.deshacer() == 3 && a.hay() && f.ahora.conTexto() && a.deshacer() == 3 && f.ahora == m && a.rehacer() == 3
+                && f.ahora.color == Nota.CLAROS[1], "deshacer y rehacer");
+        a.deshacer();
+        a.deshacer();
+        comprobar(!a.hay() && a.deshacer() == -1 && a.puedeRehacer(), "hasta el principio");
+        a.rehacer();
+
+        /* con un guardado en marcha */
+        Edicion e = new Edicion(new Formulario(), a);
+        comprobar(e.nuevas.size() == 1, "una nueva");
+        a.cambiar(f, Nota.CLAROS[2], null);
+        Anotaciones.Ficha g = a.anadir(i);
+        a.guardadas(new int[] {71});
+        comprobar(a.hay() && f.id == 71 && f.antes == m && g.antes == null, "lo cambiado mientras tanto sigue pendiente");
+        e = guardar(a, 80);
+        comprobar(e.nuevas.size() == 1 && !a.hay() && g.id == 80 && f.id == 71, "la primera se cambia, no se crea otra vez");
+        new Edicion(new Formulario(), a);
+        a.borrar(f);
+        a.noGuardadas();
+        comprobar(a.hay(), "borrada mientras se guardaba");
+        guardar(a, 90);
+        comprobar(!a.hay() && a.deshacer() == 3 && a.hay() && guardar(a, 95).nuevas.size() == 1 && f.id == 95, "deshacer lo ya guardado la vuelve a crear");
+
+        /* una del documento, sin su dibujo */
+        Nota d = new Nota();
+        d.id = 5;
+        d.clase = Nota.SUBRAYADO;
+        d.poner(0, 0, 50, 10);
+        d.color = 7;
+        a = new Anotaciones();
+        f = a.en(0, new Nota[] {d}, true, 5, 5, 1);
+        comprobar(f != null && !a.hay() && a.ficha(d) == f, "tocarla no cambia nada");
+        comprobar(new Anotaciones().en(0, new Nota[] {d}, false, 5, 5, 1) == null, "si no se puede cambiar ni leer, no se toca");
+        a.cambiar(f, 8, null);
+        comprobar(a.hay() && a.ahora(d).color == 8, "otro color");
+        a.cambiar(f, 7, null);
+        comprobar(!a.hay(), "como estaba: nada que guardar");
+        a.borrar(f);
+        comprobar(a.ahora(d) == null && a.en(0, new Nota[] {d}, true, 5, 5, 1) == null, "borrada no se toca");
+        guardar(a, 0);
+        a.deshacer();
+        comprobar(!a.hay(), "ya no está en el fichero y no se puede rehacer su dibujo");
+
+        /* a mano */
+        Trazo z = new Trazo(1, 3, 100, 100);
+        z.punto(10, 10);
+        z.punto(11, 10);
+        z.punto(14, 10);
+        z.punto(15, 10);
+        comprobar(z.n == 2 && z.lejos() == 4, "los puntos juntos sobran");
+        comprobar(Arrays.equals(z.acabar(), new float[] {10, 10, 14, 10, 15, 10}), "acaba donde se levanta");
+        z.punto(-50, 300);
+        comprobar(Arrays.equals(Arrays.copyOfRange(z.acabar(), 6, 8), new float[] {0, 100}), "no sale de la página");
+        for (int k = 0; k < 500; k++) z.punto(k % 2 * 50, 10);
+        comprobar(z.acabar().length == 1008, "crece");
+        a = new Anotaciones();
+        a.trazar(1, 5, 2, new float[] {0, 0, 5, 5});
+        a.trazar(1, 5, 2, new float[] {9, 9});
+        a.trazar(2, 5, 2, new float[] {9, 9});
+        a.trazar(2, 6, 2, new float[] {9, 9});
+        comprobar(a.fichas.size() == 3 && Arrays.equals(a.fichas.get(0).ahora.tramos, new int[] {2, 1}), "seguidos, una sola");
+        new Edicion(new Formulario(), a);
+        a.trazar(2, 6, 2, new float[] {1, 1});
+        a.guardadas(new int[] {1, 2, 3});
+        comprobar(a.fichas.size() == 4 && a.hay(), "lo que ya se está guardando no crece");
+        a.acabarDibujo();
+        a.trazar(2, 6, 2, new float[] {1, 1});
+        comprobar(a.fichas.size() == 5, "al volver a empezar, otra");
+
+        /* por el fichero */
+        a.cambiar(a.fichas.get(0), 9, "ñ");
+        a.borrar(a.fichas.get(1));
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        a.escribir(new java.io.DataOutputStream(s));
+        Anotaciones b = new Anotaciones();
+        b.leer(new java.io.DataInputStream(new java.io.ByteArrayInputStream(s.toByteArray())));
+        comprobar(b.fichas.size() == 4 && b.hay(), "vuelven las pendientes: %d", b.fichas.size());
+        Edicion x = new Edicion(new Formulario(), a), y = new Edicion(new Formulario(), b);
+        comprobar(x.nuevas.size() == 2 && y.nuevas.size() == 2 && b.fichas.get(0).id == 1 && b.fichas.get(0).ahora.texto.equals("ñ") && b.fichas.get(1).ahora == null, "iguales");
+    }
+
+    /** De verdad: crear, leer, cambiar y borrar en el fichero. */
+    private static void anotar(File pdf, File tmp) throws Exception {
+        Memoria m = new Memoria();
+        File g = new File(tmp, "anotado.pdf"), h = new File(tmp, "anotado2.pdf");
+        Documento d = abrir(pdf, null, m);
+        long t = Nucleo.texto(d.s, 1);
+        String s = Nucleo.cadena(Nucleo.textoUtf8(t, 0, Nucleo.textoN(t)));
+        int de = s.indexOf("Texto");
+        float[] q = Nucleo.textoCuadros(t, de, de + 80);
+        comprobar(q.length >= 16 && q.length % 8 == 0 && q[2] > q[0] && q[5] > q[3], "cuadros: %d", q.length);
+        Nucleo.textoSoltar(t);
+        Anotaciones a = new Anotaciones();
+        a.anadir(Nota.marca(Nota.RESALTADO, 1, Nota.CLAROS[0], q, "con comentario"));
+        a.anadir(Nota.marca(Nota.SUBRAYADO, 1, Nota.SUBRAYAR, q, null));
+        a.anadir(Nota.icono(1, 300, 300, 612, 792, "suelta ñ 日本"));
+        a.trazar(1, Nota.VIVOS[0], 2, new float[] {100, 500, 150, 520, 200, 500});
+        a.trazar(1, Nota.VIVOS[0], 2, new float[] {100, 600, 150, 620});
+        Edicion e = new Edicion(new Formulario(), a);
+        comprobar(e.escribir(d.s, g.getPath()) == Nucleo.OK, "guardar anotaciones");
+        a.guardadas(e.ids());
+        Documento n = abrir(g, null, m);
+        Nota[] v = Nota.leer(n.s, 1);
+        comprobar(v.length == 4 && v[0].clase == Nota.RESALTADO && v[0].color == Nota.CLAROS[0] && "con comentario".equals(v[0].texto)
+                && Math.abs(v[0].opacidad - 0.45f) < 0.01f && "suelta ñ 日本".equals(v[2].texto) && v[3].clase == Nota.TRAZO, "se leen: %d", v.length);
+        for (int i = 0; i < v.length; i++) comprobar(v[i].id == a.fichas.get(i).id && v[i].id > 0 && a.ficha(v[i]) == a.fichas.get(i), "el identificador es el suyo");
+        cerca(v[0].x0, a.fichas.get(0).ahora.x0, 1, "en su sitio");
+        a.cambiar(a.ficha(v[0]), Nota.CLAROS[3], null);
+        a.borrar(a.ficha(v[1]));
+        a.cambiar(a.ficha(v[2]), v[2].color, "otra cosa");
+        e = new Edicion(new Formulario(), a);
+        comprobar(e.nuevas.isEmpty() && e.escribir(n.s, h.getPath()) == Nucleo.OK, "cambiar y borrar");
+        a.guardadas(e.ids());
+        cerrar(n, m);
+        n = abrir(h, null, m);
+        v = Nota.leer(n.s, 1);
+        comprobar(v.length == 3 && v[0].color == Nota.CLAROS[3] && !v[0].conTexto() && v[1].texto.equals("otra cosa") && !a.hay(), "cambiadas: %d", v.length);
+        cerrar(n, m);
+        cerrar(d, m);
     }
 
     private static void cajas() {
@@ -664,7 +811,7 @@ final class Pruebas {
         comprobar(u.length == 1 && "mailto:kripta@ejemplo.org".equals(Nucleo.cadena((byte[]) u[0])), "el correo del texto, como enlace");
         Nucleo.textoSoltar(t);
         Object[] e = Nucleo.enlaces(d.s, 0, 0), i = Nucleo.indice(d.s), q = Nucleo.notas(d.s, 0);
-        comprobar(e.length == 3 && i.length == 4 && q.length == 3, "formas de las listas");
+        comprobar(e.length == 3 && i.length == 4 && q.length == 6, "formas de las listas");
         cerrar(d, m);
     }
 
@@ -807,8 +954,7 @@ final class Pruebas {
         Cuadro c = new Cuadro();
         comprobar(c.esperar(d, 0), "dibujado");
         float y = c.hojas[1];
-        List<Formulario.Cambio> foto = q.foto();
-        comprobar(Nucleo.guardar(d.s, Formulario.ids(foto), Formulario.valores(foto), Nucleo.utf8(g.getPath())) == Nucleo.OK, "guardar");
+        comprobar(new Edicion(q, new Anotaciones()).escribir(d.s, g.getPath()) == Nucleo.OK, "guardar");
         q.escribir(nombre, "Berta");
         q.guardados();
         comprobar(q.foto().size() == 1 && q.valor(nombre).equals("Berta"), "lo cambiado mientras tanto sigue pendiente");
@@ -828,8 +974,9 @@ final class Pruebas {
         v = Formulario.leer(n.s, 0);
         comprobar("Begoña".equals(campo(v, "nombre", 0).valor) && campo(v, "acepto", 0).marcado && campo(v, "pais", 0).elegida == 1
                 && "uno\ndos".equals(campo(v, "notas", 0).valor), "lo guardado se lee");
-        comprobar(Nucleo.guardar(n.s, new int[] {campo(v, "nombre", 0).id}, new byte[][] {Nucleo.utf8("un nombre que no cabe en veinte")},
-                Nucleo.utf8(f.getPath())) == Nucleo.E_ARGUMENTO && java.util.Arrays.equals(antes, Files.readAllBytes(f.toPath())), "si algo no vale, no se escribe nada");
+        q = new Formulario();
+        q.escribir(campo(v, "nombre", 0), "un nombre que no cabe en veinte");
+        comprobar(new Edicion(q, new Anotaciones()).escribir(n.s, f.getPath()) == Nucleo.E_ARGUMENTO && java.util.Arrays.equals(antes, Files.readAllBytes(f.toPath())), "si algo no vale, no se escribe nada");
         cerrar(n, m2);
         d = abrir(new File(raiz, "nucleo/tests/datos/aes_256.pdf"), "clavé", m);
         comprobar(!d.guardable, "cifrado: no se puede");

@@ -134,22 +134,34 @@ final class Accesibilidad extends AccessibilityNodeProvider {
             return true;
         }
         k -= p.enlaces.length;
-        if (k >= p.notas.length) {
-            k -= p.notas.length;
-            if (k >= p.campos.length) return false;
-            Formulario.Campo c = p.campos[k];
-            aPantalla(pagina, c.x0, c.y0, c.x1, c.y1, r);
-            return true;
-        }
-        Textos.Nota m = p.notas[k];
-        aPantalla(pagina, m.x0, m.y0, m.x1, m.y1, r);
+        k -= p.notas.length;
+        Caja c = k < 0 ? nota(pagina, p, k + p.notas.length) : k < p.campos.length ? p.campos[k] : nota(pagina, p, k - p.campos.length + p.notas.length);
+        if (c == null) return false;
+        aPantalla(pagina, c.x0, c.y0, c.x1, c.y1, r);
         return true;
     }
 
     private int cuantos(int pagina) {
         Textos.Pagina p = v.textos.pagina(pagina);
         if (p == null) return 0;
-        return Math.min(POR_PAGINA - 2, cuantosP[parrafos(pagina)] + p.enlaces.length + p.notas.length + p.campos.length);
+        return Math.min(POR_PAGINA - 2, cuantosP[parrafos(pagina)] + p.enlaces.length + p.notas.length + p.campos.length + v.notas.nuevas(pagina).size());
+    }
+
+    /** Primero las del documento y luego las que aún no están en él; null si se ha borrado. */
+    private Nota nota(int pagina, Textos.Pagina p, int k) {
+        if (k < p.notas.length) return v.notas.ahora(p.notas[k]);
+        List<Anotaciones.Ficha> n = v.notas.nuevas(pagina);
+        k -= p.notas.length;
+        return k < n.size() ? n.get(k).ahora : null;
+    }
+
+    /** La de un nodo, si es de una anotación. */
+    private Nota nota(int pagina, int k) {
+        Textos.Pagina p = k == 0 ? null : v.textos.pagina(pagina);
+        if (p == null) return null;
+        k -= 1 + cuantosP[parrafos(pagina)] + p.enlaces.length;
+        if (k < 0 || (k >= p.notas.length && k < p.notas.length + p.campos.length)) return null;
+        return nota(pagina, p, k < p.notas.length ? k : k - p.campos.length);
     }
 
     private Textos.Enlace enlace(int pagina, int k) {
@@ -180,7 +192,7 @@ final class Accesibilidad extends AccessibilityNodeProvider {
         if (!caja(pagina, k, r)) return null;
         n.setText(texto(pagina, k));
         Textos.Enlace e = k == 0 ? null : enlace(pagina, k);
-        if (e != null) {
+        if (e != null || nota(pagina, k) != null) {
             n.setClassName("android.widget.Button");
             n.setClickable(true);
             n.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
@@ -229,9 +241,8 @@ final class Accesibilidad extends AccessibilityNodeProvider {
             String valor = c.marcable() || c.tipo > Formulario.LISTA || v.formulario == null ? "" : v.formulario.valor(c);
             return valor.isEmpty() ? c.etiqueta() : c.etiqueta() + ": " + valor;
         }
-        Textos.Nota m = p.notas[q - n - p.enlaces.length];
-        return m.autor == null || m.autor.isEmpty() ? v.getContext().getString(R.string.nota, m.texto)
-                : v.getContext().getString(R.string.nota_de, m.autor, m.texto);
+        Nota m = nota(pagina, k);
+        return m == null ? "" : Anotador.nombre(v.getContext(), m) + (m.conTexto() ? ": " + m.texto : "");
     }
 
     private AccessibilityNodeInfo anfitrion() {
@@ -275,6 +286,11 @@ final class Accesibilidad extends AccessibilityNodeProvider {
                 Formulario.Campo c = campo(paginaDe(id), id % POR_PAGINA);
                 if (c != null && c.rellenable()) {
                     v.pulsar(c);
+                    return true;
+                }
+                Nota m = nota(paginaDe(id), id % POR_PAGINA);
+                if (m != null) {
+                    v.pulsar(m);
                     return true;
                 }
                 Textos.Enlace e = enlace(paginaDe(id), id % POR_PAGINA);
