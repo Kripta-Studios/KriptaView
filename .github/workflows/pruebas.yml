@@ -72,6 +72,18 @@ jobs:
             test -s raiz/usr/share/doc/kriptaview/motor/NOTICE
             test -s raiz/usr/share/doc/kriptaview/ATAJOS.md
           fi
+      - name: Ilustrar la guía de Linux
+        if: runner.os == 'Linux' && matrix.modo == 'normal' && github.ref == 'refs/heads/prueba'
+        run: |
+          cmake --build build --parallel 2 --target kv_capturas
+          bash linux/capturas.sh build/linux/kv_capturas "$RUNNER_TEMP/capturas"
+      - uses: actions/upload-artifact@v5
+        if: runner.os == 'Linux' && matrix.modo == 'normal' && github.ref == 'refs/heads/prueba'
+        with:
+          name: Capturas-Linux
+          path: ${{ runner.temp }}/capturas/*.png
+          retention-days: 7
+          if-no-files-found: error
       - uses: actions/upload-artifact@v5
         if: matrix.modo == 'normal'
         with:

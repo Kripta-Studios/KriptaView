@@ -42,6 +42,12 @@ if(KV_PRUEBAS)
     add_test(NAME gtk COMMAND kv_prueba_gtk)
     set_tests_properties(gtk PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
+    # Ventanas del visor sobre el cuaderno de ejemplo, en una pantalla aislada.
+    add_executable(kv_capturas EXCLUDE_FROM_ALL capturas.c)
+    set_target_properties(kv_capturas PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    target_compile_definitions(kv_capturas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
+    target_link_libraries(kv_capturas PRIVATE kv_linux)
+
     # Se compila solo si se pide el objetivo. Mide los mismos objetos y observa las piezas que recibe el lienzo.
     add_executable(kv_medicion EXCLUDE_FROM_ALL medicion.c)
     set_target_properties(kv_medicion PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

@@ -28,6 +28,19 @@ cmake --install build --prefix "$HOME/.local" --strip
 
 El ejecutable queda en `~/.local/bin/kriptaview`. El lanzador necesita que `~/.local/bin` esté en el `PATH` de la sesión gráfica. Para usarlo antes de instalar basta con ejecutar `build/linux/kriptaview`.
 
+## Probar el lector con un ejemplo
+
+Abre el [Atlas de mareas](../docs/muestras/mareas.pdf). Este cuaderno ficticio contiene ocho páginas con ilustraciones, un gráfico, enlaces internos y cinco campos de formulario. Prueba a abrir la ficha del final desde el índice y rellenar el lugar. Con Ctrl+Mayús+O puedes extraer, duplicar, girar y reordenar páginas. Al guardar la copia, el original se mantiene abierto.
+
+Para reproducir las capturas de la interfaz desde el repositorio, añade `xvfb`, `xauth` y `dbus-daemon` a las dependencias de compilación. El guion crea su propio escritorio virtual, usa solo el cuaderno de ejemplo y necesita una carpeta de salida nueva o vacía.
+
+```sh
+cmake --build build --parallel 2 --target kv_capturas
+bash linux/capturas.sh build/linux/kv_capturas capturas
+```
+
+El lector y las pruebas usan el PDF incluido. Solo para regenerar el cuaderno se necesita Python con ReportLab. El original se generó con ReportLab 4.5.0 y `python3 docs/muestras/mareas.py`.
+
 ## Generar los paquetes
 
 En Debian o Ubuntu añade `dpkg-dev`, `file`, `gzip` y Bash. Compila en la arquitectura de destino y usa `KV_NATIVO=OFF` para que el ejecutable pueda usarse también en otras CPU de la misma arquitectura.
