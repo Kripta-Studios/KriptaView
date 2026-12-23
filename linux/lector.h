@@ -120,14 +120,14 @@ struct documento {
     struct fondo *relevo;
     kv_err guardable;
     int id_apunte;
-    bool guardando, preparando_fondo, extrayendo;
+    bool guardando, preparando_fondo, extrayendo, copia_aparte;
 };
 
 struct ventana {
     int refs;
     GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom;
     GtkWidget *atras, *adelante, *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
-    GtkWidget *horizontal, *vertical, *menu, *abrir_copia;
+    GtkWidget *horizontal, *vertical, *menu, *abrir_copia, *organizador;
     GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
     panel_capas opcionales;
     panel_adjuntos adjuntos;
@@ -178,6 +178,8 @@ struct ventana {
 typedef void (*trabajo_fn)(documento *, gpointer);
 typedef void (*fin_fn)(ventana *, documento *, gpointer);
 void tarea(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar);
+/* Solo dibujos que se pueden abandonar cuando sale la aplicación. */
+void tarea_previa(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar);
 /* Solo para soltar recursos de dibujo. Una escritura siempre debe usar tarea(). */
 void retirar_teselas(documento *d, gpointer datos, trabajo_fn ejecutar);
 void dejar_ventana(ventana *v);
@@ -186,6 +188,8 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta);
 void dejar_documento(documento *d);
 void desconectar(ventana *v);
 void abrir(ventana *v, const char *ruta, const char *clave);
+void abrir_copia_aparte(ventana *v);
+void organizar_paginas(ventana *v);
 typedef void (*aceptar_clave_fn)(ventana *, const char *, gpointer);
 void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, aceptar_clave_fn aceptar,
                  gpointer datos, GDestroyNotify limpiar);
@@ -274,6 +278,7 @@ bool permite_firma_visible(const documento *d, const kv_campo *k);
 void editar_campo(ventana *v, capa *c, const kv_campo *campo);
 void cambiar_campo(ventana *v, const kv_campo *campo, const char *valor);
 bool hay_cambios(const documento *d);
+GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo, const char *sufijo);
 void guardar_copia(ventana *v, bool cerrar);
 void guardar_en(ventana *v, const char *ruta, bool cerrar);
 gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v);

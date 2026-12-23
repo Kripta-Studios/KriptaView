@@ -43,7 +43,8 @@ void aviso(ventana *v, const char *mensaje) {
 }
 
 void aviso_copia(ventana *v) {
-    mostrar_aviso(v, "Se ha guardado la copia.", true);
+    mostrar_aviso(v, v->doc && v->doc->copia_aparte ?
+        "Copia guardada. Puedes abrirla en otra ventana." : "Se ha guardado la copia.", true);
 }
 
 static void responder_aviso(GtkInfoBar *barra, int respuesta, ventana *v) {
@@ -51,8 +52,9 @@ static void responder_aviso(GtkInfoBar *barra, int respuesta, ventana *v) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
     if (v->doc && foco && gtk_widget_is_ancestor(foco, GTK_WIDGET(barra))) gtk_widget_grab_focus(v->hoja);
     gtk_widget_hide(GTK_WIDGET(barra));
-    if (abrir_ahora && v->doc && v->doc->ultima_copia && !v->doc->guardando && !hay_cambios(v->doc))
-        abrir(v, v->doc->ultima_copia, NULL);
+    if (!abrir_ahora || !v->doc || !v->doc->ultima_copia || v->doc->guardando) return;
+    if (v->doc->copia_aparte) abrir_copia_aparte(v);
+    else if (!hay_cambios(v->doc)) abrir(v, v->doc->ultima_copia, NULL);
 }
 
 static void pulsado(GtkButton *b, ventana *v) {
@@ -247,6 +249,7 @@ static void cabecera(ventana *v) {
     };
     static const opcion opciones_doc[] = {
         { "Guardar una copia…", "guardar", "Ctrl+S" },
+        { "Organizar páginas…", "organizar", "Ctrl+Mayús+O" },
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },

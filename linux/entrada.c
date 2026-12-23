@@ -89,6 +89,7 @@ void activar(ventana *v, const char *accion) {
     else if (!strcmp(accion, "buscar")) iniciar_busqueda(v);
     else if (!strcmp(accion, "imprimir")) imprimir(v, NULL);
     else if (!strcmp(accion, "guardar")) guardar_copia(v, false);
+    else if (!strcmp(accion, "organizar")) organizar_paginas(v);
     else if (!strcmp(accion, "deshacer")) deshacer_edicion(v, false);
     else if (!strcmp(accion, "rehacer")) deshacer_edicion(v, true);
     else if (!strcmp(accion, "propiedades")) propiedades(v);
@@ -140,6 +141,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     bool ctrl = ev->state & GDK_CONTROL_MASK, alt = ev->state & GDK_MOD1_MASK, may = ev->state & GDK_SHIFT_MASK;
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
     if (k == GDK_KEY_F1 || (ctrl && k == GDK_KEY_question)) { atajos(v); return TRUE; }
+    if (ctrl && may && !alt && k == GDK_KEY_o && v->doc) { organizar_paginas(v); return TRUE; }
     if (ctrl && k == GDK_KEY_o) { elegir(v); return TRUE; }
     if (ctrl && k == GDK_KEY_w) { activar(v, "cerrar"); return TRUE; }
     if (!v->doc) return FALSE;

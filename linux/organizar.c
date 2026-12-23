@@ -1,0 +1,464 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* El usuario manipula posiciones de una copia. Las páginas de origen,
+ * sus campos y sus anotaciones se conservan en el documento abierto. */
+#include "organizacion.h"
+#include <string.h>
+
+/* Las filas no contienen imágenes. Para una obra extensa se mantiene
+ * una ventana de posiciones, con salto directo a cualquier otra. */
+enum { POSICION, ORIGINAL, GIRO };
+
+static int primera(const orden *o) {
+    for (int i = 0; i < o->n; i++) if (o->sel[i]) return i;
+    return 0;
+}
+
+void mensaje_organizador(organizador *a, const char *texto) {
+    gtk_label_set_text(GTK_LABEL(a->error), texto ? texto : "");
+    gtk_widget_set_visible(a->error, texto != NULL);
+    if (texto) anunciar(a->dialogo, texto);
+}
+
+static void advertencias(organizador *a) {
+    const orden *o = a->modelo;
+    const char *firma = a->rasgos & KV_DOC_FIRMADO ?
+        "La copia no conserva las firmas digitales del original. " : "";
+    const char *etiquetas = o->omitidas && (a->rasgos & KV_DOC_ETIQUETADO) ?
+        "Al quitar páginas se pierde la estructura de accesibilidad. " : "";
+    const char *repetidas = !o->repetidas ? "" :
+        (!o->omitidas && (a->rasgos & KV_DOC_ETIQUETADO)) ?
+        "Los campos, los destinos de enlaces y la estructura de accesibilidad se mantienen en la primera copia de cada página." :
+        "Los campos y los destinos de los enlaces se mantienen en la primera copia de cada página.";
+    char *s = g_strconcat(firma, etiquetas, repetidas, NULL);
+    g_strchomp(s);
+    if (g_strcmp0(s, gtk_label_get_text(GTK_LABEL(a->avisos)))) {
+        gtk_label_set_text(GTK_LABEL(a->avisos), s);
+        gtk_widget_set_visible(a->avisos, *s != 0);
+        if (*s) anunciar(a->dialogo, s);
+    }
+    g_free(s);
+}
+
+void estado_organizador(organizador *a) {
+    const orden *o = a->modelo;
+    int k = a->cantidad;
+    int pos = primera(o);
+    int ultimo = o->n - 1;
+    while (ultimo >= 0 && !o->sel[ultimo]) ultimo--;
+    char *s = g_strdup_printf("%d de %d %s", k, o->n, k == 1 ? "seleccionada" : "seleccionadas");
+    gtk_label_set_text(GTK_LABEL(a->resumen), s);
+    g_free(s);
+    GtkWidget *cancelar = gtk_dialog_get_widget_for_response(GTK_DIALOG(a->dialogo), GTK_RESPONSE_CANCEL);
+    gtk_button_set_label(GTK_BUTTON(cancelar), a->escribiendo ? "_Cerrar" : "_Cancelar");
+    gtk_widget_set_sensitive(a->contenido, !a->escribiendo);
+    gtk_widget_set_sensitive(a->guardar, a->listo && !a->escribiendo);
+    gtk_widget_set_sensitive(a->deshacer, a->historia.actual > 0 && !a->escribiendo);
+    gtk_widget_set_sensitive(a->rehacer, a->historia.actual + 1 < a->historia.n && !a->escribiendo);
+    for (int i = 0; i <= OR_ANTIHORARIO; i++) gtk_widget_set_sensitive(a->acciones[i], k > 0);
+    gtk_widget_set_sensitive(a->acciones[OR_QUITAR], k > 0 && k < o->n);
+    gtk_widget_set_sensitive(a->acciones[OR_EXTRAER], k > 0 && k < o->n);
+    gtk_widget_set_sensitive(a->acciones[OR_SUBIR], k > 0 && ultimo + 1 > k);
+    gtk_widget_set_sensitive(a->acciones[OR_BAJAR], k > 0 && pos < o->n - k);
+    gtk_widget_set_sensitive(a->acciones[OR_MOVER], k > 0 && k < o->n);
+    gtk_widget_set_sensitive(a->destino, k > 0 && k < o->n);
+    gtk_spin_button_set_range(GTK_SPIN_BUTTON(a->destino), 1, MIN(o->n, o->n-k+1));
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->destino), pos+1);
+    gtk_widget_set_visible(a->tramos, o->n > TRAMO);
+    gtk_widget_set_sensitive(a->anterior, a->base > 0);
+    gtk_widget_set_sensitive(a->siguiente, a->base + TRAMO < o->n);
+    gtk_spin_button_set_range(GTK_SPIN_BUTTON(a->ir), 1, o->n);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->ir), a->indice+1);
+    advertencias(a);
+    pedir_muestra(a);
+}
+
+static void marcar(GtkTreeModel *m, GtkTreePath *ruta, GtkTreeIter *fila, gpointer datos) {
+    (void)m; (void)fila;
+    organizador *a = datos;
+    int i = a->base + gtk_tree_path_get_indices(ruta)[0];
+    a->modelo->sel[i] = 1;
+}
+
+static void seleccion(GtkTreeSelection *sel, organizador *a) {
+    if (a->ajustando || !a->dialogo || a->escribiendo) return;
+    orden *o = a->modelo;
+    GdkModifierType estado = 0;
+    gtk_get_current_event_state(&estado);
+    if (estado & GDK_CONTROL_MASK) memset(o->sel + a->base, 0, MIN(TRAMO, o->n - a->base));
+    else memset(o->sel, 0, (size_t)o->n);
+    gtk_tree_selection_selected_foreach(sel, marcar, a);
+    int k = 0;
+    for (int i = 0; i < o->n; i++) k += !!o->sel[i];
+    a->cantidad = k;
+    GtkTreePath *p = NULL;
+    gtk_tree_view_get_cursor(GTK_TREE_VIEW(a->lista), &p, NULL);
+    int i = p ? a->base + gtk_tree_path_get_indices(p)[0] : -1;
+    if (p) gtk_tree_path_free(p);
+    a->indice = i >= 0 && i < o->n && o->sel[i] ? i : primera(o);
+    mensaje_organizador(a, NULL);
+    estado_organizador(a);
+}
+
+static void presentar_lista(organizador *a, int indice) {
+    orden *o = a->modelo;
+    a->ajustando = true;
+    a->indice = CLAMP(indice, 0, o->n-1);
+    int anterior = a->base;
+    a->base = a->indice / TRAMO * TRAMO;
+    int n = MIN(TRAMO, o->n - a->base);
+    a->cantidad = 0;
+    for (int i = 0; i < o->n; i++) a->cantidad += !!o->sel[i];
+    GtkTreeView *t = GTK_TREE_VIEW(a->lista);
+    GtkTreeSelection *sel = gtk_tree_view_get_selection(t);
+    GtkListStore *filas = GTK_LIST_STORE(gtk_tree_view_get_model(t));
+    bool nueva = !filas || gtk_tree_model_iter_n_children(GTK_TREE_MODEL(filas), NULL) != n;
+    if (nueva) filas = gtk_list_store_new(3, G_TYPE_INT, G_TYPE_INT, G_TYPE_STRING);
+    GtkTreeIter it;
+    if (!nueva) gtk_tree_model_get_iter_first(GTK_TREE_MODEL(filas), &it);
+    for (int i = 0; i < n; i++) {
+        int p = a->base + i;
+        kv_copiada h = o->hojas[p];
+        static const char *const giro[] = {"0°", "90°", "180°", "270°"};
+        if (nueva) gtk_list_store_append(filas, &it);
+        else if (i) gtk_tree_model_iter_next(GTK_TREE_MODEL(filas), &it);
+        if (!nueva && anterior == a->base && a->filas[i].pagina == h.pagina && a->filas[i].giro == h.giro)
+            continue;
+        a->filas[i] = h;
+        gtk_list_store_set(filas, &it, POSICION, p+1, ORIGINAL, h.pagina+1, GIRO, giro[h.giro/90], -1);
+    }
+    if (nueva) {
+        gtk_tree_view_set_model(t, GTK_TREE_MODEL(filas));
+        g_object_unref(filas);
+    }
+    GtkTreePath *ruta = gtk_tree_path_new_from_indices(a->indice - a->base, -1);
+    gtk_tree_view_set_cursor(t, ruta, NULL, FALSE);
+    gtk_tree_selection_unselect_all(sel);
+    for (int i = 0; i < n;) {
+        if (!o->sel[a->base+i]) { i++; continue; }
+        int inicio = i;
+        while (i < n && o->sel[a->base+i]) i++;
+        GtkTreePath *de = gtk_tree_path_new_from_indices(inicio, -1);
+        GtkTreePath *hasta = gtk_tree_path_new_from_indices(i - 1, -1);
+        gtk_tree_selection_select_range(sel, de, hasta);
+        gtk_tree_path_free(de);
+        gtk_tree_path_free(hasta);
+    }
+    gtk_tree_view_scroll_to_cell(t, ruta, NULL, FALSE, 0, 0);
+    gtk_tree_path_free(ruta);
+    a->ajustando = false;
+    mensaje_organizador(a, NULL);
+    estado_organizador(a);
+}
+
+static void registrar(organizador *a, orden *o, const char *error) {
+    if (!o) { mensaje_organizador(a, error); return; }
+    if (!orden_recordar(&a->historia, o)) { mensaje_organizador(a, NULL); return; }
+    a->modelo = o;
+    presentar_lista(a, primera(o));
+    gtk_widget_grab_focus(a->lista);
+}
+
+static void aplicar(organizador *a, paso_orden paso) {
+    if (a->escribiendo || !gtk_widget_get_sensitive(a->acciones[paso])) return;
+    GtkSpinButton *destino = GTK_SPIN_BUTTON(a->destino);
+    if (paso == OR_MOVER) gtk_spin_button_update(destino);
+    const char *error = NULL;
+    orden *o = orden_cambiar(a->modelo, paso, gtk_spin_button_get_value_as_int(destino)-1, &error);
+    registrar(a, o, error);
+}
+
+static void recuperar(organizador *a, int paso) {
+    if (a->escribiendo) return;
+    orden *o = orden_recuperar(&a->historia, paso);
+    if (!o) return;
+    a->modelo = o;
+    presentar_lista(a, primera(o));
+    gtk_widget_grab_focus(a->lista);
+}
+
+static void usar_intervalos(organizador *a) {
+    if (a->escribiendo) return;
+    const char *error = NULL;
+    const char *s = gtk_entry_get_text(GTK_ENTRY(a->numeros));
+    orden *o = orden_intervalos(a->modelo->originales, s, &error);
+    if (o) {
+        gtk_popover_popdown(GTK_POPOVER(a->intervalos));
+        registrar(a, o, NULL);
+        gtk_widget_grab_focus(a->lista);
+    } else {
+        GtkWidget *nota = g_object_get_data(G_OBJECT(a->numeros), "nota");
+        gtk_label_set_text(GTK_LABEL(nota), error);
+        gtk_widget_grab_focus(a->numeros);
+        anunciar(a->numeros, error);
+    }
+}
+
+static void ir(organizador *a, int i) {
+    orden *o = a->modelo;
+    if (a->escribiendo || i < 0 || i >= o->n) return;
+    memset(o->sel, 0, (size_t)o->n);
+    o->sel[i] = 1;
+    presentar_lista(a, i);
+    gtk_widget_grab_focus(a->lista);
+}
+
+static void pulsar(GtkButton *b, organizador *a) {
+    GtkWidget *w = GTK_WIDGET(b);
+    if (w == a->deshacer || w == a->rehacer) recuperar(a, w == a->deshacer ? -1 : 1);
+    else if (w == a->anterior) ir(a, a->base - TRAMO);
+    else if (w == a->siguiente) ir(a, a->base + TRAMO);
+    else for (int i = 0; i <= OR_ANTIHORARIO; i++)
+        if (w == a->acciones[i]) { aplicar(a, (paso_orden)i); break; }
+}
+
+static void ir_numero(organizador *a) {
+    gtk_spin_button_update(GTK_SPIN_BUTTON(a->ir));
+    ir(a, gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(a->ir)) - 1);
+}
+
+static void mover_numero(organizador *a) {
+    aplicar(a, OR_MOVER);
+}
+
+static gboolean atajo(GtkWidget *dlg, GdkEventKey *ev, organizador *a) {
+    if (a->escribiendo || (ev->state & GDK_MOD1_MASK)) return FALSE;
+    GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(dlg));
+    guint k = gdk_keyval_to_lower(ev->keyval);
+    bool ctrl = ev->state & GDK_CONTROL_MASK, may = ev->state & GDK_SHIFT_MASK;
+    if (ctrl && k == GDK_KEY_l) {
+        gtk_popover_popup(GTK_POPOVER(a->intervalos));
+        gtk_widget_grab_focus(a->numeros);
+        gtk_editable_select_region(GTK_EDITABLE(a->numeros), 0, -1);
+        return TRUE;
+    }
+    if (GTK_IS_EDITABLE(foco)) return FALSE;
+    if (ctrl && k == GDK_KEY_z) recuperar(a, may ? 1 : -1);
+    else if (ctrl && k == GDK_KEY_y) recuperar(a, 1);
+    else if (ctrl && k == GDK_KEY_s && a->listo) gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+    else if (ctrl && k == GDK_KEY_a) {
+        memset(a->modelo->sel, 1, (size_t)a->modelo->n);
+        presentar_lista(a, a->indice);
+    } else if (foco != a->lista) return FALSE;
+    else if (ctrl && k == GDK_KEY_d) aplicar(a, OR_DUPLICAR);
+    else if (ctrl && k == GDK_KEY_Up) aplicar(a, OR_SUBIR);
+    else if (ctrl && k == GDK_KEY_Down) aplicar(a, OR_BAJAR);
+    else if (!ctrl && k == GDK_KEY_r) aplicar(a, may ? OR_ANTIHORARIO : OR_HORARIO);
+    else if (!ctrl && k == GDK_KEY_Delete) aplicar(a, OR_QUITAR);
+    else if (ctrl && k == GDK_KEY_Page_Down) ir(a, a->base + TRAMO);
+    else if (ctrl && k == GDK_KEY_Page_Up) ir(a, a->base - TRAMO);
+    else if (ctrl && k == GDK_KEY_Home) ir(a, 0);
+    else if (ctrl && k == GDK_KEY_End) ir(a, a->modelo->n - 1);
+    else return FALSE;
+    return TRUE;
+}
+
+static void destino_elegido(GtkDialog *dlg, int respuesta, organizador *a) {
+    if (respuesta == GTK_RESPONSE_ACCEPT && a->dialogo) {
+        char *ruta = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+        copiar_orden_en(a, ruta);
+        g_free(ruta);
+    }
+    gtk_widget_destroy(GTK_WIDGET(dlg));
+}
+
+static void respuesta(GtkDialog *dlg, int codigo, organizador *a) {
+    if (codigo != GTK_RESPONSE_ACCEPT) { gtk_widget_destroy(GTK_WIDGET(dlg)); return; }
+    if (!a->listo || a->escribiendo) return;
+    GtkWidget *w = selector_copia(GTK_WINDOW(dlg), a->v->doc->ruta, "Guardar las páginas organizadas", "páginas");
+    g_signal_connect(w, "response", G_CALLBACK(destino_elegido), a);
+    gtk_widget_show_all(w);
+}
+
+static GtkWidget *etiqueta(const char *s, int ancho) {
+    GtkWidget *l = gtk_label_new(s);
+    gtk_label_set_line_wrap(GTK_LABEL(l), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(l), ancho);
+    gtk_label_set_xalign(GTK_LABEL(l), 0);
+    return l;
+}
+
+static GtkWidget *boton_orden(organizador *a, const char *texto, const char *icono, const char *ayuda) {
+    GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+                           gtk_button_new_with_mnemonic(texto);
+    if (icono) nombre_accesible(b, ayuda);
+    gtk_widget_set_tooltip_text(b, ayuda);
+    g_signal_connect(b, "clicked", G_CALLBACK(pulsar), a);
+    return b;
+}
+
+static GtkWidget *intervalos(organizador *a) {
+    GtkWidget *b = gtk_menu_button_new();
+    gtk_button_set_label(GTK_BUTTON(b), "Intervalos…");
+    gtk_widget_set_tooltip_text(b, "Escribir las páginas del original en el orden de la copia (Ctrl+L)");
+    a->intervalos = gtk_popover_new(b);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(b), a->intervalos);
+    GtkWidget *c = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(c), 12);
+    char *t = g_strdup_printf("Páginas del original, de 1 a %d", a->modelo->originales);
+    gtk_container_add(GTK_CONTAINER(c), etiqueta(t, 38));
+    a->numeros = gtk_entry_new();
+    nombre_accesible(a->numeros, t);
+    g_free(t);
+    int n = a->modelo->originales;
+    gtk_entry_set_placeholder_text(GTK_ENTRY(a->numeros), n == 1 ? "1, 1" : n == 2 ? "2, 1" :
+                                   n < 11 ? "3-1, 2" : "1-3, 8, 11-9");
+    gtk_container_add(GTK_CONTAINER(c), a->numeros);
+    GtkWidget *nota = etiqueta("Reemplaza la lista y los giros actuales. Puedes deshacerlo con Ctrl+Z.", 37);
+    gtk_container_add(GTK_CONTAINER(c), nota);
+    g_object_set_data(G_OBJECT(a->numeros), "nota", nota);
+    GtkWidget *usar = gtk_button_new_with_mnemonic("_Usar estas páginas");
+    gtk_container_add(GTK_CONTAINER(c), usar);
+    g_signal_connect_swapped(a->numeros, "activate", G_CALLBACK(usar_intervalos), a);
+    g_signal_connect_swapped(usar, "clicked", G_CALLBACK(usar_intervalos), a);
+    gtk_container_add(GTK_CONTAINER(a->intervalos), c);
+    gtk_widget_show_all(c);
+    return b;
+}
+
+static GtkWidget *herramientas(organizador *a) {
+    GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_container_add(GTK_CONTAINER(fila), intervalos(a));
+    struct accion { paso_orden paso; const char *texto, *icono, *ayuda; };
+    static const struct accion acciones[] = {
+        {OR_EXTRAER, "_Extraer", NULL, "Conservar en la copia solo la selección"},
+        {OR_QUITAR, "_Quitar", NULL, "Quitar de la copia las páginas seleccionadas (Supr)"},
+        {OR_DUPLICAR, "_Duplicar", NULL, "Duplicar cada bloque seleccionado (Ctrl+D)"},
+        {OR_SUBIR, NULL, "go-up-symbolic", "Subir una posición (Ctrl+↑)"},
+        {OR_BAJAR, NULL, "go-down-symbolic", "Bajar una posición (Ctrl+↓)"},
+        {OR_ANTIHORARIO, NULL, "object-rotate-left-symbolic", "Girar 90° a la izquierda (Mayús+R)"},
+        {OR_HORARIO, NULL, "object-rotate-right-symbolic", "Girar 90° a la derecha (R)"}
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(acciones); i++) {
+        const struct accion *p = acciones+i;
+        GtkWidget *b = a->acciones[p->paso] = boton_orden(a, p->texto, p->icono, p->ayuda);
+        if (p->paso == OR_SUBIR || p->paso == OR_ANTIHORARIO) gtk_widget_set_margin_start(b, 5);
+        gtk_container_add(GTK_CONTAINER(fila), b);
+    }
+    return fila;
+}
+
+static GtkWidget *numero(const char *nombre) {
+    GtkWidget *s = gtk_spin_button_new_with_range(1, 1, 1);
+    nombre_accesible(s, nombre);
+    gtk_spin_button_set_numeric(GTK_SPIN_BUTTON(s), TRUE);
+    gtk_entry_set_width_chars(GTK_ENTRY(s), 4);
+    gtk_entry_set_max_width_chars(GTK_ENTRY(s), 8);
+    return s;
+}
+
+static GtkWidget *lista(organizador *a) {
+    GtkWidget *c = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    a->resumen = gtk_label_new(NULL);
+    gtk_widget_set_tooltip_text(a->resumen, "Páginas seleccionadas del total de la copia");
+    gtk_container_add(GTK_CONTAINER(fila), a->resumen);
+    a->acciones[OR_MOVER] = boton_orden(a, "_Mover a", NULL, "Mover la selección a la posición indicada");
+    a->destino = numero("Posición de la primera página de la selección");
+    g_signal_connect_swapped(a->destino, "activate", G_CALLBACK(mover_numero), a);
+    gtk_box_pack_end(GTK_BOX(fila), a->destino, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(fila), a->acciones[OR_MOVER], FALSE, FALSE, 0);
+    gtk_container_add(GTK_CONTAINER(c), fila);
+    GtkWidget *t = a->lista = gtk_tree_view_new();
+    nombre_accesible(t, "Páginas de la copia");
+    gtk_tree_view_set_enable_search(GTK_TREE_VIEW(t), FALSE);
+    gtk_tree_view_set_headers_clickable(GTK_TREE_VIEW(t), FALSE);
+    const char *titulos[] = {"Posición", "Original", "Giro"};
+    for (int i = 0; i < 3; i++) {
+        GtkCellRenderer *r = gtk_cell_renderer_text_new();
+        g_object_set(r, "xalign", .5f, "ypad", 5u, NULL);
+        GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes(titulos[i], r, "text", i, NULL);
+        gtk_tree_view_column_set_alignment(col, .5f);
+        gtk_tree_view_column_set_expand(col, TRUE);
+        gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_FIXED);
+        gtk_tree_view_column_set_fixed_width(col, i == GIRO ? 72 : 98);
+        gtk_tree_view_append_column(GTK_TREE_VIEW(t), col);
+    }
+    gtk_tree_view_set_fixed_height_mode(GTK_TREE_VIEW(t), TRUE);
+    GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(t));
+    gtk_tree_selection_set_mode(sel, GTK_SELECTION_MULTIPLE);
+    g_signal_connect(sel, "changed", G_CALLBACK(seleccion), a);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(scroll), GTK_SHADOW_IN);
+    gtk_widget_set_size_request(scroll, 314, 180);
+    gtk_container_add(GTK_CONTAINER(scroll), t);
+    gtk_box_pack_start(GTK_BOX(c), scroll, TRUE, TRUE, 0);
+    a->tramos = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    a->anterior = boton_orden(a, NULL, "go-previous-symbolic", "Tramo anterior (Ctrl+Re Pág)");
+    a->siguiente = boton_orden(a, NULL, "go-next-symbolic", "Tramo siguiente (Ctrl+Av Pág)");
+    a->ir = numero("Ir a la posición de la copia");
+    g_signal_connect_swapped(a->ir, "activate", G_CALLBACK(ir_numero), a);
+    gtk_container_add(GTK_CONTAINER(a->tramos), a->anterior);
+    gtk_container_add(GTK_CONTAINER(a->tramos), gtk_label_new("Ir a"));
+    gtk_box_pack_start(GTK_BOX(a->tramos), a->ir, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(a->tramos), a->siguiente);
+    gtk_container_add(GTK_CONTAINER(c), a->tramos);
+    gtk_container_add(GTK_CONTAINER(c), etiqueta("Usa Ctrl o Mayús para seleccionar varias.", 44));
+    return c;
+}
+
+static void al_cerrar(GtkWidget *dlg, organizador *a) {
+    (void)dlg;
+    a->v->organizador = a->dialogo = NULL;
+    if (a->espera) { g_source_remove(a->espera); a->espera = 0; }
+}
+
+void organizar_paginas(ventana *v) {
+    if (!v->doc || v->organizador || v->presentacion || preparando_anotacion(v)) return;
+    if (v->doc->guardando) { aviso(v, "Ya se está guardando una copia."); return; }
+    int pagina = kv_vista_pagina(v->doc->vista);
+    const char *error = NULL;
+    orden *o = orden_inicial(v->doc->paginas, pagina, &error);
+    if (!o) { aviso(v, error); return; }
+    detener_gestos(v);
+    organizador *a = g_new0(organizador, 1);
+    a->refs = 1;
+    a->v = v;
+    a->pintada = -1;
+    a->modelo = o;
+    orden_recordar(&a->historia, o);
+    GtkWidget *dlg = a->dialogo = v->organizador = gtk_dialog_new_with_buttons("Organizar páginas",
+        GTK_WINDOW(v->marco), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR,
+        "_Cancelar", GTK_RESPONSE_CANCEL, "_Guardar copia…", GTK_RESPONSE_ACCEPT, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(dlg), 764, 562);
+    g_object_set_data_full(G_OBJECT(dlg), "organizador", a, soltar_organizador);
+    g_signal_connect(dlg, "destroy", G_CALLBACK(al_cerrar), a);
+    g_signal_connect(dlg, "response", G_CALLBACK(respuesta), a);
+    g_signal_connect(dlg, "key-press-event", G_CALLBACK(atajo), a);
+    a->guardar = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+    gtk_style_context_add_class(gtk_widget_get_style_context(a->guardar), "suggested-action");
+    GtkHeaderBar *barra = GTK_HEADER_BAR(gtk_dialog_get_header_bar(GTK_DIALOG(dlg)));
+    a->deshacer = boton_orden(a, NULL, "edit-undo-symbolic", "Deshacer (Ctrl+Z)");
+    a->rehacer = boton_orden(a, NULL, "edit-redo-symbolic", "Rehacer (Ctrl+Mayús+Z)");
+    gtk_header_bar_pack_start(barra, a->deshacer);
+    gtk_header_bar_pack_start(barra, a->rehacer);
+    gtk_widget_show_all(GTK_WIDGET(barra));
+    GtkWidget *c = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+    gtk_container_set_border_width(GTK_CONTAINER(c), 12);
+    gtk_box_set_spacing(GTK_BOX(c), 8);
+    a->contenido = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+    gtk_box_pack_start(GTK_BOX(c), a->contenido, TRUE, TRUE, 0);
+    gtk_container_add(GTK_CONTAINER(a->contenido), herramientas(a));
+    GtkWidget *columnas = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    gtk_box_pack_start(GTK_BOX(a->contenido), columnas, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(columnas), lista(a), FALSE, FALSE, 0);
+    GtkWidget *derecha = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_box_pack_start(GTK_BOX(columnas), derecha, TRUE, TRUE, 0);
+    a->papel = gtk_drawing_area_new();
+    gtk_widget_set_size_request(a->papel, 212, 200);
+    atk_object_set_role(gtk_widget_get_accessible(a->papel), ATK_ROLE_IMAGE);
+    g_signal_connect(a->papel, "draw", G_CALLBACK(mostrar_muestra), a);
+    gtk_box_pack_start(GTK_BOX(derecha), a->papel, TRUE, TRUE, 0);
+    a->pie = gtk_label_new("Preparando la vista previa…");
+    gtk_label_set_line_wrap(GTK_LABEL(a->pie), TRUE);
+    gtk_container_add(GTK_CONTAINER(derecha), a->pie);
+    a->avisos = etiqueta(NULL, 78);
+    a->error = etiqueta(NULL, 78);
+    gtk_widget_set_no_show_all(a->avisos, TRUE);
+    gtk_widget_set_no_show_all(a->error, TRUE);
+    gtk_container_add(GTK_CONTAINER(c), a->avisos);
+    gtk_container_add(GTK_CONTAINER(c), a->error);
+    gtk_widget_show_all(dlg);
+    presentar_lista(a, pagina);
+    gtk_widget_grab_focus(a->lista);
+    preparar_organizador(a);
+}
