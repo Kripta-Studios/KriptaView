@@ -74,7 +74,7 @@ static void metadatos(void) {
         "<dc:title><rdf:Alt><rdf:li xml:lang=\"en\">Book</rdf:li><rdf:li xml:lang=\"x-default\">Libro\n &lt;1&gt;</rdf:li></rdf:Alt></dc:title>"
         "<dc:creator><rdf:Seq><rdf:li>Ana</rdf:li><rdf:li>Luis</rdf:li></rdf:Seq></dc:creator>"
         "<dc:subject><rdf:Bag><rdf:li>x</rdf:li><rdf:li>y</rdf:li></rdf:Bag></dc:subject>"
-        "<xmp:CreateDate>2020-02-03T04:05:06Z</xmp:CreateDate><pdf:Producer/><dc:description>sin cerrar</rdf:RDF>\nendstream",
+        "<xmp:CreateDate>2020-02-03T04:05:06Z</xmp:CreateDate><xmp:CreatorTool>()</xmp:CreatorTool><pdf:Producer/><dc:description>sin cerrar</rdf:RDF>\nendstream",
     };
     d = abrir(xmp, 4, "");
     TEXTO(kv_doc_meta(d, "Title"), "Libro <1>");
@@ -83,6 +83,7 @@ static void metadatos(void) {
     TEXTO(kv_doc_meta(d, "CreationDate"), "2020-02-03T04:05:06Z");
     TEXTO(kv_doc_meta(d, "Producer"), NULL);
     TEXTO(kv_doc_meta(d, "Subject"), NULL);
+    TEXTO(kv_doc_meta(d, "Creator"), NULL);
     TEXTO(kv_doc_meta(d, "Version"), "1.7");
     cerrar(d);
 }
@@ -385,6 +386,31 @@ static void anotaciones_en_libro(void) {
     cerrar(d);
 }
 
+/* /CropBox heredada y que se sale de la hoja: lo que el motor dibuja, lo que se mide y dónde caen los enlaces. */
+static void recorte(void) {
+    const char *obj[] = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 400] /CropBox [50 100 900 900] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /CropBox [500 500 600 700] /Annots [5 0 R] >>", /* nada en común: vale tal cual */
+        "<< /Subtype /Link /Rect [60 110 80 130] /Dest [4 0 R /Fit] >>",
+    };
+    kv_doc *d = abrir(obj, 5, "");
+    float w, h;
+    kv_doc_tam(d, 0, &w, &h);
+    COMPROBAR(cerca(w, 150) && cerca(h, 300), "recorte heredado: %g x %g", w, h);
+    kv_enlace *v;
+    int n = kv_doc_enlaces(d, 0, &v);
+    COMPROBAR(n == 1 && cerca(v[0].caja.x0, 10) && cerca(v[0].caja.y0, 270) && cerca(v[0].caja.x1, 30), "enlace en el recorte: %d", n);
+    kv_enlaces_liberar(v, n);
+    kv_doc_tam(d, 1, &w, &h);
+    COMPROBAR(cerca(w, 100) && cerca(h, 200), "recorte ajeno a la hoja: %g x %g", w, h);
+    n = kv_doc_enlaces(d, 1, &v);
+    COMPROBAR(n == 0, "%d enlaces fuera", n);
+    kv_enlaces_liberar(v, n);
+    cerrar(d);
+}
+
 static void hostiles(void) {
     /* páginas, nombres y etiquetas que se contienen a sí mismos, /Count enorme, nombres que se llaman entre ellos */
     const char *obj[] = {
@@ -428,6 +454,7 @@ int main(void) {
     notas();
     grande();
     anotaciones_en_libro();
+    recorte();
     hostiles();
     return fallos != 0;
 }

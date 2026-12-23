@@ -29,7 +29,7 @@ typedef struct crudo {
 } crudo;
 
 typedef struct nombre { uint64_t h; int orden, obj, directo; } nombre; /* directo: posición en `directos`, o -1 y va en obj */
-typedef struct herencia { double caja[4]; int giro; } herencia;
+typedef struct herencia { double caja[4], corte[4]; int giro; bool hay_corte; } herencia; /* /MediaBox, /CropBox, /Rotate */
 typedef struct rotulo { int64_t desde, primero; int orden; char estilo; char *prefijo; } rotulo;
 typedef struct rotulos { int n; rotulo *v; } rotulos;
 
@@ -231,7 +231,7 @@ static void recorrer_paginas(kv_lector *l) {
         return;
     }
     v->n_her = v->cap_her = 1;
-    v->herencias[0] = (herencia){{0.0, 0.0, 612.0, 792.0}, 0};
+    v->herencias[0] = (herencia){.caja = {0.0, 0.0, 612.0, 792.0}};
     pila[np++] = (nodo){b->pages_root_obj_num, 0, v->n_paginas, 0, 0};
 
     bp_arena x, y;
@@ -250,10 +250,14 @@ static void recorrer_paginas(kv_lector *l) {
         if (!dic) continue;
         herencia h = v->herencias[n.her];
         const bp_val *giro = kv_de(l, &x, dic, "Rotate");
-        bool caja = kv_rect_de(l, &x, dic, "MediaBox", h.caja);
+        double r[4];
+        bool caja = kv_rect_de(l, &x, dic, "MediaBox", r);
+        if (caja) memcpy(h.caja, r, sizeof(r));
+        bool corte = kv_rect_de(l, &x, dic, "CropBox", r);
+        if (corte) memcpy(h.corte, r, sizeof(r));
+        h.hay_corte |= corte;
         if (giro) h.giro = (int)(bp_val_int(giro, 0) % 360);
-        if (caja || giro) {
-            if (!caja) memcpy(h.caja, v->herencias[n.her].caja, sizeof(h.caja));
+        if (caja || corte || giro) {
             herencia *nh = kv_crecer(v->herencias, v->n_her, &v->cap_her, sizeof(herencia));
             if (!nh) break;
             v->herencias = nh;
@@ -332,6 +336,10 @@ bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
     p->page_dict = dic;
     if (!kv_rect_de(l, ar, dic, "MediaBox", p->media_box)) memcpy(p->media_box, h->caja, sizeof(h->caja));
     p->has_crop_box = kv_rect_de(l, ar, dic, "CropBox", p->crop_box);
+    if (!p->has_crop_box && h->hay_corte) {
+        memcpy(p->crop_box, h->corte, sizeof(h->corte));
+        p->has_crop_box = true;
+    }
     p->user_unit = bp_val_num(kv_de(l, ar, dic, "UserUnit"), 1.0);
     const bp_val *giro = kv_de(l, ar, dic, "Rotate");
     p->rotate = ((giro ? (int)(bp_val_int(giro, 0) % 360) : h->giro) + 360) % 360;
@@ -463,6 +471,10 @@ char *kv_doc_meta(kv_doc *d, const char *clave) {
             uint8_t *x = kv_flujo(&l, &l.t, kv_de(&l, &l.t, l.catalogo, "Metadata"), TOPE_XMP, &n);
             if (x) r = kv_xmp(x, n, clave);
             free(x);
+            if (r && strcmp(r, "()") == 0) { /* así deja Ghostscript lo que está vacío */
+                free(r);
+                r = NULL;
+            }
         }
         if (strcmp(clave, "CreationDate") == 0 || strcmp(clave, "ModDate") == 0) r = kv_fecha(r);
     }

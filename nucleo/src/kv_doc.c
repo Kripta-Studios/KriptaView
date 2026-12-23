@@ -17,11 +17,20 @@ static double ahora_ms(void) {
 }
 
 void kv_caja_visible(const bp_page_resolved *p, double c[4]) {
-    const double *b = p->has_crop_box ? p->crop_box : p->media_box;
+    const double *m = p->media_box, *b = p->has_crop_box ? p->crop_box : m;
     c[0] = fmin(b[0], b[2]);
     c[1] = fmin(b[1], b[3]);
     c[2] = fmax(b[0], b[2]);
     c[3] = fmax(b[1], b[3]);
+    /* de una /CropBox que se sale de la /MediaBox, como bp_resolve_page, lo que tengan en común, si es algo */
+    const double x0 = fmax(c[0], fmin(m[0], m[2])), y0 = fmax(c[1], fmin(m[1], m[3]));
+    const double x1 = fmin(c[2], fmax(m[0], m[2])), y1 = fmin(c[3], fmax(m[1], m[3]));
+    if (x1 - x0 > 1.0 && y1 - y0 > 1.0) {
+        c[0] = x0;
+        c[1] = y0;
+        c[2] = x1;
+        c[3] = y1;
+    }
     /* los mismos valores de reserva que usa el dibujo del motor */
     if (!(c[2] - c[0] > 1e-9)) c[2] = c[0] + 612.0;
     if (!(c[3] - c[1] > 1e-9)) c[3] = c[1] + 792.0;
@@ -124,12 +133,17 @@ static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
 
 /* Todas las aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
 static bp_doc *abrir_motor(kv_doc *d) {
-    if (!d->datos) {
-        char ruta[40];
+    bool primera = !d->bp[0];
+    char ruta[40], error[128] = "";
+    bp_doc *b;
+    if (d->datos) {
+        b = bp_open_memory(d->datos, d->n_datos, error, sizeof(error));
+    } else {
         snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
-        return bp_open_file(ruta, NULL, 0);
+        b = bp_open_file(ruta, error, sizeof(error));
     }
-    return bp_open_memory(d->datos, d->n_datos, NULL, 0);
+    if (primera) d->a_su_manera = b && error[0]; /* abre, pero la primera lectura falló */
+    return b;
 }
 
 /* ¿Abre, encuentra la primera página y se puede confiar en su tabla? */
@@ -149,10 +163,10 @@ static void conservar_sellado(kv_doc *d) {
     d->copiado = false;
 }
 
-/* Con la tabla de referencias dañada el motor no abre el fichero o no encuentra sus páginas: se rehace y se vuelve a
- * intentar. Si tampoco así, el documento queda como estaba. */
+/* Con la tabla de referencias dañada el motor no abre el fichero, no encuentra sus páginas o se hace otra para él solo,
+ * que no sirve para guardar: se rehace y se vuelve a intentar. Si tampoco así, el documento queda como estaba. */
 static void reparar_si_falta(kv_doc *d) {
-    if (sirve(d->bp[0])) return;
+    if (sirve(d->bp[0]) && !d->a_su_manera) return;
     const uint8_t *datos = d->datos;
     size_t n = d->n_datos;
     struct stat st;
@@ -178,6 +192,7 @@ static void reparar_si_falta(kv_doc *d) {
             d->datos = r;
             d->n_datos = n_r;
             d->copiado = d->reparado = true;
+            d->a_su_manera = false;
             return;
         }
         if (b) bp_close(b);
@@ -194,6 +209,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
         if (!kv_descifrar(d->bp[0], contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
         d->adjuntos_cifrados = !contrasena;
         bp_close(d->bp[0]);
+        d->bp[0] = NULL;
         conservar_sellado(d);
         soltar_datos(d);
         d->datos = claro;
@@ -204,7 +220,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
         if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     }
     d->n = bp_page_count(d->bp[0]);
-    if (d->n <= 0) return fallo(d, err, KV_E_FORMATO);
+    if (d->n <= 0 || (d->a_su_manera && !sirve(d->bp[0]))) return fallo(d, err, KV_E_FORMATO);
     d->tam = malloc((size_t)d->n * 2 * sizeof(float));
     if (!d->tam) return fallo(d, err, KV_E_MEMORIA);
 

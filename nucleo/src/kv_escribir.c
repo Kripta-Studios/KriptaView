@@ -497,6 +497,7 @@ static kv_err leer_final(kv_lector *l, final *f) {
 #if defined(KV_MOTOR_CIFRA)
     if (l->b->cifra_tr != 0) return KV_E_CONTRASENA;
 #endif
+    if (l->d->a_su_manera) return KV_E_FORMATO;
     f->prev = kv_ultimo_xref(l);
     f->tr = kv_trailer(l, &l->a, f->prev, &f->flujo);
     if (!f->tr || !kv_es(bp_dict_get(f->tr, "Root"), BP_VAL_REF)) return KV_E_FORMATO;

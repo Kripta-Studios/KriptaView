@@ -35,6 +35,7 @@ struct kv_doc {
     bool proyectado;           /* `datos` es una proyección propia */
     bool copiado;              /* `datos` es una copia propia, de malloc (fichero pequeño, reparado o descifrado) */
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
+    bool a_su_manera;          /* el motor ha tenido que rehacer la tabla: se puede leer, no editar */
     bool adjuntos_cifrados;    /* se abrió sin contraseña y ellos la piden */
     bool conservar_cifrado;    /* el motor tiene otra versión (reparada o en claro): nunca copiarla ni editarla */
 
