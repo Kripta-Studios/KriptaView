@@ -39,7 +39,7 @@ jobs:
         if: matrix.modo == 'normal'
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            ditto -c -k --keepParent build/mac/KriptaView.app KriptaView-macos-arm64.zip
+            mac/empaquetar.sh "$PWD"
           else
             desktop-file-validate linux/*.desktop
             DESTDIR="$PWD/raiz" cmake --install build --prefix /usr
