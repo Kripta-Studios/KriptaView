@@ -24,7 +24,31 @@ El objetivo [kv_medicion](../linux/medicion.c) lleva los mismos objetos de la in
 - **Recuperación.** Al soltar la pinza se actualiza la vista una vez y se retira la animación. `nitidez_ms` termina en la primera entrega con el 100 % del papel cubierto por piezas a resolución final. Si tarda más de cinco segundos, la prueba falla.
 - **Memoria.** `rss_pico_kib` es el máximo residente del proceso hasta ese instante, en KiB, según `getrusage`. Incluye GTK, el motor y la instrumentación.
 
-## Resultado de referencia
+## Resultado con The Fellowship of the Ring
+
+KriptaView `9bfa2b6` con KriptaPDF `The_Fellowship_of_the_Ring` (`8a7b71b`). Se usó Ubuntu 24.04.4 en WSL2 x86-64, Linux 6.6.87.2, un AMD Ryzen 9 9955HX con 32 procesadores lógicos, GCC 13.3, GTK 3.24.41, Cairo 1.18 y Sway 1.9. El lienzo midió 1280 × 847 píxeles a escala 1. El ejecutable de escritorio ocupó 5.467.096 bytes y quedó en 5.339.608 tras quitar los símbolos. Las bibliotecas compartidas del sistema se cuentan aparte.
+
+La tabla resume las siete ejecuciones del comando anterior. Para cada p95 se calcula el percentil dentro de cada proceso y luego se toma la mediana de esos siete valores.
+
+| Medida | Mediana | Mínimo | Máximo |
+|---|---:|---:|---:|
+| Primera pieza desde el inicio de la aplicación | 116,8 ms | 110,4 ms | 126,6 ms |
+| Primera pieza desde la petición de abrir | 46,8 ms | 45,1 ms | 49,7 ms |
+| Desplazamiento | 59,55 fps | 59,46 fps | 59,79 fps |
+| Zoom | 59,52 fps | 59,28 fps | 59,65 fps |
+| p95 del ciclo de GTK durante el desplazamiento | 4,190 ms | 4,000 ms | 5,209 ms |
+| p95 del ciclo de GTK durante el zoom | 7,473 ms | 7,316 ms | 7,693 ms |
+| p95 del planificador durante el desplazamiento | 0,011 ms | 0,009 ms | 0,022 ms |
+| p95 del planificador durante el zoom | 0,012 ms | 0,010 ms | 0,013 ms |
+| Recuperación de nitidez después del zoom | 21,5 ms | 20,8 ms | 22,5 ms |
+| Memoria máxima hasta la primera pieza | 74.456 KiB | 73.952 KiB | 74.752 KiB |
+| Memoria máxima hasta recuperar la nitidez | 150.224 KiB | 149.184 KiB | 151.296 KiB |
+
+Los 1.672 fotogramas de desplazamiento cubrieron a resolución final el 100 % del papel visible. Tampoco hubo huecos en los 1.670 fotogramas de zoom. Durante la pinza se reutilizaron texturas a otra escala y la mediana de superficie a resolución final fue del 0 %. Las siete veces se recuperó la nitidez completa en dos entregas después de soltar.
+
+La carga de la máquina y las funciones de la aplicación cambiaron entre esta serie y la anterior. Para atribuir una diferencia a un componente hay que alternar los dos ejecutables bajo la misma carga y variar solo ese componente.
+
+## Referencia anterior con KriptaPDF v1.0.0
 
 Ejecutables de KriptaView `5fcde03`, KriptaPDF `v1.0.0` (`c537ff4`). Ubuntu 24.04.4 en WSL2 x86-64, Linux 6.6.87.2, AMD Ryzen 9 9955HX con 32 procesadores lógicos, GCC 13.3, GTK 3.24.41, Cairo 1.18 y Sway 1.9. El escritorio virtual dio un lienzo de 1280 × 847 píxeles a escala 1. El archivo generado ocupó 234.418 bytes. El ejecutable del lector ocupó 2.042.160 bytes y, tras quitar los símbolos con `strip`, 1.964.504 bytes. Las bibliotecas compartidas del sistema se cuentan aparte.
 
