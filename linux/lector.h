@@ -254,6 +254,7 @@ void avisar_calculo(ventana *v, const capa *c);
 void soltar_rotulos(capa *c);
 char *describir_campo(capa *c, int indice, const documento *d);
 void pintar_campos(cairo_t *cr, capa *c, const documento *d, bool presentacion);
+bool completar_campos_impresos(kv_doc *pdf, const kv_pintar *p, cairo_surface_t *s);
 void editar_campo(ventana *v, capa *c, const kv_campo *campo);
 void cambiar_campo(ventana *v, const kv_campo *campo, const char *valor);
 bool hay_cambios(const documento *d);
