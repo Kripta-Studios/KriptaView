@@ -8,6 +8,9 @@
 #include <stdarg.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <sys/clonefile.h>
+#endif
 
 /* ==================== Sintaxis ==================== */
 
@@ -452,35 +455,6 @@ static void componer(kv_obra *o, const bp_val *tr, int64_t prev, bool flujo, kv_
     kv_buf_f(b, "startxref\n%zu\n%%%%EOF\n", xref);
 }
 
-/* ¿El fichero son los `n` bytes que hay en `datos`? */
-static bool mismos_bytes(int fd, const uint8_t *datos, size_t n) {
-    enum { TROZO = 1 << 16 };
-    uint8_t *t = malloc(TROZO);
-    size_t i = 0;
-    while (t && i < n) {
-        size_t k = n - i < TROZO ? n - i : TROZO;
-        if (bp_pread_fd(fd, t, k, i) != (int64_t)k || memcmp(t, datos + i, k) != 0) break;
-        i += k;
-    }
-    free(t);
-    return i == n;
-}
-
-/* ¿Lo que lee el motor es el fichero tal cual? No lo es si va cifrado: entonces lee una copia en claro, y escribirla
- * quitaría la protección sin avisar. En uno reparado (kv_reparar.c) está el fichero, detrás una tabla de referencias
- * nueva y, si no la tenía, delante una cabecera; se guarda así, que es lo que lo arregla. */
-static bool es_el_fichero(const kv_doc *d, const bp_doc *b) {
-    static const char cabecera[] = "%PDF-1.7\n";
-    enum { CABECERA = sizeof(cabecera) - 1 };
-    struct stat st;
-    if (d->fd < 0) return true;
-    if (fstat(d->fd, &st) != 0 || st.st_size < 0) return false;
-    size_t n = (size_t)st.st_size;
-    if (!d->reparado) return n == b->data_len && mismos_bytes(d->fd, b->data, n);
-    return (n <= b->data_len && mismos_bytes(d->fd, b->data, n)) ||
-           (n + CABECERA <= b->data_len && memcmp(b->data, cabecera, CABECERA) == 0 && mismos_bytes(d->fd, b->data + CABECERA, n));
-}
-
 static bool escribir_todo(int fd, const uint8_t *s, size_t n) {
     while (n > 0) {
         ssize_t k = write(fd, s, n < 1 << 30 ? n : 1 << 30);
@@ -510,8 +484,54 @@ static void liberar_obra(kv_obra *o) {
     free(o->v);
 }
 
+/* Lo que hace falta para añadir una actualización: la última tabla XRef y su tráiler. */
+typedef struct final { const bp_val *tr; int64_t prev; bool flujo; int libre; } final;
+
+static kv_err leer_final(kv_lector *l, final *f) {
+    /* Lo que lee el motor es una copia en claro: escribirla quitaría la protección sin avisar. De uno reparado
+     * (kv_reparar.c) se guarda la copia con su tabla nueva, que es lo que lo arregla. */
+    if (l->d->descifrado) return KV_E_CONTRASENA;
+#if defined(KV_MOTOR_CIFRA)
+    if (l->b->cifra_tr != 0) return KV_E_CONTRASENA;
+#endif
+    f->prev = kv_ultimo_xref(l);
+    f->tr = kv_trailer(l, &l->a, f->prev, &f->flujo);
+    if (!f->tr || !kv_es(bp_dict_get(f->tr, "Root"), BP_VAL_REF)) return KV_E_FORMATO;
+    if (bp_dict_get(f->tr, "Encrypt")) return KV_E_CONTRASENA;
+    f->libre = primer_libre(l->b, f->tr);
+    return f->libre ? KV_OK : KV_E_FORMATO;
+}
+
+kv_err kv_doc_guardable(kv_doc *d) {
+    kv_lector l;
+    final f = {0};
+    if (!d) return KV_E_ARGUMENTO;
+    if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
+    kv_err err = leer_final(&l, &f);
+    kv_lector_cerrar(&l);
+    return err;
+}
+
+/* En APFS, el fichero de partida como un clon del original: no se copia nada, y con cien megas se nota. Solo si el motor
+ * lee del descriptor, que entonces es una foto fija (fijar, en kv_doc.c). Da el fichero abierto al final, o -1. */
+static int clonar(const kv_doc *d, const char *tmp, size_t largo) {
+#if defined(__APPLE__)
+    struct stat st;
+    if (d->datos || d->fd < 0 || fclonefileat(d->fd, AT_FDCWD, tmp, CLONE_NOOWNERCOPY) != 0) return -1;
+    int fd = open(tmp, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (fd >= 0 && fstat(fd, &st) == 0 && (uint64_t)st.st_size == largo) return fd;
+    if (fd >= 0) close(fd);
+    unlink(tmp);
+#else
+    (void)d;
+    (void)tmp;
+    (void)largo;
+#endif
+    return -1;
+}
+
 /* A un temporal al lado y luego a su sitio, para no dejar nunca un fichero a medias. */
-static bool sustituir(const char *ruta, const uint8_t *datos, size_t largo, const kv_buf *b) {
+static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, size_t largo, const kv_buf *b) {
     size_t k = strlen(ruta);
     char *tmp = malloc(k + 8);
     if (!tmp) return false;
@@ -519,8 +539,16 @@ static bool sustituir(const char *ruta, const uint8_t *datos, size_t largo, cons
     memcpy(tmp + k, ".XXXXXX", 8);
     struct stat de; /* si ya había uno en ese sitio, el nuevo conserva sus permisos */
     mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
-    int fd = mkstemp(tmp);
-    bool bien = fd >= 0 && fchmod(fd, modo) == 0 && escribir_todo(fd, datos, largo) &&
+    int fd = mkstemp(tmp), clon = -1;
+    if (fd >= 0 && unlink(tmp) == 0 && (clon = clonar(d, tmp, largo)) < 0) {
+        close(fd);
+        fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    }
+    if (clon >= 0) {
+        close(fd);
+        fd = clon;
+    }
+    bool bien = fd >= 0 && fchmod(fd, modo) == 0 && (clon >= 0 || escribir_todo(fd, datos, largo)) &&
                 escribir_todo(fd, (const uint8_t *)b->s, b->n) && fsync(fd) == 0;
     if (fd >= 0) {
         bien &= close(fd) == 0;
@@ -531,8 +559,8 @@ static bool sustituir(const char *ruta, const uint8_t *datos, size_t largo, cons
     return bien;
 }
 
-kv_err kv_doc_guardar(kv_doc *d, const kv_cambios *c, const char *ruta, int fd) {
-    static const kv_cambios nada;
+kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
+    static const kv_edicion nada;
     if (!c) c = &nada;
     if (!d || (!ruta && fd < 0) || c->n_campos < 0 || c->n_nuevas < 0 || c->n_notas < 0 || (!c->campos && c->n_campos > 0) ||
         (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0))
@@ -542,32 +570,30 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_cambios *c, const char *ruta, int fd) 
     const uint8_t *datos = l.b->data;
     size_t largo = l.b->data_len;
     kv_buf b = {0};
-    kv_err err = KV_OK;
-    bool flujo = false;
-    int64_t prev = kv_ultimo_xref(&l);
-    const bp_val *tr = kv_trailer(&l, &l.a, prev, &flujo);
-    kv_obra o = {.l = &l};
-    if (!tr || !kv_es(bp_dict_get(tr, "Root"), BP_VAL_REF) || (o.sig = primer_libre(l.b, tr)) == 0) {
-        err = KV_E_FORMATO;
-    } else if (bp_dict_get(tr, "Encrypt") || !es_el_fichero(d, l.b)) {
-        err = KV_E_CONTRASENA;
-    } else {
+    final f = {0};
+    kv_err err = leer_final(&l, &f);
+    if (err == KV_OK) {
+        kv_obra o = {.l = &l, .sig = f.libre};
         o.acro = kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm"));
         err = kv_rellenar(&o, c->campos, c->n_campos);
         if (err == KV_OK) err = kv_anotar(&o, c);
         /* agotado el presupuesto o sin memoria, lo que parecía un cambio imposible puede ser solo algo sin leer */
         if (o.raro || l.agotado) err = KV_E_FORMATO;
         else if (o.mal) err = KV_E_MEMORIA;
-        if (err == KV_OK && o.n > 0) componer(&o, tr, prev, flujo, &b);
+        if (err == KV_OK && o.n > 0) componer(&o, f.tr, f.prev, f.flujo, &b);
         if (err == KV_OK && b.mal) err = KV_E_MEMORIA;
         liberar_obra(&o);
     }
     kv_lector_cerrar(&l);
 
     /* Los datos del documento viven hasta que se cierre: escribirlos no necesita el cerrojo. */
-    if (err == KV_OK && !(ruta ? sustituir(ruta, datos, largo, &b)
+    if (err == KV_OK && !(ruta ? sustituir(d, ruta, datos, largo, &b)
                                : escribir_todo(fd, datos, largo) && escribir_todo(fd, (const uint8_t *)b.s, b.n)))
         err = KV_E_FICHERO;
     free(b.s);
     return err;
+}
+
+kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd) {
+    return kv_doc_guardar(d, &(kv_edicion){.campos = campos, .n_campos = n}, ruta, fd);
 }

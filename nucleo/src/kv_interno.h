@@ -28,6 +28,7 @@ struct kv_doc {
     bool proyectado;           /* `datos` es una proyección propia */
     bool copiado;              /* `datos` es una copia propia, de malloc (fichero pequeño, reparado o descifrado) */
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
+    bool descifrado;           /* `datos` está en claro y el fichero no: guardarlo tal cual le quitaría la contraseña */
 
     bp_doc *bp[2];
     bool ocupado[2];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */

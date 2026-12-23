@@ -86,7 +86,7 @@ int kv_generacion(kv_lector *l, int num);
 char *kv_texto_limpio(const char *s, bool saltos);
 
 /* Cada parte de kv_doc_guardar. KV_E_ARGUMENTO si algún cambio no vale; los demás fallos, en la obra. */
-kv_err kv_rellenar(kv_obra *o, const kv_relleno *v, int n);
-kv_err kv_anotar(kv_obra *o, const kv_cambios *c);
+kv_err kv_rellenar(kv_obra *o, const kv_cambio *v, int n);
+kv_err kv_anotar(kv_obra *o, const kv_edicion *c);
 
 #endif /* KV_ESCRIBIR_H */

@@ -839,7 +839,7 @@ static void poner_fecha(taller *t) {
     t->sello = ((uint64_t)z.tv_sec * 1000000007u ^ (uint64_t)z.tv_nsec) * 1099511628211u ^ t->o->l->b->data_len;
 }
 
-kv_err kv_anotar(kv_obra *o, const kv_cambios *c) {
+kv_err kv_anotar(kv_obra *o, const kv_edicion *c) {
     taller t = {.o = o};
     kv_err err = KV_OK;
     poner_fecha(&t);

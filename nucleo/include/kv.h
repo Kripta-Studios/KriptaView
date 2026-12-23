@@ -136,29 +136,41 @@ typedef enum kv_campo_tipo {
 enum {
     KV_CAMPO_SOLO_LECTURA = 1, KV_CAMPO_OBLIGATORIO = 2, KV_CAMPO_VARIAS_LINEAS = 4, KV_CAMPO_CONTRASENA = 8,
     KV_CAMPO_EDITABLE = 16,    /* desplegable en el que también se puede escribir */
-    KV_CAMPO_VARIOS = 32       /* lista con varias elegidas; aquí solo se da y se cambia la primera */
+    KV_CAMPO_VARIOS = 32,      /* lista con varias elegidas; aquí solo se da y se cambia la primera */
+    KV_CAMPO_CASILLAS = 64,    /* texto con un carácter en cada una de sus `largo` casillas iguales */
+    KV_CAMPO_AUTOMATICO = 128  /* el tamaño de la letra depende del texto: kv_campo_cuerpo */
 };
 
 typedef struct kv_campo {
     kv_rect caja;
     kv_campo_tipo tipo;
     unsigned marcas;
-    int id;                    /* para kv_relleno; 0: no se puede rellenar */
+    int id;                    /* para kv_cambio; 0: no se puede rellenar */
     char *nombre;              /* completo («cliente.calle»); nunca NULL */
     char *rotulo;              /* descripción para quien lo rellena; puede ser NULL */
     char *valor;               /* texto u opción elegida; en casillas y radios, el valor que representan; puede ser NULL */
     bool marcado;              /* casilla o radio; en una firma, si está firmado */
     char **opciones; int n_opciones, elegida; /* desplegable y lista; elegida: -1 si ninguna */
     int largo;                 /* máximo de caracteres del texto; 0 = sin tope */
+    /* Cómo se escribe al guardar, para que mientras se rellena se vea igual */
+    float cuerpo;              /* tamaño de la letra con el valor de ahora, en puntos de la página como se ve */
+    bool fija;                 /* Courier; si no, Helvetica */
+    int color;                 /* de la letra, 0xRRGGBB */
+    int alineacion;            /* 0 izquierda, 1 centro, 2 derecha */
+    int giro;                  /* 0, 90, 180 o 270: cómo se ve girado el texto, en sentido horario; casi siempre 0 */
+    float borde;               /* grosor del marco; el texto deja a los lados el doble, y al menos 2 */
+    float unidad;              /* el /UserUnit de la página */
 } kv_campo;
 int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista); /* bloquea; los visibles */
 void kv_campos_liberar(kv_campo *lista, int n);
+/* El tamaño que tendría la letra con otro valor. No toca el documento. */
+float kv_campo_cuerpo(const kv_campo *c, const char *valor);
 
 /* ==================== Guardar cambios (kv_escribir.c) ==================== */
 
 /* Un campo relleno. Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es
  * editable). Casilla y radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
-typedef struct kv_relleno { int id; const char *valor; } kv_relleno;
+typedef struct kv_cambio { int id; const char *valor; } kv_cambio;
 
 typedef struct kv_punto { float x, y; } kv_punto;
 
@@ -191,12 +203,12 @@ typedef struct kv_nota_cambio {
     const char *texto;         /* NULL: el que tenga; "": sin comentario (en KV_NOTA_TEXTO no vale: se borra) */
 } kv_nota_cambio;
 
-typedef struct kv_cambios {
-    const kv_relleno *campos; int n_campos;
+typedef struct kv_edicion {
+    const kv_cambio *campos; int n_campos;
     const kv_nota_nueva *nuevas; int n_nuevas;
     const kv_nota_cambio *notas; int n_notas;
     int *ids;                  /* NULL o sitio para n_nuevas: el id de cada una en el documento guardado */
-} kv_cambios;
+} kv_edicion;
 
 /* Escribe un documento nuevo, que se abre como cualquier otro, con todos los cambios: el original intacto y detrás una
  * sola actualización incremental. En `ruta`, que se sustituye de una vez al acabar (puede ser la del fichero abierto), o,
@@ -208,7 +220,12 @@ typedef struct kv_cambios {
  *   KV_E_FORMATO     el documento o el formulario están dañados
  * No ejecuta el JavaScript del formulario, y una firma anterior deja de cubrir el documento entero. Para seguir, se
  * vuelve a abrir el fichero y se le da a la vista con kv_vista_cambiar_doc. Bloquea. */
-kv_err kv_doc_guardar(kv_doc *d, const kv_cambios *c, const char *ruta, int fd);
+kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd);
+/* Lo mismo, solo con campos. */
+kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd);
+/* ¿Se le pueden guardar cambios a este documento? KV_OK, KV_E_CONTRASENA o KV_E_FORMATO, como kv_doc_guardar. No lee
+ * más que el final del fichero, pero bloquea. */
+kv_err kv_doc_guardable(kv_doc *d);
 
 /* ==================== Texto (kv_texto.c) ==================== */
 

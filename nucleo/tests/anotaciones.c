@@ -89,7 +89,7 @@ static int tinta(int x0, int y0, int x1, int y1, uint32_t color) { /* 0: lo que 
 
 static kv_cuad cuad(float x0, float y0, float x1, float y1) { return (kv_cuad){{x0, x1, x1, x0}, {y0, y0, y1, y1}}; }
 
-static kv_doc *guardar_y_abrir(kv_doc *d, const kv_cambios *c, const char *r) {
+static kv_doc *guardar_y_abrir(kv_doc *d, const kv_edicion *c, const char *r) {
     kv_err e = kv_doc_guardar(d, c, r, -1);
     COMPROBAR(e == KV_OK, "guardar: %d", e);
     kv_doc_cerrar(d);
@@ -121,8 +121,8 @@ static void crear(const uint8_t *pdf, size_t n) {
     };
     enum { NUEVAS = sizeof(v) / sizeof(*v) };
     int ids[NUEVAS];
-    const kv_relleno campo = {20, "Relleno"};
-    const kv_cambios c = {.campos = &campo, .n_campos = 1, .nuevas = v, .n_nuevas = NUEVAS, .ids = ids};
+    const kv_cambio campo = {20, "Relleno"};
+    const kv_edicion c = {.campos = &campo, .n_campos = 1, .nuevas = v, .n_nuevas = NUEVAS, .ids = ids};
     d = guardar_y_abrir(d, &c, ruta);
     if (!d) return;
 
@@ -173,7 +173,7 @@ static void crear(const uint8_t *pdf, size_t n) {
         for (int x = 21; x < 90; x++) palos += pixel(x, 111) != 0xFFFFFF && pixel(x - 1, 111) == 0xFFFFFF;
         COMPROBAR(!letras || palos == 10, "derecho en la página %d: %d", p, palos);
     }
-    COMPROBAR(kv_doc_notas(d, 2, &w) > 0 && !esta(d, 2, "Una nota"), "la lista era de dos páginas, y solo cambia en una");
+    COMPROBAR(esta(d, 2, "respuesta") && !esta(d, 2, "Una nota"), "la lista era de dos páginas, y solo cambia en una");
     kv_doc_cerrar(d);
 }
 
@@ -200,7 +200,7 @@ static void cambiar(const uint8_t *pdf, size_t n) {
     remove(ruta2);
     for (size_t i = 0; i < sizeof(malos) / sizeof(*malos); i++) {
         const kv_nota_cambio dos[2] = {{0, 14, true, -1, NULL}, malos[i]};
-        e = kv_doc_guardar(d, &(kv_cambios){.notas = dos, .n_notas = 2}, ruta2, -1);
+        e = kv_doc_guardar(d, &(kv_edicion){.notas = dos, .n_notas = 2}, ruta2, -1);
         COMPROBAR(e == KV_E_ARGUMENTO && access(ruta2, F_OK) != 0, "malo %zu: %d", i, e);
     }
     const kv_cuad nan = cuad(0, 0, NAN, 5), lejos = cuad(0, 0, 1e30f, 5), nada = cuad(5, 5, 5, 5), bien = cuad(5, 5, 9, 9);
@@ -218,17 +218,17 @@ static void cambiar(const uint8_t *pdf, size_t n) {
         {.clase = KV_NOTA_TRAZO, .puntos = pt, .n_puntos = 2, .tramos = tramos, .n_tramos = 2},
     };
     for (size_t i = 0; i < sizeof(malas) / sizeof(*malas); i++) {
-        e = kv_doc_guardar(d, &(kv_cambios){.nuevas = &malas[i], .n_nuevas = 1}, ruta2, -1);
+        e = kv_doc_guardar(d, &(kv_edicion){.nuevas = &malas[i], .n_nuevas = 1}, ruta2, -1);
         COMPROBAR(e == KV_E_ARGUMENTO && access(ruta2, F_OK) != 0, "mala %zu: %d", i, e);
     }
     const kv_nota_nueva japones = {.clase = KV_NOTA_TEXTO, .texto = "日本"};
-    COMPROBAR(kv_doc_guardar(d, &(kv_cambios){.nuevas = &japones, .n_nuevas = 1}, ruta2, -1) == KV_E_LETRA, "sin letra");
+    COMPROBAR(kv_doc_guardar(d, &(kv_edicion){.nuevas = &japones, .n_nuevas = 1}, ruta2, -1) == KV_E_LETRA, "sin letra");
 
     /* varios a la misma se juntan */
     static const kv_nota_cambio v[] = {{0, 8, false, 0xFF0000, NULL}, {0, 8, false, -1, "nuevo"}, {0, 14, false, 0x00FF00, NULL},
                                        {0, 15, false, 0xFF00FF, NULL}, {0, 17, false, 0xFF8000, ""}, {0, 18, false, 0x00FFFF, "vieja y nueva"},
                                        {0, 19, false, 0x0000FF, "rota"}};
-    d = guardar_y_abrir(d, &(kv_cambios){.notas = v, .n_notas = 7}, ruta);
+    d = guardar_y_abrir(d, &(kv_edicion){.notas = v, .n_notas = 7}, ruta);
     if (!d) return;
     k = kv_doc_notas(d, 0, &w);
     COMPROBAR(k == 11, "siguen siendo %d", k);
@@ -247,7 +247,7 @@ static void cambiar(const uint8_t *pdf, size_t n) {
 
     /* al borrar se van la ventana y las respuestas; lo del grupo, que es de otra clase, no se toca */
     static const kv_nota_cambio b[] = {{0, 8, true, -1, NULL}, {0, 8, false, 0xFF, NULL}, {0, 14, false, 0xFF, NULL}, {0, 14, true, -1, NULL}};
-    d = guardar_y_abrir(d, &(kv_cambios){.notas = b, .n_notas = 4}, ruta); /* sobre el que está abierto */
+    d = guardar_y_abrir(d, &(kv_edicion){.notas = b, .n_notas = 4}, ruta); /* sobre el que está abierto */
     if (!d) return;
     COMPROBAR(!esta(d, 0, "nuevo") && !esta(d, 0, "respuesta") && !esta(d, 0, "otra") && !esta(d, 0, "de la ventana"), "borrada con lo suyo");
     COMPROBAR(esta(d, 0, "del grupo") && esta(d, 0, "suelta") && esta(d, 0, "cerrada") && esta(d, 0, "vieja y nueva"), "lo demás sigue");
@@ -264,7 +264,7 @@ static void seguidas(const uint8_t *pdf, size_t n) {
         const kv_cuad c = cuad(10, (float)i * 10, 100, (float)i * 10 + 8);
         const kv_nota_nueva v = {.pagina = 1, .clase = KV_NOTA_RESALTADO, .color = 0x80FF80, .cuadros = &c, .n_cuadros = 1, .texto = "una"};
         const kv_nota_cambio q = {1, id, false, 0xFF8080, "otra"};
-        d = guardar_y_abrir(d, &(kv_cambios){.nuevas = &v, .n_nuevas = 1, .notas = &q, .n_notas = i > 0, .ids = &id}, i & 1 ? ruta : ruta2);
+        d = guardar_y_abrir(d, &(kv_edicion){.nuevas = &v, .n_nuevas = 1, .notas = &q, .n_notas = i > 0, .ids = &id}, i & 1 ? ruta : ruta2);
     }
     if (!d) return;
     kv_nota *w;
@@ -289,12 +289,12 @@ static void danado(const uint8_t *pdf, size_t n) {
         if (f) fclose(f);
         kv_err e;
         kv_doc *d = kv_doc_abrir(ruta2, &e);
-        COMPROBAR(d, "abrir el dañado: %d", e);
+        COMPROBAR(d && kv_doc_guardable(d) == KV_OK, "abrir el dañado: %d", e);
         const kv_cuad c = cuad(10, 50, 60, 70);
         const kv_nota_nueva v = {.clase = KV_NOTA_RESALTADO, .color = 0xFFFF00, .cuadros = &c, .n_cuadros = 1, .texto = "arreglado"};
-        const kv_relleno campo = {20, "Relleno"};
+        const kv_cambio campo = {20, "Relleno"};
         for (int i = 0; i < 2 && d; i++)
-            d = guardar_y_abrir(d, &(kv_cambios){.nuevas = &v, .n_nuevas = 1, .campos = &campo, .n_campos = 1}, ruta);
+            d = guardar_y_abrir(d, &(kv_edicion){.nuevas = &v, .n_nuevas = 1, .campos = &campo, .n_campos = 1}, ruta);
         kv_nota *w;
         int k = d ? kv_doc_notas(d, 0, &w) : 0, bien = 0;
         for (int i = 0; i < k; i++) bien += vale(w[i].texto, "arreglado");

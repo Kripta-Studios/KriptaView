@@ -147,6 +147,161 @@ static char *nombre_completo(kv_lector *l, const campo *c) {
     return kv_buf_fin(&b);
 }
 
+/* ==================== Aspecto ==================== */
+
+static bool leer_estilo(kv_lector *l, const campo *c, const bp_val *acro, kv_estilo *e) {
+    double r[4];
+    const bp_val *w = c->nivel[0];
+    memset(e, 0, sizeof(*e));
+    if (!kv_rect_de(l, &l->t, w, "Rect", r)) return false;
+    e->w_rect = fabs(r[2] - r[0]);
+    e->h_rect = fabs(r[3] - r[1]);
+    if (!(e->w_rect > 0.0) || !(e->h_rect > 0.0) || e->w_rect > 1e5 || e->h_rect > 1e5) return false;
+    const bp_val *mk = kv_de(l, &l->t, w, "MK"), *da = heredado(l, &l->t, c, "DA");
+    int64_t giro = bp_val_int(kv_de(l, &l->t, mk, "R"), 0) % 360;
+    e->giro = (int)(giro < 0 ? giro + 360 : giro);
+    bool tumbado = e->giro == 90 || e->giro == 270;
+    e->w = tumbado ? e->h_rect : e->w_rect;
+    e->h = tumbado ? e->w_rect : e->h_rect;
+    e->n_fondo = kv_leer_color(l, mk, "BG", e->fondo);
+    e->n_marco = kv_leer_color(l, mk, "BC", e->marco);
+    e->borde = bp_clampd(bp_val_num(kv_de(l, &l->t, kv_de(l, &l->t, w, "BS"), "W"), 1.0), 0.0, fmin(e->w, e->h) / 4.0);
+    e->n_color = 1;
+    if (!kv_es(da, BP_VAL_STR)) da = kv_de(l, &l->t, acro, "DA");
+    if (kv_es(da, BP_VAL_STR)) kv_leer_da(e, &l->t, da->u.str.s, da->u.str.len);
+    e->q = (int)bp_clampd((double)bp_val_int(heredado(l, &l->t, c, "Q"), bp_val_int(kv_de(l, &l->t, acro, "Q"), 0)), 0.0, 2.0);
+    return true;
+}
+
+#define CUERPO_LISTA 12.0
+
+static double margen_de(const kv_estilo *e) { return fmax(2.0, 2.0 * e->borde); }
+
+/* Tamaño de la letra para que quepa el texto, si no lo fija el campo. En los de varias líneas da también los renglones. */
+static double cuerpo_para(const kv_estilo *e, const uint8_t *s, size_t n, bool lineas, bool casillas, kv_renglon **v, int *k) {
+    enum { MIN = 4 };
+    double util = fmax(e->w - 2.0 * margen_de(e), 1.0), alto = fmax(e->h - 2.0 * e->borde, 1.0), z = e->cuerpo;
+    if (lineas) {
+        for (z = z > 0.0 ? z : 12.0;; z -= 1.0) {
+            free(*v);
+            *k = kv_partir(e, s, n, util / z, v);
+            if (*k < 0 || e->cuerpo > 0.0 || z <= MIN || *k * z * 1.15 <= alto) return z;
+        }
+    }
+    if (z > 0.0) return z;
+    double w = kv_ancho(e, s, n);
+    z = alto / 1.35;
+    if (!casillas && w * z > util) z = util / w;
+    return fmax(z, MIN);
+}
+
+static void aspecto_texto(kv_buf *b, const kv_estilo *e, const uint8_t *s, size_t n, const campo *c, int casillas) {
+    double margen = margen_de(e);
+    kv_renglon *v = NULL;
+    int k = 0;
+    bool lineas = c->tipo == KV_CAMPO_TEXTO && c->ff & F_LINEAS;
+    double cuerpo = cuerpo_para(e, s, n, lineas, casillas > 0, &v, &k);
+    kv_dibujar(b, "/Tx BMC\nq # # # # re W n\nBT\n", e->borde, e->borde, e->w - 2 * e->borde, e->h - 2 * e->borde);
+    kv_poner_color(b, e->color, e->n_color, false);
+    kv_dibujar(b, "/KvF # Tf\n", cuerpo);
+    if (lineas) {
+        double y = e->h - margen - cuerpo * 0.8;
+        for (int i = 0; i < k && y > -cuerpo; i++, y -= cuerpo * 1.15) kv_escribir_renglon(b, e, s + v[i].de, v[i].n, cuerpo, margen, y);
+    } else {
+        double y = (e->h - cuerpo * 0.7) / 2.0;
+        if (casillas > 0) {
+            double celda = e->w / casillas;
+            for (size_t i = 0; i < n && i < (size_t)casillas; i++) {
+                kv_dibujar(b, "1 0 0 1 # # Tm ", ((double)i + 0.5) * celda - kv_ancho(e, s + i, 1) * cuerpo / 2.0, y);
+                kv_esc_hex(b, s + i, 1);
+                kv_buf_f(b, " Tj\n");
+            }
+        } else {
+            kv_escribir_renglon(b, e, s, n, cuerpo, margen, y);
+        }
+    }
+    kv_buf_f(b, "ET\nQ\nEMC\n");
+    free(v);
+}
+
+/* Lista desplegada: las opciones desde una altura a la que se vea la elegida. */
+static void aspecto_lista(kv_lector *l, kv_buf *b, const kv_estilo *e, const bp_val *opt, int elegida, int *faltan) {
+    double cuerpo = e->cuerpo > 0.0 ? e->cuerpo : CUERPO_LISTA, paso = cuerpo * 1.15, margen = fmax(2.0, 2.0 * e->borde);
+    int caben = (int)fmax((e->h - 2.0 * e->borde) / paso, 1.0), n = opt->u.arr.len;
+    int desde = elegida >= caben ? elegida - caben + 1 : 0;
+    kv_dibujar(b, "/Tx BMC\nq # # # # re W n\n", e->borde, e->borde, e->w - 2 * e->borde, e->h - 2 * e->borde);
+    if (elegida >= 0)
+        kv_dibujar(b, "0.6 0.757 0.855 rg # # # # re f\n", e->borde, e->h - e->borde - paso * (elegida - desde + 1),
+                 e->w - 2 * e->borde, paso);
+    kv_buf_f(b, "BT\n");
+    kv_poner_color(b, e->color, e->n_color, false);
+    kv_dibujar(b, "/KvF # Tf\n", cuerpo);
+    for (int i = desde; i < n && i <= desde + caben && i - desde < 500; i++) {
+        const bp_val *g, *t;
+        opcion(l, &l->t, opt, i, &g, &t);
+        char *s = vacia(cadena(t, KV_LINEA));
+        size_t k = 0;
+        uint8_t *w = s ? kv_winansi(s, &k, faltan) : NULL;
+        if (w) kv_escribir_renglon(b, e, w, k, cuerpo, margen, e->h - e->borde - paso * (i - desde) - cuerpo * 0.9);
+        free(w);
+        free(s);
+    }
+    kv_buf_f(b, "ET\nQ\nEMC\n");
+}
+
+static void aspecto_casilla(kv_buf *b, const kv_estilo *e, bool radio, bool marcada) {
+    kv_fondo(b, e, radio);
+    if (!marcada) return;
+    double l = fmin(e->w, e->h) - 2.0 * e->borde, x = (e->w - l) / 2.0, y = (e->h - l) / 2.0;
+    kv_poner_color(b, e->color, e->n_color, !radio);
+    if (radio) {
+        kv_circulo(b, e->w / 2, e->h / 2, l * 0.25);
+        kv_buf_f(b, "f\n");
+    } else {
+        kv_dibujar(b, "# w 1 J 1 j # # m # # l # # l S\n", l * 0.12, x + l * 0.2, y + l * 0.5,
+                 x + l * 0.42, y + l * 0.25, x + l * 0.8, y + l * 0.78);
+    }
+}
+
+/* ==================== Lista ==================== */
+
+/* Un carácter por casilla: cuántas; 0 si no va así. */
+static int casillas_de(kv_lector *l, const campo *c) {
+    if (c->tipo != KV_CAMPO_TEXTO || !(c->ff & F_CASILLAS) || c->ff & F_LINEAS) return 0;
+    int64_t m = bp_val_int(heredado(l, &l->t, c, "MaxLen"), 0);
+    return m > 0 && m <= 1000 ? (int)m : 0;
+}
+
+/* Cómo se escribe el valor: lo mismo que hará el aspecto al guardar. */
+static void leer_letra(kv_lector *l, const bp_page_resolved *p, const campo *c, const bp_val *acro, kv_campo *k) {
+    kv_estilo e;
+    bp_mat m = kv_matriz_pagina(p);
+    double u = fabs(m.a) + fabs(m.b), r[3];
+    if (!leer_estilo(l, c, acro, &e)) return;
+    k->unidad = (float)u;
+    k->giro = ((p->rotate - e.giro) % 360 + 360) % 360 / 90 * 90;
+    k->alineacion = e.q;
+    k->fija = e.fija;
+    k->borde = (float)(e.borde * u);
+    for (int i = 0; i < 3; i++) {
+        r[i] = e.n_color == 1 ? e.color[0] : e.n_color == 3 ? e.color[i] : (1.0 - e.color[i]) * (1.0 - e.color[3]);
+        k->color = k->color << 8 | (int)lround(r[i] * 255.0);
+    }
+    bool lineas = c->tipo == KV_CAMPO_TEXTO && c->ff & F_LINEAS;
+    if (casillas_de(l, c)) k->marcas |= KV_CAMPO_CASILLAS;
+    if (!(e.cuerpo > 0.0) && c->tipo != KV_CAMPO_LISTA) k->marcas |= KV_CAMPO_AUTOMATICO;
+    k->cuerpo = (float)((e.cuerpo > 0.0 ? e.cuerpo : CUERPO_LISTA) * u);
+    if (!(k->marcas & KV_CAMPO_AUTOMATICO)) return;
+    size_t n;
+    int faltan = 0;
+    uint8_t *s = kv_winansi(k->valor ? k->valor : "", &n, &faltan);
+    kv_renglon *v = NULL;
+    int nada = 0;
+    if (s) k->cuerpo = (float)(cuerpo_para(&e, s, n, lineas, (k->marcas & KV_CAMPO_CASILLAS) != 0, &v, &nada) * u);
+    free(v);
+    free(s);
+}
+
 int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
     if (!lista) return 0;
     *lista = NULL;
@@ -157,6 +312,7 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
     padres pd = {0};
     bp_page_resolved p;
     const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
+    const bp_val *acro = kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm"));
     int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
     for (int i = 0; i < total && n < TOPE_CAMPOS && kv_paso(&l); i++) {
         campo c;
@@ -203,6 +359,7 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
         case KV_CAMPO_FIRMA: k->marcado = kv_dic(heredado(&l, &l.t, &c, "V")) != NULL; break;
         case KV_CAMPO_BOTON: k->valor = kv_texto_de(&l, &l.t, kv_de(&l, &l.t, c.nivel[0], "MK"), "CA", KV_LINEA); break;
         }
+        if (c.tipo == KV_CAMPO_TEXTO || c.tipo == KV_CAMPO_DESPLEGABLE || c.tipo == KV_CAMPO_LISTA) leer_letra(&l, &p, &c, acro, k);
     }
     kv_lector_cerrar(&l);
     *lista = v;
@@ -220,114 +377,22 @@ void kv_campos_liberar(kv_campo *lista, int n) {
     free(lista);
 }
 
-/* ==================== Aspecto ==================== */
-
-static bool leer_estilo(kv_lector *l, const campo *c, const bp_val *acro, kv_estilo *e) {
-    double r[4];
-    const bp_val *w = c->nivel[0];
-    memset(e, 0, sizeof(*e));
-    if (!kv_rect_de(l, &l->t, w, "Rect", r)) return false;
-    e->w_rect = fabs(r[2] - r[0]);
-    e->h_rect = fabs(r[3] - r[1]);
-    if (!(e->w_rect > 0.0) || !(e->h_rect > 0.0) || e->w_rect > 1e5 || e->h_rect > 1e5) return false;
-    const bp_val *mk = kv_de(l, &l->t, w, "MK"), *da = heredado(l, &l->t, c, "DA");
-    int64_t giro = bp_val_int(kv_de(l, &l->t, mk, "R"), 0) % 360;
-    e->giro = (int)(giro < 0 ? giro + 360 : giro);
-    bool tumbado = e->giro == 90 || e->giro == 270;
-    e->w = tumbado ? e->h_rect : e->w_rect;
-    e->h = tumbado ? e->w_rect : e->h_rect;
-    e->n_fondo = kv_leer_color(l, mk, "BG", e->fondo);
-    e->n_marco = kv_leer_color(l, mk, "BC", e->marco);
-    e->borde = bp_clampd(bp_val_num(kv_de(l, &l->t, kv_de(l, &l->t, w, "BS"), "W"), 1.0), 0.0, fmin(e->w, e->h) / 4.0);
-    e->n_color = 1;
-    if (!kv_es(da, BP_VAL_STR)) da = kv_de(l, &l->t, acro, "DA");
-    if (kv_es(da, BP_VAL_STR)) kv_leer_da(e, &l->t, da->u.str.s, da->u.str.len);
-    e->q = (int)bp_clampd((double)bp_val_int(heredado(l, &l->t, c, "Q"), bp_val_int(kv_de(l, &l->t, acro, "Q"), 0)), 0.0, 2.0);
-    return true;
-}
-
-static void aspecto_texto(kv_buf *b, const kv_estilo *e, const uint8_t *s, size_t n, const campo *c, int casillas) {
-    enum { MIN = 4 };
-    double margen = fmax(2.0, 2.0 * e->borde), util = fmax(e->w - 2.0 * margen, 1.0), alto = fmax(e->h - 2.0 * e->borde, 1.0);
-    double cuerpo = e->cuerpo;
+float kv_campo_cuerpo(const kv_campo *c, const char *valor) {
+    if (!(c->marcas & KV_CAMPO_AUTOMATICO) || !(c->unidad > 0.0f)) return c->cuerpo;
+    bool tumbado = c->giro % 180 != 0;
+    double w = (double)(c->caja.x1 - c->caja.x0) / c->unidad, h = (double)(c->caja.y1 - c->caja.y0) / c->unidad;
+    kv_estilo e = {.w = tumbado ? h : w, .h = tumbado ? w : h, .borde = c->borde / c->unidad, .fija = c->fija};
+    char *t = kv_texto_limpio(valor, (c->marcas & KV_CAMPO_VARIAS_LINEAS) != 0);
+    size_t n;
+    int faltan = 0, k = 0;
+    uint8_t *s = t ? kv_winansi(t, &n, &faltan) : NULL;
     kv_renglon *v = NULL;
-    int k = 0;
-    bool lineas = c->tipo == KV_CAMPO_TEXTO && c->ff & F_LINEAS;
-    if (lineas) {
-        double z = cuerpo > 0.0 ? cuerpo : 12.0;
-        for (;; z -= 1.0) {
-            free(v);
-            k = kv_partir(e, s, n, util / z, &v);
-            if (k < 0) break;
-            if (cuerpo > 0.0 || z <= MIN || k * z * 1.15 <= alto) break;
-        }
-        cuerpo = z;
-    } else if (cuerpo <= 0.0) {
-        cuerpo = alto / 1.35;
-        double w = kv_ancho(e, s, n);
-        if (!casillas && w * cuerpo > util) cuerpo = util / w;
-        if (cuerpo < MIN) cuerpo = MIN;
-    }
-    kv_dibujar(b, "/Tx BMC\nq # # # # re W n\nBT\n", e->borde, e->borde, e->w - 2 * e->borde, e->h - 2 * e->borde);
-    kv_poner_color(b, e->color, e->n_color, false);
-    kv_dibujar(b, "/KvF # Tf\n", cuerpo);
-    if (lineas) {
-        double y = e->h - margen - cuerpo * 0.8;
-        for (int i = 0; i < k && y > -cuerpo; i++, y -= cuerpo * 1.15) kv_escribir_renglon(b, e, s + v[i].de, v[i].n, cuerpo, margen, y);
-    } else {
-        double y = (e->h - cuerpo * 0.7) / 2.0;
-        if (casillas > 0) {
-            double celda = e->w / casillas;
-            for (size_t i = 0; i < n && i < (size_t)casillas; i++) {
-                kv_dibujar(b, "1 0 0 1 # # Tm ", ((double)i + 0.5) * celda - kv_ancho(e, s + i, 1) * cuerpo / 2.0, y);
-                kv_esc_hex(b, s + i, 1);
-                kv_buf_f(b, " Tj\n");
-            }
-        } else {
-            kv_escribir_renglon(b, e, s, n, cuerpo, margen, y);
-        }
-    }
-    kv_buf_f(b, "ET\nQ\nEMC\n");
+    float z = c->cuerpo;
+    if (s) z = (float)(cuerpo_para(&e, s, n, (c->marcas & KV_CAMPO_VARIAS_LINEAS) != 0, (c->marcas & KV_CAMPO_CASILLAS) != 0, &v, &k) * c->unidad);
     free(v);
-}
-
-/* Lista desplegada: las opciones desde una altura a la que se vea la elegida. */
-static void aspecto_lista(kv_lector *l, kv_buf *b, const kv_estilo *e, const bp_val *opt, int elegida, int *faltan) {
-    double cuerpo = e->cuerpo > 0.0 ? e->cuerpo : 12.0, paso = cuerpo * 1.15, margen = fmax(2.0, 2.0 * e->borde);
-    int caben = (int)fmax((e->h - 2.0 * e->borde) / paso, 1.0), n = opt->u.arr.len;
-    int desde = elegida >= caben ? elegida - caben + 1 : 0;
-    kv_dibujar(b, "/Tx BMC\nq # # # # re W n\n", e->borde, e->borde, e->w - 2 * e->borde, e->h - 2 * e->borde);
-    if (elegida >= 0)
-        kv_dibujar(b, "0.6 0.757 0.855 rg # # # # re f\n", e->borde, e->h - e->borde - paso * (elegida - desde + 1),
-                 e->w - 2 * e->borde, paso);
-    kv_buf_f(b, "BT\n");
-    kv_poner_color(b, e->color, e->n_color, false);
-    kv_dibujar(b, "/KvF # Tf\n", cuerpo);
-    for (int i = desde; i < n && i <= desde + caben && i - desde < 500; i++) {
-        const bp_val *g, *t;
-        opcion(l, &l->t, opt, i, &g, &t);
-        char *s = vacia(cadena(t, KV_LINEA));
-        size_t k = 0;
-        uint8_t *w = s ? kv_winansi(s, &k, faltan) : NULL;
-        if (w) kv_escribir_renglon(b, e, w, k, cuerpo, margen, e->h - e->borde - paso * (i - desde) - cuerpo * 0.9);
-        free(w);
-        free(s);
-    }
-    kv_buf_f(b, "ET\nQ\nEMC\n");
-}
-
-static void aspecto_casilla(kv_buf *b, const kv_estilo *e, bool radio, bool marcada) {
-    kv_fondo(b, e, radio);
-    if (!marcada) return;
-    double l = fmin(e->w, e->h) - 2.0 * e->borde, x = (e->w - l) / 2.0, y = (e->h - l) / 2.0;
-    kv_poner_color(b, e->color, e->n_color, !radio);
-    if (radio) {
-        kv_circulo(b, e->w / 2, e->h / 2, l * 0.25);
-        kv_buf_f(b, "f\n");
-    } else {
-        kv_dibujar(b, "# w 1 J 1 j # # m # # l # # l S\n", l * 0.12, x + l * 0.2, y + l * 0.5,
-                 x + l * 0.42, y + l * 0.25, x + l * 0.8, y + l * 0.78);
-    }
+    free(s);
+    free(t);
+    return z;
 }
 
 /* ==================== Relleno ==================== */
@@ -406,8 +471,7 @@ static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
     } else {
         size_t n;
         uint8_t *s = kv_winansi(x->texto, &n, &o->faltan);
-        int64_t m = c->tipo == KV_CAMPO_TEXTO && c->ff & F_CASILLAS ? bp_val_int(heredado(l, &l->t, c, "MaxLen"), 0) : 0;
-        if (s) aspecto_texto(&b, &e, s, n, c, m > 0 && m <= 1000 && !(c->ff & F_LINEAS) ? (int)m : 0);
+        if (s) aspecto_texto(&b, &e, s, n, c, casillas_de(l, c));
         else o->mal = true;
         free(s);
     }
@@ -415,7 +479,7 @@ static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
     kv_obra_cambiar(o, c->num[0], "AP", con_formato("<</N %d 0 R>>", num), false);
 }
 
-static bool aplicar(relleno *f, const kv_relleno *q) {
+static bool aplicar(relleno *f, const kv_cambio *q) {
     kv_obra *o = f->o;
     kv_lector *l = o->l;
     campo c;
@@ -514,7 +578,7 @@ static void retocar_acroform(kv_obra *o) {
     kv_obra_cambiar(o, l->b->root_obj_num, "AcroForm", kv_buf_fin(&b), false);
 }
 
-kv_err kv_rellenar(kv_obra *o, const kv_relleno *v, int n) {
+kv_err kv_rellenar(kv_obra *o, const kv_cambio *v, int n) {
     relleno *f = n > 0 ? calloc(1, sizeof(*f)) : NULL;
     if (!f) {
         o->mal |= n > 0;
