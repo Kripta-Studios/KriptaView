@@ -367,31 +367,43 @@ final class VistaDocumento extends View {
         invalidate();
     }
 
-    void cajaDe(Formulario.Campo c, RectF r) {
-        Nucleo.aPantalla(doc.s, c.pagina, c.x0, c.y0, r2);
+    void cajaDe(Formulario.Campo c, RectF r) { cajaDe(c, c.pagina, r); }
+
+    private void cajaDe(Caja c, int pagina, RectF r) {
+        Nucleo.aPantalla(doc.s, pagina, c.x0, c.y0, r2);
         float x = (float) r2[0], y = (float) r2[1];
-        Nucleo.aPantalla(doc.s, c.pagina, c.x1, c.y1, r2);
+        Nucleo.aPantalla(doc.s, pagina, c.x1, c.y1, r2);
         r.set(x, y, (float) r2[0], (float) r2[1]);
         r.sort();
     }
 
     private void dibujarCampos(Canvas c, int pagina) {
         Textos.Pagina p = textos.pagina(pagina);
-        if (p == null || formulario == null || !doc.guardable) return;
+        if (p == null) return;
+        /* un adjunto puede no traer dibujo: se marca como un campo, que también se toca */
+        for (Textos.Enlace e : p.enlaces) if (e.adjunto != null) {
+            cajaDe(e, pagina, cajaCampo);
+            tenue(c);
+        }
+        if (formulario == null || !doc.guardable) return;
         for (Formulario.Campo k : p.campos) {
             if (!k.rellenable()) continue;
             cajaDe(k, cajaCampo);
             if (!cajaCampo.intersects(0, 0, getWidth(), getHeight())) continue;
             if (formulario.distinto(k)) dibujarCambio(c, k);
-            pintaCampo.setStyle(Paint.Style.FILL);
-            pintaCampo.setColor((tirador.getColor() & 0xffffff) | 0x18000000);
-            c.drawRect(cajaCampo, pintaCampo);
+            tenue(c);
             if (editado == null || editado.pagina != k.pagina || editado.id != k.id) continue;
             pintaCampo.setStyle(Paint.Style.STROKE);
             pintaCampo.setStrokeWidth(2 * dp);
             pintaCampo.setColor(tirador.getColor());
             c.drawRect(cajaCampo, pintaCampo);
         }
+    }
+
+    private void tenue(Canvas c) {
+        pintaCampo.setStyle(Paint.Style.FILL);
+        pintaCampo.setColor((tirador.getColor() & 0xffffff) | 0x18000000);
+        c.drawRect(cajaCampo, pintaCampo);
     }
 
     private void dibujarCambio(Canvas c, Formulario.Campo k) {

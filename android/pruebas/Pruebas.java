@@ -69,6 +69,7 @@ final class Pruebas {
             carreras(pdf);
             formulario(raiz, tmp);
             anotar(pdf, tmp);
+            piezas(tmp);
         } finally {
             File[] f = tmp.listFiles();
             if (f != null) for (File x : f) x.delete();
@@ -477,6 +478,55 @@ final class Pruebas {
         cerrar(d, m);
     }
 
+    private static String texto(Documento d, int pagina) {
+        long t = Nucleo.texto(d.s, pagina);
+        String s = Nucleo.cadena(Nucleo.textoUtf8(t, 0, Nucleo.textoN(t)));
+        Nucleo.textoSoltar(t);
+        return s;
+    }
+
+    private static void piezas(File tmp) throws Exception {
+        Memoria m = new Memoria();
+        File f = new File(tmp, "piezas.pdf"), g = new File(tmp, "piezas2.pdf"), h = new File(tmp, "datos.txt");
+        escribir(f, conPiezas());
+        Documento d = abrir(f, null, m);
+        Capa[] v = Capa.leer(d.s);
+        comprobar(v.length == 4 && v[0].id == 0 && v[0].nombre.equals("Plano") && v[1].nivel == 1 && v[1].encendida && !v[2].encendida
+                && v[1].grupo != 0 && v[1].grupo == v[2].grupo && v[3].bloqueada, "capas: %d", v.length);
+        comprobar(texto(d, 0).contains("Primera") && !texto(d, 0).contains("Segunda"), "solo la encendida");
+        comprobar(Nucleo.capaPoner(d.s, v[2].id, true) == Nucleo.OK && Nucleo.capaPoner(d.s, v[3].id, false) == Nucleo.E_ARGUMENTO, "encender");
+        v = Capa.leer(d.s);
+        comprobar(!v[1].encendida && v[2].encendida && texto(d, 0).contains("Segunda") && !texto(d, 0).contains("Primera"), "una apaga a la otra");
+
+        /* al guardar, la versión nueva se ve igual */
+        Anotaciones a = new Anotaciones();
+        a.anadir(Nota.icono(0, 100, 100, 612, 792, "x"));
+        comprobar(new Edicion(new Formulario(), a).escribir(d.s, g.getPath()) == Nucleo.OK, "guardar con capas");
+        Documento n = abrir(g, null, m);
+        comprobar(texto(n, 0).contains("Primera"), "el fichero no las cambia");
+        Capa.llevar(d.s, n.s);
+        comprobar(texto(n, 0).contains("Segunda") && !texto(n, 0).contains("Primera"), "pero se llevan");
+        Nucleo.capaPoner(d.s, v[2].id, false);
+        Capa.llevar(d.s, n.s);
+        comprobar(!texto(n, 0).contains("Segunda") && !texto(n, 0).contains("Primera"), "también todas apagadas");
+        Nucleo.capasReponer(n.s);
+        comprobar(texto(n, 0).contains("Primera"), "como estaban");
+
+        Adjunto[] w = Adjunto.leer(n.s, -1), p = Adjunto.leer(n.s, 0);
+        comprobar(w.length == 1 && w[0].nombre.equals("datos.txt") && "Unos datos".equals(w[0].descripcion) && w[0].largo == 11, "adjuntos: %d", w.length);
+        comprobar(p.length == 1 && p[0].x0 == 300 && p[0].x1 == 320, "el de la página, con su sitio");
+        long[] e = new long[1];
+        try (java.io.RandomAccessFile x = new java.io.RandomAccessFile(h, "rw")) {
+            comprobar(Nucleo.adjuntoGuardar(n.s, w[0].id, descriptor(x.getFD()), 5, e) == Nucleo.E_ARGUMENTO && e[0] == 5, "no pasa del tope: %d", e[0]);
+            x.setLength(0);
+            x.seek(0);
+            comprobar(Nucleo.adjuntoGuardar(n.s, p[0].id, descriptor(x.getFD()), Adjunto.TOPE, e) == Nucleo.OK && e[0] == 11, "se guarda");
+        }
+        comprobar(new String(java.nio.file.Files.readAllBytes(h.toPath()), StandardCharsets.UTF_8).equals("hola, mundo"), "entero");
+        cerrar(n, m);
+        cerrar(d, m);
+    }
+
     private static void cajas() {
         Caja a = new Caja(), b = new Caja(), c = new Caja();
         a.poner(0, 0, 100, 100);
@@ -566,11 +616,15 @@ final class Pruebas {
         @Override public void quitar(Object t) { vivas.decrementAndGet(); }
     }
 
+    private static int descriptor(FileDescriptor f) throws Exception {
+        Field c = FileDescriptor.class.getDeclaredField("fd");
+        c.setAccessible(true);
+        return c.getInt(f);
+    }
+
     private static Documento abrir(File f, String clave, Memoria m) throws Exception {
         try (FileInputStream e = new FileInputStream(f)) {
-            Field c = FileDescriptor.class.getDeclaredField("fd");
-            c.setAccessible(true);
-            return Documento.abrir(c.getInt(e.getFD()), clave == null ? null : Nucleo.utf8(clave), m, 64 << 20);
+            return Documento.abrir(descriptor(e.getFD()), clave == null ? null : Nucleo.utf8(clave), m, 64 << 20);
         }
     }
 
@@ -1012,6 +1066,27 @@ final class Pruebas {
         obj.add("<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0 >>\nstream\n\nendstream");
         for (String c : campos) obj.add("<< /Subtype /Widget " + c.replace(" 7 0 R", " " + primero + " 0 R") + " >>");
         obj.set(1, "<< /Type /Pages /Kids [" + hijos + "] /Count " + paginas + " >>");
+        return montar(obj);
+    }
+
+    /** Una página con dos capas de las que solo se ve una, otra bloqueada, y el mismo adjunto en el documento y en la página. */
+    static byte[] conPiezas() throws IOException {
+        String t = "BT /F1 18 Tf 72 700 Td (Siempre) Tj ET /OC /A BDC BT /F1 18 Tf 72 600 Td (Primera) Tj ET EMC /OC /B BDC BT /F1 18 Tf 72 500 Td (Segunda) Tj ET EMC";
+        return montar(Arrays.asList(
+                "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R 8 0 R] /D << /Order [[(Plano) 6 0 R 7 0 R] 8 0 R] /OFF [7 0 R]"
+                        + " /Locked [8 0 R] /RBGroups [[6 0 R 7 0 R]] >> >> /Names << /EmbeddedFiles << /Names [(datos) 9 0 R] >> >> >>",
+                "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [11 0 R] /Resources << /Font << /F1 3 0 R >>"
+                        + " /Properties << /A 6 0 R /B 7 0 R >> >> >>",
+                "<< /Length " + t.length() + " >>\nstream\n" + t + "\nendstream",
+                "<< /Type /OCG /Name (Agua) >>", "<< /Type /OCG /Name (Luz) >>", "<< /Type /OCG /Name (Marco) >>",
+                "<< /Type /Filespec /F (datos.txt) /UF (datos.txt) /Desc (Unos datos) /EF << /F 10 0 R >> >>",
+                "<< /Type /EmbeddedFile /Length 11 /Params << /Size 11 >> >>\nstream\nhola, mundo\nendstream",
+                "<< /Type /Annot /Subtype /FileAttachment /Rect [300 300 320 320] /FS 9 0 R /Contents (Unos datos) >>"));
+    }
+
+    private static byte[] montar(List<String> obj) throws IOException {
         ByteArrayOutputStream s = new ByteArrayOutputStream();
         s.write("%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1));
         int[] pos = new int[obj.size()];

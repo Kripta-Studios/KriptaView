@@ -16,6 +16,8 @@ final class Textos {
         int pagina = -1;
         float x, y, zoom;
         String uri;
+        /** Si es un fichero que va dentro del documento, y no un enlace. */
+        Adjunto adjunto;
     }
 
     static final class Pagina {
@@ -98,8 +100,14 @@ final class Textos {
         int[] destino = (int[]) e[0];
         float[] v = (float[]) e[1];
         Object[] uri = (Object[]) e[2];
-        Enlace[] en = new Enlace[destino.length];
-        for (int i = 0; i < en.length; i++) {
+        Adjunto[] ad = Adjunto.leer(doc.s, q.n);
+        Enlace[] en = new Enlace[destino.length + ad.length];
+        for (int i = 0; i < ad.length; i++) {
+            Enlace x = en[destino.length + i] = new Enlace();
+            x.adjunto = ad[i];
+            x.poner(ad[i].x0, ad[i].y0, ad[i].x1, ad[i].y1);
+        }
+        for (int i = 0; i < destino.length; i++) {
             Enlace x = en[i] = new Enlace();
             int o = i * 7;
             x.poner(v[o], v[o + 1], v[o + 2], v[o + 3]);
@@ -169,11 +177,16 @@ final class Textos {
         p.lista = false;
     }
 
+    /** Ha cambiado lo que dicen las páginas: se vuelven a pedir. */
+    void vaciar() {
+        for (int i = 0; i < paginas.size(); i++) quitar(paginas.valueAt(i));
+        paginas.clear();
+    }
+
     /** Antes de cerrar el documento. */
     void cerrar() {
         cerrado = true;
         aviso = null;
-        for (int i = 0; i < paginas.size(); i++) quitar(paginas.valueAt(i));
-        paginas.clear();
+        vaciar();
     }
 }

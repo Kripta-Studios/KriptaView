@@ -173,4 +173,14 @@
     <string name="negro">negro</string>
     <string name="grupo_anotar">Anotar</string>
     <string name="no_guardado_letra">Algún texto lleva caracteres que no se pueden escribir en este documento.</string>
+    <string name="capas">Capas</string>
+    <string name="capas_reponer">Dejarlas como estaban</string>
+    <string name="capa_sin_nombre">Sin nombre</string>
+    <string name="adjuntos">Adjuntos</string>
+    <string name="adjuntos_guardar">Toca uno para guardarlo</string>
+    <string name="adjunto_n">Adjunto: %s</string>
+    <string name="adjunto_guardado">Adjunto guardado</string>
+    <string name="adjunto_enorme">El adjunto ocupa más de 1 GB y no se ha guardado.</string>
+    <string name="adjunto_mal">El adjunto está dañado y no se puede leer.</string>
+    <string name="adjunto_no">No se ha podido guardar el adjunto en ese sitio.</string>
 </resources>

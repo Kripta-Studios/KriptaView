@@ -389,6 +389,79 @@ static jint f_guardar(JNIEnv *j, jclass k, jlong p, jintArray campos, jobjectArr
     return err;
 }
 
+/* ---------- capas y adjuntos ---------- */
+
+static jobjectArray f_capas(JNIEnv *j, jclass k, jlong p) {
+    (void)k;
+    kv_capa *v = NULL;
+    int n = kv_doc_capas(S(p)->d, &v);
+    if (n < 0) n = 0;
+    jobjectArray r = (*j)->NewObjectArray(j, 2, g_objeto, NULL), t = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    jintArray a = (*j)->NewIntArray(j, n * 4);
+    if (r && a && t) {
+        for (int i = 0; i < n; i++) {
+            jint x[4] = {v[i].id, v[i].nivel, v[i].grupo, (v[i].encendida ? 1 : 0) | (v[i].bloqueada ? 2 : 0) | (v[i].aparte ? 4 : 0)};
+            (*j)->SetIntArrayRegion(j, a, i * 4, 4, x);
+            poner_bytes(j, t, i, v[i].nombre);
+        }
+        (*j)->SetObjectArrayElement(j, r, 0, a);
+        (*j)->SetObjectArrayElement(j, r, 1, t);
+    } else {
+        r = NULL;
+    }
+    kv_capas_liberar(v, n);
+    return r;
+}
+
+static jint f_capa_poner(JNIEnv *j, jclass k, jlong p, jint id, jboolean si) {
+    (void)j; (void)k;
+    return kv_doc_capa_poner(S(p)->d, id, si);
+}
+
+static void f_capas_reponer(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; kv_doc_capas_reponer(S(p)->d); }
+
+static jobjectArray f_adjuntos(JNIEnv *j, jclass k, jlong p, jint pagina) {
+    (void)k;
+    kv_adjunto *v = NULL;
+    int n = kv_doc_adjuntos(S(p)->d, pagina, &v);
+    if (n < 0) n = 0;
+    jobjectArray r = (*j)->NewObjectArray(j, 6, g_objeto, NULL), t[3];
+    jintArray a = (*j)->NewIntArray(j, n);
+    jlongArray l = (*j)->NewLongArray(j, n);
+    jfloatArray b = (*j)->NewFloatArray(j, n * 4);
+    for (int i = 0; i < 3; i++) t[i] = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    if (r && a && l && b && t[0] && t[1] && t[2]) {
+        for (int i = 0; i < n; i++) {
+            jint x = v[i].id;
+            jlong y = v[i].tam;
+            jfloat z[4] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1};
+            (*j)->SetIntArrayRegion(j, a, i, 1, &x);
+            (*j)->SetLongArrayRegion(j, l, i, 1, &y);
+            (*j)->SetFloatArrayRegion(j, b, i * 4, 4, z);
+            poner_bytes(j, t[0], i, v[i].nombre);
+            poner_bytes(j, t[1], i, v[i].descripcion);
+            poner_bytes(j, t[2], i, v[i].fecha);
+        }
+        (*j)->SetObjectArrayElement(j, r, 0, a);
+        (*j)->SetObjectArrayElement(j, r, 1, l);
+        (*j)->SetObjectArrayElement(j, r, 2, b);
+        for (int i = 0; i < 3; i++) (*j)->SetObjectArrayElement(j, r, 3 + i, t[i]);
+    } else {
+        r = NULL;
+    }
+    kv_adjuntos_liberar(v, n);
+    return r;
+}
+
+static jint f_adjunto_guardar(JNIEnv *j, jclass k, jlong p, jint id, jint fd, jlong tope, jlongArray escritos) {
+    (void)k;
+    int64_t n = 0;
+    jint err = kv_doc_adjunto_guardar(S(p)->d, id, fd, tope, &n);
+    jlong x = n;
+    (*j)->SetLongArrayRegion(j, escritos, 0, 1, &x);
+    return err;
+}
+
 /* ---------- relevo: el mismo documento, vuelto a abrir tras guardarlo ---------- */
 
 /* Pide al nuevo lo que ahora enseña el viejo. true: ya lo tiene todo nítido, y cambiarlos no se notará. */
@@ -788,6 +861,11 @@ static const JNINativeMethod g_metodos[] = {
     {"cuerpo", "(IIIZ[F[B)F", (void *)f_cuerpo},
     {"guardable", "(J)I", (void *)f_guardable},
     {"guardar", "(J[I[[B[I[F[[B[[F[[I[I[[B[I[B)I", (void *)f_guardar},
+    {"capas", "(J)[Ljava/lang/Object;", (void *)f_capas},
+    {"capaPoner", "(JIZ)I", (void *)f_capa_poner},
+    {"capasReponer", "(J)V", (void *)f_capas_reponer},
+    {"adjuntos", "(JI)[Ljava/lang/Object;", (void *)f_adjuntos},
+    {"adjuntoGuardar", "(JIIJ[J)I", (void *)f_adjunto_guardar},
     {"calentar", "(JJI)Z", (void *)f_calentar},
     {"relevar", "(JJ)Z", (void *)f_relevar},
     {"textoCar", "(JFFF)I", (void *)f_texto_car},

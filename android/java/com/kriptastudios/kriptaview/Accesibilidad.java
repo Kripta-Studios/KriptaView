@@ -233,6 +233,7 @@ final class Accesibilidad extends AccessibilityNodeProvider {
         }
         Textos.Enlace e = enlace(pagina, k);
         if (e != null) {
+            if (e.adjunto != null) return v.getContext().getString(R.string.adjunto_n, e.adjunto.nombre);
             return e.uri != null ? v.getContext().getString(R.string.enlace_a, e.uri)
                     : v.getContext().getString(R.string.enlace_pagina, e.pagina + 1);
         }

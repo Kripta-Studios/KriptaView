@@ -172,4 +172,14 @@
     <string name="negro">black</string>
     <string name="grupo_anotar">Annotate</string>
     <string name="no_guardado_letra">Some text has characters that can’t be written in this document.</string>
+    <string name="capas">Layers</string>
+    <string name="capas_reponer">Reset layers</string>
+    <string name="capa_sin_nombre">Unnamed</string>
+    <string name="adjuntos">Attachments</string>
+    <string name="adjuntos_guardar">Tap one to save it</string>
+    <string name="adjunto_n">Attachment: %s</string>
+    <string name="adjunto_guardado">Attachment saved</string>
+    <string name="adjunto_enorme">The attachment is larger than 1 GB and wasn’t saved.</string>
+    <string name="adjunto_mal">The attachment is damaged and can’t be read.</string>
+    <string name="adjunto_no">The attachment couldn’t be saved there.</string>
 </resources>
