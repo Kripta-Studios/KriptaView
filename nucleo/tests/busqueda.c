@@ -44,6 +44,8 @@ int main(void) {
         if (i == 0)
             snprintf(c, sizeof(c), "BT /F1 12 Tf 14 TL 50 700 Td (La Canci\\363n del \\001n: \\277qu\\351 informa-) Tj T* (ci\\363n hay en la canci\\363n?) Tj T* "
                      "(Cancionero de Stra\\337e, cancion.) Tj T* (It\\222s bien-) Tj T* (Venido) Tj ET");
+        else if (i == 2 || i == 3)
+            snprintf(c, sizeof(c), "BT /F1 12 Tf 14 TL 50 700 Td (%s) Tj T* (alumno) Tj ET", i == 2 ? "Un ex-" : "Ex-alumno y");
         else
             snprintf(c, sizeof(c), "BT /F1 12 Tf 50 700 Td (P\\341gina %d%s) Tj ET", i, i % 10 == 0 ? " con aguja y aguja" : "");
         snprintf(o, sizeof(o), "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>", 5 + 2 * i);
@@ -81,6 +83,19 @@ int main(void) {
     kv_hallazgo h[200];
     COMPROBAR(kv_texto_buscar(t, 0, "n", 0, h, 3) == 3, "tope");
     kv_texto_soltar(t);
+
+    /* «ex-» y «alumno» en dos líneas: el guion se queda en cuanto se lee «ex-alumno» en otra página */
+    for (int i = 0; i < 2; i++) {
+        t = kv_doc_texto(d, 2);
+        char *s = kv_texto_utf8(t, 0, kv_texto_n(t));
+        COMPROBAR(strcmp(s, i ? "Un ex-alumno" : "Un exalumno") == 0, "«%s»", s);
+        free(s);
+        BUSCA("exalumno", 0, 1, NULL);
+        BUSCA("ex-alumno", KV_BUSCAR_PALABRA, 1, NULL);
+        kv_texto_soltar(t);
+        kv_texto_soltar(kv_doc_texto(d, 3));
+        kv_doc_soltar_memoria(d);
+    }
 
     /* todo el documento, desde la página 205 y dando la vuelta */
     kv_busqueda *b = kv_busqueda_nueva(d, "aguja", 0, 205, aviso, NULL);

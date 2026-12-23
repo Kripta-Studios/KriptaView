@@ -15,7 +15,7 @@
 /* ==================== Plegado ==================== */
 
 #define GUION_PARTIDO 0xFFFFFFFEu /* guion de fin de línea: casa con «-» o con nada */
-#define SALTO_TRAS_GUION 0xFFFFFFFDu /* casa con un espacio o con nada */
+#define SALTO_OPCIONAL 0xFFFFFFFDu /* casa con un espacio o con nada */
 
 typedef struct plegado { uint32_t *u; int *i; int n, cap; bool mal; } plegado; /* u[k] sale del carácter i[k] */
 
@@ -86,12 +86,14 @@ static void plegar_texto(plegado *p, const kv_texto *t, unsigned op) {
     for (int i = 0; i < t->n; i++) {
         if ((c[i].marcas & KV_CAR_FIN_LINEA) == 0) {
             plegar(p, c[i].u, i, op);
-        } else if (kv_texto_guion_partido(c, t->n, i)) {
+        } else if (kv_texto_guion_partido(c, t->n, i) || (kv_uni_es_guion(c[i].u) && (c[i].marcas & KV_CAR_SIGUE))) {
             mas(p, GUION_PARTIDO, i);
         } else {
             plegar(p, c[i].u, i, op);
-            if (kv_uni_es_guion(c[i].u)) mas(p, SALTO_TRAS_GUION, i);
-            else if (i + 1 < t->n && !(kv_uni_es_cjk(c[i].u) && kv_uni_es_cjk(c[i + 1].u))) espacio(p, i);
+            if (i + 1 == t->n) continue;
+            /* en coreano las líneas se cortan entre palabras o por cualquier sílaba, y no siempre se sabe */
+            if (kv_uni_es_guion(c[i].u) || (kv_uni_es_hangul(c[i].u) && kv_uni_es_hangul(c[i + 1].u))) mas(p, SALTO_OPCIONAL, i);
+            else if (!kv_texto_pegadas(c, t->n, i)) espacio(p, i);
         }
     }
 }
@@ -135,7 +137,7 @@ static int casa(const plegado *t, int p, const plegado *q) {
                 k++;
                 if (k < q->n && q->u[k] == ' ') k++;
             }
-        } else if (t->u[j] == SALTO_TRAS_GUION) {
+        } else if (t->u[j] == SALTO_OPCIONAL) {
             j++;
             if (q->u[k] == ' ') k++;
         } else if (t->u[j++] != q->u[k++]) {
@@ -152,6 +154,7 @@ static bool frontera(const kv_texto *t, int i) {
     if (i <= 0 || i >= t->n) return true;
     const kv_car *c = t->cars;
     if (kv_texto_guion_partido(c, t->n, i - 1) || kv_texto_guion_partido(c, t->n, i)) return false;
+    if ((c[i - 1].marcas & KV_CAR_SIGUE) && kv_uni_es_hangul(c[i - 1].u)) return !de_palabra(c[i].u);
     return (c[i - 1].marcas & KV_CAR_FIN_LINEA) || !de_palabra(c[i - 1].u) || !de_palabra(c[i].u);
 }
 

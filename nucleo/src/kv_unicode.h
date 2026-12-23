@@ -16,6 +16,7 @@ bool kv_uni_es_letra(uint32_t u);                           /* letra o cifra */
 bool kv_uni_es_espacio(uint32_t u);
 bool kv_uni_es_rtl(uint32_t u);                             /* hebreo, árabe... */
 bool kv_uni_es_cjk(uint32_t u);                             /* se escribe sin espacios */
+bool kv_uni_es_hangul(uint32_t u);                          /* sílabas */
 bool kv_uni_es_guion(uint32_t u);                           /* de los que parten una palabra */
 uint32_t kv_uni_marca_de_acento(uint32_t u);                /* ´ -> U+0301; 0 si no es un acento suelto */
 uint32_t kv_uni_symbol(int codigo);                         /* codificación propia de Symbol y ZapfDingbats */

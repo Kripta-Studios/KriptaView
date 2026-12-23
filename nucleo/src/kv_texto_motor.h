@@ -29,7 +29,7 @@ typedef struct kvf_espacio { uint32_t a, b; int nb; } kvf_espacio;
 typedef struct kvf_ancho { uint32_t a, b; float w, vx, vy; } kvf_ancho;
 typedef struct kvf_anchos { kvf_ancho *r; int n, cap; } kvf_anchos;
 
-typedef enum kvf_corte { KVF_DOS = 0, KVF_CMAP, KVF_UTF8, KVF_UTF16, KVF_UTF32, KVF_MIXTO, KVF_SJIS } kvf_corte;
+typedef enum kvf_corte { KVF_DOS = 0, KVF_CMAP, KVF_UTF8, KVF_UTF16, KVF_UTF32 } kvf_corte;
 
 typedef struct kvf_fuente {
     bool compuesta, vertical;
@@ -39,10 +39,12 @@ typedef struct kvf_fuente {
     /* compuesta */
     kvf_corte corte;             /* cómo se parte la cadena en códigos */
     bool codigo_es_unicode;      /* /Encoding UniXX-... */
-    bool cid_ascii;              /* colección de Adobe: los CID 1 a 95 son el ASCII */
+    int coleccion;               /* de Adobe, para kv_cid_unicode; -1 si no es ninguna */
+    int cid_latino;              /* con un CMap Unicode, el CID del espacio, al que sigue el ASCII; 0: el CID es el código */
     kvf_espacio esp[32];
     int n_esp;
     kvf_rangos cid;              /* código -> CID */
+    kvf_rangos cid_base;         /* lo mismo, del CMap en que se apoya el otro */
     kvf_rangos uni;              /* código -> Unicode */
     uint32_t *varios;
     int n_varios, cap_varios;

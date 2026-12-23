@@ -3,6 +3,7 @@
  * programa de la fuente salvo que falte alguno de los dos. */
 #include "kv_texto_motor.h"
 
+#include "kv_cid.h"
 #include "kv_unicode.h"
 
 enum { MAX_RANGOS = 1 << 18, MAX_VARIOS = 1 << 20, MAX_CMAP = 8 << 20, MAX_PROGRAMA = 48 << 20 };
@@ -483,6 +484,20 @@ static double numero(const bp_val *v, double def) {
     return fabs(r) < 1e6 ? r : def; /* también descarta NaN */
 }
 
+/* Mapas de bits de Ghostscript: [0 /a0 /a1 /a2...], numerados según van saliendo. El número no dice qué letra es, al
+ * contrario que en los de TeX, que solo llevan los códigos que usan. */
+static bool numerados(bp_doc *b, bp_arena *a, const bp_val *dif) {
+    if (!dif || dif->type != BP_VAL_ARRAY || dif->u.arr.len < 4) return false;
+    const bp_val *v = bp_resolve(b, a, dif->u.arr.items[0]);
+    if (!v || v->type != BP_VAL_INT || bp_val_int(v, -1) != 0) return false;
+    for (int i = 1; i < dif->u.arr.len; i++) {
+        char s[16];
+        snprintf(s, sizeof(s), "a%d", i - 1);
+        if (!bp_val_is_name(bp_resolve(b, a, dif->u.arr.items[i]), s)) return false;
+    }
+    return true;
+}
+
 static void cargar_simple(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *fd, const bp_val *desc, const bp_val *res,
                           const char *nombre, bool tipo3) {
     const bp_val *sub = bp_dict_get_resolved(b, a, fd, "Subtype");
@@ -525,6 +540,7 @@ static void cargar_simple(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *f
             }
         }
     }
+    if (tipo3 && numerados(b, a, dif)) memset(u, 0, sizeof(u));
     leer_tounicode(f, b, a, fd);
 
     const bp_val *w = bp_dict_get_resolved(b, a, fd, "Widths");
@@ -675,6 +691,22 @@ static void unicode_del_programa(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp
     free(d);
 }
 
+/* CMap predefinido y, antes, aquel en que se apoya. */
+static void cmap_fijo_leer(kvf_fuente *f, int i) {
+    kv_cmap_lector l;
+    kv_cmap_espacio e[8];
+    uint32_t a, b, cid;
+    f->coleccion = kv_cmap_coleccion(i);
+    if (kv_cmap_base(i) >= 0) {
+        kv_cmap_abrir(&l, kv_cmap_base(i), e);
+        while (kv_cmap_rango(&l, &a, &b, &cid) && rango_mas(&f->cid_base, a, b, cid)) {}
+    }
+    f->n_esp = kv_cmap_abrir(&l, i, e);
+    for (int k = 0; k < f->n_esp; k++) f->esp[k] = (kvf_espacio){e[k].a, e[k].b, e[k].nb};
+    while (kv_cmap_rango(&l, &a, &b, &cid) && rango_mas(&f->cid, a, b, cid)) {}
+    f->corte = KVF_CMAP;
+}
+
 static void leer_encoding(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *enc) {
     if (!enc) return;
     if (enc->type == BP_VAL_NAME) {
@@ -684,11 +716,12 @@ static void leer_encoding(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *e
         if (strncmp(s, "Uni", 3) == 0) {
             f->codigo_es_unicode = true;
             f->corte = strstr(s, "UTF16") ? KVF_UTF16 : strstr(s, "UTF8") ? KVF_UTF8 : strstr(s, "UTF32") ? KVF_UTF32 : KVF_DOS;
-        } else if (strstr(s, "RKSJ")) {
-            f->corte = KVF_SJIS;
-        } else if (strstr(s, "EUC") || strstr(s, "GBK") || strstr(s, "GBpc") || strstr(s, "B5") || strstr(s, "HKscs") ||
-                   strncmp(s, "KSC", 3) == 0) {
-            f->corte = KVF_MIXTO;
+            f->coleccion = strncmp(s, "UniJIS", 6) == 0 ? kv_cid_coleccion("Japan1", 6) : strncmp(s, "UniGB", 5) == 0 ? kv_cid_coleccion("GB1", 3)
+                         : strncmp(s, "UniCNS", 6) == 0 ? kv_cid_coleccion("CNS1", 4) : strncmp(s, "UniKS", 5) == 0 ? kv_cid_coleccion("Korea1", 6) : -1;
+            f->cid_latino = strstr(s, "-HW-") ? 231 : 1;
+        } else {
+            int i = kv_cmap_de(s);
+            if (i >= 0) cmap_fijo_leer(f, i);
         }
         return;
     }
@@ -699,6 +732,15 @@ static void leer_encoding(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *e
         if (bp_val_int(bp_dict_get_resolved(b, a, enc->u.stream.dict, "WMode"), 0) == 1) f->vertical = true;
         cadena[n++] = enc;
         enc = bp_dict_get_resolved(b, a, enc->u.stream.dict, "UseCMap");
+    }
+    int fijo = enc && enc->type == BP_VAL_NAME ? kv_cmap_de(enc->u.str.s) : -1;
+    if (fijo >= 0) { /* lo propio manda sobre lo predefinido */
+        cmap_fijo_leer(f, fijo);
+        if (f->cid_base.n == 0) {
+            kvf_rangos t = f->cid_base;
+            f->cid_base = f->cid;
+            f->cid = t;
+        }
     }
     while (n-- > 0) {
         size_t m;
@@ -719,12 +761,8 @@ static void cargar_compuesta(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val
     leer_tounicode(f, b, a, fd);
     const bp_val *info = bp_dict_get_resolved(b, a, cidf, "CIDSystemInfo");
     const bp_val *orden = bp_dict_get_resolved(b, a, info, "Ordering");
-    if (orden && orden->type == BP_VAL_STR) {
-        static const char *const col[] = {"Japan1", "GB1", "CNS1", "Korea1"};
-        for (int i = 0; i < 4; i++)
-            if (orden->u.str.len == strlen(col[i]) && memcmp(orden->u.str.s, col[i], strlen(col[i])) == 0) f->cid_ascii = true;
-    }
-    if (f->uni.n == 0 && !f->codigo_es_unicode && !f->cid_ascii) unicode_del_programa(f, b, a, cidf, desc);
+    if (f->coleccion < 0 && orden && orden->type == BP_VAL_STR) f->coleccion = kv_cid_coleccion(orden->u.str.s, orden->u.str.len);
+    if (f->uni.n == 0 && !f->codigo_es_unicode && f->coleccion < 0) unicode_del_programa(f, b, a, cidf, desc);
     f->dw = (float)(numero(bp_dict_get_resolved(b, a, cidf, "DW"), 1000) / 1000);
     leer_anchos(&f->w, b, a, bp_dict_get_resolved(b, a, cidf, "W"), 1);
     f->dw2_vy = 0.88f;
@@ -745,6 +783,7 @@ kvf_fuente *kvf_cargar(bp_doc *b, bp_arena *a, const bp_val *fd, const bp_val *r
     if (!f) return NULL;
     f->bytes = sizeof(*f);
     f->em = 1;
+    f->coleccion = -1;
     if (fd && fd->type != BP_VAL_DICT) fd = NULL;
     const bp_val *sub = bp_dict_get_resolved(b, a, fd, "Subtype"), *cidf = NULL;
     f->compuesta = bp_val_is_name(sub, "Type0");
@@ -765,7 +804,7 @@ kvf_fuente *kvf_cargar(bp_doc *b, bp_arena *a, const bp_val *fd, const bp_val *r
     } else {
         cargar_simple(f, b, a, fd, desc, res, nombre, bp_val_is_name(sub, "Type3"));
     }
-    f->bytes += (size_t)(f->cid.cap + f->uni.cap) * sizeof(kvf_rango) + (size_t)f->cap_varios * 4 +
+    f->bytes += (size_t)(f->cid.cap + f->cid_base.cap + f->uni.cap) * sizeof(kvf_rango) + (size_t)f->cap_varios * 4 +
                 (size_t)f->n_gid_uni * 2 + (size_t)(f->w.cap + f->w2.cap) * sizeof(kvf_ancho);
     return f;
 }
@@ -774,12 +813,22 @@ void kvf_liberar(kvf_fuente *f) {
     if (!f) return;
     for (int i = 0; i < 256; i++) free(f->pag[i]);
     free(f->cid.r);
+    free(f->cid_base.r);
     free(f->uni.r);
     free(f->varios);
     free(f->gid_uni);
     free(f->w.r);
     free(f->w2.r);
     free(f);
+}
+
+/* Un código está en su espacio si lo está cada uno de sus bytes. */
+static bool en_espacio(const kvf_espacio *e, uint32_t c) {
+    for (int k = 0; k < e->nb; k++) {
+        uint32_t x = c >> (8 * k) & 255;
+        if (x < (e->a >> (8 * k) & 255) || x > (e->b >> (8 * k) & 255)) return false;
+    }
+    return true;
 }
 
 int kvf_siguiente(const kvf_fuente *f, const uint8_t *s, size_t n, uint32_t *cod) {
@@ -792,7 +841,7 @@ int kvf_siguiente(const kvf_fuente *f, const uint8_t *s, size_t n, uint32_t *cod
         for (int i = 1; i <= 4 && (size_t)i <= n; i++) {
             c = c << 8 | s[i - 1];
             for (int j = 0; j < f->n_esp; j++) {
-                if (f->esp[j].nb == i && c >= f->esp[j].a && c <= f->esp[j].b) {
+                if (f->esp[j].nb == i && en_espacio(&f->esp[j], c)) {
                     *cod = c;
                     return i;
                 }
@@ -811,8 +860,6 @@ int kvf_siguiente(const kvf_fuente *f, const uint8_t *s, size_t n, uint32_t *cod
         }
         break;
     case KVF_UTF32: k = 4; break;
-    case KVF_MIXTO: k = s[0] >= 0x81 && s[0] != 0xFF ? 2 : 1; break;
-    case KVF_SJIS: k = (s[0] >= 0x81 && s[0] <= 0x9F) || (s[0] >= 0xE0 && s[0] <= 0xFC) ? 2 : 1; break;
     }
     *cod = 0;
     if ((size_t)k > n) k = (int)n;
@@ -821,23 +868,30 @@ int kvf_siguiente(const kvf_fuente *f, const uint8_t *s, size_t n, uint32_t *cod
 }
 
 static uint32_t cid_de(const kvf_fuente *f, uint32_t cod) {
+    if (f->cid_latino) { /* de los CMap Unicode solo se sabe lo que no va a cuerpo entero, que es lo que sale en /W */
+        if (cod >= 0x20 && cod < 0x7F) return cod - 0x20 + (uint32_t)f->cid_latino;
+        return f->coleccion == 0 && cod >= 0xFF61 && cod <= 0xFF9F ? cod - 0xFF61 + 327 : UINT32_MAX;
+    }
     if (f->corte != KVF_CMAP) return cod;
     const kvf_rango *r = rango_buscar(&f->cid, cod);
+    if (!r) r = rango_buscar(&f->cid_base, cod);
     return r ? r->v + (cod - r->a) : 0;
 }
 
-static kvf_codigo resolver(const kvf_fuente *f, uint32_t cod) {
+static kvf_codigo resolver(kvf_fuente *f, uint32_t cod) {
     uint32_t cid = cid_de(f, cod);
     kvf_codigo c = {uni_de(f, cod), f->dw};
     const kvf_ancho *w = ancho_buscar(&f->w, cid);
     if (w) c.ancho = w->w;
-    bool byte_suelto = (f->corte == KVF_MIXTO || f->corte == KVF_SJIS) && cod < 0x100;
-    if (byte_suelto) c.ancho = f->dw * 0.5f;
-    if (c.u == 0) {
-        if (f->codigo_es_unicode) c.u = cod;
-        else if (byte_suelto) c.u = cod < 0x80 ? cod : f->corte == KVF_SJIS && cod >= 0xA1 && cod <= 0xDF ? cod + 0xFEC0 : 0;
-        else if (f->cid_ascii && (f->corte == KVF_DOS || f->corte == KVF_CMAP) && cid >= 1 && cid <= 95) c.u = cid + 0x1F;
-        else if (f->gid_uni && cid < (uint32_t)f->n_gid_uni) c.u = f->gid_uni[cid];
+    if (c.u != 0) return c;
+    if (f->codigo_es_unicode) {
+        c.u = cod;
+    } else if (f->coleccion >= 0) {
+        uint32_t u[KV_CID_VARIOS];
+        int n = kv_cid_unicode(f->coleccion, cid, u);
+        if (n > 0) c.u = n == 1 ? u[0] : varios_mas(f, u, n);
+    } else if (f->gid_uni && cid < (uint32_t)f->n_gid_uni) {
+        c.u = f->gid_uni[cid];
     }
     return c;
 }
