@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Documento: abrir, tamaños de página, metadatos y dibujo (con el giro y el tema del usuario). */
 #include "kv_ajeno.h"
+#include "kv_color.h"
 #include "kv_hilo.h"
 #include "kv_memoria.h"
 
@@ -124,6 +125,24 @@ static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     return NULL;
 }
 
+static char *_Atomic la_carpeta;
+
+void kv_fuentes(const char *carpeta) {
+    char *nueva = strdup(carpeta), *ninguna = NULL;
+    if (!atomic_compare_exchange_strong(&la_carpeta, &ninguna, nueva)) free(nueva);
+}
+
+/* Para dibujar y para medir el texto, que tienen que coincidir. En macOS no: el motor buscaría ahí las letras del sistema,
+ * con otros nombres, y al no hallarlas no dibujaría nada. */
+static void con_fuentes(bp_doc *b) {
+#ifdef __APPLE__
+    (void)b;
+#else
+    const char *c = atomic_load(&la_carpeta);
+    if (b && c) b->font_dir = strdup(c);
+#endif
+}
+
 /* Todas las aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
 static bp_doc *abrir_motor(kv_doc *d) {
     bool primera = !d->bp[0];
@@ -135,6 +154,7 @@ static bp_doc *abrir_motor(kv_doc *d) {
         snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
         b = bp_open_file(ruta, error, sizeof(error));
     }
+    con_fuentes(b);
     if (primera) d->a_su_manera = b && error[0]; /* abre, pero la primera lectura falló */
     return b;
 }
@@ -180,6 +200,7 @@ static void reparar_si_falta(kv_doc *d) {
         if (sirve(b)) {
             if (d->bp[0]) bp_close(d->bp[0]);
             d->bp[0] = b;
+            con_fuentes(b);
             if (b->cifra_tr) conservar_sellado(d);
             soltar_datos(d);
             if (!d->datos) munmap((void *)(uintptr_t)datos, n);
@@ -471,33 +492,7 @@ void kv_doc_soltar_memoria(kv_doc *d) {
     kv_devolver_memoria();
 }
 
-/* ==================== Color ==================== */
-
-/* Oscuro: se invierte la luminosidad (HSL) y se conserva el tono, así un enlace azul sigue siendo azul. El papel
- * queda en KV_NEGRO, no en negro puro, y el texto un poco por debajo del blanco. */
-enum { KV_NEGRO = 24, KV_BLANCO = 232 };
-
-static void tema_oscuro(uint8_t *px, size_t n) {
-    for (size_t i = 0; i < n; i++, px += 4) {
-        int r = px[0], g = px[1], b = px[2];
-        int mx = r > g ? r : g, mn = r < g ? r : g;
-        mx = mx > b ? mx : b;
-        mn = mn < b ? mn : b;
-        int s = 255 - mx - mn;
-        px[0] = (uint8_t)(KV_NEGRO + ((r + s) * (KV_BLANCO - KV_NEGRO) + 127) / 255);
-        px[1] = (uint8_t)(KV_NEGRO + ((g + s) * (KV_BLANCO - KV_NEGRO) + 127) / 255);
-        px[2] = (uint8_t)(KV_NEGRO + ((b + s) * (KV_BLANCO - KV_NEGRO) + 127) / 255);
-    }
-}
-
-/* Sepia: el blanco pasa a (244, 236, 216) y el negro a un marrón muy oscuro. */
-static void tema_sepia(uint8_t *px, size_t n) {
-    for (size_t i = 0; i < n; i++, px += 4) {
-        px[0] = (uint8_t)(48 + (px[0] * (244 - 48) + 127) / 255);
-        px[1] = (uint8_t)(38 + (px[1] * (236 - 38) + 127) / 255);
-        px[2] = (uint8_t)(26 + (px[2] * (216 - 26) + 127) / 255);
-    }
-}
+/* ==================== Dibujo ==================== */
 
 static void a_bgra(uint8_t *px, size_t n) {
     for (size_t i = 0; i < n; i++, px += 4) {
@@ -506,8 +501,6 @@ static void a_bgra(uint8_t *px, size_t n) {
         px[2] = r;
     }
 }
-
-/* ==================== Dibujo ==================== */
 
 /* Copia `o` (ow x oh, empaquetado) girado en sentido horario a `px`. Por bloques, para no saltar de línea de caché. */
 static void girar(const uint32_t *o, int ow, int oh, int giro, uint8_t *px, size_t paso) {
@@ -548,7 +541,7 @@ static void medidas_motor(bp_doc *b, int pagina, int W, int H, double *w, double
 
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     if (!d || !p || !px || p->pagina < 0 || p->pagina >= d->n || p->w <= 0 || p->h <= 0 || p->ancho <= 0 ||
-        p->alto <= 0 || p->x < 0 || p->y < 0 || p->w > p->ancho - p->x || p->h > p->alto - p->y ||
+        p->alto <= 0 || !kv_tema_vale(p->tema) || p->x < 0 || p->y < 0 || p->w > p->ancho - p->x || p->h > p->alto - p->y ||
         paso < (size_t)p->w * 4 || (size_t)p->w > SIZE_MAX / 4 / (size_t)p->h)
         return -1;
     int giro = ((p->giro % 360) + 360) % 360;
@@ -595,8 +588,7 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
 
     size_t n = (size_t)ow * (size_t)oh;
     if (r != 0) memset(lienzo, 255, n * 4); /* página ilegible: en blanco, y quien llama lo sabe por el valor devuelto */
-    if (p->tema == KV_OSCURO) tema_oscuro(lienzo, n);
-    else if (p->tema == KV_SEPIA) tema_sepia(lienzo, n);
+    kv_colorear(p->tema, lienzo, n);
     if (p->pixel == KV_BGRA) a_bgra(lienzo, n);
 
     if (lienzo != px) {

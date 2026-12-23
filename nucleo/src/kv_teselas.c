@@ -4,7 +4,7 @@
  * publica el encuadre más reciente y toma prestadas texturas terminadas. No se
  * dibuja, se libera memoria de la plataforma ni se llama a código ajeno bajo
  * el cerrojo. */
-#include "kv.h"
+#include "kv_color.h"
 #include "kv_hilo.h"
 #include "kv_memoria.h"
 #include <math.h>
@@ -180,13 +180,9 @@ static bool terminar(kv_teselas *t, pedido *p) {
 /* Un error del motor no debe volver a encolarse en cada fotograma. La memoria
  * de la plataforma puede estar sin inicializar si falló la reserva al girar. */
 static void papel(const kv_pintar *p, uint8_t *px, size_t paso) {
-    uint8_t color[4] = {255, 255, 255, 255};
-    if (p->tema == KV_OSCURO) memset(color, 24, 3);
-    if (p->tema == KV_SEPIA) {
-        color[p->pixel == KV_RGBA ? 0 : 2] = 244;
-        color[1] = 236;
-        color[p->pixel == KV_RGBA ? 2 : 0] = 216;
-    }
+    uint32_t c = kv_tema_color(p->tema, 0xFFFFFF);
+    uint8_t rojo = (uint8_t)(c >> 16), azul = (uint8_t)c;
+    const uint8_t color[4] = {p->pixel == KV_RGBA ? rojo : azul, (uint8_t)(c >> 8), p->pixel == KV_RGBA ? azul : rojo, 255};
     for (int y = 0; y < p->h; y++, px += paso)
         for (int x = 0; x < p->w; x++) memcpy(px + 4 * x, color, 4);
 }
@@ -645,7 +641,7 @@ void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h)
 void *kv_teselas_miniatura_tema(kv_teselas *t, int pagina, int ancho, kv_tema tema, int *w, int *h) {
     if (w) *w = 0;
     if (h) *h = 0;
-    if (!t || pagina < 0 || pagina >= t->paginas || ancho < 1 || ancho > 4096 || (unsigned)tema > KV_OSCURO)
+    if (!t || pagina < 0 || pagina >= t->paginas || ancho < 1 || ancho > 4096 || !kv_tema_vale(tema))
         return NULL;
     pedido p = { .clase = MINIATURA, .p = { .pagina = pagina, .ancho = ancho, .w = ancho, .tema = tema },
                  .w = ancho, .version = kv_doc_version(t->doc) };

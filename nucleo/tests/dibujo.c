@@ -11,7 +11,38 @@ static uint32_t punto(const uint8_t *p, int w, int x, int y) {
     return (uint32_t)q[0] << 16 | (uint32_t)q[1] << 8 | q[2];
 }
 
+/* Las letras estándar que el documento no lleva dentro se ven siempre, sea cual sea el tipo que declare. */
+static void estandar(void) {
+    static const char *const letra[] = {
+        "Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique", "Times-Roman", "Times-Bold", "Times-Italic",
+        "Times-BoldItalic", "Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique", "Symbol", "ZapfDingbats",
+    };
+    for (int i = 0; i < 28; i++) {
+        char fuente[160];
+        bool con = i < 24 && i % 2;
+        snprintf(fuente, sizeof(fuente), "<< /Type /Font /Subtype /%s /BaseFont /%s %s >>", con ? "TrueType" : "Type1", letra[i / 2],
+                 i / 2 < 12 ? "/Encoding /WinAnsiEncoding" : "");
+        const char *obj[] = {
+            "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>",
+            "<< /Length 33 >>\nstream\nBT /F 30 Tf 10 30 Td (Hao1) Tj ET\nendstream", fuente};
+        size_t n;
+        uint8_t *pdf = pdf_de(obj, 5, &n);
+        kv_doc *d = kv_doc_abrir_memoria(pdf, n, NULL);
+        static uint8_t px[W * H * 4];
+        kv_pintar p = {.ancho = W, .alto = H, .w = W, .h = H};
+        int tinta = 0;
+        COMPROBAR(kv_doc_pintar(d, &p, px, W * 4) == 0, "%s", letra[i / 2]);
+        for (int k = 0; k < W * H; k++) tinta += px[k * 4] < 128;
+        COMPROBAR(tinta > 100, "%s sin incrustar: %d píxeles de tinta", fuente, tinta);
+        kv_doc_cerrar(d);
+        free(pdf);
+    }
+}
+
 int main(void) {
+    kv_fuentes(KV_FUENTES);
+    estandar();
     /* 120 x 80 puntos: arriba a la izquierda rojo, arriba a la derecha verde, abajo a la izquierda azul */
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -65,11 +96,23 @@ int main(void) {
     kv_doc_pintar(d, &p, px, W * 4);
     COMPROBAR(punto(px, W, 10, 10) == 0x0000FF && px[3] == 255, "BGRA: %06x", punto(px, W, 10, 10));
     p.pixel = KV_RGBA;
-    p.tema = KV_OSCURO;
-    kv_doc_pintar(d, &p, px, W * 4);
-    uint32_t papel = punto(px, W, W - 10, H - 10), rojo = punto(px, W, 10, 10);
-    COMPROBAR((papel >> 16) < 40, "papel oscuro: %06x", papel);
-    COMPROBAR((rojo >> 16) > (rojo & 255), "el rojo sigue siendo rojo: %06x", rojo);
+    static const struct { kv_tema tema; uint32_t papel, negro; bool oscuro; } modos[] = {
+        {KV_CLARO, 0xFFFFFF, 0x000000, false},   {KV_SEPIA, 0xF4ECD8, 0x30261A, false}, {KV_OSCURO, 0x181818, 0xE8E8E8, true},
+        {KV_INVERTIR, 0x000000, 0xFFFFFF, true}, {KV_FONDO_PROPIO | 0xCCE8CF, 0xCCE8CF, 0x000000, false},
+        {KV_FONDO_PROPIO | 0x102040, 0x102040, 0xFFFFFF, true},
+    };
+    for (size_t i = 0; i < sizeof(modos) / sizeof(*modos); i++) {
+        kv_tema t = p.tema = modos[i].tema;
+        COMPROBAR(kv_doc_pintar(d, &p, px, W * 4) == 0, "pintar con el tema %x", t);
+        uint32_t papel = punto(px, W, W - 10, H - 10), rojo = punto(px, W, 10, 10);
+        COMPROBAR(papel == modos[i].papel && kv_tema_color(t, 0xFFFFFF) == papel, "papel del tema %x: %06x", t, papel);
+        COMPROBAR(kv_tema_color(t, 0) == modos[i].negro && kv_tema_es_oscuro(t) == modos[i].oscuro, "tinta del tema %x: %06x", t, kv_tema_color(t, 0));
+        COMPROBAR(kv_tema_color(t, 0xFF0000) == rojo && (rojo >> 16) >= (rojo >> 8 & 255) && (rojo >> 16) >= (rojo & 255), "rojo del tema %x: %06x", t, rojo);
+    }
+    COMPROBAR(kv_tema_fondo_propio(0xFF102040) == (KV_FONDO_PROPIO | 0x102040), "fondo propio");
+    p.tema = (kv_tema)7;
+    COMPROBAR(kv_doc_pintar(d, &p, px, W * 4) != 0, "un tema que no existe");
+    p.tema = KV_CLARO;
     p.x = 100;
     p.w = 40;
     COMPROBAR(kv_doc_pintar(d, &p, px, W * 4) != 0, "un recorte que se sale debe fallar");

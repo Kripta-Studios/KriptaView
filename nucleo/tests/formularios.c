@@ -184,6 +184,7 @@ static void rotos(void) {
 }
 
 int main(void) {
+    kv_fuentes(KV_FUENTES);
     const char *tmp = getenv("KV_PRUEBA_GUARDA");
     snprintf(ruta, sizeof(ruta), "%s/kv_form_%d.pdf", tmp ? tmp : "/tmp", (int)getpid());
     snprintf(ruta2, sizeof(ruta2), "%s/kv_form_%d_b.pdf", tmp ? tmp : "/tmp", (int)getpid());

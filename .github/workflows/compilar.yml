@@ -94,6 +94,7 @@ jobs:
             cmp NOTICE "$licencias/1_KriptaView_NOTICE.txt"
             cmp motor/NOTICE "$licencias/3_KriptaPDF_NOTICE.txt"
             cmp motor/COPYING.libdeflate "$licencias/4_libdeflate.txt"
+            cmp nucleo/fuentes/OFL.txt "$licencias/5_Arimo_Tinos_Cousine_OFL.txt"
             cmp motor/LICENSES/Quijote-MIT.txt "$licencias/"*_Quijote-MIT.txt
             grep -q 'Redistributions in binary form' "$licencias/"*_Adobe_Glyph_List.txt
             test -s raiz/usr/share/doc/kriptaview/ATAJOS.md

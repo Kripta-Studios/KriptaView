@@ -253,6 +253,7 @@ static void miles(void) {
 }
 
 int main(void) {
+    kv_fuentes(KV_FUENTES);
     for (int i = 0; i < 2; i++) {
         formatos();
         cuentas();

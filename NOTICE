@@ -68,3 +68,9 @@ Copyright (C) 2026 Kripta Studios. AGPL-3.0-only (LICENSE).
      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
      SOFTWARE.
+
+5. Letras Arimo, Tinos y Cousine (nucleo/fuentes, en los paquetes de Android y Linux)
+   - Copyright 2026 The Arimo, Tinos and Cousine Project Authors, con la SIL Open Font License 1.1 (nucleo/fuentes/OFL.txt):
+     https://github.com/googlefonts/Arimo, https://github.com/googlefonts/tinos, https://github.com/googlefonts/cousine
+   - Son las originales, recortadas a los alfabetos latino, griego y cirílico y a los signos corrientes, sin instrucciones
+     de ajuste a la rejilla ni tablas de composición.

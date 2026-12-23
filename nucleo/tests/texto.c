@@ -448,6 +448,7 @@ static void hostil(void) {
 }
 
 int main(void) {
+    kv_fuentes(KV_FUENTES);
     unicode();
     colecciones();
     contenido();

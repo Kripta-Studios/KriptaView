@@ -61,6 +61,7 @@ java_dex() {
     "$HERR/aapt2" link -o "$C/base.apk" -I "$JAR" -A "$C/assets" --manifest "$AQUI/AndroidManifest.xml" --java "$C/gen" \
         --min-sdk-version $MIN --target-sdk-version "$OBJETIVO" --version-code $CODIGO --version-name "$VERSION" \
         --proguard "$C/aapt.pro" --no-version-vectors "$C/res.zip"
+    # deprecation: con Android 10 como mínimo hacen falta las API de entonces
     # shellcheck disable=SC2046
     "$JBIN/javac" -Xlint:all,-options,-serial,-deprecation -Werror -source 8 -target 8 -encoding UTF-8 \
         -bootclasspath "$JAR:$HERR/core-lambda-stubs.jar" -d "$C/clases" $(find "$AQUI/java" "$C/gen" -name '*.java')

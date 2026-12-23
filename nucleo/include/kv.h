@@ -40,6 +40,10 @@ typedef enum kv_err {
     KV_E_LETRA         /* texto con caracteres que no se pueden escribir en el documento */
 } kv_err;
 
+/* La carpeta con las letras para los PDF que usan Helvetica, Times o Courier sin llevarlas dentro (nucleo/fuentes). Sin ella,
+ * donde el sistema no tiene unas equivalentes ese texto no se ve. Una vez, antes de abrir nada. En macOS no hace falta. */
+void kv_fuentes(const char *carpeta);
+
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /* bloquea */
 /* Desde un descriptor (Android). Se queda con un duplicado: quien llama cierra el suyo. */
 kv_doc *kv_doc_abrir_fd(int fd, kv_err *err);                                 /* bloquea */
@@ -62,7 +66,14 @@ char *kv_doc_meta(kv_doc *d, const char *clave);
 char *kv_doc_etiqueta(kv_doc *d, int pagina);
 
 typedef enum kv_pixel { KV_RGBA = 0, KV_BGRA } kv_pixel;           /* orden de los bytes en memoria; alfa = 255 */
-typedef enum kv_tema { KV_CLARO = 0, KV_SEPIA, KV_OSCURO } kv_tema;
+
+/* Los colores de la página en pantalla. Solo cambian lo que se ve: nada de lo que se guarda, se imprime o se copia. Con
+ * KV_CLARO, los del documento. Los demás ponen otro papel y otra tinta y conservan el tono de los colores: gris oscuro
+ * (KV_OSCURO), blanco y negro cambiados (KV_INVERTIR) o el papel que dé kv_tema_fondo_propio. */
+typedef enum kv_tema { KV_CLARO = 0, KV_SEPIA, KV_OSCURO, KV_INVERTIR, KV_FONDO_PROPIO = 1 << 24 } kv_tema;
+kv_tema kv_tema_fondo_propio(uint32_t rgb);        /* la tinta la pone el contraste: negra o blanca */
+uint32_t kv_tema_color(kv_tema t, uint32_t rgb);   /* cómo se ve un color de la página; el papel, el de 0xFFFFFF */
+bool kv_tema_es_oscuro(kv_tema t);                 /* ¿texto claro sobre papel oscuro? */
 
 typedef struct kv_pintar {
     int pagina;

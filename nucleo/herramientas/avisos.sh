@@ -10,7 +10,8 @@ cp "$raiz/NOTICE" "$a/1_KriptaView_NOTICE.txt"
 cp "$raiz/LICENSE" "$a/2_LICENSE.txt"
 cp "$motor/NOTICE" "$a/3_KriptaPDF_NOTICE.txt"
 cp "$motor/COPYING.libdeflate" "$a/4_libdeflate.txt"
-n=4
+cp "$raiz/nucleo/fuentes/OFL.txt" "$a/5_Arimo_Tinos_Cousine_OFL.txt"
+n=5
 for f in "$motor"/LICENSES/*; do
     n=$((n + 1))
     cp "$f" "$a/${n}_$(basename "$f" .txt).txt"
