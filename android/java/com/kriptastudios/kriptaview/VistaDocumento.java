@@ -145,6 +145,7 @@ final class VistaDocumento extends View {
         setDefaultFocusHighlightEnabled(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         setHapticFeedbackEnabled(true);
+        setBackgroundColor(c.getColor(R.color.mesa));
         setTema(Nucleo.CLARO);
     }
 
@@ -174,12 +175,11 @@ final class VistaDocumento extends View {
         return doc != null && conVentana;
     }
 
+    /** Los colores de la página. */
     void setTema(int t) {
         tema = t;
-        Context c = getContext();
-        setBackgroundColor(c.getColor(t == Nucleo.OSCURO ? R.color.mesa_oscuro : t == Nucleo.SEPIA ? R.color.mesa_sepia : R.color.mesa_claro));
-        papel.setColor(c.getColor(t == Nucleo.OSCURO ? R.color.papel_oscuro : t == Nucleo.SEPIA ? R.color.papel_sepia : R.color.papel_claro));
-        borde.setColor(t == Nucleo.OSCURO ? 0x28ffffff : 0x1c000000);
+        papel.setColor(Nucleo.color(t, 0xffffff));
+        borde.setColor(Nucleo.temaOscuro(t) ? 0x28ffffff : 0x1c000000);
         invalidate();
     }
 
@@ -431,10 +431,10 @@ final class VistaDocumento extends View {
         Letra l = q.dibujo;
         if (l.elegida >= 0) {
             pintaCampo.setStyle(Paint.Style.FILL);
-            pintaCampo.setColor(Formato.enTema(0x99c1da, tema));
+            pintaCampo.setColor(Nucleo.color(tema, 0x99c1da));
             c.drawRect(k.borde, l.elegida, w - k.borde, l.elegida + l.paso, pintaCampo);
         }
-        letra.setColor(Formato.enTema(k.color, tema));
+        letra.setColor(Nucleo.color(tema, k.color));
         letra.setTypeface(k.fija ? android.graphics.Typeface.MONOSPACE : android.graphics.Typeface.SANS_SERIF);
         letra.setTextSize(l.cuerpo * FINURA);
         for (Letra.Renglon r : l.renglones) {
@@ -452,7 +452,7 @@ final class VistaDocumento extends View {
 
     private void dibujarMarca(Canvas c, Formulario.Campo k, float w, float h) {
         float m = Math.min(w, h) * 0.16f, l = Math.min(w, h) - 2 * m, x = (w - l) / 2, y = (h - l) / 2;
-        int tinta = Formato.enTema(0, tema);
+        int tinta = Nucleo.color(tema, 0);
         boolean si = formulario.marcado(k);
         pintaCampo.setStyle(Paint.Style.FILL);
         pintaCampo.setColor(papel.getColor());

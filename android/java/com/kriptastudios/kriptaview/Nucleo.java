@@ -28,10 +28,12 @@ final class Nucleo {
     static final int CERCA_NO_HAY = 0, CERCA_SEGURO = 1, CERCA_SIN_SABER = 2;
     static final int CONTINUO = 0, PAGINA = 1;
     static final int LIBRE = 0, AJUSTE_ANCHO = 1, AJUSTE_PAGINA = 2;
-    static final int CLARO = 0, SEPIA = 1, OSCURO = 2;
+    static final int CLARO = 0, SEPIA = 1, OSCURO = 2, INVERTIDO = 3; /* y los de temaPropio */
     static final int BUSCAR_MAYUSCULAS = 1, BUSCAR_ACENTOS = 2, BUSCAR_PALABRA = 4;
 
     /* ---- Bloquean: nunca en el hilo de interfaz ---- */
+    /** La carpeta con las letras de nucleo/fuentes: antes de abrir nada. */
+    static native void fuentes(byte[] carpeta);
     static native long abrir(int descriptor, byte[] clave, int[] error);
     static native void cerrar(long s);
     static native int pintar(long s, int pagina, int ancho, int alto, int giro, int tema, ByteBuffer destino);
@@ -118,6 +120,14 @@ final class Nucleo {
             float[] hojas, int[] ranuras, float[] piezas);
     static native int miniatura(long s, int pagina, int ancho);
     static native void tope(long s, long bytes);
+    static native int temaPropio(int papel);
+    static native boolean temaOscuro(int tema);
+    private static native int temaColor(int tema, int rgb);
+
+    /** Un color de la página (0xRRGGBB) como se ve en el tema. Opaco. */
+    static int color(int tema, int rgb) {
+        return 0xff000000 | temaColor(tema, rgb & 0xffffff);
+    }
 
     static byte[] utf8(String s) {
         return s.getBytes(StandardCharsets.UTF_8);

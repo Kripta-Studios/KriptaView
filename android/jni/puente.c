@@ -293,6 +293,20 @@ static jint f_ancho_letra(JNIEnv *j, jclass k, jint unicode, jboolean fija) {
     return kv_letra_ancho((uint32_t)unicode, fija);
 }
 
+static void f_fuentes(JNIEnv *j, jclass k, jbyteArray carpeta) {
+    (void)k;
+    char *c = de_bytes(j, carpeta);
+    if (c) kv_fuentes(c);
+    free(c);
+}
+
+static jint f_tema_propio(JNIEnv *j, jclass k, jint papel) { (void)j; (void)k; return (jint)kv_tema_fondo_propio((uint32_t)papel); }
+static jboolean f_tema_oscuro(JNIEnv *j, jclass k, jint tema) { (void)j; (void)k; return kv_tema_es_oscuro((kv_tema)tema); }
+static jint f_tema_color(JNIEnv *j, jclass k, jint tema, jint rgb) {
+    (void)j, (void)k;
+    return (jint)kv_tema_color((kv_tema)tema, (uint32_t)rgb);
+}
+
 /* El tamaño de la letra de un campo con ese valor. `v`: caja, cuerpo, borde y unidad, como salen de f_campos. */
 static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, jboolean fija, jfloatArray v, jbyteArray valor) {
     (void)k;
@@ -863,6 +877,10 @@ static const JNINativeMethod g_metodos[] = {
     {"textoN", "(J)I", (void *)f_texto_n},
     {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
     {"campos", "(JI)[Ljava/lang/Object;", (void *)f_campos},
+    {"fuentes", "([B)V", (void *)f_fuentes},
+    {"temaPropio", "(I)I", (void *)f_tema_propio},
+    {"temaOscuro", "(I)Z", (void *)f_tema_oscuro},
+    {"temaColor", "(II)I", (void *)f_tema_color},
     {"anchoLetra", "(IZ)I", (void *)f_ancho_letra},
     {"cuerpo", "(IIIZ[F[B)F", (void *)f_cuerpo},
     {"guardable", "(J)I", (void *)f_guardable},

@@ -68,6 +68,7 @@ final class Pruebas {
             anotaciones();
             cajas();
             System.loadLibrary("kriptaview_jni");
+            Nucleo.fuentes(Nucleo.utf8(raiz + "/nucleo/fuentes"));
             colores();
             letra();
             File pdf = new File(tmp, "prueba.pdf");
@@ -559,11 +560,16 @@ final class Pruebas {
     }
 
     private static void colores() {
-        comprobar(Formato.enTema(0x123456, Nucleo.CLARO) == 0xff123456, "claro: como es");
-        comprobar(Formato.enTema(0xffffff, Nucleo.OSCURO) == 0xff181818 && Formato.enTema(0, Nucleo.OSCURO) == 0xffe8e8e8, "oscuro: papel y tinta");
-        comprobar(Formato.enTema(0xffffff, Nucleo.SEPIA) == 0xfff4ecd8 && Formato.enTema(0, Nucleo.SEPIA) == 0xff30261a, "sepia: papel y tinta");
-        int a = Formato.enTema(0x0000ff, Nucleo.OSCURO);
+        comprobar(Nucleo.color(Nucleo.CLARO, 0x123456) == 0xff123456, "claro: como es");
+        comprobar(Nucleo.color(Nucleo.OSCURO, 0xffffff) == 0xff181818 && Nucleo.color(Nucleo.OSCURO, 0) == 0xffe8e8e8, "oscuro: papel y tinta");
+        comprobar(Nucleo.color(Nucleo.SEPIA, 0xffffff) == 0xfff4ecd8 && Nucleo.color(Nucleo.SEPIA, 0) == 0xff30261a, "sepia: papel y tinta");
+        int a = Nucleo.color(Nucleo.OSCURO, 0x0000ff);
         comprobar((a & 255) > (a >> 16 & 255), "en oscuro, un azul sigue siendo azul: %x", a);
+        comprobar(Nucleo.color(Nucleo.INVERTIDO, 0xffffff) == 0xff000000 && Nucleo.color(Nucleo.INVERTIDO, 0) == 0xffffffff, "invertido: papel y tinta");
+        int verde = Nucleo.temaPropio(0xffc7edcc), azul = Nucleo.temaPropio(0x101840);
+        comprobar(Nucleo.color(verde, 0xffffff) == 0xffc7edcc && Nucleo.color(verde, 0) == 0xff000000, "fondo claro propio: tinta negra");
+        comprobar(Nucleo.color(azul, 0xffffff) == 0xff101840 && Nucleo.color(azul, 0) == 0xffffffff, "fondo oscuro propio: tinta blanca");
+        comprobar(!Nucleo.temaOscuro(Nucleo.CLARO) && !Nucleo.temaOscuro(verde) && Nucleo.temaOscuro(azul) && Nucleo.temaOscuro(Nucleo.INVERTIDO), "cuáles son oscuros");
     }
 
     /** Lo que se ve al escribir en un campo, contra lo que calcula el núcleo. */

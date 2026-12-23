@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.kriptastudios.kriptaview;
 
-import android.app.UiModeManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -20,8 +18,6 @@ import java.util.List;
 
 /** Lo que la aplicación guarda: recientes, sus miniaturas y los ajustes de lectura. */
 final class Almacen {
-    static final int AUTO = 0, CLARO = 1, SEPIA = 2, OSCURO = 3;
-
     private static Almacen uno;
     private final Context c;
     private final File miniaturas;
@@ -128,23 +124,17 @@ final class Almacen {
 
     /* ---------- ajustes ---------- */
 
-    int tema() { return ajustes.getInt("tema", AUTO); }
+    /** El de la aplicación (Actividad), que no tiene que ver con el de la página. */
+    int aspecto() { return ajustes.getInt("aspecto", Actividad.DEL_SISTEMA); }
 
-    /** El papel elegido manda también en los colores de la aplicación: con papel oscuro, barras oscuras. */
-    void tema(int t) {
-        ajustes.edit().putInt("tema", t).apply();
-        if (Build.VERSION.SDK_INT >= 31) {
-            c.getSystemService(UiModeManager.class).setApplicationNightMode(t == AUTO ? UiModeManager.MODE_NIGHT_AUTO
-                    : t == OSCURO ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO);
-        }
+    /** Los colores con que se ve la página: un tema de Nucleo. */
+    int colorPagina() { return ajustes.getInt("color_pagina", Nucleo.CLARO); }
+
+    void colorPagina(int tema) {
+        SharedPreferences.Editor e = ajustes.edit().putInt("color_pagina", tema);
+        if (tema > Nucleo.INVERTIDO) e.putInt("color_propio", tema & 0xffffff);
+        e.apply();
     }
 
-    int temaPagina(Configuration f) {
-        switch (tema()) {
-            case CLARO: return Nucleo.CLARO;
-            case SEPIA: return Nucleo.SEPIA;
-            case OSCURO: return Nucleo.OSCURO;
-            default: return (f.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? Nucleo.OSCURO : Nucleo.CLARO;
-        }
-    }
+    int colorPropio() { return ajustes.getInt("color_propio", 0xc7edcc); }
 }

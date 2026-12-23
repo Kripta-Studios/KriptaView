@@ -64,22 +64,6 @@ final class Formato {
         return x;
     }
 
-    /** Un color de la página (0xRRGGBB) como se ve en el tema: lo mismo que hace kv_doc.c con cada píxel. Opaco. */
-    static int enTema(int rgb, int tema) {
-        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
-        if (tema == Nucleo.OSCURO) {
-            int s = 255 - Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b));
-            r = 24 + ((r + s) * 208 + 127) / 255;
-            g = 24 + ((g + s) * 208 + 127) / 255;
-            b = 24 + ((b + s) * 208 + 127) / 255;
-        } else if (tema == Nucleo.SEPIA) {
-            r = 48 + (r * 196 + 127) / 255;
-            g = 38 + (g * 198 + 127) / 255;
-            b = 26 + (b * 190 + 127) / 255;
-        }
-        return 0xff000000 | r << 16 | g << 8 | b;
-    }
-
     static int milimetros(float puntos) {
         return Math.round(puntos * 25.4f / 72);
     }

@@ -33,7 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Pantalla de inicio: los documentos recientes, por donde iban, y el botón de abrir. */
-public final class ActividadInicio extends Activity {
+public final class ActividadInicio extends Actividad {
     private static final int ABRIR = 1;
     /** El de escribir hace falta para guardar los formularios en su sitio. */
     static final int PERMISOS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
@@ -71,6 +71,7 @@ public final class ActividadInicio extends Activity {
         LinearLayout columna = Ui.caja(this, true);
         LinearLayout arriba = Ui.caja(this, false);
         arriba.addView(titulo, Ui.reparte());
+        arriba.addView(Ui.icono(this, R.drawable.ic_ajustes, R.string.aspecto, this::elegirAspecto));
         arriba.addView(Ui.icono(this, R.drawable.ic_info, R.string.acerca, v -> startActivity(new Intent(this, ActividadAcerca.class))));
         arriba.setPaddingRelative(0, 0, Ui.dp(this, 12), 0);
         columna.addView(arriba);
@@ -191,6 +192,17 @@ public final class ActividadInicio extends Activity {
                 Almacen.de(this).quitar(x, () -> runOnUiThread(this::leer));
                 rejilla.announceForAccessibility(getString(R.string.quitado));
             }
+            return true;
+        });
+        m.show();
+    }
+
+    private void elegirAspecto(View v) {
+        PopupMenu m = new PopupMenu(this, v, Gravity.END);
+        for (int i = 0; i < ASPECTOS.length; i++) m.getMenu().add(1, i, i, ASPECTOS[i]).setChecked(i == Almacen.de(this).aspecto());
+        m.getMenu().setGroupCheckable(1, true, true);
+        m.setOnMenuItemClickListener(i -> {
+            aspecto(i.getItemId());
             return true;
         });
         m.show();

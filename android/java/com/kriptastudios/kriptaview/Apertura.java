@@ -50,6 +50,7 @@ final class Apertura {
         try {
             if (nombre.isEmpty()) preguntar(c);
             if (descriptor == null) descriptor = descriptor(c);
+            Letras.preparar(c);
             doc = Documento.abrir(descriptor.getFd(), clave, new Texturas(), tope(c));
             ParcelFileDescriptor d = descriptor;
             doc.alCerrar(() -> cerrar(d));

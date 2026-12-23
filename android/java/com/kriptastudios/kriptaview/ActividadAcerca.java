@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.kriptastudios.kriptaview;
 
-import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -25,7 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /** Versión, licencia y avisos de lo que lleva dentro la aplicación; con AVISO, el texto de uno de ellos. */
-public final class ActividadAcerca extends Activity {
+public final class ActividadAcerca extends Actividad {
     private static final String AVISO = "aviso", CARPETA = "avisos", CODIGO = "https://github.com/Kripta-Studios/KriptaView";
 
     @Override protected void onCreate(Bundle b) {

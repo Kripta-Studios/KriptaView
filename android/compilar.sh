@@ -73,6 +73,8 @@ java_dex() {
 rm -rf "$C/clases" "$C/gen" "$C/apk"; mkdir -p "$C/clases" "$C/gen" "$C/apk"
 rm -rf "$C/assets"
 bash "$RAIZ/nucleo/herramientas/avisos.sh" "$RAIZ" "$MOTOR" "$C/assets/avisos" || falta "faltan la licencia o los avisos de terceros"
+mkdir -p "$C/assets/fuentes"
+cp "$RAIZ"/nucleo/fuentes/*.ttf "$C/assets/fuentes/"
 nativo & n=$!
 java_dex & j=$!
 wait $n || falta "ha fallado la parte nativa"

@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -45,7 +46,7 @@ final class PanelPaginas extends LinearLayout {
 
     private final Documento doc;
     private final AlIr al;
-    private final int actual, papel;
+    private final int actual;
     private final String[] etiquetas;
     private final GridView rejilla;
     private final FrameLayout indice, marcas;
@@ -61,7 +62,6 @@ final class PanelPaginas extends LinearLayout {
         this.al = al;
         this.actual = actual;
         this.etiquetas = etiquetas;
-        papel = c.getColor(R.color.papel_claro);
         setOrientation(VERTICAL);
         LinearLayout pestanas = Ui.selector(c, new int[] {R.string.paginas, R.string.indice, R.string.marcadores}, null, pestana, this::pestana);
         LayoutParams p = Ui.ancho(c, 0);
@@ -278,7 +278,7 @@ final class PanelPaginas extends LinearLayout {
             boolean si = pagina == actual;
             r.set(x, y, x + pw, y + ph);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(papel);
+            p.setColor(Color.WHITE);
             c.drawRect(r, p);
             int ranura = Nucleo.miniatura(doc.s, pagina, ancho);
             Bitmap b = ranura < 0 ? null : (Bitmap) doc.tabla[ranura];

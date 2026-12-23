@@ -12,12 +12,7 @@
     <color name="contorno">#c8c5d0</color>
     <color name="error">#ba1a1a</color>
     <!-- mesa sobre la que van las hojas -->
-    <color name="mesa_claro">#e3e2e8</color>
-    <color name="mesa_sepia">#d9cfb8</color>
-    <color name="mesa_oscuro">#0e0e11</color>
-    <color name="papel_claro">#ffffff</color>
-    <color name="papel_sepia">#f4ecd8</color>
-    <color name="papel_oscuro">#181818</color>
+    <color name="mesa">#e3e2e8</color>
     <color name="hallazgo">#66ffc400</color>
     <color name="hallazgo_actual">#99ff7a00</color>
 </resources>

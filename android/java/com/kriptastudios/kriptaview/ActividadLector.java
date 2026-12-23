@@ -70,7 +70,7 @@ import java.util.Calendar;
 import java.util.List;
 
 /** El lector: la página a pantalla completa y, al tocarla, dos barras ligeras. */
-public final class ActividadLector extends Activity implements VistaDocumento.Oyente, Documento.Receptor, Guardado.Pantalla,
+public final class ActividadLector extends Actividad implements VistaDocumento.Oyente, Documento.Receptor, Guardado.Pantalla,
         EditorCampo.Oyente, Anotador.Sitio {
     private static final int ABRIR = 1, GUARDAR = 2, SACAR = 3;
 
@@ -148,7 +148,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             ses = s;
             enlazar(false);
             barras(s.conBarras, false);
-            if (s.enAjustes) raiz.post(this::abrirAjustes); /* al elegir el tema, el panel sigue ahí */
+            if (s.enAjustes) raiz.post(this::abrirAjustes); /* al elegir el aspecto, el panel sigue ahí */
         } else if (uri == null) {
             finish();
         } else {
@@ -349,7 +349,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             guardarEn(u, true);
         }
         if (sitioAdjunto != null) sacar(sitioAdjunto);
-        vista.setTema(almacen.temaPagina(getResources().getConfiguration()));
+        vista.setTema(almacen.colorPagina());
         d.receptor(this);
         ses.textos.alLlegar(this::llegaTexto);
         Recientes.Entrada x = ses.ap.entrada;
@@ -1307,6 +1307,13 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         LinearLayout l = Ui.caja(this, true);
         int m = Ui.dp(this, 24);
         l.setPadding(m, 0, m, Ui.dp(this, 16));
+        apartado(l, R.string.color_pagina);
+        l.addView(new PanelColor(this, almacen.colorPagina(), almacen.colorPropio(), t -> {
+            almacen.colorPagina(t);
+            vista.setTema(t);
+        }));
+        apartado(l, R.string.aspecto);
+        l.addView(Ui.selector(this, Actividad.ASPECTOS, null, almacen.aspecto(), this::aspecto), Ui.ancho(this, 0));
         apartado(l, R.string.modo);
         int modo = almacen.ajustes.getInt("modo", 0);
         l.addView(Ui.selector(this, new int[] {R.string.continua, R.string.una_pagina, R.string.doble},
@@ -1314,11 +1321,6 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
                     almacen.ajustes.edit().putInt("modo", i).apply();
                     aplicarModo();
                 }), Ui.ancho(this, 0));
-        apartado(l, R.string.tema);
-        l.addView(Ui.selector(this, new int[] {R.string.tema_auto, R.string.tema_claro, R.string.tema_sepia, R.string.tema_oscuro}, null, almacen.tema(), i -> {
-            almacen.tema(i);
-            vista.setTema(almacen.temaPagina(getResources().getConfiguration()));
-        }), Ui.ancho(this, 0));
         interruptor(l, R.string.doble_girar, "doble_girar", true);
         interruptor(l, R.string.portada, "portada", true);
         TextView g = Ui.texto(this, 15, R.color.texto, false);
@@ -1357,7 +1359,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             almacen.ajustes.edit().putBoolean(clave, si).apply();
             aplicarModo();
         });
-        l.addView(s, Ui.ancho(this, l.getChildCount() == 4 ? 12 : 0));
+        l.addView(s, Ui.ancho(this, clave.equals("doble_girar") ? 12 : 0));
     }
 
     /** Disposición elegida, con la doble página si el teléfono está apaisado y así se ha pedido. Media pantalla también

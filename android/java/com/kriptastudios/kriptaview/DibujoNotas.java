@@ -42,6 +42,7 @@ final class DibujoNotas {
     private final float[] v = new float[9];
     private final double[] r = new double[2];
     private int tema, papel;
+    private boolean oscuro;
     private float zoom;
 
     /** De puntos de la página a la vista. */
@@ -66,6 +67,7 @@ final class DibujoNotas {
         boolean puesta = false;
         List<Anotaciones.Ficha> v = a.fichas;
         this.tema = tema;
+        oscuro = Nucleo.temaOscuro(tema);
         this.papel = papel;
         for (int i = 0; i < v.size(); i++) {
             Anotaciones.Ficha f = v.get(i);
@@ -80,7 +82,7 @@ final class DibujoNotas {
             puesta = true;
             suelto.rewind();
             curva(suelto, trazo.v, 0, trazo.n);
-            linea(Formato.enTema(color, tema), grosor);
+            linea(Nucleo.color(tema, color), grosor);
             c.drawPath(suelto, p);
         }
         if (puesta) c.restore();
@@ -124,7 +126,7 @@ final class DibujoNotas {
             relleno((papel & 0xffffff) | 0xc0000000);
             c.drawRect(n.x0, n.y0, n.x1, n.y1, p);
         }
-        linea(Formato.enTema(ahora == null ? 0x808080 : ahora.color, tema), (ahora == null ? 1.5f : 6) / zoom);
+        linea(Nucleo.color(tema, ahora == null ? 0x808080 : ahora.color), (ahora == null ? 1.5f : 6) / zoom);
         if (ahora == null) p.setPathEffect(new DashPathEffect(new float[] {6 / zoom, 5 / zoom}, 0));
         c.drawRect(n.x0, n.y0, n.x1, n.y1, p);
         p.setPathEffect(null);
@@ -132,7 +134,7 @@ final class DibujoNotas {
 
     /** Quita un resaltado de lo ya dibujado dividiendo por lo que se multiplicó. false: no queda color que recuperar. */
     private boolean deshacer(Canvas c, Nota n) {
-        if (n.color < 0 || tema == Nucleo.OSCURO) return false;
+        if (n.color < 0 || oscuro) return false;
         int k = multiplica(n);
         if (Math.min(k >> 16 & 255, Math.min(k >> 8 & 255, k & 255)) < 90) return false;
         relleno(k ^ 0xffffff);
@@ -144,11 +146,11 @@ final class DibujoNotas {
 
     /** `rgb` -1: del color del papel, para taparla. `encima`: hay otra igual debajo. */
     private void nota(Canvas c, Nota n, int rgb, boolean encima) {
-        int color = rgb < 0 ? papel : Formato.enTema(rgb, tema);
+        int color = rgb < 0 ? papel : Nucleo.color(tema, rgb);
         float mas = encima ? 1 / zoom : 0; /* que no asome el borde de la de debajo */
         if (n.clase == Nota.RESALTADO || (n.puntos == null && n.clase != Nota.ICONO)) {
-            relleno(tema == Nucleo.OSCURO ? Formato.enTema(mezcla(n), tema) : multiplica(n));
-            p.setBlendMode(tema == Nucleo.OSCURO ? BlendMode.LIGHTEN : BlendMode.MULTIPLY);
+            relleno(oscuro ? Nucleo.color(tema, mezcla(n)) : multiplica(n));
+            p.setBlendMode(oscuro ? BlendMode.LIGHTEN : BlendMode.MULTIPLY);
             c.drawPath(marcas(n), p);
             p.setBlendMode(null);
         } else if (n.clase == Nota.ICONO) {
@@ -157,7 +159,7 @@ final class DibujoNotas {
             c.scale((n.x1 - n.x0) / 20, (n.y1 - n.y0) / 20);
             relleno(color);
             c.drawPath(ICONO, p);
-            int b = Formato.enTema((int) ((rgb >> 16 & 255) * 0.45f) << 16 | (int) ((rgb >> 8 & 255) * 0.45f) << 8 | (int) ((rgb & 255) * 0.45f), tema);
+            int b = Nucleo.color(tema, (int) ((rgb >> 16 & 255) * 0.45f) << 16 | (int) ((rgb >> 8 & 255) * 0.45f) << 8 | (int) ((rgb & 255) * 0.45f));
             linea(b, 1);
             c.drawPath(ICONO, p);
             c.drawPath(LINEAS, p);
@@ -191,7 +193,7 @@ final class DibujoNotas {
 
     /** Por lo que multiplica al papel un resaltado. */
     private int multiplica(Nota n) {
-        int k = Formato.enTema(mezcla(n), tema), r = 0xff000000;
+        int k = Nucleo.color(tema, mezcla(n)), r = 0xff000000;
         for (int i = 16; i >= 0; i -= 8) r |= Math.min(255, (k >> i & 255) * 255 / Math.max(1, papel >> i & 255)) << i;
         return r;
     }
