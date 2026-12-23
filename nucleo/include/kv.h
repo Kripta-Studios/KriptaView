@@ -131,6 +131,8 @@ typedef struct kv_nota {
     int *tramos;
     int n_puntos, n_tramos;
     float grosor;              /* trazo */
+    bool recolorea;            /* admite otro color. No, si no se puede cambiar o si no se sabría volver a dibujar (un trazo
+                                * sin puntos, un texto con letras que no tenemos): kv_doc_guardar no haría ningún cambio */
 } kv_nota;
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);

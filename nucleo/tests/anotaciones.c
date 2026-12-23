@@ -162,6 +162,36 @@ static void renglones(const uint8_t *pdf, size_t n) {
     }
 }
 
+/* Si dice que admite otro color, se guarda; si no, no. */
+static void recolorear(void) {
+    static const char *const obj[] = {
+        "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 300] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >>",
+        "<< /Subtype /Ink /Rect [10 10 50 50] /Contents (sin puntos) >>",
+        "<< /Subtype /Ink /Rect [10 10 50 50] /InkList [[10 10 50 50]] >>",
+        "<< /Subtype /FreeText /Rect [10 10 50 50] /Contents <FEFF65E5672C> >>",
+        "<< /Subtype /FreeText /Rect [10 10 50 50] /Contents (cabe) >>",
+        "<< /Subtype /Highlight /Rect [10 10 50 50] /Contents <FEFF65E5672C> >>",
+        "<< /Subtype /Highlight /Rect [10 10 50 50] /F 64 /Contents (cerrada) >>",
+    };
+    static const bool bien[] = {false, true, false, true, true, false};
+    size_t n;
+    uint8_t *pdf = pdf_de(obj, 9, &n);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    kv_nota *w;
+    int k = d ? kv_doc_notas(d, 0, &w) : 0;
+    COMPROBAR(k == 6, "%d notas", k);
+    for (int i = 0; i < k && k == 6; i++) {
+        kv_nota_cambio c = {0, 4 + i, false, 0x00AA00, NULL};
+        e = kv_doc_guardar(d, &(kv_edicion){.notas = &c, .n_notas = 1}, ruta, -1);
+        COMPROBAR(w[i].recolorea == bien[i] && (e == KV_OK) == bien[i], "nota %d: %d, %d", 4 + i, w[i].recolorea, e);
+    }
+    if (k) kv_notas_liberar(w, k);
+    if (d) kv_doc_cerrar(d);
+    free(pdf);
+}
+
 static void crear(const uint8_t *pdf, size_t n) {
     kv_err e;
     kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
@@ -394,7 +424,10 @@ int main(void) {
     size_t n;
     uint8_t *pdf = pdf_de(OBJ, N, &n);
     crear(pdf, n);
-    if (!tmp) renglones(pdf, n);
+    if (!tmp) {
+        renglones(pdf, n);
+        recolorear();
+    }
     if (tmp) return fallos != 0; /* para mirar el resultado con otro lector */
     cambiar(pdf, n);
     seguidas(pdf, n);

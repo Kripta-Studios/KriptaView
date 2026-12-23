@@ -922,6 +922,15 @@ static int geometria(kv_lector *l, const bp_page_resolved *p, const bp_val *an, 
     return n;
 }
 
+static bool hay_letra(const char *texto) {
+    size_t n;
+    int faltan = 0;
+    uint8_t *s = texto ? kv_winansi(texto, &n, &faltan) : NULL;
+    bool bien = !texto || (s && !faltan);
+    free(s);
+    return bien;
+}
+
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
     static const char *const sin_nota[] = {"Link", "Widget", "PrinterMark", "TrapNet", "Watermark"};
     if (!lista) return 0;
@@ -960,6 +969,7 @@ int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
         if (kv_rect_de(&l, &l.t, an, "Rect", r)) {
             (void)kv_caja(&p, r, &v[n].caja);
             if (clase != KV_NOTA_OTRA && puntos < TOPE_PUNTOS) puntos += geometria(&l, &p, an, r, &v[n]);
+            v[n].recolorea = v[n].id && (clase == KV_NOTA_TRAZO ? v[n].n_puntos > 0 : clase != KV_NOTA_TEXTO || hay_letra(texto));
         }
         n++;
     }
