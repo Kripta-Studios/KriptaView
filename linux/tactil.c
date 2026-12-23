@@ -2,7 +2,6 @@
 /* Los extremos de la selección siguen al texto. El radio de los controles
  * y el área que acepta el dedo se expresan en unidades lógicas de GTK. */
 #include "lector.h"
-#include "kv_unicode.h"
 #include <math.h>
 
 typedef struct tirador {

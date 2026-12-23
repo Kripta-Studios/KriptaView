@@ -173,9 +173,13 @@ static void comprobar_copia(guion *g) {
                       fabsf(q->caja.y0-r.y0) < .02f && fabsf(q->caja.y1-r.y1) < .02f,
                       "la caja del texto en la copia coincide con la prevista");
         }
+        if (q->clase == KV_NOTA_TRAZO)
+            COMPROBAR(q->n_puntos == 3 && fabsf(q->puntos[1].x-95) < .02f &&
+                      fabsf(q->puntos[1].y-308) < .02f && fabsf(q->grosor-9) < .02f,
+                      "conservar los puntos y el grosor del trazo");
         if (q->id == 11 && !g_strcmp0(q->texto, "Marea viva")) anterior = true;
         if (q->clase == KV_NOTA_RESALTADO && !g_strcmp0(q->texto, "Revisar el puerto") &&
-            q->color == 0x7ed87e && fabsf(q->opacidad-.45f) < .001f) nueva = true;
+            !g_strcmp0(q->autor, "Inés") && q->color == 0x7ed87e && fabsf(q->opacidad-.45f) < .001f) nueva = true;
     }
     COMPROBAR(total == 7 && anterior && nueva, "copia con notas nuevas y anteriores, total %d", total);
     for (int i = KV_NOTA_RESALTADO; i <= KV_NOTA_TRAZO; i++)
@@ -184,13 +188,50 @@ static void comprobar_copia(guion *g) {
     kv_doc_cerrar(d);
 }
 
+static void comprobar_resaltado(ventana *v) {
+    documento *d = v->doc;
+    COMPROBAR(d->apuntes && d->apuntes->len == 3 && !v->seleccion, "resaltar las tres páginas del documento");
+    foto_edicion *f = tomar_foto(d);
+    activar(v, "deshacer");
+    COMPROBAR(!hay_cambios(d), "un solo paso para deshacer la selección multipágina");
+
+    kv_err error;
+    kv_doc *copia = abrir_foto(d, f, &error);
+    soltar_foto(f);
+    COMPROBAR(copia, "guardar el resaltado después de deshacerlo en la ventana");
+    if (!copia) return;
+    for (int p = 0; p < 3; p++) {
+        const kv_texto *t = kv_doc_texto(d->pdf, p);
+        int n = t ? kv_texto_cajas(t, 0, kv_texto_n(t), NULL, 0) : 0;
+        kv_nota *notas = NULL;
+        int total = kv_doc_notas(copia, p, &notas);
+        const kv_nota *marca = NULL;
+        for (int i = 0; i < total; i++)
+            if (notas[i].clase == KV_NOTA_RESALTADO) marca = notas+i;
+        COMPROBAR(marca && n > 0 && marca->n_cuadros == n, "líneas resaltadas en la página %d", p+1);
+        if (marca && n > 0 && marca->n_cuadros == n) {
+            kv_cuad *lineas = g_new(kv_cuad, n);
+            kv_texto_cajas(t, 0, kv_texto_n(t), lineas, n);
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < 4; j++)
+                    COMPROBAR(fabsf(marca->cuadros[i].x[j]-lineas[i].x[j]) < .02f &&
+                              fabsf(marca->cuadros[i].y[j]-lineas[i].y[j]) < .02f,
+                              "página %d, línea %d, esquina %d del resaltado", p+1, i+1, j);
+            g_free(lineas);
+        }
+        kv_notas_liberar(notas, total);
+        if (t) kv_texto_soltar(t);
+    }
+    kv_doc_cerrar(copia);
+}
+
 static void comprobar_edicion(ventana *v, capa *c) {
     documento *d = v->doc;
     const kv_nota *lista;
     const kv_cuad zona = {{40, 121, 121, 40}, {373, 373, 389, 389}};
     const kv_punto trazo[] = {{30, 290}, {95, 308}, {165, 272}};
     kv_nota_nueva notas[] = {
-        {.clase=KV_NOTA_RESALTADO, .cuadros=&zona, .n_cuadros=1, .opacidad=.45f, .color=0xffdc38},
+        {.clase=KV_NOTA_RESALTADO, .cuadros=&zona, .n_cuadros=1, .opacidad=.45f, .color=0xffdc38, .autor="Inés"},
         {.clase=KV_NOTA_SUBRAYADO, .cuadros=&zona, .n_cuadros=1, .color=0x2866cd},
         {.clase=KV_NOTA_TACHADO, .cuadros=&zona, .n_cuadros=1, .color=0xc43830},
         {.clase=KV_NOTA_ICONO, .caja={162, 50, 186, 74}, .texto="Un comentario", .color=0xffd85c},
@@ -207,7 +248,8 @@ static void comprobar_edicion(ventana *v, capa *c) {
     modificar_nota(v, 0, id, NULL, -1, true);
     COMPROBAR(notas_pagina(d, c, &lista) == 6, "quitar una nota nueva");
     activar(v, "deshacer");
-    COMPROBAR(notas_pagina(d, c, &lista) == 7 && lista[1].color == 0x7ed87e, "deshacer el borrado");
+    COMPROBAR(notas_pagina(d, c, &lista) == 7 && lista[1].color == 0x7ed87e &&
+              !g_strcmp0(lista[1].autor, "Inés"), "deshacer el borrado y conservar el autor");
     modificar_nota(v, 0, viejo, NULL, -1, true);
     COMPROBAR(notas_pagina(d, c, &lista) == 6 && lista[0].id < 0, "borrar la nota que venía en el PDF");
     activar(v, "deshacer");
@@ -892,9 +934,7 @@ static gboolean continuar(gpointer datos) {
     }
     case 41:
         if (v->notas.pendiente) break;
-        COMPROBAR(d->apuntes && d->apuntes->len == 3 && !v->seleccion, "resaltar las tres páginas del documento");
-        activar(v, "deshacer");
-        COMPROBAR(!hay_cambios(d), "un solo paso para deshacer la selección multipágina");
+        comprobar_resaltado(v);
         g->paso = 5;
         break;
     case 5: {
@@ -1212,6 +1252,8 @@ static gboolean continuar(gpointer datos) {
 }
 
 static void comprobar_iconos(void) {
+    COMPROBAR(g_resources_get_info(KV_ICONO, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL, NULL, NULL),
+              "el icono está disponible mientras la aplicación está abierta");
     instalar_icono("/com/kriptastudios/KriptaView/ausente.svg");
     GtkWidget *b = g_object_ref_sink(boton_simbolo("document-open-symbolic"));
     GtkWidget *f = g_object_ref_sink(simbolo("go-down-symbolic", GTK_ICON_SIZE_BUTTON));
@@ -1266,6 +1308,8 @@ int main(int argc, char **argv) {
     g_application_set_flags(G_APPLICATION(app), G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
+    COMPROBAR(!g_resources_get_info(KV_ICONO, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL, NULL, NULL),
+              "soltar los recursos al cerrar la aplicación");
     g_object_unref(app);
     trazar(&g, "comprobar archivos");
     if (!r && g.paso == 20) { comprobar_impresion(&g); comprobar_copia(&g); }
