@@ -126,7 +126,10 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     if (!v->presentacion && gtk_widget_has_visible_focus(w))
         gtk_render_focus(gtk_widget_get_style_context(w), cr, 2, 2,
                          MAX(1, gtk_widget_get_allocated_width(w)-4), MAX(1, gtk_widget_get_allocated_height(w)-4));
-    if (cantidad && v->primera_pintura) primera_pieza(v);
+    if (cantidad && v->primera_pintura) {
+        primera_pieza(v);
+        consultar_rasgos(v);
+    }
     return TRUE;
 }
 

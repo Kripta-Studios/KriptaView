@@ -93,6 +93,7 @@ void activar(ventana *v, const char *accion) {
     else if (!strcmp(accion, "deshacer")) deshacer_edicion(v, false);
     else if (!strcmp(accion, "rehacer")) deshacer_edicion(v, true);
     else if (!strcmp(accion, "propiedades")) propiedades(v);
+    else if (!strcmp(accion, "firmas")) ver_firmas(v, 0, -1);
     else if (!strcmp(accion, "cerrar-busqueda")) cerrar_busqueda(v);
     else if (!strcmp(accion, "anterior-resultado")) recorrer_busqueda(v, -1);
     else if (!strcmp(accion, "siguiente-resultado")) recorrer_busqueda(v, 1);
@@ -152,6 +153,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     documento *d = v->doc;
     if (k == GDK_KEY_F6) { cambiar_foco(v, may); return TRUE; }
     if (k == GDK_KEY_F7 || k == GDK_KEY_F8) { abrir_lectura(v, k == GDK_KEY_F8); return TRUE; }
+    if (k == GDK_KEY_F12 && !v->presentacion) { ver_firmas(v, 0, -1); return TRUE; }
     if (k == GDK_KEY_Escape) {
         if (cancelar_copia(v)) return TRUE;
         if (salir_anotador(v)) return TRUE;

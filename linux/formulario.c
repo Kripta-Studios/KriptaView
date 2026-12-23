@@ -110,7 +110,7 @@ void actualizar_estado(ventana *v) {
     }
     gtk_widget_set_sensitive(v->guardar, !d->guardando);
     estado_anotador(v);
-    char *nombre = g_filename_display_basename(d->ruta);
+    char *nombre = nombre_del_pdf(d);
     char *titulo = g_strdup_printf("%s%s — KriptaView", pendiente ? "• " : "", nombre);
     gtk_window_set_title(GTK_WINDOW(v->marco), titulo);
     g_free(titulo);
@@ -243,6 +243,10 @@ bool permite_firma_visible(const documento *d, const kv_campo *k) {
 
 void editar_campo(ventana *v, capa *c, const kv_campo *k) {
     if (!v->doc || !c || !k) return;
+    if (!v->presentacion && k->tipo == KV_CAMPO_FIRMA && k->marcado) {
+        ver_firmas(v, k->id, c->pagina);
+        return;
+    }
     if (!v->presentacion && permite_firma_visible(v->doc, k)) {
         dibujar_firma(v, c->pagina, k->caja);
         return;
