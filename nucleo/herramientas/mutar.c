@@ -18,6 +18,15 @@ static uint32_t azar(uint32_t n) {
 
 static void nada(void *ctx) { (void)ctx; }
 
+static void adjuntos(kv_doc *d, int pagina) {
+    kv_adjunto *a;
+    int n = kv_doc_adjuntos(d, pagina, &a);
+    FILE *f = n ? fopen("/dev/null", "wb") : NULL;
+    for (int i = 0; f && i < n && i < 8; i++) kv_doc_adjunto_guardar(d, a[i].id, fileno(f), 1 << 22, NULL);
+    if (f) fclose(f);
+    kv_adjuntos_liberar(a, n);
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) return 2;
     s = strtoull(argv[1], NULL, 10) * 0x9E3779B97F4A7C15ull + 1;
@@ -67,6 +76,7 @@ int main(int argc, char **argv) {
             kv_notas_liberar(no, k);
             kv_texto_soltar(kv_doc_texto(d, i));
             free(kv_doc_etiqueta(d, i));
+            adjuntos(d, i);
         }
         free(kv_doc_meta(d, "Title"));
         kv_busqueda *bus = kv_busqueda_nueva(d, "e", 0, 0, nada, NULL);
@@ -79,6 +89,16 @@ int main(int argc, char **argv) {
         kv_entrada *in;
         int k = kv_doc_indice(d, &in);
         kv_indice_liberar(in, k);
+        adjuntos(d, -1);
+        kv_capa *ca;
+        k = kv_doc_capas(d, &ca);
+        for (int i = 0; i < k && i < 8; i++) kv_doc_capa_poner(d, ca[i].id, !ca[i].encendida);
+        kv_capas_liberar(ca, k);
+        if (k) {
+            kv_pintar p = {.ancho = 64, .alto = 64, .w = 64, .h = 64, .hilos = 1};
+            kv_doc_pintar(d, &p, px, 256);
+            kv_texto_soltar(kv_doc_texto(d, 0));
+        }
         kv_doc_cerrar(d);
     }
     remove(ruta);

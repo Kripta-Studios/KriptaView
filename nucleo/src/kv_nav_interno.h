@@ -85,6 +85,11 @@ bool kv_caja(const bp_page_resolved *p, const double r[4], kv_rect *c);
 /* false: anotación oculta (/F, contenido opcional). */
 bool kv_anotacion_visible(kv_lector *l, bp_arena *ar, const bp_val *an);
 
+/* Todas las parejas de un árbol de nombres o de números, en orden. `lista` es /Names o /Nums. Cada nodo se visita una
+ * vez. `ar` se vacía entre nodos, y la función puede usar kv_paso. */
+typedef void (*kv_arbol_hoja)(kv_lector *l, bp_arena *ar, void *ctx, bp_val *clave, bp_val *valor);
+void kv_arbol(kv_lector *l, const bp_val *raiz, const char *lista, kv_arbol_hoja fn, void *ctx);
+
 /* Sitio para uno más en un vector. NULL sin memoria, y el vector queda como estaba. */
 void *kv_crecer(void *v, int n, int *cap, size_t tam);
 

@@ -133,6 +133,26 @@ void kv_doc_capas_reponer(kv_doc *d);           /* todas como las trae el docume
 /* Cambia cada vez que lo hace el aspecto del documento. No bloquea. */
 unsigned kv_doc_version(const kv_doc *d);
 
+/* ==================== Adjuntos (kv_adjuntos.c) ==================== */
+
+typedef struct kv_adjunto {
+    int id;                    /* para kv_doc_adjunto_guardar */
+    char *nombre;              /* para proponerlo al guardar: sin carpetas ni caracteres peligrosos; nunca vacío */
+    char *descripcion;         /* una línea; puede ser NULL, como los dos que siguen */
+    char *tipo;                /* «text/plain», según el PDF: puede no ser verdad */
+    char *fecha;               /* de modificación o, si falta, de creación; como las de kv_doc_meta */
+    int64_t tam;               /* en bytes, según el PDF; -1 si no lo dice */
+    kv_rect caja;              /* de la anotación; toda a 0 en los del documento o si no se ve en la página */
+} kv_adjunto;
+/* Los de las anotaciones de una página o, con `pagina` -1, los del documento. Bloquea. */
+int kv_doc_adjuntos(kv_doc *d, int pagina, kv_adjunto **lista);
+void kv_adjuntos_liberar(kv_adjunto *lista, int n);
+/* Escribe el contenido en `fd` a trozos, sin cerrarlo, y nunca más de `tope` bytes: si no cabe, KV_E_ARGUMENTO con
+ * *escritos == tope (un PDF pequeño puede llevar dentro algo enorme). KV_E_FICHERO si falla la escritura y KV_E_FORMATO si
+ * está dañado o en un formato que no se sabe leer; si solo está dañado el final, sale lo que se pueda y KV_OK. Tras un
+ * error, quien llama borra lo escrito. `escritos` puede ser NULL. No impide leer ni dibujar el documento. Bloquea. */
+kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos);
+
 /* ==================== Formularios (kv_formularios.c) ==================== */
 
 typedef enum kv_campo_tipo {
