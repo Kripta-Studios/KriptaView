@@ -490,7 +490,7 @@ typedef struct final { const bp_val *tr; int64_t prev; bool flujo; int libre; } 
 static kv_err leer_final(kv_lector *l, final *f) {
     /* Lo que lee el motor es una copia en claro: escribirla quitaría la protección sin avisar. De uno reparado
      * (kv_reparar.c) se guarda la copia con su tabla nueva, que es lo que lo arregla. */
-    if (l->d->descifrado) return KV_E_CONTRASENA;
+    if (l->d->conservar_cifrado) return KV_E_CONTRASENA;
 #if defined(KV_MOTOR_CIFRA)
     if (l->b->cifra_tr != 0) return KV_E_CONTRASENA;
 #endif
@@ -512,22 +512,39 @@ kv_err kv_doc_guardable(kv_doc *d) {
     return err;
 }
 
-/* En APFS, el fichero de partida como un clon del original: no se copia nada, y con cien megas se nota. Solo si el motor
- * lee del descriptor, que entonces es una foto fija (fijar, en kv_doc.c). Da el fichero abierto al final, o -1. */
-static int clonar(const kv_doc *d, const char *tmp, size_t largo) {
 #if defined(__APPLE__)
+/* En APFS un clon del descriptor ahorra recorrer el fichero. Da el clon abierto al final, o -1. */
+static int clonar(const kv_doc *d, const char *tmp, size_t largo) {
     struct stat st;
-    if (d->datos || d->fd < 0 || fclonefileat(d->fd, AT_FDCWD, tmp, CLONE_NOOWNERCOPY) != 0) return -1;
+    if (d->fd < 0 || fclonefileat(d->fd, AT_FDCWD, tmp, CLONE_NOOWNERCOPY) != 0) return -1;
     int fd = open(tmp, O_WRONLY | O_APPEND | O_CLOEXEC);
     if (fd >= 0 && fstat(fd, &st) == 0 && (uint64_t)st.st_size == largo) return fd;
     if (fd >= 0) close(fd);
     unlink(tmp);
-#else
-    (void)d;
-    (void)tmp;
-    (void)largo;
-#endif
     return -1;
+}
+#endif
+
+/* Si la fuente es el descriptor, pread no mueve la posición de quien lo abrió ni accede a una proyección truncada. */
+static bool escribir_base(const kv_doc *d, int fd, const uint8_t *datos, size_t n) {
+    if (datos) return escribir_todo(fd, datos, n);
+    enum { BLOQUE = 65536 };
+    uint8_t *m = malloc(BLOQUE);
+    if (!m) return false;
+    size_t i = 0;
+    while (i < n) {
+        ssize_t k = pread(d->fd, m, n - i < BLOQUE ? n - i : BLOQUE, (off_t)i);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0 || !escribir_todo(fd, m, (size_t)k)) break;
+        i += (size_t)k;
+    }
+    free(m);
+    return i == n;
+}
+
+static bool es_original(const kv_doc *d, int fd) {
+    struct stat st;
+    return d->fd >= 0 && fstat(fd, &st) == 0 && st.st_dev == d->dispositivo && st.st_ino == d->inodo;
 }
 
 /* A un temporal al lado y luego a su sitio, para no dejar nunca un fichero a medias. */
@@ -540,7 +557,8 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
     struct stat de; /* si ya había uno en ese sitio, el nuevo conserva sus permisos */
     mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
     int fd = mkstemp(tmp), clon = -1;
-    if (fd >= 0 && unlink(tmp) == 0 && (clon = clonar(d, tmp, largo)) < 0) {
+#if defined(__APPLE__)
+    if (!datos && fd >= 0 && unlink(tmp) == 0 && (clon = clonar(d, tmp, largo)) < 0) {
         close(fd);
         fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     }
@@ -548,8 +566,9 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
         close(fd);
         fd = clon;
     }
-    bool bien = fd >= 0 && fchmod(fd, modo) == 0 && (clon >= 0 || escribir_todo(fd, datos, largo)) &&
-                escribir_todo(fd, (const uint8_t *)b->s, b->n) && fsync(fd) == 0;
+#endif
+    bool bien = fd >= 0 && (clon >= 0 || escribir_base(d, fd, datos, largo)) && (datos || kv_archivo_intacto(d)) &&
+                escribir_todo(fd, (const uint8_t *)b->s, b->n) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
     if (fd >= 0) {
         bien &= close(fd) == 0;
         bien = bien && rename(tmp, ruta) == 0;
@@ -557,6 +576,23 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
     }
     free(tmp);
     return bien;
+}
+
+static kv_err escribir(const kv_doc *d, const char *ruta, int fd, const kv_buf *extra) {
+    /* No tomar nunca los datos de lectura si la contraseña dio lugar a una copia en claro. */
+    const uint8_t *datos = d->conservar_cifrado ? d->sellado : d->proyectado ? NULL : d->datos;
+    size_t n = d->conservar_cifrado || !datos ? d->n_archivo : d->n_datos;
+    if (!datos && !kv_archivo_intacto(d)) return KV_E_FICHERO;
+    if (ruta) return sustituir(d, ruta, datos, n, extra) ? KV_OK : KV_E_FICHERO;
+    if (es_original(d, fd)) return KV_E_ARGUMENTO;
+    if (!escribir_base(d, fd, datos, n) || (!datos && !kv_archivo_intacto(d)) ||
+        !escribir_todo(fd, (const uint8_t *)extra->s, extra->n)) return KV_E_FICHERO;
+    return KV_OK;
+}
+
+kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd) {
+    if (!d || (!ruta && fd < 0)) return KV_E_ARGUMENTO;
+    return escribir(d, ruta, fd, &(kv_buf){0});
 }
 
 kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
@@ -567,8 +603,6 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
         return KV_E_ARGUMENTO;
     kv_lector l;
     if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
-    const uint8_t *datos = l.b->data;
-    size_t largo = l.b->data_len;
     kv_buf b = {0};
     final f = {0};
     kv_err err = leer_final(&l, &f);
@@ -587,9 +621,7 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
     kv_lector_cerrar(&l);
 
     /* Los datos del documento viven hasta que se cierre: escribirlos no necesita el cerrojo. */
-    if (err == KV_OK && !(ruta ? sustituir(d, ruta, datos, largo, &b)
-                               : escribir_todo(fd, datos, largo) && escribir_todo(fd, (const uint8_t *)b.s, b.n)))
-        err = KV_E_FICHERO;
+    if (err == KV_OK) err = escribir(d, ruta, fd, &b);
     free(b.s);
     return err;
 }

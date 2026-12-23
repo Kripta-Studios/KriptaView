@@ -63,6 +63,30 @@ static void probar(const char *nombre, const uint8_t *b, size_t n) {
     if (sano) kv_doc_cerrar(sano);
 }
 
+/* La copia incluye la tabla reconstruida. Al abrirla de nuevo no se le añade una segunda tabla. */
+static void comprobar_copia(kv_doc *d, const uint8_t *b, size_t n) {
+    FILE *f = tmpfile(), *g = tmpfile();
+    if (!f || !g) abort();
+    COMPROBAR(kv_doc_copiar(d, NULL, fileno(f)) == KV_OK, "copiar tras reparar");
+    if (fseek(f, 0, SEEK_END)) abort();
+    size_t m = (size_t)ftell(f);
+    rewind(f);
+    uint8_t *p = malloc(m), *q = malloc(m);
+    if (!p || !q || fread(p, 1, m, f) != m) abort();
+    COMPROBAR(m > n && !memcmp(p, b, n), "faltan el original o la tabla reparada");
+    kv_err e;
+    kv_doc *otra = kv_doc_abrir_memoria(p, m, &e);
+    COMPROBAR(otra && iguales(d, otra, 0), "reabrir la reparada: %d", e);
+    COMPROBAR(kv_doc_copiar(otra, NULL, fileno(g)) == KV_OK, "volver a copiar");
+    rewind(g);
+    COMPROBAR(fread(q, 1, m, g) == m && getc(g) == EOF && !memcmp(p, q, m), "la copia reparada cambió");
+    kv_doc_cerrar(otra);
+    free(p);
+    free(q);
+    fclose(f);
+    fclose(g);
+}
+
 int main(int argc, char **argv) {
     size_t n;
     for (int k = 1; k < argc; k++) {
@@ -109,6 +133,7 @@ int main(int argc, char **argv) {
         float w, h;
         kv_doc_tam(d, 0, &w, &h);
         COMPROBAR(w == 200 && h == 300, "flujo de objetos: %g x %g", w, h);
+        comprobar_copia(d, (const uint8_t *)t, (size_t)l);
         kv_doc_cerrar(d);
     }
 

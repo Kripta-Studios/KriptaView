@@ -103,12 +103,19 @@ static void soltar_datos(kv_doc *d) {
     d->proyectado = d->copiado = false;
 }
 
+static void soltar_archivo(kv_doc *d) {
+    soltar_datos(d);
+    if (d->fd >= 0) {
+        free((void *)(uintptr_t)d->sellado);
+        close(d->fd);
+    }
+}
+
 static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     if (err) *err = e;
     if (d) {
         if (d->bp[0]) bp_close(d->bp[0]);
-        soltar_datos(d);
-        if (d->fd >= 0) close(d->fd);
+        soltar_archivo(d);
         free(d->tam);
         free(d);
     }
@@ -129,6 +136,17 @@ static bp_doc *abrir_motor(kv_doc *d) {
 static bool sirve(bp_doc *b) {
     bp_page_box c;
     return b && (pide_contrasena(b) || (bp_page_count(b) > 0 && bp_page_info(b, 0, &c) == 0));
+}
+
+/* A veces el motor solo descubre que el fichero pide contraseña al rehacer la tabla. Para la copia cifrada se
+ * conservan los bytes anteriores a la primera reparación. Si no había foto en memoria queda el descriptor. */
+static void conservar_sellado(kv_doc *d) {
+    if (d->conservar_cifrado) return;
+    d->conservar_cifrado = true;
+    if (!d->copiado && d->fd >= 0) return;
+    d->sellado = d->datos;
+    d->n_archivo = d->n_datos;
+    d->copiado = false;
 }
 
 /* Con la tabla de referencias dañada el motor no abre el fichero o no encuentra sus páginas: se rehace y se vuelve a
@@ -152,6 +170,9 @@ static void reparar_si_falta(kv_doc *d) {
         if (sirve(b)) {
             if (d->bp[0]) bp_close(d->bp[0]);
             d->bp[0] = b;
+#if defined(KV_MOTOR_CIFRA)
+            if (b->cifra_tr) conservar_sellado(d);
+#endif
             soltar_datos(d);
             if (!d->datos) munmap((void *)(uintptr_t)datos, n);
             d->datos = r;
@@ -172,11 +193,11 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
         size_t n;
         if (!contrasena || !kv_descifrar(d->bp[0], contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
         bp_close(d->bp[0]);
+        conservar_sellado(d);
         soltar_datos(d);
         d->datos = claro;
         d->n_datos = n;
         d->copiado = true;
-        d->descifrado = true;
         d->bp[0] = abrir_motor(d);
         reparar_si_falta(d);
         if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
@@ -247,6 +268,21 @@ static void fijar(kv_doc *d, size_t n) {
     d->copiado = true;
 }
 
+static struct timespec modificado(const struct stat *st) {
+#if defined(__APPLE__)
+    return st->st_mtimespec;
+#else
+    return st->st_mtim;
+#endif
+}
+
+bool kv_archivo_intacto(const kv_doc *d) {
+    struct stat st;
+    if (fstat(d->fd, &st) != 0 || (uint64_t)st.st_size != d->n_archivo) return false;
+    struct timespec t = modificado(&st);
+    return t.tv_sec == d->fecha.tv_sec && t.tv_nsec == d->fecha.tv_nsec;
+}
+
 /* `fd` pasa a ser del documento. */
 static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
@@ -258,7 +294,14 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
     if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
+    if ((uint64_t)st.st_size > SIZE_MAX) return fallo(d, err, KV_E_FICHERO);
+    d->dispositivo = st.st_dev;
+    d->inodo = st.st_ino;
     fijar(d, (size_t)st.st_size);
+    /* En APFS fijar puede haber sustituido el descriptor por un clon. */
+    if (fd != d->fd && fstat(d->fd, &st) != 0) return fallo(d, err, KV_E_FICHERO);
+    d->n_archivo = (size_t)st.st_size;
+    d->fecha = modificado(&st);
     d->bp[0] = abrir_motor(d);
     if (!d->bp[0] && !d->datos) {
         /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
@@ -308,8 +351,7 @@ void kv_doc_cerrar(kv_doc *d) {
     if (d->bt) bp_close(d->bt);
     if (d->bp[1]) bp_close(d->bp[1]);
     bp_close(d->bp[0]);
-    soltar_datos(d);
-    if (d->fd >= 0) close(d->fd);
+    soltar_archivo(d);
     pthread_cond_destroy(&d->cv_bp);
     pthread_mutex_destroy(&d->mu_bp);
     pthread_mutex_destroy(&d->mu_bt);

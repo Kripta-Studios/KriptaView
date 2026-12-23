@@ -3,6 +3,19 @@
  * En aes_256_flujos el árbol de páginas también va cifrado, dentro de un flujo de objetos. */
 #include "prueba.h"
 
+static bool misma_copia(kv_doc *d, const char *ruta) {
+    FILE *a = fopen(ruta, "rb"), *b = tmpfile();
+    if (!a || !b) abort();
+    bool igual = kv_doc_copiar(d, NULL, fileno(b)) == KV_OK;
+    rewind(b);
+    int c;
+    while (igual && (c = getc(a)) != EOF) igual = c == getc(b);
+    igual = igual && getc(b) == EOF && !ferror(a) && !ferror(b);
+    fclose(a);
+    fclose(b);
+    return igual;
+}
+
 int main(int argc, char **argv) {
     static const char *const nombres[] = {"rc4_40", "rc4_128", "aes_128", "aes_256_r5", "aes_256", "aes_256_flujos"};
     if (argc < 2) return 2;
@@ -23,6 +36,7 @@ int main(int argc, char **argv) {
             d = kv_doc_abrir_clave(ruta, -1, claves[k], &e);
             COMPROBAR(d && e == KV_OK, "%s con «%s»: %d", nombres[i], claves[k], e);
             if (!d) continue;
+            COMPROBAR(misma_copia(d, ruta), "%s: la copia no conserva el original cifrado", nombres[i]);
             uint8_t px[12 * 8 * 4];
             kv_pintar p = {.ancho = 12, .alto = 8, .w = 12, .h = 8};
             COMPROBAR(kv_doc_paginas(d) == 1 && kv_doc_pintar(d, &p, px, 48) == 0 && px[0] == 255 && px[1] == 0 && px[2] == 0,
