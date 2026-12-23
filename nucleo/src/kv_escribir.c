@@ -452,22 +452,33 @@ static void componer(kv_obra *o, const bp_val *tr, int64_t prev, bool flujo, kv_
     kv_buf_f(b, "startxref\n%zu\n%%%%EOF\n", xref);
 }
 
-/* ¿Lo que lee el motor es el fichero tal cual? No lo es si va cifrado: entonces lee una copia en claro, y escribirla
- * quitaría la protección sin avisar. */
-static bool es_el_fichero(const kv_doc *d, const bp_doc *b) {
-    if (d->fd < 0) return true;
-    struct stat st;
-    if (fstat(d->fd, &st) != 0 || (uint64_t)st.st_size != b->data_len) return false;
+/* ¿El fichero son los `n` bytes que hay en `datos`? */
+static bool mismos_bytes(int fd, const uint8_t *datos, size_t n) {
     enum { TROZO = 1 << 16 };
     uint8_t *t = malloc(TROZO);
     size_t i = 0;
-    while (t && i < b->data_len) {
-        size_t n = b->data_len - i < TROZO ? b->data_len - i : TROZO;
-        if (bp_pread_fd(d->fd, t, n, i) != (int64_t)n || memcmp(t, b->data + i, n) != 0) break;
-        i += n;
+    while (t && i < n) {
+        size_t k = n - i < TROZO ? n - i : TROZO;
+        if (bp_pread_fd(fd, t, k, i) != (int64_t)k || memcmp(t, datos + i, k) != 0) break;
+        i += k;
     }
     free(t);
-    return i == b->data_len;
+    return i == n;
+}
+
+/* ¿Lo que lee el motor es el fichero tal cual? No lo es si va cifrado: entonces lee una copia en claro, y escribirla
+ * quitaría la protección sin avisar. En uno reparado (kv_reparar.c) está el fichero, detrás una tabla de referencias
+ * nueva y, si no la tenía, delante una cabecera; se guarda así, que es lo que lo arregla. */
+static bool es_el_fichero(const kv_doc *d, const bp_doc *b) {
+    static const char cabecera[] = "%PDF-1.7\n";
+    enum { CABECERA = sizeof(cabecera) - 1 };
+    struct stat st;
+    if (d->fd < 0) return true;
+    if (fstat(d->fd, &st) != 0 || st.st_size < 0) return false;
+    size_t n = (size_t)st.st_size;
+    if (!d->reparado) return n == b->data_len && mismos_bytes(d->fd, b->data, n);
+    return (n <= b->data_len && mismos_bytes(d->fd, b->data, n)) ||
+           (n + CABECERA <= b->data_len && memcmp(b->data, cabecera, CABECERA) == 0 && mismos_bytes(d->fd, b->data + CABECERA, n));
 }
 
 static bool escribir_todo(int fd, const uint8_t *s, size_t n) {

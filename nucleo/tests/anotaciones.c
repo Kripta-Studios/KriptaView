@@ -275,6 +275,40 @@ static void seguidas(const uint8_t *pdf, size_t n) {
     kv_doc_cerrar(d);
 }
 
+/* Con la tabla de referencias dañada, y además sin cabecera, se guarda la copia arreglada. */
+static void danado(const uint8_t *pdf, size_t n) {
+    for (int sin_cabecera = 0; sin_cabecera < 2; sin_cabecera++) {
+        size_t desde = sin_cabecera ? 9 : 0, m = n - desde;
+        uint8_t *mal = malloc(m), *copia = malloc(m + 9);
+        memcpy(mal, pdf + desde, m);
+        for (size_t i = m - 9; i > m - 40; i--)
+            if (memcmp(mal + i, "startxref", 9) == 0) memset(mal + i + 10, '9', 2);
+        FILE *f = fopen(ruta2, "wb");
+        COMPROBAR(f && fwrite(mal, 1, m, f) == m, "escribir");
+        if (f) fclose(f);
+        kv_err e;
+        kv_doc *d = kv_doc_abrir(ruta2, &e);
+        COMPROBAR(d, "abrir el dañado: %d", e);
+        const kv_cuad c = cuad(10, 50, 60, 70);
+        const kv_nota_nueva v = {.clase = KV_NOTA_RESALTADO, .color = 0xFFFF00, .cuadros = &c, .n_cuadros = 1, .texto = "arreglado"};
+        const kv_relleno campo = {20, "Relleno"};
+        for (int i = 0; i < 2 && d; i++)
+            d = guardar_y_abrir(d, &(kv_cambios){.nuevas = &v, .n_nuevas = 1, .campos = &campo, .n_campos = 1}, ruta);
+        kv_nota *w;
+        int k = d ? kv_doc_notas(d, 0, &w) : 0, bien = 0;
+        for (int i = 0; i < k; i++) bien += vale(w[i].texto, "arreglado");
+        COMPROBAR(bien == 2 && kv_doc_paginas(d) == 3, "en el dañado, %d", bien);
+        if (d) kv_notas_liberar(w, k);
+        kv_doc_cerrar(d);
+        f = fopen(ruta, "rb");
+        size_t antes = sin_cabecera ? 9 : 0;
+        COMPROBAR(f && fread(copia, 1, m + antes, f) == m + antes && memcmp(copia + antes, mal, m) == 0, "el original, dentro");
+        if (f) fclose(f);
+        free(copia);
+        free(mal);
+    }
+}
+
 int main(void) {
     const char *tmp = getenv("KV_PRUEBA_GUARDA");
     snprintf(ruta, sizeof(ruta), "%s/kv_anot_%d.pdf", tmp ? tmp : "/tmp", (int)getpid());
@@ -285,6 +319,7 @@ int main(void) {
     if (tmp) return fallos != 0; /* para mirar el resultado con otro lector */
     cambiar(pdf, n);
     seguidas(pdf, n);
+    danado(pdf, n);
     free(pdf);
     if (!setlocale(LC_ALL, "es_ES.UTF-8")) setlocale(LC_ALL, "de_DE.UTF-8"); /* coma decimal */
     pdf = pdf_flujo(OBJ, N, &n);

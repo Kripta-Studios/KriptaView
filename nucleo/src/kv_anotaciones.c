@@ -736,8 +736,9 @@ static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *t
     kv_err err = KV_OK;
     bool libre = a.clase == KV_NOTA_TEXTO;
     a.texto = texto ? kv_texto_limpio(texto, true) : libre ? texto_nota(l, an) : NULL;
-    if (texto && !a.texto) o->mal = true;
-    if (libre && !o->mal && (!a.texto || (texto && !*a.texto))) err = KV_E_ARGUMENTO;
+    if (libre && !a.texto && !texto) a.texto = calloc(1, 1); /* una caja vacía */
+    if ((texto || libre) && !a.texto) o->mal = true;
+    if (libre && !o->mal && texto && !*a.texto) err = KV_E_ARGUMENTO;
     if (!o->mal && err == KV_OK && (color >= 0 || libre)) {
         if (!kv_rect_de(l, &l->t, an, "Rect", viejo)) err = KV_E_ARGUMENTO;
         else memcpy(a.rect, (double[4]){fmin(viejo[0], viejo[2]), fmin(viejo[1], viejo[3]), fmax(viejo[0], viejo[2]),
@@ -768,7 +769,7 @@ static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *t
                 poner(o, id, "DA", &b);
                 kv_obra_cambiar(o, id, "DS", NULL, true);
                 kv_obra_cambiar(o, id, "RC", NULL, true);
-                if (!texto) { /* podía estar solo en /RC */
+                if (!texto && *a.texto) { /* podía estar solo en /RC */
                     kv_esc_texto(&b, a.texto);
                     poner(o, id, "Contents", &b);
                 }
