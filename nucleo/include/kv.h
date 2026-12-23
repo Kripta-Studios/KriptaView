@@ -104,6 +104,8 @@ void kv_enlaces_liberar(kv_enlace *lista, int n);
 
 /* ==================== Anotaciones (kv_anotaciones.c) ==================== */
 
+typedef struct kv_punto { float x, y; } kv_punto;
+
 /* Las que se pueden crear, cambiar y borrar. */
 typedef enum kv_nota_clase {
     KV_NOTA_OTRA = 0,      /* cualquier otra: solo se lee */
@@ -123,6 +125,12 @@ typedef struct kv_nota {
     int id;                    /* para kv_nota_cambio, y el mismo después de guardar; 0: no se puede cambiar */
     int color;                 /* 0xRRGGBB, en KV_NOTA_TEXTO el de la letra; -1: no lo dice */
     float opacidad;            /* de 0 a 1 */
+    kv_cuad *cuadros;          /* resaltado, subrayado y tachado: como en kv_nota_nueva; NULL si no están bien */
+    int n_cuadros;
+    kv_punto *puntos;          /* trazo: los de todos los tramos, seguidos, y cuántos tiene cada uno; NULL, igual */
+    int *tramos;
+    int n_puntos, n_tramos;
+    float grosor;              /* trazo */
 } kv_nota;
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);
@@ -218,8 +226,6 @@ float kv_campo_cuerpo(const kv_campo *c, const char *valor);
 /* Un campo relleno. Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es
  * editable). Casilla y radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
 typedef struct kv_cambio { int id; const char *valor; } kv_cambio;
-
-typedef struct kv_punto { float x, y; } kv_punto;
 
 /* Una anotación nueva. Coordenadas, tamaños y grosores, en puntos de la página como se ve (los de todo kv.h). Lo que no
  * use su clase se deja a 0. */

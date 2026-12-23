@@ -98,6 +98,12 @@ static kv_doc *guardar_y_abrir(kv_doc *d, const kv_edicion *c, const char *r) {
     return d;
 }
 
+static bool mismo_cuadro(const kv_cuad *a, const kv_cuad *b) {
+    bool r = true;
+    for (int i = 0; i < 4; i++) r &= fabsf(a->x[i] - b->x[i]) < 0.01f && fabsf(a->y[i] - b->y[i]) < 0.01f;
+    return r;
+}
+
 static void crear(const uint8_t *pdf, size_t n) {
     kv_err e;
     kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
@@ -139,12 +145,18 @@ static void crear(const uint8_t *pdf, size_t n) {
     COMPROBAR(vale(a->texto, "Ojo\nañadido 日本") && vale(a->autor, "Íñigo"), "«%s» de «%s»", a->texto, a->autor);
     COMPROBAR(a->fecha && strlen(a->fecha) >= 20 && a->fecha[10] == 'T' && a->fecha[0] == '2', "fecha %s", a->fecha ? a->fecha : "-");
     COMPROBAR(a->caja.x0 == 90 && a->caja.y0 == 5 && a->caja.x1 == 140 && a->caja.y1 == 35, "caja del resaltado");
+    const kv_cuad derecho = cuad(90, 20, 140, 35);
+    COMPROBAR(a->n_cuadros == 2 && mismo_cuadro(&a->cuadros[0], &dos[0]) && mismo_cuadro(&a->cuadros[1], &derecho) && !a->puntos,
+              "cuadros del resaltado: %d", a->n_cuadros);
     a = nota(w, k, ids[2]);
     COMPROBAR(a->clase == KV_NOTA_TACHADO && a->opacidad == 0.5f && !a->texto && !a->autor, "tachado");
     COMPROBAR(nota(w, k, ids[3])->caja.x1 - nota(w, k, ids[3])->caja.x0 == 24, "icono de 24");
     a = nota(w, k, ids[4]);
     COMPROBAR(a->color == 0x008000 && a->caja.x0 == 150 && a->caja.y0 == 100 && a->caja.x1 == 220 && a->caja.y1 > 140, "texto: hasta %g", (double)a->caja.y1);
-    COMPROBAR(nota(w, k, ids[5])->clase == KV_NOTA_TRAZO, "trazo");
+    a = nota(w, k, ids[5]);
+    bool igual = a->clase == KV_NOTA_TRAZO && a->n_puntos == 7 && a->n_tramos == 3 && memcmp(a->tramos, tramos, sizeof(tramos)) == 0;
+    for (int i = 0; igual && i < 7; i++) igual = fabsf(a->puntos[i].x - pt[i].x) < 0.01f && fabsf(a->puntos[i].y - pt[i].y) < 0.01f;
+    COMPROBAR(igual && fabsf(a->grosor - 3) < 0.01f && !a->cuadros, "trazo");
     kv_notas_liberar(w, k);
 
     pintar(d, 0);
@@ -164,6 +176,10 @@ static void crear(const uint8_t *pdf, size_t n) {
     COMPROBAR(tinta(150, 10, 170, 30, 0xFFCC00) > 100, "icono en la girada");
     for (int p = 1; p < 3; p++) {
         k = kv_doc_notas(d, p, &w);
+        if (p == 1) {
+            a = nota(w, k, ids[6]);
+            COMPROBAR(a->n_cuadros == 1 && mismo_cuadro(a->cuadros, &otro), "cuadros en la girada");
+        }
         a = nota(w, k, ids[p == 1 ? 7 : 9]);
         COMPROBAR(fabsf(a->caja.x0 - 20) < 0.1f && fabsf(a->caja.y0 - 100) < 0.1f && a->caja.x1 > 70 && a->caja.x1 < 90 && a->caja.y1 < 135,
                   "texto en la página %d: %g %g", p, (double)a->caja.x1, (double)a->caja.y1);

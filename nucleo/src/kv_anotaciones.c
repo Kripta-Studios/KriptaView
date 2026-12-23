@@ -10,6 +10,7 @@
 enum { A_NO_GIRA = 16, A_LECTURA = 64, A_CERRADA = 128, A_TEXTO_CERRADO = 512 }; /* /F */
 enum { LADO = 24 };         /* del icono: el que le da PDFKit a cualquiera */
 #define TOPE_COORD 1e6
+enum { TOPE_PUNTOS = 1 << 20 }; /* en un trazo, y en las notas de una página */
 #define RENGLON 1.15        /* alto de un renglón a cuerpo 1 */
 #define MARGEN 2.0
 
@@ -79,59 +80,6 @@ static int color_nota(kv_lector *l, const bp_val *an, kv_nota_clase clase) {
     bool hay = clase == KV_NOTA_TEXTO ? leer_letra(l, an, &e) && a_rgb(e.color, e.n_color, r) : a_rgb(c, kv_leer_color(l, an, "C", c), r);
     for (int i = 0; hay && i < 3; i++) v = v << 8 | (int)lround(r[i] * 255.0);
     return hay ? v : -1;
-}
-
-int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
-    static const char *const sin_nota[] = {"Link", "Widget", "PrinterMark", "TrapNet", "Watermark"};
-    if (!lista) return 0;
-    *lista = NULL;
-    kv_lector l;
-    if (!kv_lector_abrir(&l, d)) return 0;
-    kv_nota *v = NULL;
-    int n = 0, cap = 0;
-    bp_page_resolved p;
-    const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
-    int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
-    for (int i = 0; i < total && n < TOPE_ANOTACIONES && kv_paso(&l); i++) {
-        const bp_val *ref = ans->u.arr.items[i], *an = kv_dic(kv_res(&l, &l.t, ans->u.arr.items[i]));
-        const bp_val *tipo = kv_de(&l, &l.t, an, "Subtype");
-        if (!kv_es(tipo, BP_VAL_NAME)) continue;
-        bool vale = true;
-        for (size_t k = 0; k < sizeof(sin_nota) / sizeof(*sin_nota); k++) vale &= !bp_val_is_name(tipo, sin_nota[k]);
-        /* el texto de una ventana es el de su anotación */
-        if (bp_val_is_name(tipo, "Popup") && bp_dict_get(an, "Parent")) vale = false;
-        if (!vale || bp_dict_get(an, "StateModel") || !kv_anotacion_visible(&l, &l.t, an)) continue;
-        kv_nota_clase clase = clase_de(&l, an);
-        char *texto = texto_nota(&l, an);
-        if (!texto && clase == KV_NOTA_OTRA) continue;
-        kv_nota *w = kv_crecer(v, n, &cap, sizeof(kv_nota));
-        if (!w) {
-            free(texto);
-            break;
-        }
-        v = w;
-        double r[4];
-        v[n] = (kv_nota){.tipo = kv_texto_de(&l, &l.t, an, "Subtype", KV_LINEA),
-                         .autor = kv_texto_de(&l, &l.t, an, "T", KV_LINEA), .texto = texto,
-                         .fecha = kv_fecha(kv_texto_de(&l, &l.t, an, "M", KV_LINEA)), .clase = clase,
-                         .color = color_nota(&l, an, clase), .opacidad = (float)opacidad(&l, an)};
-        if (kv_es(ref, BP_VAL_REF) && se_puede_cambiar(&l, an)) v[n].id = ref->u.ref.num;
-        if (kv_rect_de(&l, &l.t, an, "Rect", r)) (void)kv_caja(&p, r, &v[n].caja);
-        n++;
-    }
-    kv_lector_cerrar(&l);
-    *lista = v;
-    return n;
-}
-
-void kv_notas_liberar(kv_nota *lista, int n) {
-    for (int i = 0; lista && i < n; i++) {
-        free(lista[i].tipo);
-        free(lista[i].autor);
-        free(lista[i].texto);
-        free(lista[i].fecha);
-    }
-    free(lista);
 }
 
 /* ==================== Aspecto ==================== */
@@ -640,6 +588,7 @@ static bool leer_cuadros(kv_obra *o, const bp_val *an, anot *a) {
     kv_lector *l = o->l;
     const bp_val *q = kv_de(l, &l->t, an, "QuadPoints");
     int n = kv_es(q, BP_VAL_ARRAY) && q->u.arr.len > 0 ? q->u.arr.len / 8 : 0;
+    if (n > TOPE_PUNTOS / 4) return false;
     a->cuad = malloc((size_t)(n > 0 ? n : 1) * sizeof(*a->cuad));
     if (!a->cuad) {
         o->mal = true;
@@ -675,6 +624,7 @@ static bool leer_trazo(kv_obra *o, const bp_val *an, anot *a) {
         const bp_val *t = kv_res(l, &l->t, v->u.arr.items[i]);
         int k = kv_es(t, BP_VAL_ARRAY) ? t->u.arr.len / 2 : 0;
         if (k == 0) continue;
+        if (puntos + (size_t)k > TOPE_PUNTOS) return false;
         if (puntos + (size_t)k > cap) {
             cap = (puntos + (size_t)k) * 2;
             void *w = realloc(a->pt, cap * sizeof(*a->pt));
@@ -856,4 +806,115 @@ kv_err kv_anotar(kv_obra *o, const kv_edicion *c) {
     }
     free(t.v);
     return err;
+}
+
+/* ==================== Las de una página ==================== */
+
+static bool a_la_vista(bp_mat m, const double p[2], float *x, float *y) {
+    double a, b;
+    bp_mat_apply(m, p[0], p[1], &a, &b);
+    if (!(fabs(a) <= TOPE_COORD) || !(fabs(b) <= TOPE_COORD)) return false;
+    *x = (float)a;
+    *y = (float)b;
+    return true;
+}
+
+/* Los cuadros de una marca o los tramos de un trazo, para poder dibujarlos encima de la página. Si algo no cuadra, la
+ * nota se queda solo con su caja. Da cuántos puntos ha leído. */
+static int geometria(kv_lector *l, const bp_page_resolved *p, const bp_val *an, const double r[4], kv_nota *v) {
+    bool trazo = v->clase == KV_NOTA_TRAZO;
+    if (!trazo && v->clase != KV_NOTA_RESALTADO && v->clase != KV_NOTA_SUBRAYADO && v->clase != KV_NOTA_TACHADO) return 0;
+    kv_obra o = {.l = l};
+    anot a = {.clase = v->clase};
+    memcpy(a.rect, r, sizeof(a.rect));
+    bool bien = (trazo ? leer_trazo(&o, an, &a) : leer_cuadros(&o, an, &a)) && !o.mal;
+    bp_mat m = kv_matriz_pagina(p);
+    int n = a.n_cuad * 4;
+    if (trazo) {
+        for (int i = n = 0; i < a.n_tramos; i++) n += a.tramo[i];
+        kv_punto *q = bien ? malloc((size_t)n * sizeof(*q)) : NULL;
+        bien = q != NULL;
+        for (int i = 0; bien && i < n; i++) bien = a_la_vista(m, a.pt[i], &q[i].x, &q[i].y);
+        if (bien) {
+            v->puntos = q;
+            v->n_puntos = n;
+            v->tramos = a.tramo;
+            v->n_tramos = a.n_tramos;
+            v->grosor = (float)(a.grosor * hypot(m.a, m.b));
+            a.tramo = NULL;
+        } else {
+            free(q);
+        }
+    } else {
+        kv_cuad *q = bien ? malloc((size_t)a.n_cuad * sizeof(*q)) : NULL;
+        bien = q != NULL;
+        for (int i = 0; bien && i < n; i++) bien = a_la_vista(m, &a.cuad[i / 4][i % 4 * 2], &q[i / 4].x[i % 4], &q[i / 4].y[i % 4]);
+        if (bien) {
+            v->cuadros = q;
+            v->n_cuadros = a.n_cuad;
+        } else {
+            free(q);
+        }
+    }
+    liberar_anot(&a);
+    return n;
+}
+
+int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
+    static const char *const sin_nota[] = {"Link", "Widget", "PrinterMark", "TrapNet", "Watermark"};
+    if (!lista) return 0;
+    *lista = NULL;
+    kv_lector l;
+    if (!kv_lector_abrir(&l, d)) return 0;
+    kv_nota *v = NULL;
+    int n = 0, cap = 0, puntos = 0;
+    bp_page_resolved p;
+    const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
+    int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
+    for (int i = 0; i < total && n < TOPE_ANOTACIONES && kv_paso(&l); i++) {
+        const bp_val *ref = ans->u.arr.items[i], *an = kv_dic(kv_res(&l, &l.t, ans->u.arr.items[i]));
+        const bp_val *tipo = kv_de(&l, &l.t, an, "Subtype");
+        if (!kv_es(tipo, BP_VAL_NAME)) continue;
+        bool vale = true;
+        for (size_t k = 0; k < sizeof(sin_nota) / sizeof(*sin_nota); k++) vale &= !bp_val_is_name(tipo, sin_nota[k]);
+        /* el texto de una ventana es el de su anotación */
+        if (bp_val_is_name(tipo, "Popup") && bp_dict_get(an, "Parent")) vale = false;
+        if (!vale || bp_dict_get(an, "StateModel") || !kv_anotacion_visible(&l, &l.t, an)) continue;
+        kv_nota_clase clase = clase_de(&l, an);
+        char *texto = texto_nota(&l, an);
+        if (!texto && clase == KV_NOTA_OTRA) continue;
+        kv_nota *w = kv_crecer(v, n, &cap, sizeof(kv_nota));
+        if (!w) {
+            free(texto);
+            break;
+        }
+        v = w;
+        double r[4];
+        v[n] = (kv_nota){.tipo = kv_texto_de(&l, &l.t, an, "Subtype", KV_LINEA),
+                         .autor = kv_texto_de(&l, &l.t, an, "T", KV_LINEA), .texto = texto,
+                         .fecha = kv_fecha(kv_texto_de(&l, &l.t, an, "M", KV_LINEA)), .clase = clase,
+                         .color = color_nota(&l, an, clase), .opacidad = (float)opacidad(&l, an)};
+        if (kv_es(ref, BP_VAL_REF) && se_puede_cambiar(&l, an)) v[n].id = ref->u.ref.num;
+        if (kv_rect_de(&l, &l.t, an, "Rect", r)) {
+            (void)kv_caja(&p, r, &v[n].caja);
+            if (clase != KV_NOTA_OTRA && puntos < TOPE_PUNTOS) puntos += geometria(&l, &p, an, r, &v[n]);
+        }
+        n++;
+    }
+    kv_lector_cerrar(&l);
+    *lista = v;
+    return n;
+}
+
+void kv_notas_liberar(kv_nota *lista, int n) {
+    for (int i = 0; lista && i < n; i++) {
+        free(lista[i].tipo);
+        free(lista[i].autor);
+        free(lista[i].texto);
+        free(lista[i].fecha);
+        free(lista[i].cuadros);
+        free(lista[i].puntos);
+        free(lista[i].tramos);
+    }
+    free(lista);
 }
