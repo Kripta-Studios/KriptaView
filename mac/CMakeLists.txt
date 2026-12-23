@@ -23,12 +23,6 @@ set(TEXTOS
     recursos/es.lproj/Localizable.strings recursos/es.lproj/InfoPlist.strings
     recursos/en.lproj/Localizable.strings recursos/en.lproj/InfoPlist.strings)
 
-set(LICENCIAS "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/NOTICE")
-file(GLOB DEL_MOTOR "${KV_MOTOR_DIR}/LICENSE" "${KV_MOTOR_DIR}/NOTICE" "${KV_MOTOR_DIR}/LICENSES/*")
-set_source_files_properties(${LICENCIAS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licencias)
-set_source_files_properties(${DEL_MOTOR} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licencias/motor)
-list(APPEND LICENCIAS ${DEL_MOTOR})
-
 add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/main.m
     fuente/KVAccesible.m
@@ -47,7 +41,7 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/KVPropiedades.m
     fuente/KVVentana.m
     fuente/KVVisor.m
-    "${ICONO}" ${TEXTOS} ${LICENCIAS})
+    "${ICONO}" ${TEXTOS})
 
 set_source_files_properties("${ICONO}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 foreach(t ${TEXTOS})
@@ -76,5 +70,7 @@ target_link_libraries(KriptaViewApp PRIVATE kriptaview
 target_link_options(KriptaViewApp PRIVATE -Wl,-dead_strip $<$<NOT:$<CONFIG:Debug>>:-Wl,-x>)
 
 add_custom_command(TARGET KriptaViewApp POST_BUILD
+    COMMAND "${PROJECT_SOURCE_DIR}/nucleo/herramientas/avisos.sh" "${PROJECT_SOURCE_DIR}" "${KV_MOTOR_DIR}"
+            "$<TARGET_BUNDLE_DIR:KriptaViewApp>/Contents/Resources/licencias"
     COMMAND codesign --force -s - "$<TARGET_BUNDLE_DIR:KriptaViewApp>" 2> /dev/null
-    COMMENT "Firma ad hoc" VERBATIM)
+    COMMENT "Licencias y firma ad hoc" VERBATIM)
