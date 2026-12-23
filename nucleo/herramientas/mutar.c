@@ -27,13 +27,47 @@ static void adjuntos(kv_doc *d, int pagina) {
     kv_adjuntos_liberar(a, n);
 }
 
+/* Cambia algo en la página, lo guarda en `ruta` y vuelve a abrirlo: lo guardado tiene que abrirse. */
+static bool guardar(kv_doc *d, int pagina, const char *ruta) {
+    kv_nota *no;
+    kv_campo *ca;
+    int notas = kv_doc_notas(d, pagina, &no), campos = kv_doc_campos(d, pagina, &ca);
+    kv_nota_cambio cambio = {.pagina = pagina, .color = 0x123456, .texto = "otro"};
+    if (notas > 0) {
+        cambio.id = no[azar((uint32_t)notas)].id;
+        cambio.borrar = azar(2);
+    }
+    kv_cambio campo = {0};
+    if (campos > 0) {
+        const kv_campo *c = &ca[azar((uint32_t)campos)];
+        campo = (kv_cambio){c->id, c->n_opciones > 0 ? c->opciones[0] : "si"};
+        (void)kv_campo_cuerpo(c, "texto más largo");
+    }
+    kv_cuad q = {{10, 90, 90, 10}, {10, 10, 30, 30}};
+    kv_punto pt[3] = {{5, 5}, {50, 60}, {70, 20}};
+    kv_nota_nueva nueva = {.pagina = pagina, .clase = (kv_nota_clase)(1 + azar(6)), .color = 0xFFCC00, .opacidad = 0.5f,
+                           .texto = "nota", .cuadros = &q, .n_cuadros = 1, .caja = {20, 20, 80, 40}, .puntos = pt, .n_puntos = 3};
+    uint32_t que = azar(8);
+    kv_edicion e = {.campos = &campo, .n_campos = campos > 0 && que & 1, .nuevas = &nueva, .n_nuevas = que & 2 ? 1 : 0,
+                    .notas = &cambio, .n_notas = cambio.id && que & 4 ? 1 : 0};
+    kv_err r = kv_doc_guardar(d, &e, ruta, -1);
+    kv_notas_liberar(no, notas);
+    kv_campos_liberar(ca, campos);
+    if (r != KV_OK) return true;
+    kv_doc *otro = kv_doc_abrir(ruta, NULL);
+    bool bien = otro && kv_doc_paginas(otro) == kv_doc_paginas(d);
+    if (otro) kv_doc_cerrar(otro);
+    return bien;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) return 2;
     s = strtoull(argv[1], NULL, 10) * 0x9E3779B97F4A7C15ull + 1;
     time_t fin = time(NULL) + atoi(argv[2]);
     const char *guarda = getenv("KV_MUTAR_GUARDA"); /* aquí queda el último caso, por si falla */
-    char *ruta = malloc(4096);
-    snprintf(ruta, 4096, "%s/kv_mutar_%s.pdf", guarda ? guarda : "/tmp", argv[1]);
+    char ruta[4096], copia[4096 + 8];
+    snprintf(ruta, sizeof(ruta), "%s/kv_mutar_%s.pdf", guarda ? guarda : "/tmp", argv[1]);
+    snprintf(copia, sizeof(copia), "%s.g.pdf", ruta);
     unsigned long casos = 0, abiertos = 0;
     static uint8_t px[64 * 64 * 4];
     while (time(NULL) < fin) {
@@ -70,13 +104,21 @@ int main(int argc, char **argv) {
             kv_doc_pintar(d, &p, px, 256);
             kv_enlace *en;
             int k = kv_doc_enlaces(d, i, &en);
+            const kv_texto *t = kv_doc_texto(d, i);
+            kv_enlace *mas;
+            int m = kv_texto_enlaces(t, en, k, &mas);
+            kv_enlaces_liberar(mas, m);
+            kv_texto_soltar(t);
             kv_enlaces_liberar(en, k);
             kv_nota *no;
             k = kv_doc_notas(d, i, &no);
             kv_notas_liberar(no, k);
-            kv_texto_soltar(kv_doc_texto(d, i));
             free(kv_doc_etiqueta(d, i));
             adjuntos(d, i);
+            if (azar(3) == 0 && !guardar(d, i, copia)) {
+                printf("semilla %s: lo guardado no se abre, caso %lu, página %d\n", argv[1], casos, i);
+                return 1; /* quedan los dos ficheros */
+            }
         }
         free(kv_doc_meta(d, "Title"));
         kv_busqueda *bus = kv_busqueda_nueva(d, "e", 0, 0, nada, NULL);
@@ -102,6 +144,7 @@ int main(int argc, char **argv) {
         kv_doc_cerrar(d);
     }
     remove(ruta);
+    remove(copia);
     printf("semilla %s: %lu casos, %lu abiertos\n", argv[1], casos, abiertos);
     return 0;
 }
