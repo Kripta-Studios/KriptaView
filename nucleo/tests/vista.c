@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Vista: disposición, zoom anclado, giro, historial y conversión de coordenadas con páginas de tamaños distintos. */
-#include <unistd.h>
-
 #include "prueba.h"
 
 enum { N = 2000 };
@@ -36,11 +34,12 @@ static void lamina(void) {
     double rx, x0, x1;
     kv_vista_ventana(v, 1000, 1400, 1.0f);
     kv_vista_ajustar(v, KV_AJUSTE_ANCHO);
-    for (int vuelta = 0; vuelta < 200; vuelta++) { /* mientras llegan los tamaños, y después */
-        kv_vista_hojas(v, 0.0, h, 8);
-        COMPROBAR(h[0].ancho > 950 && h[0].ancho <= 1000, "la lámina encoge la primera página: %d", h[0].ancho);
-        usleep(500);
-    }
+    bool ancha = true;
+    double alto, z;
+    ESPERAR((kv_vista_hojas(v, 0.0, h, 8), ancha = ancha && h[0].ancho > 950 && h[0].ancho <= 1000,
+             kv_vista_posicion(v, NULL, NULL, NULL, &alto), z = h[0].ancho / 600.0,
+             cerca(alto, ((M - 1) * 800 + 500) * z + (M + 1) * 12, M))); /* a que lleguen los tamaños */
+    COMPROBAR(ancha, "la lámina encoge la primera página: %d", h[0].ancho);
     kv_vista_desplazar(v, 80, 0, &rx, NULL);
     COMPROBAR(cerca(rx, 80, 0.01), "la página cabe y aun así se mueve %g", 80 - rx);
     kv_vista_ir_pagina(v, L);
@@ -176,13 +175,9 @@ static void margenes(void) {
     kv_doc *d = con_laminas(M, 5, true, &pdf);
     kv_vista *v = kv_vista_nueva(d);
     kv_vista_ventana(v, 700, 500, 1.0f);
-    double alto = 0.0, y, y2, z;
-    for (int i = 0; i < 2000 && !cerca(alto, 24.0 * 800 + 6 * 500 + 31 * 12, 0.5); i++) { /* a que lleguen los tamaños */
-        usleep(500);
-        kv_vista_zoom(v, 1.0f, 0, 0);
-        kv_vista_posicion(v, NULL, NULL, NULL, &alto);
-    }
-    COMPROBAR(cerca(alto, 24.0 * 800 + 6 * 500 + 31 * 12, 0.5), "alto de %g", alto);
+    double alto, y, y2, z;
+    ESPERAR((kv_vista_zoom(v, 1.0f, 0, 0), kv_vista_posicion(v, NULL, NULL, NULL, &alto),
+             cerca(alto, 24.0 * 800 + 6 * 500 + 31 * 12, 0.5))); /* a que lleguen los tamaños */
     static const float densidades[] = {0.8f, 1.0f, 1.5f};
     for (int m = 0; m < 2; m++)
         for (int c = 1; c <= 2; c++)

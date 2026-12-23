@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Doble determinista del motor. El hilo de prueba decide cuándo puede terminar
  * cada dibujo. No depende de que una máquina concreta tarde X milisegundos. */
+#include "esperar.h"
 #include "kv.h"
 #include <limits.h>
 #include <math.h>
@@ -410,12 +411,8 @@ static void hueco(bool gesto) {
     f.velocidad = gesto ? 0 : 25.0 * f.ventana_h;
     f.en_gesto = gesto;
     EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1);
-    for (int i = 0; i < 1000 && n < 2; i++) {
-        nanosleep(&(struct timespec){0, 1000000}, NULL);
-        h.y -= .1;
-        n = kv_teselas_fotograma(t, &f, p, 8);
-    }
-    EXIGIR(n >= 2 && !p[0].nitida && p[0].h == 3600 && p[1].nitida);
+    ESPERAR((h.y = fmax(h.y - .1, -1600), n = kv_teselas_fotograma(t, &f, p, 8), n >= 2));
+    EXIGIR( !p[0].nitida && p[0].h == 3600 && p[1].nitida);
     cerrar(&d, t);
 }
 

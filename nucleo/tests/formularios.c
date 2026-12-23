@@ -130,12 +130,11 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     VALOR(campo(v, k, "combo", 0), "Portugal");
     COMPROBAR(campo(v, k, "lista", 0)->elegida == 5, "lista después");
     COMPROBAR(campo(v, k, "pelada", 0)->marcado, "pelada");
-    bool letras = hay_letras();
-    COMPROBAR(!letras || tinta(d, 0, r_nombre, 0) > 40, "se dibuja el nombre");
+    COMPROBAR(tinta(d, 0, r_nombre, 0) > 40, "se dibuja el nombre");
     COMPROBAR(tinta(d, 0, r_calle, 0xFFFF00) > 1000, "fondo");
     COMPROBAR(tinta(d, 0, r_lista, 0x99C1DA) > 300, "la elegida se ve: %d", tinta(d, 0, r_lista, 0x99C1DA));
     COMPROBAR(tinta(d, 0, r_pelada, 0) > 60, "casilla sin aspecto previo");
-    COMPROBAR(!letras || tinta(d, 1, r_calle, 0) > 40, "el otro widget del campo, girado");
+    COMPROBAR(tinta(d, 1, r_calle, 0) > 40, "el otro widget del campo, girado");
     kv_campos_liberar(v, k);
 
     /* y otra vez encima */

@@ -33,6 +33,18 @@ final class Pruebas {
         System.out.println("FALLO " + donde.getFileName() + ":" + donde.getLineNumber() + " " + String.format(que, datos));
     }
 
+    private interface Condicion { boolean vale() throws Exception; }
+
+    /** La única espera: a que pase algo que hace otro hilo. El plazo es de sobra: si se agota es que no va a pasar. */
+    private static boolean esperar(Condicion c) throws Exception {
+        long fin = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (!c.vale()) {
+            if (System.nanoTime() - fin > 0) return false;
+            Thread.sleep(1);
+        }
+        return true;
+    }
+
     private static void cerca(double a, double b, double e, String que) {
         hechas++;
         if (Math.abs(a - b) <= e) return;
@@ -646,15 +658,13 @@ final class Pruebas {
         }
 
         /** Hasta que todo lo que se ve esté nítido. */
-        boolean esperar(Documento d, int tema) throws InterruptedException {
-            for (int i = 0; i < 500; i++) {
+        boolean esperar(Documento d, int tema) throws Exception {
+            return Pruebas.esperar(() -> {
                 pedir(d, tema);
                 boolean todo = cuenta[1] >= cuenta[0];
                 for (int k = 0; k < cuenta[1]; k++) todo &= ranuras[k] >= 0;
-                if (todo) return true;
-                Thread.sleep(10);
-            }
-            return false;
+                return todo;
+            });
         }
     }
 
@@ -814,15 +824,12 @@ final class Pruebas {
         for (int i = 0; i < 40; i++) { /* recorre el documento soltando y pidiendo */
             Nucleo.ponerRecorrido(d.s, i * 400);
             c.pedir(d, i % 3);
-            Thread.sleep(2);
         }
-        int r = -1;
-        for (int i = 0; i < 300 && r < 0; i++) {
+        comprobar(esperar(() -> {
             c.pedir(d, 0);
-            r = Nucleo.miniatura(d.s, 8, 160);
-            Thread.sleep(5);
-        }
-        comprobar(r >= 0 && d.tabla[r] != null, "miniatura");
+            int r = Nucleo.miniatura(d.s, 8, 160);
+            return r >= 0 && d.tabla[r] != null;
+        }), "miniatura");
         Nucleo.tope(d.s, 0);
         c.pedir(d, 0);
         Nucleo.soltarMemoria(d.s);
@@ -882,8 +889,7 @@ final class Pruebas {
         if (b != 0) {
             comprobar(aviso.await(20, TimeUnit.SECONDS), "avisa");
             int[] e = new int[3];
-            for (int i = 0; i < 2000 && e[2] == 0; i++) { Nucleo.buscarEstado(b, e); Thread.sleep(2); }
-            comprobar(e[2] == 1 && e[1] == 12 && e[0] >= 12, "estado: %d hallazgos en %d páginas", e[0], e[1]);
+            comprobar(esperar(() -> { Nucleo.buscarEstado(b, e); return e[2] == 1; }) && e[1] == 12 && e[0] >= 12, "estado: %d hallazgos en %d páginas", e[0], e[1]);
             Hallazgos h = new Hallazgos();
             h.empezar(b, 6);
             comprobar(h.leer() && h.pagina == 6 && h.total == e[0] && h.fin, "el primero desde la página actual: %s", h);
@@ -908,7 +914,6 @@ final class Pruebas {
         comprobar(error(basura, null) != 0, "basura");
         comprobar(error(vacio, null) != 0, "vacío");
         File c = new File(raiz, "nucleo/tests/datos/aes_256.pdf");
-        if (error(c, null) == 0) return; // el motor v1.0.0 no sabe si va cifrado
         comprobar(error(c, null) == Nucleo.E_CONTRASENA, "pide contraseña: %d", error(c, null));
         comprobar(error(c, "no es esta, señor") == Nucleo.E_CONTRASENA, "contraseña mala");
         comprobar(error(c, "clavé") == 0, "contraseña buena: %d", error(c, "clavé"));
@@ -948,7 +953,8 @@ final class Pruebas {
             }
             long b = Nucleo.buscar(d.s, d.escucha(), Nucleo.utf8("a"), 0, 0, 1);
             Cuadro c = new Cuadro();
-            for (int i = 0; i < v % 7; i++) { c.pedir(d, 0); Thread.sleep(1); }
+            int hasta = v % 7; /* cada vuelta se cierra en un punto distinto */
+            comprobar(esperar(() -> { c.pedir(d, 0); return dentro.get() >= hasta; }), "los hilos avanzan");
             if (b != 0) {
                 comprobar(d.tomar(), "abierto");
                 Hilos.cierre(() -> { Nucleo.buscarCerrar(b); d.dejar(); });
@@ -1015,9 +1021,7 @@ final class Pruebas {
         byte[] antes = Files.readAllBytes(f.toPath()), despues = Files.readAllBytes(g.toPath());
         comprobar(despues.length > antes.length && java.util.Arrays.equals(antes, java.util.Arrays.copyOf(despues, antes.length)), "el original va delante, intacto");
         Documento n = abrir(g, null, m2);
-        boolean lista = false;
-        for (int i = 0; i < 500 && !(lista = Nucleo.calentar(n.s, d.s, 0)); i++) Thread.sleep(10);
-        comprobar(lista, "preparado antes de cambiar");
+        comprobar(esperar(() -> Nucleo.calentar(n.s, d.s, 0)), "preparado antes de cambiar");
         comprobar(Nucleo.relevar(n.s, d.s), "relevo");
         cerrar(d, m);
         c.pedir(n, 0);
@@ -1032,12 +1036,12 @@ final class Pruebas {
         q.escribir(campo(v, "nombre", 0), "un nombre que no cabe en veinte");
         comprobar(new Edicion(q, new Anotaciones()).escribir(n.s, f.getPath()) == Nucleo.E_ARGUMENTO && java.util.Arrays.equals(antes, Files.readAllBytes(f.toPath())), "si algo no vale, no se escribe nada");
         cerrar(n, m2);
-        d = abrir(new File(raiz, "nucleo/tests/datos/aes_256.pdf"), "clavé", m);
-        comprobar(!d.guardable, "abierto con contraseña: no se puede");
-        cerrar(d, m);
-        d = abrir(new File(raiz, "nucleo/tests/datos/vacia_rc4_128.pdf"), null, m);
-        comprobar(d.guardable, "cifrado que se abre sin contraseña: sí");
-        cerrar(d, m);
+        Documento k = abrir(new File(raiz, "nucleo/tests/datos/aes_256.pdf"), "clavé", m);
+        comprobar(!k.guardable, "abierto con contraseña: no se puede");
+        cerrar(k, m);
+        k = abrir(new File(raiz, "nucleo/tests/datos/vacia_rc4_128.pdf"), null, m);
+        comprobar(k.guardable, "cifrado que se abre sin contraseña: sí");
+        cerrar(k, m);
     }
 
     private static void escribir(File f, byte[] b) throws IOException {

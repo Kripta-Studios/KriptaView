@@ -2,8 +2,8 @@
 /* Un documento usado a la vez por varios hilos, como hace el lector: dibujo, texto y enlaces, tamaños, avisos de poca
  * memoria y cierre con el recuento de tamaños a medias. Da su fruto con -fsanitize=thread. */
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
-#include <time.h>
 
 #include "prueba.h"
 
@@ -47,8 +47,7 @@ static void *recortar(void *arg) {
     (void)arg;
     while (!atomic_load(&parar)) {
         kv_doc_soltar_memoria(doc);
-        struct timespec t = {0, 500000};
-        nanosleep(&t, NULL);
+        sched_yield();
     }
     return NULL;
 }

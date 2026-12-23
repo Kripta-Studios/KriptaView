@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Búsqueda: en una página (acentos, mayúsculas, ligaduras, saltos de línea) y en todo el documento, en su hilo. */
 #include <stdatomic.h>
-#include <time.h>
 
 #include "prueba.h"
 
@@ -13,9 +12,10 @@ static void aviso(void *ctx) {
     atomic_fetch_add(&avisos, 1);
 }
 
-static void dormir(void) {
-    struct timespec t = {0, 1000000};
-    nanosleep(&t, NULL);
+/* Uno por búsqueda: si llega cuando ya se ha cerrado, está mal. */
+static atomic_int tardios;
+static void aviso_abierta(void *ctx) {
+    if (!atomic_load((atomic_bool *)ctx)) atomic_fetch_add(&tardios, 1);
 }
 
 static void busca_(int linea, const kv_texto *t, const char *q, unsigned op, int cuantos, const char *primero) {
@@ -77,7 +77,7 @@ static void cerca_(kv_busqueda *b, int primera, int vistas, int pagina, int car,
 /* El aviso llega desde el hilo de búsqueda, que entretanto no avanza. */
 static void parar_y_mirar(void *ctx) {
     kv_busqueda *b;
-    while (!(b = en_curso)) dormir(); /* kv_busqueda_nueva puede no haber vuelto todavía */
+    ESPERAR((b = en_curso) != NULL); /* kv_busqueda_nueva puede no haber vuelto todavía */
     int vistas;
     kv_busqueda_estado(b, NULL, &vistas, NULL);
     paradas++;
@@ -124,7 +124,7 @@ static void cercanos(kv_doc *d) {
     kv_hallazgo h;
     int numero, total;
     kv_cerca c;
-    while ((c = kv_busqueda_cercano(b, 3, 0, 1, &h, &numero, &total)) == KV_CERCA_SIN_SABER) dormir();
+    ESPERAR((c = kv_busqueda_cercano(b, 3, 0, 1, &h, &numero, &total)) != KV_CERCA_SIN_SABER);
     COMPROBAR(c == KV_CERCA_NO_HAY && h.pagina == -1 && numero == -1 && total == 0, "no hay ninguno");
     kv_busqueda_cerrar(b);
     COMPROBAR(kv_busqueda_cercano(NULL, 0, 0, 1, &h, &numero, &total) == KV_CERCA_NO_HAY && total == 0, "sin búsqueda");
@@ -202,8 +202,8 @@ int main(void) {
     kv_busqueda *b = kv_busqueda_nueva(d, "aguja", 0, 205, aviso, NULL);
     bool fin = false;
     int total = 0, vistas = 0;
-    for (int i = 0; i < 20000 && !fin; i++) {
-        kv_busqueda_estado(b, &total, &vistas, &fin);
+    for (int antes = -1; !fin; antes = vistas) { /* cada vez que avanza */
+        ESPERAR((kv_busqueda_estado(b, &total, &vistas, &fin), fin || vistas > antes));
         int m = kv_busqueda_leer(b, 0, h, 200);
         for (int j = 1; j < m; j++)
             COMPROBAR(h[j - 1].pagina < h[j].pagina || (h[j - 1].pagina == h[j].pagina && h[j - 1].desde < h[j].desde), "desorden en %d", j);
@@ -214,9 +214,8 @@ int main(void) {
             COMPROBAR((!r && !fin) || (r == 2 && h[0].pagina == p && h[1].pagina == p && h[0].desde < h[1].desde),
                       "hallazgos de la página %d en curso: %d", p, r);
         }
-        dormir();
     }
-    COMPROBAR(fin && vistas == PAGINAS && total == 2 * (PAGINAS / 10 - 1), "terminada %d, vistas %d, hallazgos %d", fin, vistas, total);
+    COMPROBAR(vistas == PAGINAS && total == 2 * (PAGINAS / 10 - 1), "vistas %d, hallazgos %d", vistas, total);
     int m = kv_busqueda_leer(b, 5, h, 4);
     COMPROBAR(m == 4 && h[0].pagina == 30 && h[1].pagina == 40, "desde el quinto: %d, página %d", m, h[0].pagina);
     COMPROBAR(kv_busqueda_leer(b, total, h, 4) == 0, "tras el último");
@@ -242,7 +241,7 @@ int main(void) {
         for (int vez = 0; vez < 3; vez++) {
             if (vez != 1) kv_doc_soltar_memoria(d);
             b = kv_busqueda_nueva(d, varias[j % 6], op, j * 17, NULL, NULL);
-            for (fin = false; !fin; dormir()) kv_busqueda_estado(b, &total, NULL, &fin);
+            ESPERAR((kv_busqueda_estado(b, &total, NULL, &fin), fin));
             m = kv_busqueda_leer(b, 0, todos, 4000);
             COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "«%s», opciones %u, vez %d: %d y no %d", varias[j % 6], op, vez, m, suma);
             int leidos = 0;
@@ -257,13 +256,13 @@ int main(void) {
     cercanos(d);
 
     /* se corta sin esperar, y no avisa después */
+    atomic_bool abiertas[20];
     for (int i = 0; i < 20; i++) {
-        b = kv_busqueda_nueva(d, i % 2 ? "página" : "", 0, i * 50, aviso, NULL);
-        if (i % 3 == 0) dormir();
+        atomic_init(&abiertas[i], true);
+        b = kv_busqueda_nueva(d, i % 2 ? "página" : "", 0, i * 50, aviso_abierta, &abiertas[i]);
+        if (i % 3 == 0) ESPERAR((kv_busqueda_estado(b, NULL, &vistas, &fin), fin || vistas > i));
         kv_busqueda_cerrar(b);
-        int antes = atomic_load(&avisos);
-        if (i % 5 == 0) dormir();
-        COMPROBAR(antes == atomic_load(&avisos), "aviso tras cerrar");
+        atomic_store(&abiertas[i], false);
     }
     /* dos a la vez, con alguien leyendo páginas y otro soltando memoria */
     b = kv_busqueda_nueva(d, "aguja", 0, 0, aviso, NULL);
@@ -272,10 +271,11 @@ int main(void) {
         kv_texto_soltar(kv_doc_texto(d, i * 7 % PAGINAS));
         if (i % 50 == 0) kv_doc_soltar_memoria(d);
     }
-    for (fin = false; !fin; dormir()) kv_busqueda_estado(b2, &total, NULL, &fin);
+    ESPERAR((kv_busqueda_estado(b2, &total, NULL, &fin), fin));
     COMPROBAR(total == 1, "«página 7», palabra entera: %d", total);
     kv_busqueda_cerrar(b);
     kv_busqueda_cerrar(b2);
+    COMPROBAR(atomic_load(&tardios) == 0, "%d avisos tras cerrar", atomic_load(&tardios));
 
     kv_doc_cerrar(d);
     free(pdf);

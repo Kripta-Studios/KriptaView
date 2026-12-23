@@ -192,10 +192,8 @@ static void documento(void) {
     VALOR(campo(v, k, "total"), "-1615,35");
     VALOR(campo(v, k, "mano"), "a mano");
     COMPROBAR(!campo(v, k, "raro")->valor, "lo que no se entiende se queda como estaba");
-    if (hay_letras()) {
-        COMPROBAR(rojo_en(d, campo(v, k, "total")->caja), "el total negativo sale en rojo");
-        COMPROBAR(!rojo_en(d, campo(v, k, "precio")->caja), "y el precio no");
-    }
+    COMPROBAR(rojo_en(d, campo(v, k, "total")->caja), "el total negativo sale en rojo");
+    COMPROBAR(!rojo_en(d, campo(v, k, "precio")->caja), "y el precio no");
     kv_campos_liberar(v, k);
     const kv_cambio menos = {4, ""};
     k = kv_doc_calcular(d, &menos, 1, &q);

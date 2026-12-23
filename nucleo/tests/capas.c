@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Capas: la lista, el cambio en el dibujo, el texto y los enlaces, con varios hilos a la vez, y listas hostiles. */
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
-#include <time.h>
 
 #include "kv_motor.h"
 #include "prueba.h"
@@ -68,12 +68,10 @@ static int hallados(kv_doc *d, const char *que) {
     kv_busqueda *b = kv_busqueda_nueva(d, que, 0, 0, NULL, NULL);
     int n = -1;
     bool fin = false;
-    for (int i = 0; b && !fin && i < 20000; i++) {
-        kv_busqueda_estado(b, &n, NULL, &fin);
-        if (!fin) nanosleep(&(struct timespec){0, 500000}, NULL);
-    }
+    if (!b) return -1;
+    ESPERAR((kv_busqueda_estado(b, &n, NULL, &fin), fin));
     kv_busqueda_cerrar(b);
-    return fin ? n : -1;
+    return n;
 }
 
 static int enlaces(kv_doc *d) {
@@ -236,7 +234,7 @@ static void *usar(void *arg) {
             (void)hallados(doc, "uno");
         } else {
             kv_doc_soltar_memoria(doc);
-            nanosleep(&(struct timespec){0, 300000}, NULL);
+            sched_yield();
         }
     }
     return NULL;

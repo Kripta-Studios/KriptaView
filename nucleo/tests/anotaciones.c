@@ -34,11 +34,6 @@ static const char *const OBJ[] = {
 enum { N = sizeof(OBJ) / sizeof(*OBJ), LADO = 300 };
 
 static char ruta[64], ruta2[64];
-#ifdef KV_MOTOR_FUNDE
-enum { FUNDE = 1 };
-#else
-enum { FUNDE = 0 }; /* este motor no funde lo que pinta un aspecto con la página */
-#endif
 
 static bool vale(const char *a, const char *b) { return a && b ? strcmp(a, b) == 0 : a == b; }
 
@@ -242,14 +237,13 @@ static void crear(const uint8_t *pdf, size_t n) {
 
     pintar(d, 0);
     COMPROBAR(pixel(95, 10) == 0xFFFF00 && pixel(95, 23) == 0xFFFF00 && pixel(95, 32) == 0xFFFF00, "resaltado: %06X", pixel(95, 23));
-    if (FUNDE) COMPROBAR(pixel(115, 15) == 0, "se ve lo de debajo: %06X", pixel(115, 15));
+    COMPROBAR(pixel(115, 15) == 0, "se ve lo de debajo: %06X", pixel(115, 15));
     COMPROBAR(tinta(10, 50, 60, 58, 0) == 0 && tinta(10, 64, 60, 72, 0xFF0000) >= 40, "subrayado, abajo");
     COMPROBAR(tinta(10, 58, 60, 64, 0) >= 45 && tinta(10, 58, 60, 64, 0x0000FF) == 0, "tachado, a medias y translúcido");
     COMPROBAR(tinta(150, 5, 170, 25, 0xFFCC00) > 100, "icono");
-    bool letras = hay_letras();
-    COMPROBAR(!letras || tinta(150, 100, 220, 145, 0) > 200, "texto");
+    COMPROBAR(tinta(150, 100, 220, 145, 0) > 200, "texto");
     COMPROBAR(tinta(195, 35, 235, 65, 0xFF00FF) > 100 && tinta(248, 78, 252, 82, 0xFF00FF) >= 4, "trazo y punto");
-    COMPROBAR(!letras || tinta(200, 80, 290, 100, 0) > 40, "el campo, en el mismo fichero");
+    COMPROBAR(tinta(200, 80, 290, 100, 0) > 40, "el campo, en el mismo fichero");
 
     /* giradas, todo sale derecho según se mira */
     pintar(d, 1);
@@ -268,7 +262,7 @@ static void crear(const uint8_t *pdf, size_t n) {
         pintar(d, p);
         int palos = 0; /* diez íes: a media altura se cruzan diez */
         for (int x = 21; x < 90; x++) palos += pixel(x, 111) != 0xFFFFFF && pixel(x - 1, 111) == 0xFFFFFF;
-        COMPROBAR(!letras || palos == 10, "derecho en la página %d: %d", p, palos);
+        COMPROBAR(palos == 10, "derecho en la página %d: %d", p, palos);
     }
     COMPROBAR(esta(d, 2, "respuesta") && !esta(d, 2, "Una nota"), "la lista era de dos páginas, y solo cambia en una");
     kv_doc_cerrar(d);
