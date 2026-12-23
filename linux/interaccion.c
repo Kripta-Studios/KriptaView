@@ -360,14 +360,17 @@ static void cursor_hoja(ventana *v, GdkCursorType tipo) {
     g_clear_object(&c);
 }
 
-static void parar_seleccion(ventana *v) {
+void parar_seleccion(ventana *v) {
     if (v->auto_scroll) gtk_widget_remove_tick_callback(v->hoja, v->auto_scroll);
     v->auto_scroll = 0;
+    v->dedo.moviendo = v->dedo.palabra = false;
     v->seleccionando = v->pulsado = false;
 }
 
 bool quitar_seleccion(ventana *v) {
     parar_seleccion(v);
+    ocultar_acciones(v);
+    v->dedo.tiradores = false;
     if (!v->seleccion) return false;
     v->seleccion = false;
     if (v->marco) gtk_widget_queue_draw(v->hoja);
@@ -391,7 +394,7 @@ void cerrar_interaccion(ventana *v) {
 
 void seleccionar_documento(ventana *v) {
     if (!v->doc) return;
-    parar_seleccion(v);
+    quitar_seleccion(v);
     v->seleccion = true;
     v->ancla = (cursor){0, 0};
     /* El núcleo recorta el límite al final del texto. No hay que extraer
@@ -406,6 +409,7 @@ void seleccionar_pagina(ventana *v) {
     const capa *c = capa_de(v->doc, p);
     if (!c) { pedir_capa(v, p); aviso(v, "Preparando el texto de la página…"); return; }
     if (!c->texto || !kv_texto_n(c->texto)) { aviso(v, "Esta página no tiene texto seleccionable."); return; }
+    quitar_seleccion(v);
     v->seleccion = true;
     v->ancla = (cursor){p, 0};
     v->extremo = (cursor){p, kv_texto_n(c->texto)};
@@ -434,10 +438,34 @@ static bool seleccionar_palabra(ventana *v, punto u, bool linea) {
     return true;
 }
 
+void mantener_pulsado(ventana *v, double x, double y) {
+    quitar_seleccion(v);
+    if (!seleccionar_palabra(v, localizar(v, x, y, false), false)) return;
+    v->dedo.inicio = v->ancla;
+    v->dedo.fin = v->extremo;
+    v->dedo.tiradores = v->dedo.moviendo = v->dedo.palabra = true;
+    v->seleccionando = true;
+    v->toque_x = x;
+    v->toque_y = y;
+}
+
+bool tocar_seleccion(ventana *v, double x, double y) {
+    cursor a, b;
+    if (!v->dedo.tiradores || !limites_seleccion(v, &a, &b)) return false;
+    punto u = localizar(v, x, y, false);
+    int i = u.c && u.c->texto ? kv_texto_car_en_punto(u.c->texto, u.x, u.y, 3) : -1;
+    cursor pos = {u.p, i};
+    if (i < 0 || comparar(pos, a) < 0 || comparar(pos, b) >= 0) return false;
+    mostrar_acciones(v);
+    return true;
+}
+
 bool clic_texto(ventana *v, GdkEventButton *e) {
     if (e->button == 3 && v->seleccion) { menu_seleccion(v, (GdkEvent *)e); return true; }
     if (e->button != 1) return false;
     parar_seleccion(v);
+    ocultar_acciones(v);
+    v->dedo.tiradores = false;
     punto u = localizar(v, e->x, e->y, false);
     if (e->type == GDK_2BUTTON_PRESS || e->type == GDK_3BUTTON_PRESS) {
         bool ok = seleccionar_palabra(v, u, e->type == GDK_3BUTTON_PRESS);
@@ -465,19 +493,30 @@ static void extender(ventana *v, double x, double y) {
     punto u = localizar(v, x, y, true);
     int i = posicion(&u, -1);
     cursor b = {u.p, i};
-    if (i < 0 || !comparar(v->extremo, b)) return;
+    if (i < 0) return;
+    if (v->dedo.palabra) {
+        /* Al arrastrar desde una palabra se conserva entera, también al
+         * cambiar de sentido. Los tiradores sí se ajustan por carácter. */
+        bool antes = comparar(b, v->dedo.inicio) < 0;
+        v->ancla = antes ? v->dedo.fin : v->dedo.inicio;
+        if (!antes && comparar(b, v->dedo.fin) < 0) b = v->dedo.fin;
+    }
+    if (!comparar(v->extremo, b) || (v->dedo.moviendo && !comparar(v->ancla, b))) return;
     v->extremo = b;
     gtk_widget_queue_draw(v->hoja);
 }
 
-static double fuera(double pos, int limite) {
-    return pos < 0 ? pos : pos > limite ? pos-limite : 0.;
+static double fuera(ventana *v, double pos, int limite) {
+    /* En una pantalla táctil no siempre se puede salir de la ventana.
+     * Reservar una franja interior para seguir seleccionando al borde. */
+    double margen = v->dedo.moviendo || v->notas.seleccion_tactil ? MIN(26.*v->escala, limite*.25) : 0.;
+    return pos < margen ? pos-margen : pos > limite-margen ? pos-limite+margen : 0.;
 }
 
 static gboolean al_borde(GtkWidget *w, GdkFrameClock *reloj, ventana *v) {
     (void)w; (void)reloj;
     double x = v->puntero_x, y = v->puntero_y;
-    double dx = fuera(x*v->escala, v->ancho), dy = fuera(y*v->escala, v->alto);
+    double dx = fuera(v, x*v->escala, v->ancho), dy = fuera(v, y*v->escala, v->alto);
     if (!v->seleccionando || (!dx && !dy)) {
         v->auto_scroll = 0;
         return G_SOURCE_REMOVE;
@@ -492,7 +531,7 @@ bool mover_texto(ventana *v, GdkEventMotion *e) {
         v->puntero_x = e->x;
         v->puntero_y = e->y;
         extender(v, e->x, e->y);
-        if (!v->auto_scroll && (fuera(e->x*v->escala, v->ancho) || fuera(e->y*v->escala, v->alto)))
+        if (!v->auto_scroll && (fuera(v, e->x*v->escala, v->ancho) || fuera(v, e->y*v->escala, v->alto)))
             v->auto_scroll = gtk_widget_add_tick_callback(v->hoja, (GtkTickCallback)al_borde, v, NULL);
         return true;
     }

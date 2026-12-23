@@ -37,6 +37,14 @@ typedef struct panel_adjuntos {
 } panel_adjuntos;
 
 typedef struct cursor { int pagina, posicion; } cursor;
+typedef struct tactil {
+    GtkGesture *larga;
+    GtkWidget *acciones;
+    guint alternar;
+    bool tiradores, moviendo, palabra;
+    cursor inicio, fin;
+} tactil;
+
 typedef struct anotador {
     GtkWidget *alternar, *barra, *indicacion, *color, *muestra, *editor;
     GtkWidget *util[KV_NOTA_TRAZO+1], *deshacer, *rehacer, *mover, *cerrar;
@@ -115,6 +123,7 @@ struct ventana {
     bool mostrar_resultado, buscando;
     guint espera_busqueda;
     cursor ancla, extremo;
+    tactil dedo;
     bool seleccionando, seleccion, pulsado, toque_breve;
     double toque_x, toque_y;
     double pulsado_x, pulsado_y, puntero_x, puntero_y;
@@ -278,6 +287,14 @@ bool iniciar_trazo(ventana *v, double x, double y);
 void mover_trazo(ventana *v, double x, double y, bool fin);
 void cancelar_trazo(ventana *v);
 void menu_seleccion(ventana *v, const GdkEvent *ev);
+GtkWidget *acciones_tactiles(ventana *v);
+void ocultar_acciones(ventana *v);
+void mostrar_acciones(ventana *v);
+void pintar_tiradores(ventana *v, cairo_t *cr);
+bool tocar_tirador(ventana *v, double x, double y);
+bool tocar_seleccion(ventana *v, double x, double y);
+void mantener_pulsado(ventana *v, double x, double y);
+void parar_seleccion(ventana *v);
 void cerrar_interaccion(ventana *v);
 capa *capa_de(documento *d, int pagina);
 void instalar_interaccion(ventana *v);

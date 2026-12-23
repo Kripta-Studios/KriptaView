@@ -118,6 +118,7 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     for (int i = 0; i < cantidad; i++) dibujar_pieza(cr, piezas+i);
     solicitar_capas(v, cr, hojas, visibles);
     cairo_restore(cr);
+    if (v->dedo.tiradores) pintar_tiradores(v, cr);
     if (!v->presentacion && gtk_widget_has_visible_focus(w))
         gtk_render_focus(gtk_widget_get_style_context(w), cr, 2, 2,
                          MAX(1, gtk_widget_get_allocated_width(w)-4), MAX(1, gtk_widget_get_allocated_height(w)-4));
@@ -216,6 +217,7 @@ static gboolean mostrar_barras(gpointer datos) {
 void actualizar(ventana *v) {
     if (!v->doc || v->actualizando) return;
     v->actualizando = true;
+    if (v->dedo.acciones) ocultar_acciones(v);
     documento *d = v->doc;
     double x, y, w, h;
     kv_vista_posicion(d->vista, &x, &y, &w, &h);

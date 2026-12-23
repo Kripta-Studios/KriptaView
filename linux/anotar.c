@@ -271,10 +271,35 @@ void mover_trazo(ventana *v, double x, double y, bool fin) {
     } else gtk_widget_queue_draw(v->hoja);
 }
 
-static void elegir_en_menu(GtkMenuItem *item, ventana *v) {
+static void elegir_en_menu(GtkWidget *item, ventana *v) {
     int clase = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(item), "clase"));
+    ocultar_acciones(v);
     if (!clase) copiar_seleccion(v);
     else elegir_util(v, (kv_nota_clase)clase);
+}
+
+/* El dedo debe poder volver a los tiradores sin cerrar primero un menú. */
+GtkWidget *acciones_tactiles(ventana *v) {
+    GtkWidget *pop = gtk_popover_new(v->hoja);
+    gtk_popover_set_modal(GTK_POPOVER(pop), FALSE);
+    nombre_accesible(pop, "Acciones de la selección");
+    GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_container_add(GTK_CONTAINER(pop), fila);
+    for (int i = 0; i <= KV_NOTA_ICONO; i++) {
+        if (i && v->doc->guardable != KV_OK) break;
+        const char *nombre = i ? utiles[i].nombre : "Copiar";
+        const char *icono = i ? utiles[i].icono : NULL;
+        GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+                               gtk_button_new_with_label(nombre);
+        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+        gtk_widget_set_size_request(b, 44, 44);
+        nombre_accesible(b, nombre);
+        if (icono) gtk_widget_set_tooltip_text(b, nombre);
+        g_object_set_data(G_OBJECT(b), "clase", GINT_TO_POINTER(i));
+        g_signal_connect(b, "clicked", G_CALLBACK(elegir_en_menu), v);
+        gtk_container_add(GTK_CONTAINER(fila), b);
+    }
+    return pop;
 }
 
 void menu_seleccion(ventana *v, const GdkEvent *ev) {
