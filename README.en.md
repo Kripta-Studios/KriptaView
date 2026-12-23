@@ -6,6 +6,8 @@ A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. 
 
 > Under development: there is no release yet.
 
+![KriptaView on Linux: outline and thumbnails next to the page](docs/capturas/linux-lectura.png)
+
 ## Goals
 
 - Open instantly and scroll without stutter: drawing always happens in the background, and the interface never waits for the engine.

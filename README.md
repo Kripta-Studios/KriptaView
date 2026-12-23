@@ -6,6 +6,8 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 
 > En desarrollo: todavía no hay una versión publicada.
 
+![KriptaView en Linux: el índice y las miniaturas junto a la página](docs/capturas/linux-lectura.png)
+
 ## Qué busca
 
 - Abrir al instante y desplazarse sin tirones: el dibujo va siempre en segundo plano y la interfaz no espera nunca al motor.
