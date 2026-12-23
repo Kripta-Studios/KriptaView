@@ -311,16 +311,18 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
     int n = 0, cap = 0, quedan = TOPE_OPCIONES;
     padres pd = {0};
     bp_page_resolved p;
-    const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
-    const bp_val *acro = kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm"));
+    const bp_val *ans = kv_anotaciones_pagina(&l, pagina, &p);
     int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
+    const bp_val *acro = total ? kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm")) : NULL;
     for (int i = 0; i < total && n < TOPE_CAMPOS && kv_paso(&l); i++) {
         campo c;
         double r[4];
         kv_rect caja;
         if (!leer_campo(&l, &pd, ans->u.arr.items[i], &c) || !kv_anotacion_visible(&l, &l.t, c.nivel[0]) ||
-            !kv_rect_de(&l, &l.t, c.nivel[0], "Rect", r) || !kv_caja(&p, r, &caja))
+            !kv_rect_de(&l, &l.t, c.nivel[0], "Rect", r))
             continue;
+        if (!kv_geometria_anotaciones(&l, pagina, &p)) break;
+        if (!kv_caja(&p, r, &caja)) continue;
         kv_campo *w = kv_crecer(v, n, &cap, sizeof(kv_campo));
         if (!w) break;
         v = w;

@@ -140,14 +140,15 @@ int kv_doc_adjuntos(kv_doc *d, int pagina, kv_adjunto **sale) {
     } else if (pagina < 0) {
         const bp_val *raiz = kv_de(&l, &l.a, kv_de(&l, &l.a, l.catalogo, "Names"), "EmbeddedFiles");
         if (kv_dic(raiz)) kv_arbol(&l, raiz, "Names", hoja, &a);
-    } else if (kv_pagina(&l, &l.a, pagina, &p)) {
-        const bp_val *ans = kv_de(&l, &l.a, p.page_dict, "Annots");
+    } else {
+        const bp_val *ans = kv_anotaciones_pagina(&l, pagina, &p);
         for (int i = 0; kv_es(ans, BP_VAL_ARRAY) && i < ans->u.arr.len && a.n < TOPE_ADJUNTOS && kv_paso(&l); i++) {
             const bp_val *an = kv_dic(kv_res(&l, &l.t, ans->u.arr.items[i]));
             double r[4];
-            if (!bp_val_is_name(kv_de(&l, &l.t, an, "Subtype"), "FileAttachment") || !kv_anotacion_visible(&l, &l.t, an) ||
-                !anadir(&l, &a, kv_dic(kv_de(&l, &l.t, an, "FS")), NULL))
+            if (!bp_val_is_name(kv_de(&l, &l.t, an, "Subtype"), "FileAttachment") || !kv_anotacion_visible(&l, &l.t, an))
                 continue;
+            if (!kv_geometria_anotaciones(&l, pagina, &p)) break;
+            if (!anadir(&l, &a, kv_dic(kv_de(&l, &l.t, an, "FS")), NULL)) continue;
             kv_adjunto *v = &a.v[a.n - 1];
             if (kv_rect_de(&l, &l.t, an, "Rect", r)) (void)kv_caja(&p, r, &v->caja);
             if (!v->descripcion) v->descripcion = kv_texto_de(&l, &l.t, an, "Contents", KV_LINEA);
