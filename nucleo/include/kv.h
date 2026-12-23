@@ -336,8 +336,9 @@ kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ru
  * Pasan también las anotaciones y los campos de esas páginas (sus valores guardados, no los que estén a medias; en una
  * repetida, los campos solo en la primera), las entradas del índice y los destinos que llevan a ellas, sus etiquetas, los
  * adjuntos y las capas. No pasan las firmas digitales, que ya no valdrían (sí su dibujo), ni, al quitar páginas, la
- * estructura para accesibilidad (en una repetida, solo la primera). Uno protegido sigue protegido, con las mismas contraseñas. En `ruta` o `fd`, y con los
- * errores de kv_doc_guardar; vale también con documentos dañados que solo se pueden leer. Bloquea. */
+ * estructura para accesibilidad (en una repetida, solo la primera). Uno protegido sigue protegido, con las mismas
+ * contraseñas. En `ruta` o `fd`, y con los errores de kv_doc_guardar; vale también con documentos dañados que solo se pueden
+ * leer. Bloquea. */
 typedef struct kv_copiada { int pagina, giro; } kv_copiada;
 kv_err kv_doc_copiar_paginas(kv_doc *d, const kv_copiada *v, int n, const char *ruta, int fd);
 /* Lo mismo con páginas de varios documentos, todos distintos y hasta 1024. Manda el primero: de él son las propiedades y la
