@@ -130,6 +130,7 @@ static double densidad(NSScreen *s, double escala) {
 }
 
 - (BOOL)enGesto { return _gesto || _animaZoom || _movida != 0; }
+- (BOOL)enMovimiento { return self.enGesto || _animaPos || CACurrentMediaTime() - _antesT < 0.1; }
 - (const KVHoja *)hojas { return _visibles; }
 - (int)pagina { return _vista ? kv_vista_pagina(_vista) : 0; }
 

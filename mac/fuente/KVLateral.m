@@ -119,7 +119,9 @@
 - (void)elegir:(NSSegmentedControl *)s { self.pestana = (KVPestana)s.selectedSegment; }
 
 - (void)setPestana:(KVPestana)p {
+    BOOL otra = p != _pestana;
     _pestana = p;
+    if (otra && _alElegir) _alElegir();
     if (_visible) [self mostrar];
 }
 

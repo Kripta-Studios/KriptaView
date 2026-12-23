@@ -35,6 +35,7 @@ NSView *KVCristal(NSView *dentro, CGFloat radio) {
     return v;
 }
 
+static const double MIN_LATERAL = 170, MAX_LATERAL = 460;
 static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspecto", BarraBuscar = @"buscar", BarraCompartir = @"compartir";
 
 @interface KVVentana () <NSSharingServicePickerToolbarItemDelegate, NSMenuDelegate>
@@ -48,7 +49,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     KVIndicador *_indicador;
     NSView *_aviso;
     NSTextField *_avisoTexto;
-    NSUInteger _turnoAviso, _turnoTapada, _turnoSubtitulo;
+    NSUInteger _turnoAviso, _turnoTapada, _turnoSubtitulo, _turnoAncho;
     NSUndoManager *_otros;
     BOOL _numerosPedidos;
     int _dichaPagina;            /* lo último que enseñó el indicador: al recargar no hay nada nuevo que decir */
@@ -70,6 +71,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:YES];
     if (!(self = [super initWithWindow:w])) return nil;
+    KVMarca("NSWindow");
     w.delegate = self;
     w.minSize = NSMakeSize(420, 320);
     w.toolbarStyle = NSWindowToolbarStyleUnified;
@@ -82,6 +84,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     _visor.delegado = self;
     _visor.tema = (kv_tema)MIN(MAX([NSUserDefaults.standardUserDefaults integerForKey:@"tema"], 0), 2);
     _visor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    KVMarca("visor");
     _contenido = [[NSView alloc] initWithFrame:_visor.frame];
     [_contenido addSubview:_visor];
     NSViewController *centro = [NSViewController new];
@@ -90,8 +93,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     _lateral = [[KVLateral alloc] initConVisor:_visor];
     _partes = [NSSplitViewController new];
     _parteLateral = [NSSplitViewItem sidebarWithViewController:_lateral];
-    _parteLateral.minimumThickness = 170;
-    _parteLateral.maximumThickness = 340;
+    _parteLateral.maximumThickness = MAX_LATERAL;
     _parteLateral.canCollapse = YES;
     _parteLateral.collapsed = YES;
     NSSplitViewItem *p = [NSSplitViewItem splitViewItemWithViewController:centro];
@@ -102,12 +104,14 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     w.contentViewController = _partes;
     [w setFrame:marco display:NO];
 
+    KVMarca("lateral y partes");
     NSToolbar *b = [[NSToolbar alloc] initWithIdentifier:@"documento"];
     b.delegate = self;
     b.displayMode = NSToolbarDisplayModeIconOnly;
     b.allowsUserCustomization = YES;
     b.autosavesConfiguration = !KVEnPrueba();
     w.toolbar = b;
+    KVMarca("barra");
     [self aparienciaDeTema];
     if (!KVEnPrueba()) {
         [w setFrameUsingName:@"documento"];
@@ -115,7 +119,39 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     }
     w.initialFirstResponder = _visor.lienzo;
     [_parteLateral addObserver:self forKeyPath:@"collapsed" options:0 context:NULL];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(divisorMovido:) name:NSSplitViewDidResizeSubviewsNotification object:_partes.splitView];
+    __weak KVVentana *yo = self;
+    _lateral.alElegir = ^{ [yo anchoLateral]; };
+    [self anchoLateral];
     return self;
+}
+
+/* Los títulos del índice piden más sitio que las miniaturas: cada uno recuerda su ancho. */
+static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice" : @"anchoMiniaturas"; }
+
+- (void)anchoLateral {
+    KVPestana p = _lateral.pestana;
+    double w = KVSinGuardar() ? 0 : [NSUserDefaults.standardUserDefaults doubleForKey:claveAncho(p)];
+    w = w > 0 ? fmin(fmax(w, MIN_LATERAL), MAX_LATERAL) : p == KVIndice ? 280 : 190;
+    /* desplegado, el divisor; plegado, se abre con el ancho que tenga la vista */
+    _parteLateral.minimumThickness = _parteLateral.maximumThickness = w;
+    if (!_parteLateral.collapsed) [_partes.splitView setPosition:w ofDividerAtIndex:0];
+    else for (NSView *x = _lateral.view; x && x != _partes.splitView; x = x.superview) [x setFrameSize:NSMakeSize(w, x.frame.size.height)];
+    NSUInteger t = ++_turnoAncho;
+    __weak KVVentana *yo = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo soltarAncho:t]; });
+}
+
+- (void)soltarAncho:(NSUInteger)t {
+    if (t != _turnoAncho || _parteLateral.collapsed) return; /* plegado, se queda preparado para cuando se abra */
+    _parteLateral.minimumThickness = MIN_LATERAL;
+    _parteLateral.maximumThickness = MAX_LATERAL;
+}
+
+- (void)divisorMovido:(NSNotification *)n {
+    double w = _lateral.view.frame.size.width;
+    if (!n.userInfo[@"NSSplitViewDividerIndex"] || _parteLateral.collapsed || w < MIN_LATERAL || KVSinGuardar()) return;
+    if (_parteLateral.minimumThickness < _parteLateral.maximumThickness) [NSUserDefaults.standardUserDefaults setDouble:w forKey:claveAncho(_lateral.pestana)];
 }
 
 - (void)dealloc { [_parteLateral removeObserver:self forKeyPath:@"collapsed"]; }
@@ -269,12 +305,14 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
 /* ---------- del visor ---------- */
 
 /* Cambiar un texto obliga a AppKit a recolocar media ventana (de 2 a 8 ms): nunca dentro de un fotograma del
- * desplazamiento, ni más de unas pocas veces por segundo. El subtítulo, cuando ya se ha parado. */
+ * desplazamiento, ni más de unas pocas veces por segundo. El subtítulo, en el acto si es un salto (ir a una página,
+ * buscar, volver, cambiar de modo, recargar); desplazándose, cuando ya se ha parado. */
 - (void)visorCambio:(KVVisor *)v {
     if (!self.window.subtitle.length) { [self subtitulo]; [self numeros:NO]; return; }
     __weak KVVentana *yo = self;
     NSUInteger t = ++_turnoSubtitulo;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    if (!v.enMovimiento) [self subtitulo];
+    else dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         KVVentana *y = yo;
         if (y && y->_turnoSubtitulo == t) [y subtitulo];
     });
@@ -337,8 +375,12 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
 - (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)c context:(void *)x {
     (void)k; (void)o; (void)c; (void)x;
     BOOL plegado = _parteLateral.collapsed;
-    if (plegado) [_lateral ocultar];
-    else [_lateral mostrar];
+    if (plegado) {
+        [_lateral ocultar];
+    } else {
+        [_lateral mostrar];
+        [self anchoLateral];
+    }
     if (!KVEnPrueba() && !_presentando) [NSUserDefaults.standardUserDefaults setBool:!plegado forKey:@"lateral"];
 }
 

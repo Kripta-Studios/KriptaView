@@ -53,10 +53,13 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 }
 
 - (void)makeWindowControllers {
+    KVMarca("a por la ventana");
     KVVentana *v = [KVVentana new];
+    KVMarca("KVVentana");
     [self addWindowController:v];
     [v prepararPara:self];
     if (_fichero) [v.visor ponerFichero:_fichero estado:self.posicionGuardada];
+    KVMarca("fichero puesto");
     [self vigilar];
 }
 

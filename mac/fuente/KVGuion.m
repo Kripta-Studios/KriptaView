@@ -35,7 +35,7 @@ void KVMarca(const char *que) {
     if (!activa) return;
     struct timeval t;
     gettimeofday(&t, NULL);
-    fprintf(stderr, "%8.1f ms  %s\n", (double)(t.tv_sec - nace.tv_sec) * 1e3 + (double)(t.tv_usec - nace.tv_usec) / 1e3, que);
+    fprintf(stderr, "%8.1f ms  %6.1f cpu  %s\n", (double)(t.tv_sec - nace.tv_sec) * 1e3 + (double)(t.tv_usec - nace.tv_usec) / 1e3, clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) / 1e6, que);
 }
 
 /* AppKit no deja fabricar gestos de trackpad. */
@@ -172,6 +172,8 @@ static void seguir(void) {
         if (!visor().completo && n(1) < 200) { [ordenes insertObject:[NSString stringWithFormat:@"nitida %g", n(1) + 1] atIndex:0]; espera = 0.02; }
     }
     else if ([k isEqual:@"tamano"]) [v().window setFrame:NSMakeRect(60, 60, n(1), n(2)) display:YES];
+    else if ([k isEqual:@"subtitulo"]) decir([NSString stringWithFormat:@"%@: página %d, «%@»%@", resto, visor().pagina + 1, v().window.subtitle,
+        [v().window.subtitle hasPrefix:[NSString stringWithFormat:@"Página %d de", visor().pagina + 1]] ? @"" : @"  MAL"]);
     else if ([k isEqual:@"captura"]) png(v().window, resto);
     else if ([k isEqual:@"capturas"]) { /* todas: hojas, globos y paneles */
         int i = 0;
@@ -244,6 +246,11 @@ static void seguir(void) {
     else if ([k isEqual:@"pinchar"]) { /* un clic de verdad, a quien le toque */
         NSEvent *arriba = raton(NSEventTypeLeftMouseUp, n(1), n(2), 1, 0);
         [NSApp postEvent:arriba atStart:NO];
+        [v().window sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
+    }
+    else if ([k isEqual:@"tirar"]) { /* arrastrar de verdad lo que haya en x y: el divisor del panel, por ejemplo */
+        for (int i = 1; i <= 10; i++) [NSApp postEvent:raton(NSEventTypeLeftMouseDragged, n(1) + (n(3) - n(1)) * i / 10, n(2) + (n(4) - n(2)) * i / 10, 1, 0) atStart:NO];
+        [NSApp postEvent:raton(NSEventTypeLeftMouseUp, n(3), n(4), 1, 0) atStart:NO];
         [v().window sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
     }
     else if ([k isEqual:@"arbol"]) arbol(NSAccessibilityUnignoredDescendant(v().window), 0);

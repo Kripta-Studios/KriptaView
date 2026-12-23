@@ -17,6 +17,7 @@
 - (void)applicationWillFinishLaunching:(NSNotification *)n {
     KVMarca("AppKit listo");
     KVPonerMenus();
+    KVMarca("menús");
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
@@ -54,7 +55,9 @@ int main(int argc, char **argv) {
         static KVAplicacion *delegado;
         delegado = [KVAplicacion new];
         NSApplication *a = NSApplication.sharedApplication;
+        KVMarca("NSApplication");
         (void)[KVControlador new]; /* el primero que se crea es el de la aplicación */
+        KVMarca("controlador");
         if (KVEnPrueba()) a.activationPolicy = NSApplicationActivationPolicyAccessory;
         a.delegate = delegado;
         [a run];
