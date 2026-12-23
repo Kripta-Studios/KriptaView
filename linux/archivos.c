@@ -62,6 +62,7 @@ static gboolean repintar(gpointer datos) {
     avisador *a = datos;
     g_atomic_int_set(&a->pendiente, 0);
     if (a->v) {
+        actualizar_busqueda(a->v);
         gtk_widget_queue_draw(a->v->hoja);
         if (gtk_widget_get_mapped(a->v->miniaturas)) gtk_widget_queue_draw(a->v->miniaturas);
     }
@@ -82,6 +83,7 @@ static void destruir(documento *ignorado, gpointer datos) {
     (void)ignorado;
     documento *d = datos;
     kv_teselas_liberar(d->teselas);
+    soltar_capas(d);
     guardar_marcas(d);
     if (d->marcas) g_array_unref(d->marcas);
     if (d->indice) kv_indice_liberar(d->indice, d->n_indice);
@@ -98,6 +100,8 @@ void dejar_documento(documento *d) {
 
 void desconectar(ventana *v) {
     detener_gestos(v);
+    cerrar_busqueda(v);
+    cerrar_interaccion(v);
     limpiar_panel(v);
     if (!v->doc) return;
     v->doc->avisos->v = NULL;
@@ -242,6 +246,7 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     gtk_stack_set_visible_child_name(GTK_STACK(v->pila), "documento");
     gtk_widget_show(v->herramientas);
     gtk_widget_show(v->alternar_panel);
+    gtk_widget_show(v->lupa);
     actualizar_indice(v);
     gtk_widget_set_sensitive(v->menu, TRUE);
     kv_vista_ventana(d->vista, v->ancho, v->alto, v->escala * (96.f/72.f));

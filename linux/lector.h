@@ -12,6 +12,19 @@
 typedef struct ventana ventana;
 typedef struct documento documento;
 typedef struct avisador avisador;
+typedef struct capa capa;
+
+typedef struct cursor { int pagina, posicion; } cursor;
+struct capa {
+    int pagina;
+    guint64 uso;
+    const kv_texto *texto;
+    char *etiqueta;
+    kv_enlace *enlaces;
+    kv_nota *notas;
+    kv_campo *campos;
+    int n_enlaces, n_notas, n_campos;
+};
 
 struct documento {
     int refs;
@@ -28,6 +41,10 @@ struct documento {
     bool marcas_modificadas, indice_pedido;
     kv_entrada *indice;
     int n_indice;
+    capa *capas[8];
+    guint64 usos;
+    int en_curso[2];
+    kv_busqueda *busqueda;
 };
 
 struct ventana {
@@ -37,6 +54,17 @@ struct ventana {
     GtkWidget *horizontal, *vertical, *menu;
     GtkWidget *lateral, *alternar_panel, *paneles, *miniaturas, *indice, *marcas;
     GtkWidget *sin_indice, *sin_marcas, *boton_marca;
+    GtkWidget *lupa, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
+    kv_hallazgo actual;
+    int origen_busqueda, total_resultados, resultado_elegido;
+    bool mostrar_resultado, buscando;
+    guint espera_busqueda;
+    cursor ancla, extremo;
+    bool seleccionando, seleccion, pulsado;
+    double pulsado_x, pulsado_y, puntero_x, puntero_y;
+    guint auto_scroll, recuperar_texto;
+    GdkCursorType cursor_actual;
+    GCancellable *copia_pendiente;
     GtkAdjustment *mini_y;
     guint completar_indice;
     int indice_hasta;
@@ -92,6 +120,26 @@ void marcar_pagina(ventana *v);
 void leer_marcas(documento *d);
 void guardar_marcas(documento *d);
 void abrir_destino(ventana *v, const kv_destino *destino, const char *uri);
+void instalar_busqueda(ventana *v, GtkWidget *contenedor);
+void iniciar_busqueda(ventana *v);
+void cerrar_busqueda(ventana *v);
+void recorrer_busqueda(ventana *v, int paso);
+void actualizar_busqueda(ventana *v);
+void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c);
+void mostrar_hallazgo(ventana *v, const capa *c);
+void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n);
+void soltar_capas(documento *d);
+void cerrar_interaccion(ventana *v);
+capa *capa_de(documento *d, int pagina);
+void instalar_interaccion(ventana *v);
+bool clic_texto(ventana *v, GdkEventButton *e);
+bool mover_texto(ventana *v, GdkEventMotion *e);
+bool soltar_texto(ventana *v, GdkEventButton *e);
+bool quitar_seleccion(ventana *v);
+void copiar_seleccion(ventana *v);
+void seleccionar_pagina(ventana *v);
+bool encuadrar_bloque(ventana *v, double x, double y);
+void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta);
 void avisar_interfaz(void *ctx);
 kv_plataforma plataforma_cairo(avisador *avisos);
 GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *accion);

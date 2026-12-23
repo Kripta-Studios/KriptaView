@@ -17,6 +17,8 @@ void presentar(ventana *v, bool si) {
     v->presentacion = si;
     int p = kv_vista_pagina(d->vista);
     if (si) {
+        cerrar_busqueda(v);
+        quitar_seleccion(v);
         v->modo_antes = d->modo;
         v->columnas_antes = d->columnas;
         v->ajuste_antes = kv_vista_ajuste_actual(d->vista);
@@ -47,6 +49,10 @@ void activar(ventana *v, const char *accion) {
     kv_vista *a = d->vista;
     float x = v->ancho/2.f, y = v->alto/2.f;
     if (!strcmp(accion, "anterior")) paso(v, -1);
+    else if (!strcmp(accion, "buscar")) iniciar_busqueda(v);
+    else if (!strcmp(accion, "cerrar-busqueda")) cerrar_busqueda(v);
+    else if (!strcmp(accion, "anterior-resultado")) recorrer_busqueda(v, -1);
+    else if (!strcmp(accion, "siguiente-resultado")) recorrer_busqueda(v, 1);
     else if (!strcmp(accion, "siguiente")) paso(v, 1);
     else if (!strcmp(accion, "mas")) kv_vista_zoom_paso(a, 1, x, y);
     else if (!strcmp(accion, "menos")) kv_vista_zoom_paso(a, -1, x, y);
@@ -82,7 +88,9 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     if (!v->doc) return FALSE;
     documento *d = v->doc;
     if (k == GDK_KEY_Escape) {
-        if (GTK_IS_EDITABLE(foco)) gtk_widget_grab_focus(v->hoja);
+        if (gtk_widget_get_visible(v->buscar)) cerrar_busqueda(v);
+        else if (GTK_IS_EDITABLE(foco)) gtk_widget_grab_focus(v->hoja);
+        else if (quitar_seleccion(v)) return TRUE;
         else if (v->presentacion) presentar(v, false);
         else if (v->completa) completa(v, false);
         else if (v->barra_oculta) { v->barra_oculta = false; gtk_widget_show(v->barra); }
@@ -93,6 +101,13 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         gtk_widget_show(v->barra);
         gtk_widget_grab_focus(v->pagina);
         gtk_editable_select_region(GTK_EDITABLE(v->pagina), 0, -1);
+        return TRUE;
+    }
+    if (ctrl && !alt && k == GDK_KEY_f) { iniciar_busqueda(v); return TRUE; }
+    bool intro = k == GDK_KEY_Return || k == GDK_KEY_KP_Enter;
+    if (k == GDK_KEY_F3 || (ctrl && !alt && k == GDK_KEY_g) ||
+        (intro && gtk_widget_get_visible(v->buscar) && (foco == v->consulta || foco == v->hoja))) {
+        recorrer_busqueda(v, may ? -1 : 1);
         return TRUE;
     }
     if (GTK_IS_EDITABLE(foco) || GTK_IS_TEXT_VIEW(foco)) return FALSE;
@@ -113,6 +128,8 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         case GDK_KEY_8: accion = "pagina"; break;
         case GDK_KEY_r: accion = "recargar"; break;
         case GDK_KEY_d: accion = "marcar"; break;
+        case GDK_KEY_a: seleccionar_pagina(v); break;
+        case GDK_KEY_c: copiar_seleccion(v); break;
         case GDK_KEY_Page_Down: accion = "siguiente"; break;
         case GDK_KEY_Page_Up: accion = "anterior"; break;
         case GDK_KEY_Home: ir_a(v, 0); break;
@@ -132,6 +149,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
             if (may || gg) ir_a(v, may ? d->paginas-1 : 0);
             else { v->dos_g = true; v->t_pulsado = g_get_monotonic_time(); }
             break;
+        case GDK_KEY_slash: accion = "buscar"; break;
         case GDK_KEY_Home: ir_a(v, 0); break;
         case GDK_KEY_End: ir_a(v, d->paginas-1); break;
         case GDK_KEY_r: accion = may ? "antigiro" : "girar"; break;
@@ -321,9 +339,13 @@ static void tocar(GtkGestureMultiPress *g, int veces, double x, double y, ventan
     if (!v->doc || v->en_gesto || veces != 2) return;
     kv_vista *a = v->doc->vista;
     float z = kv_vista_zoom_actual(a);
-    float nuevo = v->zoom_doble > 0 ? v->zoom_doble : z*2;
-    v->zoom_doble = v->zoom_doble > 0 ? 0 : z;
-    kv_vista_zoom(a, nuevo, x*v->escala, y*v->escala);
+    if (v->zoom_doble > 0) {
+        kv_vista_zoom(a, v->zoom_doble, x*v->escala, y*v->escala);
+        v->zoom_doble = 0;
+    } else {
+        v->zoom_doble = z;
+        if (!encuadrar_bloque(v, x, y)) kv_vista_zoom(a, z*2, x*v->escala, y*v->escala);
+    }
     actualizar(v);
 }
 
@@ -339,21 +361,24 @@ static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
         iniciar_arrastre(v, e->x, e->y);
         return TRUE;
     }
-    return FALSE;
+    return clic_texto(v, e);
 }
 
 static gboolean movimiento(GtkWidget *w, GdkEventMotion *e, ventana *v) {
     (void)w;
-    if (!v->arrastre || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    if (!v->doc || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    if (!v->arrastre) return mover_texto(v, e);
     arrastrar(v, e->x, e->y);
     return TRUE;
 }
 
 static gboolean soltar(GtkWidget *w, GdkEventButton *e, ventana *v) {
     (void)w;
-    if (!v->arrastre || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    if (!v->doc || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
+    if (!v->arrastre) return soltar_texto(v, e);
     v->arrastre = false;
     frenar(v);
+    actualizar(v);
     return TRUE;
 }
 

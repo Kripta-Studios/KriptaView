@@ -177,6 +177,8 @@ static void cabecera(ventana *v) {
     v->menu = opciones(v, opciones_doc, "Opciones del documento");
     gtk_button_set_image(GTK_BUTTON(v->menu), gtk_image_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_BUTTON));
     gtk_header_bar_pack_end(barra, v->menu);
+    v->lupa = boton(v, "edit-find-symbolic", "Buscar en el documento (Ctrl+F)", "buscar");
+    gtk_header_bar_pack_end(barra, v->lupa);
     gtk_widget_set_sensitive(v->menu, FALSE);
     gtk_window_set_titlebar(GTK_WINDOW(v->marco), v->barra);
 }
@@ -257,11 +259,13 @@ static ventana *crear(GtkApplication *app, const char *ruta) {
     gtk_label_set_line_wrap(GTK_LABEL(v->mensaje), TRUE);
     gtk_container_add(GTK_CONTAINER(gtk_info_bar_get_content_area(GTK_INFO_BAR(v->aviso))), v->mensaje);
     gtk_box_pack_start(GTK_BOX(caja), v->aviso, FALSE, FALSE, 0);
+    instalar_busqueda(v, caja);
     v->pila = gtk_stack_new();
     gtk_stack_set_homogeneous(GTK_STACK(v->pila), FALSE);
     gtk_box_pack_start(GTK_BOX(caja), v->pila, TRUE, TRUE, 0);
     bienvenida(v);
     instalar_lienzo(v);
+    instalar_interaccion(v);
     configurar_entrada(v);
     gtk_drag_dest_set(v->marco, GTK_DEST_DEFAULT_ALL, NULL, 0, GDK_ACTION_COPY);
     gtk_drag_dest_add_uri_targets(v->marco);
@@ -272,6 +276,7 @@ static ventana *crear(GtkApplication *app, const char *ruta) {
     gtk_widget_hide(v->aviso);
     gtk_widget_hide(v->herramientas);
     gtk_widget_hide(v->alternar_panel);
+    gtk_widget_hide(v->lupa);
     if (ruta) abrir(v, ruta, NULL);
     else cargar_recientes(v);
     gtk_widget_show(v->marco);

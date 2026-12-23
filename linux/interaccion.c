@@ -1,0 +1,507 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Capas de interacción de las páginas visibles. Los recorridos del PDF se
+ * hacen en segundo plano y el puntero solo consulta datos ya preparados. */
+#include "lector.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct peticion {
+    int ranura;
+    capa *c;
+} peticion;
+
+static void soltar_capa(capa *c) {
+    if (!c) return;
+    if (c->texto) kv_texto_soltar(c->texto);
+    if (c->enlaces) kv_enlaces_liberar(c->enlaces, c->n_enlaces);
+    if (c->notas) kv_notas_liberar(c->notas, c->n_notas);
+    if (c->campos) kv_campos_liberar(c->campos, c->n_campos);
+    free(c->etiqueta);
+    g_free(c);
+}
+
+void soltar_capas(documento *d) {
+    for (guint i = 0; i < G_N_ELEMENTS(d->capas); i++) soltar_capa(d->capas[i]);
+}
+
+capa *capa_de(documento *d, int pagina) {
+    if (!d) return NULL;
+    for (guint i = 0; i < G_N_ELEMENTS(d->capas); i++)
+        if (d->capas[i] && d->capas[i]->pagina == pagina) return d->capas[i];
+    return NULL;
+}
+
+static void extraer(documento *d, gpointer datos) {
+    capa *c = ((peticion *)datos)->c;
+    int p = c->pagina;
+    c->texto = kv_doc_texto(d->pdf, p);
+    c->n_enlaces = kv_doc_enlaces(d->pdf, p, &c->enlaces);
+    c->n_notas = kv_doc_notas(d->pdf, p, &c->notas);
+    c->n_campos = kv_doc_campos(d->pdf, p, &c->campos);
+    c->etiqueta = kv_doc_etiqueta(d->pdf, p);
+}
+
+static void liberar_peticion(gpointer datos) {
+    peticion *e = datos;
+    soltar_capa(e->c);
+    g_free(e);
+}
+
+static void mostrar_capa(ventana *v, documento *d, gpointer datos) {
+    peticion *e = datos;
+    d->en_curso[e->ranura] = 0;
+    /* Al alejar mucho el zoom puede haber más páginas que ranuras. Solo
+     * renovamos la antigüedad de las que vamos a volver a pedir. */
+    int p = kv_vista_pagina(d->vista);
+    guint lugar = 0;
+    for (guint i = 0; i < G_N_ELEMENTS(d->capas); i++) {
+        if (!d->capas[i]) { lugar = i; break; }
+        if (d->capas[i]->uso < d->capas[lugar]->uso) lugar = i;
+    }
+    capa *c = e->c;
+    c->uso = ++d->usos;
+    e->c = d->capas[lugar];
+    d->capas[lugar] = c;
+    mostrar_hallazgo(v, c);
+    if (c->pagina == p && c->etiqueta && *c->etiqueta) {
+        gtk_widget_set_tooltip_text(v->total, c->etiqueta);
+    }
+    gtk_widget_queue_draw(v->hoja);
+}
+
+static void pedir_capa(ventana *v, int p) {
+    documento *d = v->doc;
+    int ranura = -1;
+    for (guint i = 0; i < G_N_ELEMENTS(d->en_curso); i++) {
+        if (d->en_curso[i] == p+1) return;
+        if (!d->en_curso[i]) ranura = (int)i;
+    }
+    if (ranura < 0) return;
+    peticion *e = g_new0(peticion, 1);
+    e->c = g_new0(capa, 1);
+    e->c->pagina = p;
+    e->ranura = ranura;
+    d->en_curso[ranura] = p+1;
+    tarea(v, d, e, extraer, mostrar_capa, liberar_peticion);
+}
+
+static int comparar(cursor a, cursor b) {
+    return a.pagina != b.pagina ? a.pagina-b.pagina : a.posicion-b.posicion;
+}
+
+static bool extremos(ventana *v, cursor *a, cursor *b) {
+    if (!v->seleccion || !comparar(v->ancla, v->extremo)) return false;
+    bool orden = comparar(v->ancla, v->extremo) < 0;
+    *a = orden ? v->ancla : v->extremo;
+    *b = orden ? v->extremo : v->ancla;
+    return true;
+}
+
+/* La matriz lleva de puntos de la página a píxeles físicos una sola vez
+ * por hoja, incluso si hay cientos de resultados o el usuario la ha girado. */
+static bool matriz(kv_vista *a, int p, cairo_t *cr, double *escala) {
+    double x, y, x1, y1, x2, y2;
+    kv_vista_a_pantalla(a, p, 0, 0, &x, &y);
+    kv_vista_a_pantalla(a, p, 1, 0, &x1, &y1);
+    kv_vista_a_pantalla(a, p, 0, 1, &x2, &y2);
+    cairo_matrix_t m = {x1-x, y1-y, x2-x, y2-y, x, y};
+    *escala = hypot(m.xx, m.yx);
+    if (!(*escala > 0) || !isfinite(*escala) || !(hypot(m.xy, m.yy) > 0)) return false;
+    cairo_transform(cr, &m);
+    return true;
+}
+
+void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta) {
+    (void)v;
+    if (!c->texto || desde >= hasta) return;
+    kv_cuad local[32], *cajas = local;
+    int n = kv_texto_cajas(c->texto, desde, hasta, cajas, G_N_ELEMENTS(local));
+    if (n > (int)G_N_ELEMENTS(local)) {
+        n = MIN(n, 16384);
+        cajas = g_new(kv_cuad, n);
+        kv_texto_cajas(c->texto, desde, hasta, cajas, n);
+    }
+    for (int i = 0; i < n; i++) {
+        const kv_cuad *q = cajas+i;
+        cairo_move_to(cr, q->x[0], q->y[0]);
+        for (int k = 1; k < 4; k++) cairo_line_to(cr, q->x[k], q->y[k]);
+        cairo_close_path(cr);
+    }
+    cairo_fill(cr);
+    if (cajas != local) g_free(cajas);
+}
+
+static void notas_y_enlaces(cairo_t *cr, const capa *c, double unidad) {
+    cairo_set_line_width(cr, unidad);
+    cairo_set_source_rgba(cr, .12, .43, .76, .52);
+    for (int i = 0; i < c->n_enlaces; i++) {
+        kv_rect r = c->enlaces[i].caja;
+        if (r.y1-r.y0 > 40 || r.x1 <= r.x0) continue;
+        cairo_move_to(cr, r.x0, r.y1);
+        cairo_line_to(cr, r.x1, r.y1);
+    }
+    cairo_stroke(cr);
+    for (int i = 0; i < c->n_notas; i++) {
+        const kv_nota *nota = c->notas+i;
+        kv_rect r = nota->caja;
+        if (r.x1 <= r.x0 || r.y1 <= r.y0 || !nota->tipo || strcmp(nota->tipo, "Text")) continue;
+        double l = fmin(r.x1-r.x0, r.y1-r.y0);
+        cairo_set_source_rgba(cr, 1, .83, .23, .95);
+        cairo_rectangle(cr, r.x0, r.y0, l, l);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgba(cr, .35, .22, .04, .85);
+        cairo_stroke(cr);
+        for (int k = 1; k <= 3; k++) {
+            cairo_move_to(cr, r.x0+.18*l, r.y0+k*.24*l);
+            cairo_rel_line_to(cr, k == 3 ? .38*l : .64*l, 0);
+        }
+        cairo_stroke(cr);
+    }
+}
+
+static gboolean al_frenar(gpointer datos) {
+    ventana *v = datos;
+    v->recuperar_texto = 0;
+    if (v->marco) gtk_widget_queue_draw(v->hoja);
+    return G_SOURCE_REMOVE;
+}
+
+void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
+    documento *d = v->doc;
+    bool rapido = fabs(v->vy) >= 4.*v->alto;
+    if (rapido && !v->recuperar_texto) v->recuperar_texto = g_timeout_add(110, al_frenar, v);
+    cursor a, b;
+    bool seleccion = extremos(v, &a, &b);
+    int pagina = kv_vista_pagina(d->vista);
+    for (int i = 0; i < n; i++) {
+        int p = h[i].pagina;
+        bool prioritaria = p == pagina || i < 6;
+        capa *c = capa_de(d, p);
+        if (!c) {
+            if (!v->en_gesto && !rapido && prioritaria) pedir_capa(v, p);
+            continue;
+        }
+        if (prioritaria) c->uso = ++d->usos;
+        cairo_save(cr);
+        cairo_rectangle(cr, round(h[i].x), round(h[i].y), h[i].ancho, h[i].alto);
+        cairo_clip(cr);
+        double z;
+        if (matriz(d->vista, p, cr, &z)) {
+            notas_y_enlaces(cr, c, v->escala/z);
+            if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
+            if (c->texto && seleccion && a.pagina <= p && p <= b.pagina) {
+                cairo_set_source_rgba(cr, .19, .55, 1., .36);
+                pintar_rango(v, cr, c, p == a.pagina ? a.posicion : 0,
+                             p == b.pagina ? b.posicion : kv_texto_n(c->texto));
+            }
+        }
+        cairo_restore(cr);
+    }
+}
+
+typedef struct punto {
+    int p;
+    float x, y;
+    const capa *c;
+    const kv_enlace *enlace;
+    const kv_nota *nota;
+    const kv_campo *campo;
+} punto;
+
+static bool contiene(kv_rect r, float x, float y) {
+    return r.x0 <= x && x < r.x1 && r.y0 <= y && y < r.y1;
+}
+
+static punto localizar(ventana *v, double x, double y, bool cerca) {
+    punto u = {0};
+    if (!v->doc) return u;
+    bool dentro = kv_vista_a_pagina(v->doc->vista, x*v->escala, y*v->escala, &u.p, &u.x, &u.y);
+    if (!dentro && !cerca) return u;
+    u.c = capa_de(v->doc, u.p);
+    if (!dentro || !u.c) return u;
+    for (int i = u.c->n_campos-1; i >= 0; i--)
+        if (contiene(u.c->campos[i].caja, u.x, u.y)) { u.campo = u.c->campos+i; return u; }
+    for (int i = u.c->n_notas-1; i >= 0; i--)
+        if (contiene(u.c->notas[i].caja, u.x, u.y)) { u.nota = u.c->notas+i; return u; }
+    for (int i = u.c->n_enlaces-1; i >= 0; i--)
+        if (contiene(u.c->enlaces[i].caja, u.x, u.y)) { u.enlace = u.c->enlaces+i; return u; }
+    return u;
+}
+
+static void nota(ventana *v, const kv_nota *n, double x, double y) {
+    GtkWidget *pop = gtk_popover_new(v->hoja);
+    GtkWidget *caja = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_container_set_border_width(GTK_CONTAINER(caja), 14);
+    gtk_container_add(GTK_CONTAINER(pop), caja);
+    GtkWidget *nombre = gtk_label_new(n->autor && *n->autor ? n->autor : "Anotación");
+    gtk_label_set_xalign(GTK_LABEL(nombre), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(nombre), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(nombre), 36);
+    gtk_style_context_add_class(gtk_widget_get_style_context(nombre), "kv-seccion");
+    gtk_container_add(GTK_CONTAINER(caja), nombre);
+    GtkWidget *texto = gtk_label_new(n->texto);
+    gtk_label_set_selectable(GTK_LABEL(texto), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(texto), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(texto), TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(texto), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_max_width_chars(GTK_LABEL(texto), 36);
+    gtk_label_set_width_chars(GTK_LABEL(texto), 24);
+    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 240);
+    gtk_container_add(GTK_CONTAINER(scroll), texto);
+    gtk_container_add(GTK_CONTAINER(caja), scroll);
+    GdkRectangle r = {(int)x, (int)y, 1, 1};
+    gtk_popover_set_pointing_to(GTK_POPOVER(pop), &r);
+    g_signal_connect_swapped(pop, "closed", G_CALLBACK(gtk_widget_destroy), pop);
+    gtk_widget_show_all(pop);
+    gtk_popover_popup(GTK_POPOVER(pop));
+    gtk_label_select_region(GTK_LABEL(texto), 0, 0);
+}
+
+static int posicion(const punto *u, float margen) {
+    return u->c && u->c->texto ? kv_texto_en_punto(u->c->texto, u->x, u->y, margen) : -1;
+}
+
+static void cursor_hoja(ventana *v, GdkCursorType tipo) {
+    GdkWindow *w = gtk_widget_get_window(v->hoja);
+    if (!w || tipo == v->cursor_actual) return;
+    v->cursor_actual = tipo;
+    GdkCursor *c = tipo == GDK_LEFT_PTR ? NULL : gdk_cursor_new_for_display(gdk_window_get_display(w), tipo);
+    gdk_window_set_cursor(w, c);
+    g_clear_object(&c);
+}
+
+static void parar_seleccion(ventana *v) {
+    if (v->auto_scroll) gtk_widget_remove_tick_callback(v->hoja, v->auto_scroll);
+    v->auto_scroll = 0;
+    v->seleccionando = v->pulsado = false;
+}
+
+bool quitar_seleccion(ventana *v) {
+    parar_seleccion(v);
+    if (!v->seleccion) return false;
+    v->seleccion = false;
+    if (v->marco) gtk_widget_queue_draw(v->hoja);
+    return true;
+}
+
+void cerrar_interaccion(ventana *v) {
+    quitar_seleccion(v);
+    if (v->copia_pendiente) g_cancellable_cancel(v->copia_pendiente);
+    g_clear_object(&v->copia_pendiente);
+    if (v->recuperar_texto) g_source_remove(v->recuperar_texto);
+    v->recuperar_texto = 0;
+    if (v->marco) cursor_hoja(v, GDK_LEFT_PTR);
+}
+
+void seleccionar_pagina(ventana *v) {
+    if (!v->doc) return;
+    int p = kv_vista_pagina(v->doc->vista);
+    const capa *c = capa_de(v->doc, p);
+    if (!c) { pedir_capa(v, p); aviso(v, "Preparando el texto de la página…"); return; }
+    if (!c->texto || !kv_texto_n(c->texto)) { aviso(v, "Esta página no tiene texto seleccionable."); return; }
+    v->seleccion = true;
+    v->ancla = (cursor){p, 0};
+    v->extremo = (cursor){p, kv_texto_n(c->texto)};
+    gtk_widget_queue_draw(v->hoja);
+}
+
+bool encuadrar_bloque(ventana *v, double x, double y) {
+    punto u = localizar(v, x, y, false);
+    kv_rect r;
+    if (!u.c || !u.c->texto || !kv_texto_bloque(u.c->texto, u.x, u.y, &r)) return false;
+    kv_vista_encuadrar(v->doc->vista, u.p, r, x*v->escala, y*v->escala);
+    return true;
+}
+
+static bool seleccionar_palabra(ventana *v, punto u, bool linea) {
+    if (!u.c || !u.c->texto) return false;
+    int i = kv_texto_car_en_punto(u.c->texto, u.x, u.y, 3);
+    if (i < 0) return false;
+    int a, b;
+    if (linea) kv_texto_linea(u.c->texto, i, &a, &b);
+    else kv_texto_palabra(u.c->texto, i, &a, &b);
+    v->ancla = (cursor){u.p, a};
+    v->extremo = (cursor){u.p, b};
+    v->seleccion = true;
+    gtk_widget_queue_draw(v->hoja);
+    return true;
+}
+
+bool clic_texto(ventana *v, GdkEventButton *e) {
+    if (e->button != 1) return false;
+    parar_seleccion(v);
+    punto u = localizar(v, e->x, e->y, false);
+    if (e->type == GDK_2BUTTON_PRESS || e->type == GDK_3BUTTON_PRESS)
+        return seleccionar_palabra(v, u, e->type == GDK_3BUTTON_PRESS);
+    bool ampliar = (e->state & GDK_SHIFT_MASK) && v->seleccion;
+    if (!ampliar) quitar_seleccion(v);
+    if (!ampliar && (u.enlace || u.nota || u.campo)) {
+        v->pulsado = true;
+        v->pulsado_x = e->x;
+        v->pulsado_y = e->y;
+        return true;
+    }
+    int i = posicion(&u, ampliar ? -1 : 4);
+    if (i < 0) return false;
+    v->extremo = (cursor){u.p, i};
+    if (!ampliar) v->ancla = v->extremo;
+    v->seleccionando = v->seleccion = true;
+    gtk_widget_queue_draw(v->hoja);
+    return true;
+}
+
+static void extender(ventana *v, double x, double y) {
+    punto u = localizar(v, x, y, true);
+    int i = posicion(&u, -1);
+    cursor b = {u.p, i};
+    if (i < 0 || !comparar(v->extremo, b)) return;
+    v->extremo = b;
+    gtk_widget_queue_draw(v->hoja);
+}
+
+static double fuera(double pos, int limite) {
+    return pos < 0 ? pos : pos > limite ? pos-limite : 0.;
+}
+
+static gboolean al_borde(GtkWidget *w, GdkFrameClock *reloj, ventana *v) {
+    (void)w; (void)reloj;
+    double x = v->puntero_x, y = v->puntero_y;
+    double dx = fuera(x*v->escala, v->ancho), dy = fuera(y*v->escala, v->alto);
+    if (!v->seleccionando || (!dx && !dy)) {
+        v->auto_scroll = 0;
+        return G_SOURCE_REMOVE;
+    }
+    desplazar(v, CLAMP(.25*dx,-40.,40.), CLAMP(.25*dy,-40.,40.), false);
+    extender(v, x, y);
+    return G_SOURCE_CONTINUE;
+}
+
+bool mover_texto(ventana *v, GdkEventMotion *e) {
+    if (v->seleccionando) {
+        v->puntero_x = e->x;
+        v->puntero_y = e->y;
+        extender(v, e->x, e->y);
+        if (!v->auto_scroll && (fuera(e->x*v->escala, v->ancho) || fuera(e->y*v->escala, v->alto)))
+            v->auto_scroll = gtk_widget_add_tick_callback(v->hoja, (GtkTickCallback)al_borde, v, NULL);
+        return true;
+    }
+    punto u = localizar(v, e->x, e->y, false);
+    GdkCursorType tipo = GDK_LEFT_PTR;
+    if (v->mano) tipo = GDK_HAND1;
+    else if (u.enlace || u.campo || u.nota) tipo = GDK_HAND2;
+    else if (posicion(&u, 2) >= 0) tipo = GDK_XTERM;
+    cursor_hoja(v, tipo);
+    return false;
+}
+
+bool soltar_texto(ventana *v, GdkEventButton *e) {
+    if (e->button != 1) return false;
+    if (v->seleccionando) {
+        extender(v, e->x, e->y);
+        parar_seleccion(v);
+        return true;
+    }
+    if (!v->pulsado) return false;
+    parar_seleccion(v);
+    if (hypot(v->pulsado_x-e->x, v->pulsado_y-e->y) > 5) return true;
+    punto u = localizar(v, e->x, e->y, false);
+    if (u.enlace) abrir_destino(v, &u.enlace->destino, u.enlace->uri);
+    else if (u.nota) nota(v, u.nota, e->x, e->y);
+    else if (u.campo) aviso(v, u.campo->rotulo ? u.campo->rotulo : u.campo->nombre);
+    return true;
+}
+
+/* Una selección de varias páginas puede incluir páginas ya expulsadas.
+ * Recuperar y componer el texto fuera del hilo de la interfaz. */
+typedef struct copia {
+    cursor a, b;
+    char *texto;
+    bool grande;
+    GCancellable *cancelar;
+} copia;
+
+static void obtener_copia(documento *d, gpointer datos) {
+    copia *e = datos;
+    GString *s = g_string_new(NULL);
+    for (int p = e->a.pagina; p <= e->b.pagina; p++) {
+        if (g_cancellable_is_cancelled(e->cancelar)) { g_string_free(s, TRUE); return; }
+        const kv_texto *t = kv_doc_texto(d->pdf, p);
+        if (!t) { g_string_free(s, TRUE); return; }
+        char *texto = kv_texto_utf8(t, p == e->a.pagina ? e->a.posicion : 0,
+                                    p == e->b.pagina ? e->b.posicion : kv_texto_n(t));
+        kv_texto_soltar(t);
+        if (!texto) { g_string_free(s, TRUE); return; }
+        if (s->len + strlen(texto) > 64*MIB) {
+            free(texto);
+            g_string_free(s, TRUE);
+            e->grande = true;
+            return;
+        }
+        if (*texto) {
+            if (s->len && s->str[s->len-1] != '\n') g_string_append_c(s, '\n');
+            g_string_append(s, texto);
+        }
+        free(texto);
+    }
+    e->texto = g_string_free(s, FALSE);
+}
+
+static void al_copiar(ventana *v, documento *d, gpointer datos) {
+    (void)d;
+    copia *e = datos;
+    if (e->cancelar != v->copia_pendiente) return;
+    g_clear_object(&v->copia_pendiente);
+    if (e->grande) { aviso(v, "La selección supera 64 MiB. Copia una sección más corta."); return; }
+    if (!e->texto || !*e->texto) { aviso(v, "No se pudo copiar el texto."); return; }
+    GtkClipboard *portapapeles = gtk_widget_get_clipboard(v->hoja, GDK_SELECTION_CLIPBOARD);
+    gtk_clipboard_set_text(portapapeles, e->texto, -1);
+    gtk_clipboard_set_can_store(portapapeles, NULL, 0);
+}
+
+static void liberar_copia(gpointer datos) {
+    copia *e = datos;
+    g_object_unref(e->cancelar);
+    g_free(e->texto);
+    g_free(e);
+}
+
+void copiar_seleccion(ventana *v) {
+    cursor a, b;
+    if (!v->doc || !extremos(v, &a, &b)) return;
+    copia *e = g_new0(copia, 1);
+    if (v->copia_pendiente) g_cancellable_cancel(v->copia_pendiente);
+    g_clear_object(&v->copia_pendiente);
+    v->copia_pendiente = g_cancellable_new();
+    e->cancelar = g_object_ref(v->copia_pendiente);
+    e->a = a;
+    e->b = b;
+    tarea(v, v->doc, e, obtener_copia, al_copiar, liberar_copia);
+}
+
+static gboolean ayuda(GtkWidget *w, gint x, gint y, gboolean teclado, GtkTooltip *tip, ventana *v) {
+    (void)w;
+    if (teclado || !v->doc || v->seleccionando || v->arrastre || v->presentacion) return FALSE;
+    punto u = localizar(v, x, y, false);
+    if (u.enlace && u.enlace->uri) gtk_tooltip_set_text(tip, u.enlace->uri);
+    else if (u.enlace) {
+        char texto[72];
+        g_snprintf(texto, sizeof(texto), "Ir a la página %d", u.enlace->destino.pagina+1);
+        gtk_tooltip_set_text(tip, texto);
+    } else if (u.nota && u.nota->texto) {
+        char *texto = g_utf8_substring(u.nota->texto, 0, MIN(180, g_utf8_strlen(u.nota->texto, -1)));
+        gtk_tooltip_set_text(tip, texto);
+        g_free(texto);
+    } else if (u.campo) gtk_tooltip_set_text(tip, u.campo->rotulo ? u.campo->rotulo : u.campo->nombre);
+    else return FALSE;
+    return TRUE;
+}
+
+void instalar_interaccion(ventana *v) {
+    v->cursor_actual = GDK_LEFT_PTR;
+    gtk_widget_set_has_tooltip(v->hoja, TRUE);
+    g_signal_connect(v->hoja, "query-tooltip", G_CALLBACK(ayuda), v);
+}
