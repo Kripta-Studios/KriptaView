@@ -78,7 +78,7 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | Ctrl+Intro | confirmar el comentario o el texto que se está escribiendo |
 | Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
 | Ctrl+S | guardar una copia con los cambios |
-| Ctrl+Mayús+O | organizar las páginas de una copia |
+| Ctrl+Mayús+O | organizar páginas y unir varios PDF en una copia |
 | ⇧D | alternar la portada suelta en la vista doble |
 
 En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala del PDF. Selecciona con Mayús y las flechas y usa los mismos atajos de marcado que en la página. El lector vuelve al PDF y aplica la anotación sobre las palabras elegidas.
@@ -113,13 +113,16 @@ Algunos formularios indican los importes negativos solo en rojo. F8 también los
 
 ### Organizar páginas en Linux
 
-Pulsa Ctrl+Mayús+O o elige **Organizar páginas** en el menú. La primera columna indica la posición en la copia. La segunda es el número de la página en el original. **Giro** indica cuánto se añade al giro que ya tenía en el archivo. El zoom, el tema y el giro de lectura de la ventana no afectan a la copia.
+Pulsa Ctrl+Mayús+O o elige **Organizar páginas y unir PDF** en el menú. **Posición** indica el orden en la copia. **Original** es el número de página dentro de su PDF de origen. **Giro** indica cuánto se añade al giro que ya tenía en el archivo. El zoom, el tema y el giro de lectura de la ventana no afectan a la copia.
+
+Para unir documentos pulsa **Añadir PDF**. Las páginas nuevas aparecen seleccionadas al final. Puedes moverlas juntas, intercalarlas o quitar las que sobren. La columna **PDF de origen** te ayuda a distinguir documentos con el mismo nombre. Si vuelves a elegir el mismo archivo, se repiten sus páginas.
 
 Selecciona una página, o varias con Ctrl o Mayús. **Extraer** deja solo las seleccionadas. **Quitar** las excluye. **Mover a** sitúa la primera de la selección en la posición que escribas y coloca las demás a continuación. Al duplicar un intervalo se repite el bloque completo.
 
 | Tecla en la lista | Acción |
 |---|---|
-| Ctrl+L | escribir el orden con números del original, por ejemplo `3-1, 8, 8` |
+| Ctrl+O | añadir otro PDF al final |
+| Ctrl+L | elegir un PDF e indicar páginas e intervalos, por ejemplo `3-1, 8, 8` |
 | Ctrl+A | seleccionar toda la copia |
 | Ctrl+↑ / Ctrl+↓ | subir o bajar un puesto |
 | Ctrl+D / Supr | duplicar o quitar |
@@ -129,9 +132,13 @@ Selecciona una página, o varias con Ctrl o Mayús. **Extraer** deja solo las se
 | Ctrl+Inicio / Ctrl+Fin | ir a la primera o última posición |
 | Ctrl+S | elegir dónde guardar la copia |
 
-**Intervalos** reemplaza la lista y los giros actuales. Puedes deshacerlo. Al guardar se incluyen los cambios del formulario y las anotaciones. **Abrir copia** abre otra ventana. El original conserva sus cambios pendientes.
+En **Intervalos**, elige el PDF de origen. **Añadir al final** conserva la lista y los giros anteriores. **Reemplazar lista** o Intro empieza una lista nueva con las páginas indicadas. Puedes deshacer ambas operaciones.
 
-La copia no conserva las firmas digitales. Si quitas páginas, se pierde la estructura de accesibilidad del PDF. Al repetir páginas, los campos, los destinos de los enlaces y las etiquetas de accesibilidad se mantienen en la primera copia. Se pueden conservar adjuntos y recursos compartidos. Quitar páginas no sirve para ocultar información confidencial.
+Al guardar se incluyen los cambios del formulario y las anotaciones. **Abrir copia** abre otra ventana. Los originales se mantienen intactos y el documento abierto conserva sus cambios pendientes.
+
+El primer PDF que hayas incorporado y que siga teniendo páginas en la lista aporta las propiedades y la protección de la copia, aunque muevas sus páginas al final. Abre primero el PDF protegido que quieras conservar. Los PDF que añadas después deben estar sin protección. Los campos de distintos PDF que coincidan en nombre se rellenan por separado.
+
+Las firmas digitales pierden su validez. Solo el primer PDF puede conservar su estructura de accesibilidad y necesita todas sus páginas. Al repetir páginas, los campos, los destinos de los enlaces y las etiquetas de accesibilidad se mantienen en la primera copia. En una unión se pierden los formularios XFA. La copia puede incluir adjuntos y recursos compartidos de los PDF con páginas en la lista. Quitar páginas no sirve para ocultar información confidencial.
 
 ### Capas en Linux
 

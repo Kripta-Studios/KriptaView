@@ -467,7 +467,7 @@ static GtkWidget *lista(ventana *v, bool marcas) {
     g_object_unref(m);
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(arbol), FALSE);
     gtk_tree_view_set_activate_on_single_click(GTK_TREE_VIEW(arbol), TRUE);
-    gtk_tree_view_set_tooltip_column(GTK_TREE_VIEW(arbol), TITULO);
+    ayuda_filas(arbol, TITULO);
     GtkCellRenderer *texto = gtk_cell_renderer_text_new();
     g_object_set(texto, "ellipsize", PANGO_ELLIPSIZE_END, "ypad", 7, NULL);
     gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(arbol), -1, "Página", texto, "text", TITULO, NULL);
@@ -496,6 +496,7 @@ void ajustar_pestanas(ventana *v) {
                                          "user-bookmarks-symbolic", "view-reveal-symbolic",
                                          "mail-attachment-symbolic"};
     static const char *const titulos[] = {"Páginas", "Índice", "Marcadores", "Capas", "Adjuntos"};
+    static const char *const breves[] = {"Pág.", "Índ.", "★", "Cap.", "Adj."};
     bool compactar = gtk_widget_get_visible(v->opcionales.panel) || gtk_widget_get_visible(v->adjuntos.panel);
     GtkStyleContext *estilo = gtk_widget_get_style_context(v->pestanas);
     if (compactar) gtk_style_context_add_class(estilo, "kv-compactas");
@@ -504,8 +505,10 @@ void ajustar_pestanas(ventana *v) {
     for (guint i = 0; i < G_N_ELEMENTS(paginas); i++) {
         GtkWidget *pagina = gtk_stack_get_child_by_name(GTK_STACK(v->paneles), paginas[i]);
         const char *titulo = !compactar && i == 2 ? "Marcas" : titulos[i];
+        bool icono = compactar && hay_icono(iconos[i]);
+        if (compactar && !icono) titulo = breves[i];
         gtk_container_child_set(GTK_CONTAINER(v->paneles), pagina, "title", titulo,
-                                "icon-name", compactar ? iconos[i] : NULL, NULL);
+                                "icon-name", icono ? iconos[i] : NULL, NULL);
         GtkWidget *boton = g_list_nth_data(botones, i);
         if (boton) {
             gtk_widget_set_tooltip_text(boton, titulos[i]);

@@ -282,7 +282,7 @@ void instalar_busqueda(ventana *v, GtkWidget *contenedor) {
     gtk_box_pack_start(GTK_BOX(fila), nav, FALSE, FALSE, 0);
     GtkWidget *menu = gtk_menu_button_new();
     gtk_button_set_relief(GTK_BUTTON(menu), GTK_RELIEF_NONE);
-    GtkWidget *icono = gtk_image_new_from_icon_name("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
+    GtkWidget *icono = simbolo("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_image(GTK_BUTTON(menu), icono);
     nombre_accesible(menu, "Opciones de búsqueda");
     gtk_widget_set_tooltip_text(menu, "Opciones de búsqueda");

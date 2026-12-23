@@ -326,8 +326,7 @@ GtkWidget *controles_posicion(ventana *v) {
     a->escalar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     for (int i = 0; i < 2; i++) {
         const char *nombre = i ? "Agrandar el sello (+)" : "Reducir el sello (−)";
-        GtkWidget *b = gtk_button_new_from_icon_name(i ? "list-add-symbolic" : "list-remove-symbolic",
-                                                     GTK_ICON_SIZE_BUTTON);
+        GtkWidget *b = boton_simbolo(i ? "list-add-symbolic" : "list-remove-symbolic");
         gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
         nombre_accesible(b, nombre);
         gtk_widget_set_tooltip_text(b, nombre);

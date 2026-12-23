@@ -72,7 +72,7 @@ static int numero(const char **p) {
 
 /* Dos pasadas. Se comprueba la longitud antes de reservar y desplegar
  * los intervalos. También se aceptan la raya y el guion medio al pegar. */
-static int leer(int originales, const char *s, orden *o, const char **error) {
+static int leer(int originales, const char *s, kv_copiada *hojas, int base, const char **error) {
     int n = 0;
     for (;;) {
         int a = numero(&s), b = a;
@@ -90,8 +90,8 @@ static int leer(int originales, const char *s, orden *o, const char **error) {
             *error = "La copia supera las 1.048.576 páginas.";
             return 0;
         }
-        if (o) for (int i = 0; i < largo; i++)
-            o->hojas[n + i].pagina = a - 1 + (a <= b ? i : -i);
+        if (hojas) for (int i = 0; i < largo; i++)
+            hojas[n + i].pagina = base + a - 1 + (a <= b ? i : -i);
         n += largo;
         if (!*s) return n;
         if (*s++ != ',') {
@@ -101,14 +101,37 @@ static int leer(int originales, const char *s, orden *o, const char **error) {
     }
 }
 
-orden *orden_intervalos(int originales, const char *texto, const char **error) {
-    int n = leer(originales, texto, NULL, error);
+orden *orden_desde_pdf(const orden *o, int base, int paginas, const char *texto, bool agregar, const char **error) {
+    if (base < 0 || paginas < 1 || paginas > o->originales || base > o->originales - paginas)
+        return fallo(error, "Elige un PDF de la lista.");
+    int n = leer(paginas, texto, NULL, 0, error);
     if (!n) return NULL;
-    orden *o = crear(originales, n, error);
-    if (!o) return NULL;
-    leer(originales, texto, o, error);
-    o->sel[0] = 1;
-    return contar(o, error);
+    int pos = agregar ? o->n : 0;
+    orden *r = crear(o->originales, pos+n, error);
+    if (!r) return NULL;
+    if (pos) memcpy(r->hojas, o->hojas, (size_t)pos * sizeof(kv_copiada));
+    leer(paginas, texto, r->hojas + pos, base, error);
+    memset(r->sel + pos, 1, agregar ? (size_t)n : 1);
+    return contar(r, error);
+}
+
+orden *orden_intervalos(int originales, const char *texto, const char **error) {
+    orden inicio = {.originales=originales};
+    return orden_desde_pdf(&inicio, 0, originales, texto, false, error);
+}
+
+orden *orden_agregar_pdf(const orden *o, int paginas, const char **error) {
+    if (paginas < 1) return fallo(error, "El PDF que quieres añadir no contiene páginas.");
+    if (paginas > MAX_HOJAS - o->originales)
+        return fallo(error, "Los PDF de origen suman más de 1.048.576 páginas.");
+    orden *r = crear(o->originales + paginas, o->n + paginas, error);
+    if (!r) return NULL;
+    memcpy(r->hojas, o->hojas, (size_t)o->n * sizeof(kv_copiada));
+    for (int i = 0; i < paginas; i++) r->hojas[o->n+i].pagina = o->originales + i;
+    memset(r->sel + o->n, 1, (size_t)paginas);
+    r->omitidas = o->omitidas;
+    r->repetidas = o->repetidas;
+    return r;
 }
 
 static void intercambiar(orden *o, int i, int j) {
@@ -194,7 +217,8 @@ void orden_olvidar(orden_historia *h) {
 int orden_recordar(orden_historia *h, orden *o) {
     if (h->n) {
         const orden *antes = h->estados[h->actual];
-        if (antes->n == o->n && !memcmp(antes->hojas, o->hojas, (size_t)o->n * sizeof(kv_copiada))) {
+        if (antes->originales == o->originales && antes->n == o->n &&
+            !memcmp(antes->hojas, o->hojas, (size_t)o->n * sizeof(kv_copiada))) {
             free(o);
             return 0;
         }

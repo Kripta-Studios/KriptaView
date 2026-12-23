@@ -179,7 +179,57 @@ static void historial(void) {
     orden_olvidar(&h);
 }
 
+static void varios_pdf(void) {
+    orden_historia h = {0};
+    orden *a = orden_intervalos(4, "3,2,2", &error);
+    comprobar(a);
+    EXIGIR(orden_recordar(&h, a));
+    EXIGIR(!orden_agregar_pdf(a, 0, &error) && error);
+    EXIGIR(!orden_agregar_pdf(a, 1048573, &error) && error);
+    orden *b = orden_agregar_pdf(a, 3, &error);
+    comprobar(b);
+    EXIGIR(orden_recordar(&h, b) && b->originales == 7 && b->n == 6);
+    EXIGIR(b->omitidas == 2 && b->repetidas == 1);
+    for (int i = 0; i < 6; i++) {
+        EXIGIR(b->hojas[i].pagina == (i < 3 ? a->hojas[i].pagina : i+1));
+        EXIGIR(!!b->sel[i] == (i >= 3));
+    }
+    orden *r = cambiar(b, OR_HORARIO, 0);
+    EXIGIR(orden_recordar(&h, r));
+    orden *m = cambiar(r, OR_MOVER, 1);
+    EXIGIR(orden_recordar(&h, m));
+    int posiciones[] = {2,4,5,6,1,1};
+    for (int i = 0; i < m->n; i++) {
+        EXIGIR(m->hojas[i].pagina == posiciones[i]);
+        EXIGIR(m->hojas[i].giro == (i >= 1 && i <= 3 ? 90 : 0));
+    }
+    /* Misma página local en dos archivos. */
+    orden *x = orden_desde_pdf(m, 4, 3, "3-1, 2", false, &error);
+    comprobar(x);
+    EXIGIR(x->n == 4 && x->hojas[0].pagina == 6 && x->hojas[3].pagina == 5 && x->repetidas == 1);
+    orden *y = orden_desde_pdf(x, 0, 4, "3-1", true, &error);
+    comprobar(y);
+    EXIGIR(y->n == 7 && y->hojas[4].pagina == 2 && y->hojas[6].pagina == 0 && y->repetidas == 1);
+    for (int i = 0; i < y->n; ++i) EXIGIR(y->sel[i] == (i >= 4));
+    EXIGIR(!orden_desde_pdf(y, 4, 3, "4", true, &error) && error);
+    EXIGIR(!orden_desde_pdf(y, 5, 3, "1", false, &error) && error);
+    EXIGIR(!orden_desde_pdf(y, -1, 2, "2", false, &error) && error);
+    EXIGIR(!orden_desde_pdf(y, 1, 0, "1", false, &error) && error);
+    free(x);
+    free(y);
+    EXIGIR(orden_recuperar(&h, -3) == a && orden_recuperar(&h, 1) == b);
+    EXIGIR(orden_recuperar(&h, -1) == a);
+    orden *c = orden_agregar_pdf(a, 1, &error);
+    comprobar(c);
+    EXIGIR(orden_recordar(&h, c) && !orden_recuperar(&h, 1) && c->originales == 5);
+    orden *d = orden_agregar_pdf(c, 2, &error);
+    comprobar(d);
+    EXIGIR(orden_recordar(&h, d) && d->hojas[5].pagina == 6 && h.n == 3);
+    orden_olvidar(&h);
+}
+
 int main(void) {
+    varios_pdf();
     historial();
     intervalos();
     for (int n = 1; n <= 10; n++) todas(n);

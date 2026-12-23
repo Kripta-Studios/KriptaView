@@ -22,6 +22,32 @@ void anunciar(GtkWidget *w, const char *mensaje) {
     if (g_signal_lookup("announcement", ATK_TYPE_OBJECT)) g_signal_emit_by_name(a, "announcement", mensaje);
 }
 
+/* El índice, las notas y los nombres de PDF son texto plano. La columna
+ * de ayuda automática de GtkTreeView interpretaría sus signos como marcado.
+ * Pedir solo la fila bajo el puntero o el foco evita duplicar el modelo. */
+static gboolean ayuda_fila(GtkWidget *w, int x, int y, gboolean teclado, GtkTooltip *ayuda, gpointer datos) {
+    GtkTreeView *arbol = GTK_TREE_VIEW(w);
+    GtkTreeModel *m;
+    GtkTreeIter fila;
+    GtkTreePath *ruta;
+    if (!gtk_tree_view_get_tooltip_context(arbol, &x, &y, teclado, &m, &ruta, &fila)) return FALSE;
+    char *texto = NULL;
+    gtk_tree_model_get(m, &fila, GPOINTER_TO_INT(datos), &texto, -1);
+    bool si = texto && *texto;
+    if (si) {
+        gtk_tooltip_set_text(ayuda, texto);
+        gtk_tree_view_set_tooltip_row(arbol, ayuda, ruta);
+    }
+    gtk_tree_path_free(ruta);
+    g_free(texto);
+    return si;
+}
+
+void ayuda_filas(GtkWidget *arbol, int columna) {
+    gtk_widget_set_has_tooltip(arbol, TRUE);
+    g_signal_connect(arbol, "query-tooltip", G_CALLBACK(ayuda_fila), GINT_TO_POINTER(columna));
+}
+
 struct lectura {
     ventana *v;
     GtkWidget *dialogo, *pila, *texto, *lista, *estado, *anterior, *siguiente, *modo, *usar;
@@ -423,7 +449,7 @@ static gboolean al_teclear(GtkWidget *w, GdkEventKey *ev, lectura *l) {
 }
 
 static GtkWidget *boton_lector(lectura *l, const char *rotulo, const char *icono, const char *nombre) {
-    GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+    GtkWidget *b = icono ? boton_simbolo(icono) :
                            gtk_button_new_with_mnemonic(rotulo);
     if (nombre) {
         nombre_accesible(b, nombre);
@@ -500,7 +526,7 @@ void abrir_lectura(ventana *v, bool elementos) {
     gtk_tree_view_column_set_expand(col, TRUE);
     gtk_tree_view_append_column(lista, col);
     gtk_tree_view_set_fixed_height_mode(lista, TRUE);
-    gtk_tree_view_set_tooltip_column(lista, ROTULO);
+    ayuda_filas(l->lista, ROTULO);
     g_signal_connect(lista, "row-activated", G_CALLBACK(abrir_fila), l);
     desplazable(l, l->lista);
     l->usar = boton_lector(l, "_Abrir elemento", NULL, NULL);
@@ -625,7 +651,7 @@ void atajos(ventana *v) {
     g_signal_connect_swapped(entrada, "stop-search", G_CALLBACK(gtk_widget_destroy), w);
     grupo(s, "Documento", (const tecla[]){
         {"Abrir un PDF", "Ctrl+O"}, {"Guardar una copia", "Ctrl+S"}, {"Imprimir", "Ctrl+P"},
-        {"Organizar páginas", "Ctrl+Mayús+O"},
+        {"Organizar páginas y unir PDF", "Ctrl+Mayús+O"},
         {"Propiedades", "Ctrl+I"}, {"Volver a cargar", "Ctrl+R"}, {"Cerrar", "Ctrl+W"}, {NULL, NULL}});
     grupo(s, "Leer con el teclado", (const tecla[]){
         {"Recorrer zonas", "F6"}, {"Recorrer en sentido inverso", "Mayús+F6"},
