@@ -395,6 +395,7 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     gtk_stack_set_homogeneous(GTK_STACK(v->pila), FALSE);
     gtk_container_add(GTK_CONTAINER(superpuesto), v->pila);
     instalar_busqueda(v, superpuesto);
+    instalar_anotador(v, superpuesto);
     bienvenida(v);
     instalar_lienzo(v);
     instalar_interaccion(v);
@@ -410,6 +411,7 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     gtk_widget_hide(v->herramientas);
     gtk_widget_hide(v->alternar_panel);
     gtk_widget_hide(v->lupa);
+    gtk_widget_hide(v->notas.alternar);
     if (ruta) abrir(v, ruta, NULL);
     else cargar_recientes(v);
     gtk_widget_show(v->marco);

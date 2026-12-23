@@ -8,14 +8,27 @@
 #define KV_ID "com.kriptastudios.KriptaView"
 #define KV_ICONO "/com/kriptastudios/KriptaView/icono.svg"
 #define MIB (1024u * 1024u)
+#define GROSOR_LAPIZ 2.f
 
 typedef struct ventana ventana;
 typedef struct documento documento;
 typedef struct avisador avisador;
 typedef struct capa capa;
 typedef struct lectura lectura;
+typedef struct foto_edicion foto_edicion;
 
 typedef struct cursor { int pagina, posicion; } cursor;
+typedef struct anotador {
+    GtkWidget *alternar, *barra, *indicacion, *color, *muestra, *editor;
+    GtkWidget *util[KV_NOTA_TRAZO+1], *deshacer, *rehacer, *mover, *cerrar;
+    kv_nota_clase activo;
+    int colores[KV_NOTA_TRAZO+1];
+    bool ajustando, seleccion_tactil, temporal;
+    GArray *trazo;
+    int pagina;
+    GCancellable *pendiente;
+} anotador;
+
 struct capa {
     gint refs;
     int pagina;
@@ -24,6 +37,8 @@ struct capa {
     char *etiqueta;
     kv_enlace *enlaces, *automaticos;
     kv_nota *notas;
+    GArray *notas_visibles;
+    guint64 revision_notas;
     kv_campo *campos;
     int n_enlaces, n_pdf, n_notas, n_campos;
 };
@@ -50,8 +65,13 @@ struct documento {
     int en_curso[2];
     kv_busqueda *busqueda;
     GHashTable *cambios;
-    guint64 revision, guardada;
-    bool guardando;
+    GPtrArray *apuntes;
+    GQueue deshacer, rehacer;
+    guint64 revision, guardada, secuencia, aspecto, aspecto_visible;
+    kv_doc *fondo;
+    kv_err guardable;
+    int id_apunte;
+    bool guardando, preparando_fondo;
 };
 
 struct ventana {
@@ -62,6 +82,7 @@ struct ventana {
     GtkWidget *lateral, *alternar_panel, *paneles, *miniaturas, *indice, *marcas;
     GtkWidget *sin_indice, *sin_marcas, *boton_marca;
     GtkWidget *lupa, *guardar, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
+    anotador notas;
     lectura *lector;
     guint id_lectura;
     kv_hallazgo actual;
@@ -166,6 +187,42 @@ void guardar_copia(ventana *v, bool cerrar);
 void guardar_en(ventana *v, const char *ruta, bool cerrar);
 gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v);
 GHashTable *copiar_cambios(documento *d);
+kv_cambio *valores_campos(GHashTable *cambios, int *n);
+void actualizar_estado(ventana *v);
+bool permite_editar(ventana *v);
+void antes_de_editar(documento *d);
+void terminar_edicion(ventana *v, bool cambia_fondo);
+void deshacer_edicion(ventana *v, bool rehacer);
+void soltar_edicion(documento *d);
+foto_edicion *tomar_foto(documento *d);
+void soltar_foto(foto_edicion *f);
+kv_err guardar_foto(documento *d, const foto_edicion *f, const char *ruta, int fd);
+kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error);
+int notas_pagina(documento *d, capa *c, const kv_nota **notas);
+void agregar_nota(ventana *v, const kv_nota_nueva *nota);
+void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n);
+void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar);
+void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad);
+bool sobre_nota(const kv_nota *n, float x, float y, float margen);
+bool limites_seleccion(ventana *v, cursor *a, cursor *b);
+void instalar_anotador(ventana *v, GtkWidget *contenedor);
+void estado_anotador(ventana *v);
+void situar_anotador(ventana *v);
+bool preparando_anotacion(ventana *v);
+void cerrar_anotador(ventana *v);
+bool salir_anotador(ventana *v);
+void elegir_util(ventana *v, kv_nota_clase clase);
+kv_nota_clase tecla_anotar(guint tecla, bool mayusculas);
+void aplicar_util(ventana *v);
+void editar_nota(ventana *v, int pagina, const kv_nota *nota);
+void nueva_nota(ventana *v, int pagina, float x, float y, kv_nota_clase clase);
+void marcar_seleccion(ventana *v, kv_nota_clase clase, int color, const char *comentario);
+void comentar_seleccion(ventana *v);
+bool colocar_nota(ventana *v, double x, double y);
+bool iniciar_trazo(ventana *v, double x, double y);
+void mover_trazo(ventana *v, double x, double y, bool fin);
+void cancelar_trazo(ventana *v);
+void menu_seleccion(ventana *v, const GdkEvent *ev);
 void cerrar_interaccion(ventana *v);
 capa *capa_de(documento *d, int pagina);
 void instalar_interaccion(ventana *v);

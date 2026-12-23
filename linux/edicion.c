@@ -1,0 +1,477 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Historial común a anotaciones y formulario. Los datos de cada apunte son
+ * inmutables: el historial, la vista y una impresión pueden compartirlos. */
+#include "lector.h"
+#include <glib/gstdio.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef struct apunte {
+    gint refs;
+    int id;                         /* negativo hasta que se guarda una nota nueva */
+    kv_nota_nueva nueva;
+    kv_nota_cambio cambio;          /* id positivo: la anotación venía del PDF */
+} apunte;
+
+struct foto_edicion {
+    guint64 revision, aspecto;
+    GHashTable *campos;
+    GPtrArray *apuntes;
+};
+
+static void soltar_apunte(gpointer datos) {
+    apunte *a = datos;
+    if (!g_atomic_int_dec_and_test(&a->refs)) return;
+    g_free((char *)a->nueva.texto);
+    g_free((char *)a->nueva.autor);
+    g_free((kv_cuad *)a->nueva.cuadros);
+    g_free((kv_punto *)a->nueva.puntos);
+    g_free((int *)a->nueva.tramos);
+    g_free((char *)a->cambio.texto);
+    g_free(a);
+}
+
+static GPtrArray *compartir(GPtrArray *v, bool solo_anteriores) {
+    if (!v || !v->len) return NULL;
+    GPtrArray *r = g_ptr_array_new_with_free_func(soltar_apunte);
+    for (guint i = 0; i < v->len; i++) {
+        apunte *a = g_ptr_array_index(v, i);
+        if (solo_anteriores && a->id < 0) continue;
+        g_atomic_int_inc(&a->refs);
+        g_ptr_array_add(r, a);
+    }
+    return r;
+}
+
+foto_edicion *tomar_foto(documento *d) {
+    foto_edicion *f = g_new0(foto_edicion, 1);
+    f->revision = d->revision;
+    f->aspecto = d->aspecto;
+    f->campos = copiar_cambios(d);
+    f->apuntes = compartir(d->apuntes, false);
+    return f;
+}
+
+void soltar_foto(foto_edicion *f) {
+    if (!f) return;
+    if (f->campos) g_hash_table_unref(f->campos);
+    if (f->apuntes) g_ptr_array_unref(f->apuntes);
+    g_free(f);
+}
+
+static void vaciar(GQueue *q) {
+    while (!g_queue_is_empty(q)) soltar_foto(g_queue_pop_head(q));
+}
+
+void soltar_edicion(documento *d) {
+    if (d->cambios) g_hash_table_unref(d->cambios);
+    if (d->apuntes) g_ptr_array_unref(d->apuntes);
+    vaciar(&d->deshacer);
+    vaciar(&d->rehacer);
+}
+
+bool permite_editar(ventana *v) {
+    if (!v->doc || preparando_anotacion(v)) return false;
+    kv_err error = v->doc->guardable;
+    if (error == KV_OK) return true;
+    aviso(v, error == KV_E_CONTRASENA ? "Este documento cifrado se puede leer, pero no editar." :
+                                        "Este documento no admite guardar cambios.");
+    return false;
+}
+
+kv_err guardar_foto(documento *d, const foto_edicion *f, const char *ruta, int fd) {
+    if (!f->campos && (!f->apuntes || !f->apuntes->len)) return kv_doc_copiar(d->pdf, ruta, fd);
+    kv_edicion ed = {0};
+    kv_cambio *campos = valores_campos(f->campos, &ed.n_campos);
+    ed.campos = campos;
+    guint n = f->apuntes ? f->apuntes->len : 0;
+    kv_nota_nueva *nuevas = g_new(kv_nota_nueva, n);
+    kv_nota_cambio *notas = g_new(kv_nota_cambio, n);
+    for (guint i = 0; i < n; i++) {
+        const apunte *a = g_ptr_array_index(f->apuntes, i);
+        if (a->id < 0) nuevas[ed.n_nuevas++] = a->nueva;
+        else notas[ed.n_notas++] = a->cambio;
+    }
+    ed.nuevas = nuevas;
+    ed.notas = notas;
+    kv_err e = kv_doc_guardar(d->pdf, &ed, ruta, fd);
+    g_free(campos);
+    g_free(nuevas);
+    g_free(notas);
+    return e;
+}
+
+/* PDF efímero para imprimir exactamente lo que se guardaría. Eliminar
+ * el nombre antes de escribir para que no quede una copia en el disco. */
+kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error) {
+    *error = KV_E_FICHERO;
+    char *nombre = NULL;
+    int fd = g_file_open_tmp("kriptaview-XXXXXX", &nombre, NULL);
+    if (fd < 0) return NULL;
+    bool anonimo = g_unlink(nombre) == 0;
+    g_free(nombre);
+    kv_doc *pdf = NULL;
+    if (anonimo && (*error = guardar_foto(d, f, NULL, fd)) == KV_OK) {
+        if (lseek(fd, 0, SEEK_SET) < 0) *error = KV_E_FICHERO;
+        else pdf = kv_doc_abrir_fd(fd, error);
+    }
+    close(fd);
+    return pdf;
+}
+
+/* Las notas que ya estaban en el documento forman parte del dibujo del
+ * motor. Cambiar o quitar una requiere volver a generar el fondo. Nunca
+ * tapar la nota con un rectángulo blanco que borraría también el texto. */
+typedef struct fondo {
+    documento *d;
+    foto_edicion *foto;
+    kv_doc *pdf;
+    kv_teselas *teselas;
+} fondo;
+
+static void renovar_fondo(ventana *v);
+
+static void preparar_fondo(documento *d, gpointer datos) {
+    fondo *f = datos;
+    if (f->foto->aspecto) {
+        kv_err e;
+        f->pdf = abrir_foto(d, f->foto, &e);
+        if (!f->pdf) return;
+    }
+    kv_plataforma p = plataforma_cairo(d->avisos);
+    f->teselas = kv_teselas_nuevas(f->pdf ? f->pdf : d->pdf, &p, 96*MIB);
+}
+
+static void presentar_fondo(ventana *v, documento *d, gpointer datos) {
+    fondo *f = datos;
+    d->preparando_fondo = false;
+    if (f->foto->aspecto != d->aspecto) { renovar_fondo(v); return; }
+    if (!f->teselas) {
+        aviso(v, "No se pudo actualizar la vista de las anotaciones. Los cambios siguen en el historial.");
+        return;
+    }
+    kv_doc *viejo = d->fondo;
+    kv_teselas *anteriores = d->teselas;
+    d->fondo = f->pdf;
+    d->teselas = f->teselas;
+    f->pdf = viejo;
+    f->teselas = anteriores;
+    d->aspecto_visible = d->aspecto;
+    gtk_widget_queue_draw(v->hoja);
+    gtk_widget_queue_draw(v->miniaturas);
+}
+
+static void retirar_fondo(documento *d, gpointer datos) {
+    (void)d;
+    fondo *f = datos;
+    if (f->teselas) kv_teselas_liberar(f->teselas);
+    if (f->pdf) kv_doc_cerrar(f->pdf);
+    soltar_foto(f->foto);
+    g_free(f);
+}
+
+static void soltar_fondo(gpointer datos) {
+    fondo *f = datos;
+    /* Retener d y su buzón hasta que los hilos del fondo viejo salgan. */
+    tarea(NULL, f->d, f, retirar_fondo, NULL, NULL);
+}
+
+static void renovar_fondo(ventana *v) {
+    documento *d = v->doc;
+    if (d->preparando_fondo || d->aspecto_visible == d->aspecto) return;
+    fondo *f = g_new0(fondo, 1);
+    f->d = d;
+    f->foto = g_new0(foto_edicion, 1);
+    f->foto->apuntes = compartir(d->apuntes, true);
+    f->foto->aspecto = d->aspecto;
+    d->preparando_fondo = true;
+    tarea(v, d, f, preparar_fondo, presentar_fondo, soltar_fondo);
+}
+
+void antes_de_editar(documento *d) {
+    vaciar(&d->rehacer);
+    g_queue_push_head(&d->deshacer, tomar_foto(d));
+    if (d->deshacer.length > 100) soltar_foto(g_queue_pop_tail(&d->deshacer));
+}
+
+void terminar_edicion(ventana *v, bool cambia_fondo) {
+    documento *d = v->doc;
+    bool vacio = (!d->cambios || !g_hash_table_size(d->cambios)) && (!d->apuntes || !d->apuntes->len);
+    d->revision = vacio ? 0 : ++d->secuencia;
+    if (cambia_fondo) d->aspecto = d->revision;
+    renovar_fondo(v);
+    actualizar_estado(v);
+}
+
+void deshacer_edicion(ventana *v, bool rehacer) {
+    documento *d = v->doc;
+    if (!d || preparando_anotacion(v)) return;
+    GQueue *de = rehacer ? &d->rehacer : &d->deshacer;
+    GQueue *a = rehacer ? &d->deshacer : &d->rehacer;
+    foto_edicion *f = g_queue_pop_head(de);
+    if (!f) { aviso(v, rehacer ? "Nada que rehacer." : "Nada que deshacer."); return; }
+    foto_edicion *actual = g_new(foto_edicion, 1);
+    *actual = (foto_edicion){d->revision, d->aspecto, d->cambios, d->apuntes};
+    g_queue_push_head(a, actual);
+    d->revision = f->revision;
+    d->aspecto = f->aspecto;
+    d->cambios = f->campos;
+    d->apuntes = f->apuntes;
+    g_free(f);
+    renovar_fondo(v);
+    actualizar_estado(v);
+    anunciar(v->hoja, rehacer ? "Cambio rehecho" : "Cambio deshecho");
+}
+
+static void *duplicar(const void *src, int n, gsize tam) {
+    if (!src || n <= 0) return NULL;
+    void *p = g_malloc_n((gsize)n, tam);
+    memcpy(p, src, (gsize)n*tam);
+    return p;
+}
+
+static void abarcar(kv_rect *c, float x, float y) {
+    c->x0 = fminf(c->x0, x); c->x1 = fmaxf(c->x1, x);
+    c->y0 = fminf(c->y0, y); c->y1 = fmaxf(c->y1, y);
+}
+
+static apunte *nuevo(const kv_nota_nueva *q, int id) {
+    apunte *a = g_new0(apunte, 1);
+    a->refs = 1;
+    a->id = id;
+    kv_nota_nueva *n = &a->nueva;
+    *n = *q;
+    n->texto = g_strdup(q->texto);
+    n->autor = g_strdup(q->autor);
+    n->cuadros = duplicar(q->cuadros, q->n_cuadros, sizeof(kv_cuad));
+    n->puntos = duplicar(q->puntos, q->n_puntos, sizeof(kv_punto));
+    n->tramos = duplicar(q->tramos, q->n_tramos, sizeof(int));
+    kv_rect *c = &n->caja;
+    if (n->n_cuadros) {
+        *c = (kv_rect){G_MAXFLOAT, G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT};
+        for (int i = 0; i < n->n_cuadros; i++)
+            for (int j = 0; j < 4; j++) abarcar(c, n->cuadros[i].x[j], n->cuadros[i].y[j]);
+    } else if (n->n_puntos) {
+        *c = (kv_rect){G_MAXFLOAT, G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT};
+        for (int i = 0; i < n->n_puntos; i++) abarcar(c, n->puntos[i].x, n->puntos[i].y);
+        float margen = fmaxf(2, n->grosor/2);
+        c->x0 -= margen; c->x1 += margen; c->y0 -= margen; c->y1 += margen;
+    } else if (n->clase == KV_NOTA_ICONO) {
+        c->x1 = c->x0+24;
+        c->y1 = c->y0+24;
+    }
+    return a;
+}
+
+void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n) {
+    if (!notas || n <= 0 || !permite_editar(v)) return;
+    documento *d = v->doc;
+    antes_de_editar(d);
+    if (!d->apuntes) d->apuntes = g_ptr_array_new_with_free_func(soltar_apunte);
+    for (int i = 0; i < n; i++) g_ptr_array_add(d->apuntes, nuevo(notas+i, --d->id_apunte));
+    terminar_edicion(v, false);
+}
+
+void agregar_nota(ventana *v, const kv_nota_nueva *nota) {
+    agregar_notas(v, nota, 1);
+}
+
+/* Cada anotación del PDF figura a lo sumo una vez en la edición incremental.
+ * Las que se añaden y se borran antes de guardar no llegan al fichero. */
+void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar) {
+    if (!id || !permite_editar(v)) return;
+    documento *d = v->doc;
+    if (!d->apuntes) d->apuntes = g_ptr_array_new_with_free_func(soltar_apunte);
+    guint i = 0;
+    apunte *anterior = NULL;
+    for (; i < d->apuntes->len; i++) {
+        apunte *a = g_ptr_array_index(d->apuntes, i);
+        if (a->id == id && (id < 0 || a->cambio.pagina == pagina)) { anterior = a; break; }
+    }
+    if (id < 0 && !anterior) return;
+    apunte *a = NULL;
+    if (id < 0) {
+        if (!borrar) {
+            kv_nota_nueva q = anterior->nueva;
+            if (texto) q.texto = texto;
+            if (color >= 0) q.color = color;
+            a = nuevo(&q, id);
+        }
+    } else {
+        const kv_nota_cambio *antes = anterior ? &anterior->cambio : NULL;
+        a = g_new0(apunte, 1);
+        a->refs = 1;
+        a->id = id;
+        a->cambio = (kv_nota_cambio){pagina, id, borrar, color >= 0 || !antes ? color : antes->color,
+                                    g_strdup(texto || !antes ? texto : antes->texto)};
+    }
+    antes_de_editar(d);
+    if (anterior) g_ptr_array_remove_index(d->apuntes, i);
+    if (a) g_ptr_array_insert(d->apuntes, (gint)i, a);
+    terminar_edicion(v, id > 0);
+}
+
+/* La capa posee las notas originales. La lista derivada solo contiene
+ * referencias y se usa en la interfaz hasta que vuelva a cambiar la revisión. */
+int notas_pagina(documento *d, capa *c, const kv_nota **notas) {
+    if (!d->apuntes || !d->apuntes->len) {
+        *notas = c->notas;
+        return c->n_notas;
+    }
+    if (!c->notas_visibles) c->notas_visibles = g_array_new(FALSE, FALSE, sizeof(kv_nota));
+    GArray *lista = c->notas_visibles;
+    if (c->revision_notas != d->revision) {
+        g_array_set_size(lista, 0);
+        if (c->n_notas) g_array_append_vals(lista, c->notas, c->n_notas);
+        for (guint i = 0; i < d->apuntes->len; i++) {
+            const apunte *a = g_ptr_array_index(d->apuntes, i);
+            if (a->id < 0) {
+                const kv_nota_nueva *q = &a->nueva;
+                if (q->pagina != c->pagina) continue;
+                kv_nota n = {.caja=q->caja, .clase=q->clase, .id=a->id, .color=q->color,
+                             .opacidad=q->opacidad, .autor=(char *)q->autor, .texto=(char *)q->texto,
+                             .cuadros=(kv_cuad *)q->cuadros, .n_cuadros=q->n_cuadros,
+                             .puntos=(kv_punto *)q->puntos, .tramos=(int *)q->tramos,
+                             .n_puntos=q->n_puntos, .n_tramos=q->n_tramos, .grosor=q->grosor};
+                g_array_append_val(lista, n);
+            } else if (a->cambio.pagina == c->pagina) {
+                for (guint j = lista->len; j > 0; j--) {
+                    kv_nota *n = &g_array_index(lista, kv_nota, j-1);
+                    if (n->id != a->id) continue;
+                    if (a->cambio.borrar) { g_array_remove_index(lista, j-1); continue; }
+                    if (a->cambio.texto) n->texto = (char *)a->cambio.texto;
+                    if (a->cambio.color >= 0) n->color = a->cambio.color;
+                }
+            }
+        }
+        c->revision_notas = d->revision;
+    }
+    *notas = (const kv_nota *)lista->data;
+    return (int)lista->len;
+}
+
+/* Un comentario de varias líneas no ocupa los espacios entre sus cuadros.
+ * Tampoco se debe interceptar un clic en el hueco de un trazo en forma de U. */
+static bool dentro_cuadro(const kv_cuad *q, float x, float y) {
+    int signo = 0;
+    for (int i = 0; i < 4; i++) {
+        int j = (i+1)%4;
+        double p = (q->x[j]-q->x[i])*(double)(y-q->y[i]) - (q->y[j]-q->y[i])*(double)(x-q->x[i]);
+        if (!p) continue;
+        int s = p > 0 ? 1 : -1;
+        if (signo && signo != s) return false;
+        signo = s;
+    }
+    return signo != 0;
+}
+
+static bool cerca_segmento(kv_punto a, kv_punto b, float x, float y, double r) {
+    double dx = b.x-a.x, dy = b.y-a.y, l2 = dx*dx+dy*dy;
+    double t = l2 ? CLAMP(((x-a.x)*dx+(y-a.y)*dy)/l2, 0., 1.) : 0.;
+    double u = x-a.x-t*dx, v = y-a.y-t*dy;
+    return u*u+v*v <= r*r;
+}
+
+bool sobre_nota(const kv_nota *n, float x, float y, float margen) {
+    kv_rect c = n->caja;
+    if (c.x1 <= c.x0 || c.y1 <= c.y0) return false;
+    bool tinta = n->puntos && n->n_puntos > 0;
+    float r = tinta ? margen+n->grosor/2 : 0;
+    if (x < c.x0-r || x > c.x1+r || y < c.y0-r || y > c.y1+r) return false;
+    if (n->cuadros && n->n_cuadros > 0) {
+        for (int i = 0; i < n->n_cuadros; i++)
+            if (dentro_cuadro(n->cuadros+i, x, y)) return true;
+        return false;
+    }
+    if (!tinta) return true;
+    int k = 0;
+    for (int i = 0; i < MAX(1, n->n_tramos); i++) {
+        int cuantos = n->n_tramos && n->tramos ? n->tramos[i] : n->n_puntos;
+        if (cuantos <= 0 || cuantos > n->n_puntos-k) break;
+        int fin = k+cuantos;
+        kv_punto a = n->puntos[k];
+        for (; k < fin; k++) {
+            kv_punto b = n->puntos[k];
+            if (cerca_segmento(a, b, x, y, r)) return true;
+            a = b;
+        }
+    }
+    return false;
+}
+
+static void tinta(cairo_t *cr, const kv_punto *p, int n, double grosor) {
+    if (n <= 0) return;
+    cairo_set_line_width(cr, grosor);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(cr, p->x, p->y);
+    for (int i = 0; i < n; i++) cairo_line_to(cr, p[i].x, p[i].y);
+}
+
+static void color_nota(cairo_t *cr, int rgb, double opacidad) {
+    cairo_set_source_rgba(cr, ((rgb>>16)&255)/255., ((rgb>>8)&255)/255., (rgb&255)/255., opacidad);
+}
+
+void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
+    documento *d = v->doc;
+    double x0, y0, x1, y1;
+    cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
+    for (guint i = 0; d->apuntes && i < d->apuntes->len; i++) {
+        const apunte *a = g_ptr_array_index(d->apuntes, i);
+        const kv_nota_nueva *q = &a->nueva;
+        if (a->id >= 0 || q->pagina != pagina || q->clase == KV_NOTA_ICONO) continue;
+        if (q->caja.x0 > x1 || q->caja.x1 < x0 || q->caja.y0 > y1 || q->caja.y1 < y0) continue;
+        cairo_save(cr);
+        color_nota(cr, q->color, q->opacidad > 0 ? q->opacidad : 1.);
+        if (q->clase == KV_NOTA_TRAZO) {
+            for (int j = 0, k = 0; j < MAX(1, q->n_tramos); j++) {
+                int n = q->n_tramos ? q->tramos[j] : q->n_puntos;
+                if (n <= 0 || n > q->n_puntos-k) break;
+                tinta(cr, q->puntos+k, n, q->grosor > 0 ? q->grosor : 1.);
+                k += n;
+            }
+            cairo_stroke(cr);
+        } else if (q->clase == KV_NOTA_TEXTO && q->texto) {
+            PangoLayout *l = pango_cairo_create_layout(cr);
+            PangoFontDescription *letra = pango_font_description_from_string("Sans");
+            pango_font_description_set_absolute_size(letra, (q->cuerpo > 0 ? q->cuerpo : 12)*PANGO_SCALE);
+            pango_layout_set_font_description(l, letra);
+            pango_font_description_free(letra);
+            pango_layout_set_width(l, (int)((q->caja.x1-q->caja.x0)*PANGO_SCALE));
+            pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
+            pango_layout_set_text(l, q->texto, -1);
+            cairo_move_to(cr, q->caja.x0, q->caja.y0);
+            pango_cairo_show_layout(cr, l);
+            g_object_unref(l);
+        } else if (q->clase == KV_NOTA_RESALTADO) {
+            cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
+            for (int j = 0; j < q->n_cuadros; j++) {
+                const kv_cuad *c = &q->cuadros[j];
+                cairo_move_to(cr, c->x[0], c->y[0]);
+                for (int k = 1; k < 4; k++) cairo_line_to(cr, c->x[k], c->y[k]);
+                cairo_close_path(cr);
+            }
+            cairo_fill(cr);
+        } else {
+            double t = q->clase == KV_NOTA_TACHADO ? .5 : .94;
+            for (int j = 0; j < q->n_cuadros; j++) {
+                const kv_cuad *c = &q->cuadros[j];
+                double h = hypot(c->x[3]-c->x[0], c->y[3]-c->y[0]);
+                cairo_set_line_width(cr, MAX(unidad, h*.07));
+                cairo_move_to(cr, (1-t)*c->x[0]+t*c->x[3], (1-t)*c->y[0]+t*c->y[3]);
+                cairo_line_to(cr, (1-t)*c->x[1]+t*c->x[2], (1-t)*c->y[1]+t*c->y[2]);
+                cairo_stroke(cr);
+            }
+        }
+        cairo_restore(cr);
+    }
+    if (v->notas.trazo && v->notas.pagina == pagina) {
+        cairo_save(cr);
+        color_nota(cr, v->notas.colores[KV_NOTA_TRAZO], 1.);
+        tinta(cr, (const kv_punto *)v->notas.trazo->data, (int)v->notas.trazo->len, GROSOR_LAPIZ);
+        cairo_stroke(cr);
+        cairo_restore(cr);
+    }
+}

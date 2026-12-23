@@ -34,6 +34,7 @@ void cerrar_busqueda(ventana *v) {
     if (!v->marco) return;
     if (gtk_widget_get_visible(v->buscar)) {
         gtk_widget_hide(v->buscar);
+        situar_anotador(v);
         gtk_widget_grab_focus(v->hoja);
     }
 }
@@ -60,6 +61,7 @@ static void apartar_barra(ventana *v, int pagina, kv_rect r) {
     if (fabs(resto) > .5) {
         kv_vista_desplazar(a, 0., resto-dy, NULL, NULL);
         gtk_widget_set_valign(b, arriba ? GTK_ALIGN_END : GTK_ALIGN_START);
+        situar_anotador(v);
     }
 }
 
@@ -191,6 +193,7 @@ void iniciar_busqueda(ventana *v) {
     if (!gtk_widget_get_visible(v->buscar)) {
         gtk_widget_set_valign(v->buscar, GTK_ALIGN_START);
         gtk_widget_show(v->buscar);
+        situar_anotador(v);
         al_cambiar(v->consulta, v);
     }
     gtk_widget_grab_focus(v->consulta);

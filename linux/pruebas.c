@@ -92,6 +92,12 @@ static void comprobar_impresion(guion *g) {
         guint8 *color = px+4*(b/2*a+a/2);
         COMPROBAR(color[2] > 150 && color[0] < 80, "color en la página %d: %u,%u,%u",
                   p+1, color[0], color[1], color[2]);
+        if (!p) {
+            int rojos = 0;
+            for (int i = 0; i < a*b; i++)
+                rojos += px[4*i] > 145 && px[4*i+1] < 95 && px[4*i+2] < 95;
+            COMPROBAR(rojos > 3, "la impresión ha de incluir el trazo rojo de la copia");
+        }
         g_free(px);
     }
     kv_doc_cerrar(d);
@@ -113,7 +119,53 @@ static void comprobar_copia(guion *g) {
     int total = kv_doc_campos(d, 0, &v);
     COMPROBAR(total == 2 && !g_strcmp0(v[0].valor, "A Coruña") && v[1].marcado, "valores al reabrir");
     kv_campos_liberar(v, total);
+    kv_nota *notas = NULL;
+    total = kv_doc_notas(d, 0, &notas);
+    int clases[KV_NOTA_TRAZO + 1] = {0};
+    bool anterior = false, nueva = false;
+    for (int i = 0; i < total; i++) {
+        const kv_nota *q = notas+i;
+        if (q->clase <= KV_NOTA_TRAZO) clases[q->clase]++;
+        if (q->id == 11 && !g_strcmp0(q->texto, "Marea viva")) anterior = true;
+        if (q->clase == KV_NOTA_RESALTADO && !g_strcmp0(q->texto, "Revisar el puerto") &&
+            q->color == 0x7ed87e && fabsf(q->opacidad-.45f) < .001f) nueva = true;
+    }
+    COMPROBAR(total == 7 && anterior && nueva, "copia con notas nuevas y anteriores, total %d", total);
+    for (int i = KV_NOTA_RESALTADO; i <= KV_NOTA_TRAZO; i++)
+        COMPROBAR(clases[i] == 1 + (i == KV_NOTA_ICONO), "clase de anotación %d", i);
+    kv_notas_liberar(notas, total);
     kv_doc_cerrar(d);
+}
+
+static void comprobar_edicion(ventana *v, capa *c) {
+    documento *d = v->doc;
+    const kv_nota *lista;
+    const kv_cuad zona = {{40, 121, 121, 40}, {373, 373, 389, 389}};
+    const kv_punto trazo[] = {{30, 290}, {95, 308}, {165, 272}};
+    kv_nota_nueva notas[] = {
+        {.clase=KV_NOTA_RESALTADO, .cuadros=&zona, .n_cuadros=1, .opacidad=.45f, .color=0xffdc38},
+        {.clase=KV_NOTA_SUBRAYADO, .cuadros=&zona, .n_cuadros=1, .color=0x2866cd},
+        {.clase=KV_NOTA_TACHADO, .cuadros=&zona, .n_cuadros=1, .color=0xc43830},
+        {.clase=KV_NOTA_ICONO, .caja={162, 50, 186, 74}, .texto="Un comentario", .color=0xffd85c},
+        {.clase=KV_NOTA_TEXTO, .caja={40, 153, 170, 190}, .texto="Bahía de Cádiz", .cuerpo=12, .color=0x325c92},
+        {.clase=KV_NOTA_TRAZO, .puntos=trazo, .n_puntos=3, .grosor=9, .color=0xe22719}
+    };
+    agregar_notas(v, notas, G_N_ELEMENTS(notas));
+    int n = notas_pagina(d, c, &lista);
+    COMPROBAR(n == 7 && lista[1].id < 0 && lista[0].id > 0, "fusionar anotaciones nuevas y anteriores");
+    if (n != 7) return;
+    int id = lista[1].id, viejo = lista[0].id;
+    modificar_nota(v, 0, id, "Revisar el puerto", 0x7ed87e, false);
+    modificar_nota(v, 0, id, NULL, -1, true);
+    COMPROBAR(notas_pagina(d, c, &lista) == 6, "quitar una nota nueva");
+    activar(v, "deshacer");
+    COMPROBAR(notas_pagina(d, c, &lista) == 7 && lista[1].color == 0x7ed87e, "deshacer el borrado");
+    modificar_nota(v, 0, viejo, NULL, -1, true);
+    COMPROBAR(notas_pagina(d, c, &lista) == 6 && lista[0].id < 0, "borrar la nota que venía en el PDF");
+    activar(v, "deshacer");
+    modificar_nota(v, 0, viejo, "Marea viva", 0xffd85c, false);
+    COMPROBAR(notas_pagina(d, c, &lista) == 7 && !g_strcmp0(lista[0].texto, "Marea viva"),
+              "cambiar el comentario original");
 }
 
 static GtkWidget *foco_dialogo(ventana *v) {
@@ -141,6 +193,118 @@ static void tecla_miniatura(ventana *v, guint tecla) {
     g_signal_emit_by_name(v->miniaturas, "key-press-event", e, &atendido);
     COMPROBAR(atendido, "tecla de navegación de las miniaturas");
     gdk_event_free(e);
+}
+
+static void pulsar_tecla(GtkWidget *w, guint tecla, guint estado) {
+    GdkEvent *e = gdk_event_new(GDK_KEY_PRESS);
+    e->key.window = g_object_ref(gtk_widget_get_window(w));
+    e->key.keyval = tecla;
+    e->key.state = estado;
+    GdkSeat *s = gdk_display_get_default_seat(gtk_widget_get_display(w));
+    gdk_event_set_device(e, gdk_seat_get_keyboard(s));
+    gboolean usado = FALSE;
+    g_signal_emit_by_name(w, "key-press-event", e, &usado);
+    COMPROBAR(usado, "atajo %s", gdk_keyval_name(tecla));
+    gdk_event_free(e);
+}
+
+static void comprobar_geometria(void) {
+    kv_cuad lineas[] = {{{0, 20, 20, 0}, {1, 1, 10, 10}}, {{5, 15, 20, 10}, {20, 15, 25, 30}}};
+    kv_nota marca = {.caja={0, 0, 20, 30}, .cuadros=lineas, .n_cuadros=2};
+    COMPROBAR(sobre_nota(&marca, 8, 6, 1) && sobre_nota(&marca, 11, 21, 1), "líneas recta e inclinada");
+    COMPROBAR(!sobre_nota(&marca, 8, 13, 1) && !sobre_nota(&marca, 19, 17, 1), "huecos del resaltado");
+    kv_punto puntos[] = {{0, 0}, {20, 0}, {20, 30}, {0, 30}};
+    int tramos[] = {2, 2};
+    kv_nota lapiz = {.caja={0, 0, 20, 30}, .puntos=puntos, .n_puntos=4, .tramos=tramos, .n_tramos=2, .grosor=2};
+    COMPROBAR(sobre_nota(&lapiz, 12, 31, 1) && !sobre_nota(&lapiz, 20, 15, 1), "dos trazos sin puente entre ellos");
+}
+
+static void comprobar_utiles(ventana *v, capa *c) {
+    documento *d = v->doc;
+    const kv_nota *lista;
+    guint ctrl = GDK_CONTROL_MASK, ambos = ctrl | GDK_SHIFT_MASK;
+    comprobar_geometria();
+    gtk_button_clicked(GTK_BUTTON(v->notas.alternar));
+    COMPROBAR(gtk_widget_get_visible(v->notas.barra), "mostrar las herramientas de anotación");
+    gtk_button_clicked(GTK_BUTTON(v->notas.mover));
+    COMPROBAR(gtk_widget_get_valign(v->notas.barra) == GTK_ALIGN_START, "dejar libre el pie de página");
+    int margen = gtk_widget_get_margin_top(v->notas.barra);
+    iniciar_busqueda(v);
+    COMPROBAR(gtk_widget_get_margin_top(v->notas.barra) > margen, "dejar sitio a la búsqueda");
+    cerrar_busqueda(v);
+    COMPROBAR(gtk_widget_get_margin_top(v->notas.barra) == margen, "recuperar el margen al cerrar");
+    gtk_button_clicked(GTK_BUTTON(v->notas.mover));
+    COMPROBAR(gtk_widget_get_valign(v->notas.barra) == GTK_ALIGN_END, "dejar libre la cabecera");
+    cambiar_foco(v, false);
+    COMPROBAR(gtk_window_get_focus(GTK_WINDOW(v->marco)) == v->notas.util[KV_NOTA_RESALTADO],
+              "F6 llega a la barra de anotación");
+    gtk_widget_grab_focus(v->hoja);
+    seleccionar_pagina(v);
+    pulsar_tecla(v->marco, GDK_KEY_u, ctrl);
+    COMPROBAR(notas_pagina(d, c, &lista) == 2 && lista[1].clase == KV_NOTA_SUBRAYADO &&
+              lista[1].color == 0x2866cd && lista[1].n_cuadros > 1, "subrayar toda la página con teclado");
+    gtk_button_clicked(GTK_BUTTON(v->notas.deshacer));
+    COMPROBAR(!hay_cambios(d) && gtk_widget_get_sensitive(v->notas.rehacer), "estado de deshacer y rehacer");
+    seleccionar_pagina(v);
+    pulsar_tecla(v->marco, GDK_KEY_M, ambos);
+    GtkWidget *dlg = v->notas.editor;
+    GtkWidget *texto = dlg ? gtk_window_get_focus(GTK_WINDOW(dlg)) : NULL;
+    COMPROBAR(GTK_IS_TEXT_VIEW(texto), "foco al comentar el texto seleccionado");
+    if (GTK_IS_TEXT_VIEW(texto)) {
+        gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
+        COMPROBAR(v->notas.editor == dlg, "no aceptar un comentario nuevo vacío");
+        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(texto)), "Pleamar · 水", -1);
+        pulsar_tecla(dlg, GDK_KEY_Return, ctrl);
+        COMPROBAR(!v->notas.editor && notas_pagina(d, c, &lista) == 2 &&
+                  !g_strcmp0(lista[1].texto, "Pleamar · 水"), "comentario Unicode con Ctrl+Intro");
+        pulsar_tecla(v->marco, GDK_KEY_z, ctrl);
+    }
+    pulsar_tecla(v->marco, GDK_KEY_M, ambos);
+    pulsar_tecla(v->marco, GDK_KEY_Return, 0);
+    COMPROBAR(v->notas.editor && v->notas.activo == KV_NOTA_OTRA, "colocar una nota sin ratón");
+    if (v->notas.editor) gtk_dialog_response(GTK_DIALOG(v->notas.editor), GTK_RESPONSE_CANCEL);
+    COMPROBAR(!hay_cambios(d), "cancelar no es una edición");
+
+    /* Puntos calculados en la página, pasando por una vista a 90 grados. */
+    double x, y, x1, y1;
+    kv_vista_a_pantalla(d->vista, 0, 65, 155, &x, &y);
+    kv_vista_a_pantalla(d->vista, 0, 110, 170, &x1, &y1);
+    x /= v->escala; y /= v->escala;
+    x1 /= v->escala; y1 /= v->escala;
+    pulsar_tecla(v->marco, GDK_KEY_P, ambos);
+    COMPROBAR(v->notas.activo == KV_NOTA_TRAZO && !v->impresiones, "el lápiz y la impresión tienen atajos distintos");
+    g_signal_emit_by_name(v->deslizar, "drag-begin", x, y);
+    g_signal_emit_by_name(v->deslizar, "drag-update", x1-x, y1-y);
+    COMPROBAR(v->notas.trazo && v->notas.trazo->len > 1, "muestra del lápiz antes de levantar el dedo");
+    pulsar_tecla(v->marco, GDK_KEY_Escape, 0);
+    COMPROBAR(!v->notas.trazo && !hay_cambios(d), "cancelar un trazo en curso");
+    g_signal_emit_by_name(v->deslizar, "drag-begin", x, y);
+    g_signal_emit_by_name(v->deslizar, "drag-end", x1-x, y1-y);
+    COMPROBAR(notas_pagina(d, c, &lista) == 2 && lista[1].n_puntos == 2 &&
+              fabs(lista[1].puntos[1].x-110) < .1 && fabs(lista[1].puntos[1].y-170) < .1,
+              "lápiz táctil en las coordenadas del PDF");
+    pulsar_tecla(v->marco, GDK_KEY_Escape, 0);
+    COMPROBAR(v->notas.activo == KV_NOTA_OTRA && abrir_elemento(v, x, y), "abrir el trazo con un toque");
+    if (v->notas.editor) gtk_dialog_response(GTK_DIALOG(v->notas.editor), 1);
+    COMPROBAR(!hay_cambios(d) && notas_pagina(d, c, &lista) == 1, "eliminar la anotación recién creada");
+    pulsar_tecla(v->marco, GDK_KEY_Escape, 0);
+    COMPROBAR(!gtk_widget_get_visible(v->notas.barra), "ocultar la barra de notas");
+    seleccionar_documento(v);
+    pulsar_tecla(v->marco, GDK_KEY_X, ambos);
+    COMPROBAR(v->notas.pendiente, "tachar tres páginas va en segundo plano");
+    COMPROBAR(gtk_widget_get_visible(v->notas.barra) && gtk_widget_get_visible(v->notas.indicacion) &&
+              !gtk_widget_get_sensitive(v->notas.color), "progreso del marcado y bloqueo de la paleta");
+    presentar(v, true);
+    COMPROBAR(!v->presentacion && v->notas.pendiente, "la presentación respeta la tarea pendiente");
+    gtk_button_clicked(GTK_BUTTON(v->notas.alternar));
+    COMPROBAR(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(v->notas.alternar)) && v->notas.pendiente,
+              "el botón de la cabecera sigue indicando que hay una tarea pendiente");
+    gtk_button_clicked(GTK_BUTTON(v->notas.cerrar));
+    COMPROBAR(!v->notas.pendiente && !gtk_widget_get_visible(v->notas.barra), "cancelar por botón");
+    pulsar_tecla(v->marco, GDK_KEY_X, ambos);
+    pulsar_tecla(v->marco, GDK_KEY_Escape, 0);
+    COMPROBAR(!v->notas.pendiente && !hay_cambios(d), "cancelar el marcado de varias páginas");
+    pulsar_tecla(v->marco, GDK_KEY_H, ambos);
 }
 
 static void comprobar_navegacion(ventana *v) {
@@ -220,12 +384,19 @@ static gboolean continuar(gpointer datos) {
                   "reconocer un enlace escrito en el texto");
         seleccionar_pagina(v);
         copiar_seleccion(v);
+        guardar_en(v, g->copia, false);
         activar(v, "panel");
         g->paso++;
         break;
     }
     case 1: {
-        if (v->copia_pendiente || !d->n_indice || v->completar_indice) break;
+        if (v->copia_pendiente || d->guardando || !d->n_indice || v->completar_indice) break;
+        gchar *bytes = NULL;
+        gsize longitud = 0;
+        COMPROBAR(g_file_get_contents(g->copia, &bytes, &longitud, NULL) &&
+                  longitud == g_bytes_get_size(g->original) && !memcmp(bytes, g_bytes_get_data(g->original, NULL), longitud),
+                  "guardar desde la interfaz una copia idéntica cuando no hay cambios");
+        g_free(bytes);
         GtkClipboard *cb = gtk_widget_get_clipboard(v->hoja, GDK_SELECTION_CLIPBOARD);
         char *texto = gtk_clipboard_wait_for_text(cb);
         COMPROBAR(texto && strstr(texto, "Puerto azul"), "portapapeles: %s", texto ? texto : "(vacío)");
@@ -276,13 +447,33 @@ static gboolean continuar(gpointer datos) {
         gtk_entry_set_text(GTK_ENTRY(v->pagina), "1");
         gtk_widget_activate(v->pagina);
         COMPROBAR(kv_vista_pagina(d->vista) == 0, "ir a la página escrita al perder el foco");
-        g->paso++;
+        g->paso = 40;
+        break;
+    case 40: {
+        capa *c = capa_de(d, 0);
+        if (!c) break;
+        comprobar_utiles(v, c);
+        g->paso = 41;
+        break;
+    }
+    case 41:
+        if (v->notas.pendiente) break;
+        COMPROBAR(d->apuntes && d->apuntes->len == 3 && !v->seleccion, "resaltar las tres páginas del documento");
+        activar(v, "deshacer");
+        COMPROBAR(!hay_cambios(d), "un solo paso para deshacer la selección multipágina");
+        g->paso = 5;
         break;
     case 5: {
         capa *c = capa_de(d, 0);
         if (!c || c->n_campos < 2) break;
         cambiar_campo(v, c->campos, "A Coruña");
         editar_campo(v, c, c->campos+1);
+        activar(v, "deshacer");
+        activar(v, "deshacer");
+        COMPROBAR(!hay_cambios(d), "deshacer el formulario entero");
+        activar(v, "rehacer");
+        activar(v, "rehacer");
+        comprobar_edicion(v, c);
         COMPROBAR(hay_cambios(d) && gtk_widget_get_visible(v->guardar), "hay cambios sin guardar");
         GtkApplication *app = gtk_window_get_application(GTK_WINDOW(v->marco));
         guint n = g_list_length(gtk_application_get_windows(app)), id = v->abrir_id;
@@ -293,18 +484,24 @@ static gboolean continuar(gpointer datos) {
         g->paso++;
         break;
     }
-    case 6:
-        if (d->guardando) break;
+    case 6: {
+        if (d->guardando || d->preparando_fondo) break;
+        COMPROBAR(d->fondo && d->aspecto_visible == d->aspecto, "actualizar el dibujo de la nota original");
         COMPROBAR(hay_cambios(d), "se debe rechazar sobrescribir el original");
         if (gtk_widget_get_allocated_width(v->guardar) <= 1 && g->espera_boton++ < 80) break;
         COMPROBAR(gtk_widget_get_mapped(v->guardar) && gtk_widget_get_allocated_width(v->guardar) >= 16 &&
                   gtk_widget_get_allocated_height(v->guardar) >= 16, "el botón de guardar debe quedar visible");
         guardar_en(v, g->copia, false);
+        capa *c = capa_de(d, 0);
+        cambiar_campo(v, c->campos, "Oviedo");
         g->paso++;
         break;
+    }
     case 7:
         if (d->guardando) break;
-        COMPROBAR(!hay_cambios(d), "guardar copia del formulario");
+        COMPROBAR(hay_cambios(d), "volver al valor inicial durante el guardado deja un cambio pendiente");
+        activar(v, "deshacer");
+        COMPROBAR(!hay_cambios(d), "deshacer hasta la revisión guardada");
         imprimir(v, g->salida);
         g->paso++;
         break;
@@ -336,17 +533,55 @@ static gboolean continuar(gpointer datos) {
         char *s = ATK_IS_TEXT(a) ? atk_text_get_text(ATK_TEXT(a), 0, -1) : NULL;
         COMPROBAR(s && strstr(s, "Puerto azul"), "la página se lee a través de AtkText");
         g_free(s);
-        cerrar_lectura(v);
+        GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(w));
+        GtkTextIter inicio, desde, hasta;
+        gtk_text_buffer_get_start_iter(buf, &inicio);
+        bool ok = gtk_text_iter_forward_search(&inicio, "Puerto azul", 0, &desde, &hasta, NULL);
+        COMPROBAR(ok, "selección en la vista de lectura");
+        if (ok) {
+            gtk_text_buffer_select_range(buf, &desde, &hasta);
+            pulsar_tecla(gtk_widget_get_toplevel(w), GDK_KEY_X, GDK_CONTROL_MASK | GDK_SHIFT_MASK);
+        } else cerrar_lectura(v);
+        g->paso = 42;
+        break;
+    }
+    case 42: {
+        if (v->notas.pendiente) break;
+        capa *c = capa_de(d, 0);
+        const kv_nota *notas;
+        int n = c ? notas_pagina(d, c, &notas) : 0;
+        COMPROBAR(!v->lector && n == 8 && notas[7].clase == KV_NOTA_TACHADO && notas[7].n_cuadros == 1 &&
+                  notas[7].caja.x0 < 41 && notas[7].caja.x1 > 90 && notas[7].caja.y0 > 360,
+                  "la selección de F7 se sitúa sobre las palabras de la página");
+        activar(v, "deshacer");
+        COMPROBAR(!hay_cambios(d), "deshacer la edición de F7 hasta la revisión guardada");
         activar(v, "elementos");
-        g->paso++;
+        g->paso = 11;
         break;
     }
     case 11: {
         GtkWidget *w = foco_dialogo(v);
         if (!GTK_IS_TREE_VIEW(w)) break;
         GtkTreeView *lista = GTK_TREE_VIEW(w);
-        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 5,
-                  "dos enlaces, una nota y dos campos accesibles");
+        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 11,
+                  "dos enlaces, siete anotaciones y dos campos accesibles");
+        GtkTreePath *nota = gtk_tree_path_new_from_indices(2, -1);
+        gtk_tree_view_set_cursor(lista, nota, NULL, FALSE);
+        gtk_tree_view_row_activated(lista, nota, gtk_tree_view_get_column(lista, 0));
+        gtk_tree_path_free(nota);
+        GtkWidget *lectura = foco_dialogo(v);
+        COMPROBAR(GTK_IS_TEXT_VIEW(lectura), "leer el comentario de F8");
+        if (lectura) pulsar_tecla(gtk_widget_get_toplevel(lectura), GDK_KEY_e, GDK_CONTROL_MASK);
+        COMPROBAR(!v->lector && v->notas.editor && GTK_IS_TEXT_VIEW(foco_dialogo(v)), "editar desde F8");
+        if (v->notas.editor) gtk_dialog_response(GTK_DIALOG(v->notas.editor), GTK_RESPONSE_CANCEL);
+        activar(v, "elementos");
+        g->paso = 43;
+        break;
+    }
+    case 43: {
+        GtkWidget *w = foco_dialogo(v);
+        if (!GTK_IS_TREE_VIEW(w)) break;
+        GtkTreeView *lista = GTK_TREE_VIEW(w);
         GtkTreePath *ruta = gtk_tree_path_new_first();
         gtk_tree_view_row_activated(lista, ruta, gtk_tree_view_get_column(lista, 0));
         gtk_tree_path_free(ruta);
@@ -364,7 +599,7 @@ static gboolean continuar(gpointer datos) {
         presentar(v, false);
         COMPROBAR(!v->inhibicion && d->columnas == 2 && !d->portada, "restaurar tras la presentación");
         atajos(v);
-        g->paso++;
+        g->paso = 12;
         break;
     }
     case 12: {

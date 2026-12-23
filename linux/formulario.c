@@ -8,12 +8,14 @@
 #include <glib/gstdio.h>
 
 typedef struct valor {
+    gint refs;
     int id;
     char *texto;
 } valor;
 
 static valor *nuevo_valor(int id, const char *texto) {
     valor *e = g_new(valor, 1);
+    e->refs = 1;
     e->id = id;
     e->texto = g_strdup(texto ? texto : "");
     return e;
@@ -21,6 +23,7 @@ static valor *nuevo_valor(int id, const char *texto) {
 
 static void soltar_valor(gpointer datos) {
     valor *e = datos;
+    if (!g_atomic_int_dec_and_test(&e->refs)) return;
     g_free(e->texto);
     g_free(e);
 }
@@ -36,8 +39,9 @@ GHashTable *copiar_cambios(documento *d) {
     gpointer k, v;
     g_hash_table_iter_init(&i, d->cambios);
     while (g_hash_table_iter_next(&i, &k, &v)) {
-        const valor *e = v;
-        g_hash_table_insert(copia, g_strdup(k), nuevo_valor(e->id, e->texto));
+        valor *e = v;
+        g_atomic_int_inc(&e->refs);
+        g_hash_table_insert(copia, g_strdup(k), e);
     }
     return copia;
 }
@@ -88,10 +92,11 @@ char *describir_campo(const kv_campo *k, GHashTable *cambios) {
 }
 
 bool hay_cambios(const documento *d) {
-    return d && d->revision != d->guardada && d->cambios && g_hash_table_size(d->cambios);
+    /* Volver al valor inicial también modifica una copia ya guardada. */
+    return d && d->revision != d->guardada;
 }
 
-static void actualizar_estado(ventana *v) {
+void actualizar_estado(ventana *v) {
     documento *d = v->doc;
     bool pendiente = hay_cambios(d);
     if (gtk_widget_get_visible(v->guardar) != pendiente) {
@@ -102,6 +107,7 @@ static void actualizar_estado(ventana *v) {
         gtk_widget_queue_allocate(v->marco);
     }
     gtk_widget_set_sensitive(v->guardar, !d->guardando);
+    estado_anotador(v);
     char *nombre = g_filename_display_basename(d->ruta);
     char *titulo = g_strdup_printf("%s%s — KriptaView", pendiente ? "• " : "", nombre);
     gtk_window_set_title(GTK_WINDOW(v->marco), titulo);
@@ -112,18 +118,18 @@ static void actualizar_estado(ventana *v) {
 
 void cambiar_campo(ventana *v, const kv_campo *c, const char *texto) {
     documento *d = v->doc;
-    if (!d || !editable(c) || !texto) return;
+    if (!d || !editable(c) || !texto || !permite_editar(v)) return;
     if (!d->cambios) d->cambios = tabla();
     char id[32];
     const char *k = clave(c, id);
     const valor *anterior = buscado(d->cambios, c);
     if (anterior && anterior->id == c->id && !strcmp(anterior->texto, texto)) return;
     bool igual = casilla(c) ? c->marcado == (*texto != 0) : !strcmp(c->valor ? c->valor : "", texto);
-    if (igual) {
-        if (!g_hash_table_remove(d->cambios, k)) return;
-    } else g_hash_table_replace(d->cambios, g_strdup(k), nuevo_valor(c->id, texto));
-    d->revision++;
-    actualizar_estado(v);
+    if (igual && !anterior) return;
+    antes_de_editar(d);
+    if (igual) g_hash_table_remove(d->cambios, k);
+    else g_hash_table_replace(d->cambios, g_strdup(k), nuevo_valor(c->id, texto));
+    terminar_edicion(v, false);
 }
 
 static void marcar(cairo_t *cr, bool radio, double w, double h, bool si) {
@@ -279,6 +285,7 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
         aviso(v, s);
         return;
     }
+    if (!permite_editar(v)) return;
     const valor *anterior = buscado(v->doc->cambios, k);
     if (casilla(k)) {
         bool si = marcado(k, anterior);
@@ -349,32 +356,24 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
  * una modificación posterior se dé por guardada al terminar la anterior. */
 typedef struct guardado {
     char *ruta;
-    GHashTable *cambios;
+    foto_edicion *foto;
     guint64 revision;
     bool cerrar, mismo;
     kv_err error;
 } guardado;
 
-static kv_err escribir(documento *d, const guardado *g) {
-    if (!g->cambios) {
-        GFile *origen = g_file_new_for_path(d->ruta), *destino = g_file_new_for_path(g->ruta);
-        bool bien = g_file_copy(origen, destino, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
-        g_object_unref(origen);
-        g_object_unref(destino);
-        return bien ? KV_OK : KV_E_FICHERO;
-    }
-    kv_cambio *lista = g_new(kv_cambio, g_hash_table_size(g->cambios));
+kv_cambio *valores_campos(GHashTable *cambios, int *n) {
+    *n = 0;
+    if (!cambios) return NULL;
+    kv_cambio *lista = g_new(kv_cambio, g_hash_table_size(cambios));
     GHashTableIter i;
-    g_hash_table_iter_init(&i, g->cambios);
+    g_hash_table_iter_init(&i, cambios);
     gpointer dato;
-    int n = 0;
     while (g_hash_table_iter_next(&i, NULL, &dato)) {
         const valor *e = dato;
-        lista[n++] = (kv_cambio){e->id, e->texto};
+        lista[(*n)++] = (kv_cambio){e->id, e->texto};
     }
-    kv_err error = kv_doc_rellenar(d->pdf, lista, n, g->ruta, -1);
-    g_free(lista);
-    return error;
+    return lista;
 }
 
 static void guardar(documento *d, gpointer datos) {
@@ -383,7 +382,7 @@ static void guardar(documento *d, gpointer datos) {
     g->mismo = !strcmp(d->ruta, g->ruta) ||
                (!g_stat(d->ruta, &src) && !g_stat(g->ruta, &dst) &&
                 src.st_dev == dst.st_dev && src.st_ino == dst.st_ino);
-    g->error = g->mismo ? KV_E_ARGUMENTO : escribir(d, g);
+    g->error = g->mismo ? KV_E_ARGUMENTO : guardar_foto(d, g->foto, g->ruta, -1);
 }
 
 static void confirmar(ventana *v, documento *d, gpointer datos) {
@@ -392,8 +391,9 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
     if (g->error == KV_OK) d->guardada = g->revision;
     actualizar_estado(v);
     if (g->mismo) aviso(v, "Elige un nombre distinto para conservar el original.");
-    else if (g->error == KV_E_CONTRASENA) aviso(v, "No se puede guardar este formulario cifrado.");
-    else if (g->error == KV_E_ARGUMENTO) aviso(v, "Revisa los valores del formulario.");
+    else if (g->error == KV_E_CONTRASENA) aviso(v, "No se puede modificar un documento cifrado.");
+    else if (g->error == KV_E_LETRA) aviso(v, "El texto sobre la página contiene caracteres que no se pueden dibujar.");
+    else if (g->error == KV_E_ARGUMENTO) aviso(v, "Revisa los valores del formulario y las anotaciones.");
     else if (g->error != KV_OK) aviso(v, "No se pudo guardar la copia. Comprueba el destino y sus permisos.");
     else if (g->cerrar && !hay_cambios(d)) gtk_window_close(GTK_WINDOW(v->marco));
     else if (hay_cambios(d)) aviso(v, "Copia guardada. Hay cambios posteriores sin guardar.");
@@ -403,7 +403,7 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
 static void liberar_guardado(gpointer datos) {
     guardado *g = datos;
     g_free(g->ruta);
-    if (g->cambios) g_hash_table_unref(g->cambios);
+    soltar_foto(g->foto);
     g_free(g);
 }
 
@@ -414,7 +414,7 @@ void guardar_en(ventana *v, const char *ruta, bool cerrar) {
     g->ruta = g_canonicalize_filename(ruta, NULL);
     g->cerrar = cerrar;
     g->revision = d->revision;
-    g->cambios = copiar_cambios(d);
+    g->foto = tomar_foto(d);
     d->guardando = true;
     actualizar_estado(v);
     tarea(v, d, g, guardar, confirmar, liberar_guardado);
@@ -432,6 +432,7 @@ static void elegir_destino(GtkDialog *dlg, int respuesta, ventana *v) {
 
 void guardar_copia(ventana *v, bool cerrar) {
     if (!v->doc) return;
+    if (preparando_anotacion(v)) return;
     if (v->doc->guardando) { aviso(v, "Ya se está guardando una copia."); return; }
     GtkWidget *dlg = gtk_file_chooser_dialog_new("Guardar una copia", GTK_WINDOW(v->marco),
         GTK_FILE_CHOOSER_ACTION_SAVE, "_Cancelar", GTK_RESPONSE_CANCEL, "_Guardar", GTK_RESPONSE_ACCEPT, NULL);
@@ -450,7 +451,7 @@ void guardar_copia(ventana *v, bool cerrar) {
     g_free(directorio);
     g_free(nombre);
     g_free(destino);
-    if (v->doc->cambios && g_hash_table_size(v->doc->cambios)) {
+    if (v->doc->revision) {
         GtkWidget *advertencia = gtk_label_new("Las firmas existentes solo cubren el documento original.");
         gtk_label_set_line_wrap(GTK_LABEL(advertencia), TRUE);
         gtk_file_chooser_set_extra_widget(selector, advertencia);
@@ -469,11 +470,12 @@ static void al_cerrar(GtkDialog *dlg, int respuesta, ventana *v) {
 
 gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v) {
     (void)ev;
+    if (preparando_anotacion(v)) return TRUE;
     if (!hay_cambios(v->doc)) return FALSE;
     GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(w), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "¿Guardar los cambios antes de cerrar?");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-        "El documento original se conservará. Si descartas los cambios se perderán los valores modificados.");
+        "El documento original se conservará. Si descartas los cambios se perderán las ediciones pendientes.");
     gtk_dialog_add_buttons(GTK_DIALOG(dlg), "_Descartar", GTK_RESPONSE_REJECT, "_Cancelar", GTK_RESPONSE_CANCEL,
                            "_Guardar una copia…", GTK_RESPONSE_ACCEPT, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
