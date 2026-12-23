@@ -391,10 +391,13 @@ typedef struct kv_firma {
     int64_t largo;             /* bytes del fichero hasta los que llega; 0 si no se sabe */
     kv_certificado *certificados;           /* los que trae, el de quien firma el primero */
     int n_certificados;
+    kv_certificado *certificados_sello;     /* los del sello de tiempo de la firma, si cuadra; el de `sellador` el primero */
+    int n_certificados_sello;
 } kv_firma;
 /* Las firmas puestas, de la primera a la última. NO dice si la autoridad que da el certificado es de fiar: eso hay que
  * preguntárselo al sistema con `certificados`, y mientras tanto no se puede enseñar como buena del todo. Lee el fichero
- * entero por cada firma: bloquea, pero sin estorbar a los demás hilos. */
+ * entero por cada firma: bloquea, pero sin estorbar a los demás hilos. -1 si no se puede leer el documento o falta memoria; si
+ * lo que falla es leer el fichero al comprobar una, esa sale SIN_COMPROBAR. */
 int kv_doc_firmas(kv_doc *d, kv_firma **lista);
 void kv_firmas_liberar(kv_firma *lista, int n);
 /* El documento tal como estaba al firmarlo: sus primeros `largo` bytes. Se abre como cualquier otro. Bloquea. */

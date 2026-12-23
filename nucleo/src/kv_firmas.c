@@ -279,6 +279,7 @@ typedef struct hallado {
     char fecha[24];
     bool sellada, debil;
     char *sellador;
+    kv_bytes c_sello, certs_sello; /* el certificado del sellador, y los que trae el sello */
 } hallado;
 
 static bool atributo(kv_bytes attrs, const char *oid, size_t n, tlv *valor) {
@@ -402,6 +403,8 @@ static void comprobar(kv_bytes cms, const mensaje *fuera, hallado *r, int hondo)
             memcpy(r->fecha, fecha, sizeof(fecha));
             r->sellada = !t.debil && !debil;
             r->sellador = nombre_de(t.c.sujeto);
+            r->c_sello = t.c.todo;
+            r->certs_sello = t.certs;
         }
         free(t.propio);
     }
@@ -488,7 +491,8 @@ static void apuntar(recorrido *x, const bp_val *campo, int num, const char *nomb
 static void recorrer(recorrido *x, const bp_val *ref, const bp_val *tipo, const char *padre, int hondo) {
     kv_lector *l = x->l;
     int num = kv_es(ref, BP_VAL_REF) ? ref->u.ref.num : 0;
-    if (num <= 0 || hondo > HONDO || x->n >= TOPE_FIRMAS || ++x->visitas > 1 << 20 || !kv_paso(l)) return;
+    if (num <= 0 || hondo > HONDO || x->n >= TOPE_FIRMAS || ++x->visitas > 1 << 20) return;
+    kv_sin_prisa(l);
     bp_arena a;
     bp_arena_init(&a, 4096);
     const bp_val *d = kv_dic(kv_objeto(l, &a, num)), *t = kv_de(l, &a, d, "FT"), *kids = kv_de(l, &a, d, "Kids");
@@ -546,26 +550,26 @@ static void poner(char **s, char *nuevo) {
     *s = nuevo;
 }
 
-/* Los certificados, el de quien firma el primero, en un solo bloque. */
-static void guardar_certificados(kv_firma *f, kv_bytes todos, const cert *c) {
-    size_t largo = todos.n + c->todo.n;
-    kv_certificado *v = malloc(TOPE_CERTIFICADOS * sizeof(*v) + largo);
-    if (!v) return;
+/* Los certificados, empezando por `uno`, en un solo bloque. Cuántos, y NULL si ninguno. */
+static int guardar_certificados(kv_certificado **sale, kv_bytes todos, kv_bytes uno) {
+    size_t largo = todos.n + uno.n;
+    kv_certificado *v = largo ? malloc(TOPE_CERTIFICADOS * sizeof(*v) + largo) : NULL;
+    if (!v) return 0;
     uint8_t *p = (uint8_t *)(v + TOPE_CERTIFICADOS);
     int n = 0;
-    tlv x = {.todo = c->todo};
+    tlv x = {.todo = uno};
     for (bool primero = true; n < TOPE_CERTIFICADOS && (primero || elemento(&todos, &x, 0)); primero = false) {
-        if (x.todo.n == 0 || (!primero && (x.t != 0x30 || iguales(x.todo, c->todo)))) continue;
+        if (x.todo.n == 0 || (!primero && (x.t != 0x30 || iguales(x.todo, uno)))) continue;
         memcpy(p, x.todo.p, x.todo.n);
         v[n++] = (kv_certificado){p, x.todo.n};
         p += x.todo.n;
     }
     if (n == 0) {
         free(v);
-        return;
+        v = NULL;
     }
-    f->certificados = v;
-    f->n_certificados = n;
+    *sale = v;
+    return n;
 }
 
 static void mirar(const kv_doc *d, puesta *w, int64_t *queda) {
@@ -625,7 +629,8 @@ static void mirar(const kv_doc *d, puesta *w, int64_t *queda) {
     if (r.debil) f->marcas |= KV_FIRMA_DEBIL;
     int64_t t = segundos(f->fecha), de = segundos(f->desde), a = segundos(f->hasta);
     if (t != INT64_MIN && ((de != INT64_MIN && t < de) || (a != INT64_MIN && t > a))) f->marcas |= KV_FIRMA_FUERA_DE_FECHA;
-    guardar_certificados(f, r.certs, &r.c);
+    f->n_certificados = guardar_certificados(&f->certificados, r.certs, r.c.todo);
+    f->n_certificados_sello = guardar_certificados(&f->certificados_sello, r.certs_sello, r.c_sello);
     free(r.propio);
     free(cms);
 }
@@ -639,13 +644,14 @@ static void vaciar(kv_firma *f) {
     char *s[] = {f->nombre, f->firmante, f->organizacion, f->emisor, f->fecha, f->sellador, f->motivo, f->lugar, f->contacto, f->desde, f->hasta};
     for (size_t i = 0; i < sizeof(s) / sizeof(*s); i++) free(s[i]);
     free(f->certificados);
+    free(f->certificados_sello);
 }
 
 int kv_doc_firmas(kv_doc *d, kv_firma **lista) {
-    if (!lista) return 0;
+    if (!lista) return -1;
     *lista = NULL;
     kv_lector l;
-    if (!d || !kv_lector_abrir(&l, d)) return 0;
+    if (!d || !kv_lector_abrir(&l, d)) return -1;
     recorrido x = {.l = &l};
     const bp_val *f = kv_de(&l, &l.a, kv_de(&l, &l.a, l.catalogo, "AcroForm"), "Fields");
     for (int i = 0; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len; i++) recorrer(&x, f->u.arr.items[i], NULL, NULL, 0);
@@ -664,7 +670,7 @@ int kv_doc_firmas(kv_doc *d, kv_firma **lista) {
         free(x.v[i].certs.s);
     }
     free(x.v);
-    if (!v) return 0;
+    if (!v) return x.n > 0 ? -1 : 0;
     if (d->fd >= 0 && !en_memoria(d) && !kv_archivo_intacto(d))
         for (int i = 0; i < x.n; i++) v[i].estado = KV_FIRMA_SIN_COMPROBAR;
     qsort(v, (size_t)x.n, sizeof(*v), por_largo);

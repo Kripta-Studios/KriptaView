@@ -69,6 +69,7 @@ static void casos(const char *dir) {
         COMPROBAR(v[i].campo > 0 && v[i].nombre, "%s: sin campo", f);
         COMPROBAR(v[i].pagina == (strcmp(f, "invisible") == 0 || CASOS[k].marcas & F ? -1 : 0), "%s: página %d", f, v[i].pagina);
         COMPROBAR(v[i].n_certificados == 0 || (v[i].certificados[0].n > 100 && v[i].certificados[0].der[0] == 0x30), "%s: certificado", f);
+        COMPROBAR(!v[i].sellador == !v[i].certificados_sello, "%s: certificado del sello", f);
     }
     kv_firmas_liberar(v, n);
     kv_doc_cerrar(d);
@@ -99,6 +100,7 @@ static void datos(const char *dir) {
         COMPROBAR(strcmp(o(v[0].motivo), "Conformidad") == 0 && strcmp(o(v[0].lugar), "Bilbao") == 0, "%s, %s", o(v[0].motivo), o(v[0].lugar));
         COMPROBAR(strcmp(o(v[0].desde), "2020-01-01T00:00:00Z") == 0 && strcmp(o(v[0].hasta), "2040-01-01T00:00:00Z") == 0, "%s, %s", o(v[0].desde), o(v[0].hasta));
         COMPROBAR(v[0].largo == (int64_t)n && v[0].n_certificados == 2, "llega a %lld, %d certificados", (long long)v[0].largo, v[0].n_certificados);
+        COMPROBAR(v[0].n_certificados_sello == 2 && v[0].certificados_sello[0].der[0] == 0x30, "%d certificados del sello", v[0].n_certificados_sello);
     }
     kv_firmas_liberar(v, k);
     kv_doc_cerrar(d);
@@ -124,7 +126,7 @@ static void datos(const char *dir) {
     kv_doc_cerrar(d);
     unlink(ruta);
 
-    COMPROBAR(kv_doc_firmas(NULL, &v) == 0 && !v, "sin documento");
+    COMPROBAR(kv_doc_firmas(NULL, &v) == -1 && !v, "sin documento");
 }
 
 /* Qué se ve distinto desde la primera firma. */
