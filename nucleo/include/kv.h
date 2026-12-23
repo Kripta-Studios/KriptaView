@@ -295,7 +295,7 @@ kv_err kv_nota_lineas(kv_doc *d, const kv_nota_nueva *q, kv_nota_renglones **r);
 typedef struct kv_nota_cambio {
     int pagina, id;
     bool borrar;
-    int color;                 /* 0xRRGGBB; -1: el que tenga */
+    int color;                 /* 0xRRGGBB; -1: el que tenga. En un sello no hace nada */
     const char *texto;         /* NULL: el que tenga; "": sin comentario (en KV_NOTA_TEXTO no vale: se borra) */
     const kv_rect *caja;       /* NULL: donde está. Si no: dónde va; sin ancho o sin alto, solo la mueve. Un icono y un
                                 * texto que señala algo no cambian de tamaño. Lo que marca texto no se puede mover */

@@ -491,9 +491,7 @@ static void sellos(const uint8_t *pdf, size_t n) {
 
         /* mover, cambiar de tamaño y borrar */
         const kv_rect a = {20, 200, 0, 0}, b = {20, 240, 100, 280};
-        const kv_nota_cambio malo = {p, id[0], false, 0xFF, NULL, NULL};
-        COMPROBAR(kv_doc_guardar(d, &(kv_edicion){.notas = &malo, .n_notas = 1}, ruta, -1) == KV_E_ARGUMENTO, "un sello no tiene color");
-        const kv_nota_cambio c[] = {{p, id[0], false, -1, NULL, &a}, {p, id[2], false, -1, "firma", &b}, {p, id[3], true, -1, NULL, NULL}};
+        const kv_nota_cambio c[] = {{p, id[0], false, 0xFF, NULL, &a}, {p, id[2], false, -1, "firma", &b}, {p, id[3], true, -1, NULL, NULL}};
         d = guardar_y_abrir(d, &(kv_edicion){.notas = c, .n_notas = 3}, p & 1 ? ruta : ruta2);
         COMPROBAR(caja_es(d, p, id[0], 20, 200, 36, 232) && caja_es(d, p, id[2], 20, 240, 100, 280), "movidos en la %d", p);
         pintar(d, p);

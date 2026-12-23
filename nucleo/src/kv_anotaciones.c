@@ -833,9 +833,9 @@ static kv_err cambiar(taller *t, const hoja *h, const kv_nota_cambio *q) {
     anot a = {.clase = clase_de(l, an), .giro = h->giro, .alfa = opacidad(l, an)};
     kv_err err = KV_OK;
     bool libre = a.clase == KV_NOTA_TEXTO, trazo = a.clase == KV_NOTA_TRAZO;
+    if (a.clase == KV_NOTA_SELLO) color = -1; /* no tiene */
     /* moverlas no cambia su dibujo, que se estira hasta /Rect */
     bool dibuja = color >= 0 || libre || (trazo && q->caja);
-    if (a.clase == KV_NOTA_SELLO && color >= 0) return KV_E_ARGUMENTO;
     if (a.clase <= KV_NOTA_TACHADO && q->caja) return KV_E_ARGUMENTO;
     a.margen = MARGEN / h->u;
     a.texto = texto ? kv_texto_limpio(texto, true) : libre ? texto_nota(l, an) : NULL;
