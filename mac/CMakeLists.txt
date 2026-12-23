@@ -69,8 +69,10 @@ target_link_libraries(KriptaViewApp PRIVATE kriptaview
     "-framework AppKit" "-framework QuartzCore" "-framework IOSurface" "-framework ApplicationServices")
 target_link_options(KriptaViewApp PRIVATE -Wl,-dead_strip $<$<NOT:$<CONFIG:Debug>>:-Wl,-x>)
 
+file(GLOB avisos "${KV_MOTOR_DIR}/LICENSES/*")
+set_target_properties(KriptaViewApp PROPERTIES LINK_DEPENDS "${PROJECT_SOURCE_DIR}/nucleo/herramientas/avisos.sh;${PROJECT_SOURCE_DIR}/LICENSE;${PROJECT_SOURCE_DIR}/NOTICE;${KV_MOTOR_DIR}/NOTICE;${KV_MOTOR_DIR}/COPYING.libdeflate;${avisos}")
 add_custom_command(TARGET KriptaViewApp POST_BUILD
     COMMAND "${PROJECT_SOURCE_DIR}/nucleo/herramientas/avisos.sh" "${PROJECT_SOURCE_DIR}" "${KV_MOTOR_DIR}"
             "$<TARGET_BUNDLE_DIR:KriptaViewApp>/Contents/Resources/licencias"
-    COMMAND codesign --force -s - "$<TARGET_BUNDLE_DIR:KriptaViewApp>" 2> /dev/null
+    COMMAND codesign --force -s - "$<TARGET_BUNDLE_DIR:KriptaViewApp>"
     COMMENT "Licencias y firma ad hoc" VERBATIM)

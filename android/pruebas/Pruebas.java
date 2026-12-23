@@ -35,7 +35,7 @@ final class Pruebas {
 
     private interface Condicion { boolean vale() throws Exception; }
 
-    /** La única espera: a que pase algo que hace otro hilo. El plazo es de sobra: si se agota es que no va a pasar. */
+    /** La única espera: a que pase algo que hace otro hilo. false si en un minuto no ha pasado. */
     private static boolean esperar(Condicion c) throws Exception {
         long fin = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         while (!c.vale()) {
@@ -661,10 +661,20 @@ final class Pruebas {
         boolean esperar(Documento d, int tema) throws Exception {
             return Pruebas.esperar(() -> {
                 pedir(d, tema);
-                boolean todo = cuenta[1] >= cuenta[0];
-                for (int k = 0; k < cuenta[1]; k++) todo &= ranuras[k] >= 0;
-                return todo;
+                return nitido();
             });
+        }
+
+        /** Hay hojas a la vista y las piezas nítidas, que no se pisan, suman todo su papel. */
+        boolean nitido() {
+            double papel = 0, listo = 0;
+            for (int i = 0; i < cuenta[0]; i++) papel += visible(hojas, i * 4);
+            for (int i = 0; i < cuenta[1]; i++) if (ranuras[i] >= 0) listo += visible(piezas, i * 8);
+            return papel > 0 && Math.abs(listo - papel) < papel * 1e-3;
+        }
+
+        private static double visible(float[] v, int i) {
+            return Math.max(Math.min(v[i] + v[i + 2], W) - Math.max(v[i], 0), 0) * Math.max(Math.min(v[i + 1] + v[i + 3], H) - Math.max(v[i + 1], 0), 0);
         }
     }
 
@@ -1025,9 +1035,7 @@ final class Pruebas {
         comprobar(Nucleo.relevar(n.s, d.s), "relevo");
         cerrar(d, m);
         c.pedir(n, 0);
-        boolean nitido = c.cuenta[1] > 0;
-        for (int i = 0; i < c.cuenta[1]; i++) nitido &= c.ranuras[i] >= 0;
-        comprobar(nitido, "el primer fotograma ya sale nítido");
+        comprobar(c.nitido(), "el primer fotograma ya sale nítido");
         cerca(c.hojas[1], y, 0.51, "en el mismo sitio");
         v = Formulario.leer(n.s, 0);
         comprobar("Begoña".equals(campo(v, "nombre", 0).valor) && campo(v, "acepto", 0).marcado && campo(v, "pais", 0).elegida == 1

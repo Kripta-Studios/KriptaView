@@ -285,12 +285,6 @@ static void notas(void) {
 
 /* ---------- grandes y hostiles ---------- */
 
-static double segundos(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
-}
-
 __attribute__((format(printf, 2, 3))) static const char *formato(char **s, const char *f, ...) {
     va_list v;
     *s = malloc(400);

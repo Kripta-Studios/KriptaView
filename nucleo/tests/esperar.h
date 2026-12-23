@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* La única espera de las pruebas: a que se cumpla algo que hace otro hilo. El plazo es de sobra para la máquina más lenta,
- * así que solo se agota si no va a pasar nunca, y entonces la prueba acaba mal. */
+/* La única espera de las pruebas: a que se cumpla algo que hace otro hilo. Si en un minuto no ha pasado, la prueba acaba mal. */
 #ifndef ESPERAR_H
 #define ESPERAR_H
 
@@ -8,11 +7,17 @@
 #include <stdlib.h>
 #include <time.h>
 
+static inline double segundos(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
 #define ESPERAR(c)                                                                            \
     do {                                                                                      \
-        const time_t plazo_ = time(NULL) + 60;                                                \
+        const double plazo_ = segundos() + 60;                                                \
         while (!(c)) {                                                                        \
-            if (time(NULL) > plazo_) {                                                        \
+            if (segundos() > plazo_) {                                                        \
                 fprintf(stderr, "%s:%d: FALLO: no llega (%s)\n", __FILE__, __LINE__, #c);     \
                 abort();                                                                      \
             }                                                                                 \
