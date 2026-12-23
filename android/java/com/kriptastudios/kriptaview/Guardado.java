@@ -66,7 +66,10 @@ final class Guardado {
             try {
                 f = File.createTempFile("guardado", ".pdf", app.getCacheDir());
                 error = e.escribir(viejo.s, f.getPath());
-                if (error == Nucleo.OK) a.abrirTemporal(app, f);
+                if (error == Nucleo.OK) {
+                    a.abrirTemporal(app, f);
+                    Capa.llevar(viejo.s, a.doc.s); /* lo encendido y lo apagado no va en el fichero */
+                }
             } catch (Documento.NoSeAbre x) {
                 error = x.error;
             } catch (IOException | RuntimeException x) {
@@ -148,7 +151,8 @@ final class Guardado {
         if (f != null) f.delete();
     }
 
-    private static void quitar(Context c, Uri u) {
+    /** Lo que ha creado el selector y no se ha llegado a escribir entero. */
+    static void quitar(Context c, Uri u) {
         try {
             DocumentsContract.deleteDocument(c.getContentResolver(), u);
         } catch (FileNotFoundException | RuntimeException e) {

@@ -47,11 +47,19 @@ final class Nucleo {
     /** Escribe en `ruta` el documento con los cambios. Solo la llama Edicion. */
     static native int guardar(long s, int[] campos, byte[][] valores, int[] que, float[] medidas, byte[][] texto, float[][] puntos,
             int[][] tramos, int[] cual, byte[][] otro, int[] ids, byte[] ruta);
+    /** Las siguientes veces no bloquea; tampoco capaPoner ni capasReponer después de esto. */
+    static native Object[] capas(long s);
+    static native Object[] adjuntos(long s, int pagina);
+    /** Escribe en el descriptor, sin cerrarlo, `tope` bytes como mucho. */
+    static native int adjuntoGuardar(long s, int id, int descriptor, long tope, long[] escritos);
     static native long texto(long s, int pagina);
     static native void soltarMemoria(long s);
     static native void buscarCerrar(long b);
 
     /* ---- De cualquier hilo ---- */
+    /** Lo que ya se hubiera pedido de las páginas (texto, enlaces, campos, búsqueda) sigue siendo de antes. */
+    static native int capaPoner(long s, int id, boolean encendida);
+    static native void capasReponer(long s);
     static native int paginas(long s);
     static native void tamano(long s, int pagina, float[] anchoAlto);
     static native void textoSoltar(long t);

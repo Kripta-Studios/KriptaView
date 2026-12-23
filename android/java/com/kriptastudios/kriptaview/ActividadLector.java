@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.print.PrintManager;
 import android.text.Editable;
 import android.text.InputType;
@@ -71,7 +72,7 @@ import java.util.List;
 /** El lector: la página a pantalla completa y, al tocarla, dos barras ligeras. */
 public final class ActividadLector extends Activity implements VistaDocumento.Oyente, Documento.Receptor, Guardado.Pantalla,
         EditorCampo.Oyente, Anotador.Sitio {
-    private static final int ABRIR = 1, GUARDAR = 2;
+    private static final int ABRIR = 1, GUARDAR = 2, SACAR = 3;
 
     /** Lo que pasa de una actividad a la que la sustituye (cambio de tema, de idioma, de tamaño de letra). */
     private static final class Sesion {
@@ -80,6 +81,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         final Guardado guardado = new Guardado();
         String[] etiquetas;
         PanelPaginas.Entrada[] indice;
+        boolean conCapas;
+        Adjunto[] adjuntos = {};
         int saltos;
         boolean conBarras;
         boolean enAjustes;
@@ -96,6 +99,9 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private File notasDeAntes;
     private long tamanoDeAntes;
     private Uri destinoPendiente;
+    /** El adjunto para el que se está eligiendo sitio, y el sitio si ha llegado antes de tener el documento. */
+    private int adjunto;
+    private Uri sitioAdjunto;
     /** Lo que se iba a hacer cuando se preguntó por los cambios. */
     private Runnable trasGuardar;
 
@@ -149,6 +155,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             if (b != null) {
                 cambiosDeAntes = b.getStringArray("cambios");
                 tamanoDeAntes = b.getLong("tamano");
+                adjunto = b.getInt("adjunto");
                 String n = b.getString("notas");
                 if (n != null) notasDeAntes = new File(getCacheDir(), new File(n).getName());
             }
@@ -341,6 +348,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             destinoPendiente = null;
             guardarEn(u, true);
         }
+        if (sitioAdjunto != null) sacar(sitioAdjunto);
         vista.setTema(almacen.temaPagina(getResources().getConfiguration()));
         d.receptor(this);
         ses.textos.alLlegar(this::llegaTexto);
@@ -361,6 +369,22 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         if (!ses.ap.protegido) interfaz.postDelayed(() -> Hilos.fondo(() -> almacen.hacerMiniatura(d, x, false)), 1200);
         almacen.apuntar(x);
         leerEtiquetas(d);
+        leerPiezas(d);
+    }
+
+    /** Si tiene capas y adjuntos, para ofrecerlos en el menú. */
+    private void leerPiezas(Documento d) {
+        if (!d.tomar()) return;
+        Hilos.fondo(() -> {
+            boolean capas = Capa.leer(d.s).length > 0;
+            Adjunto[] v = Adjunto.leer(d.s, -1);
+            d.dejar();
+            interfaz.post(() -> {
+                if (ses == null || ses.ap.doc != d) return;
+                ses.conCapas = capas;
+                ses.adjuntos = v;
+            });
+        });
     }
 
     private void alTenerTamano(Runnable r) {
@@ -464,6 +488,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         if (isChangingConfigurations() && dialogoClave != null) dialogoClave.dismiss();
+        b.putInt("adjunto", adjunto);
         String[] v = ses != null ? ses.guardado.formulario.aTextos() : cambiosDeAntes;
         if (ses != null) apuntarNotas();
         if (v == null && notasDeAntes == null) return;
@@ -529,6 +554,12 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             if (r != RESULT_OK || i == null || i.getData() == null) trasGuardar = null;
             else if (ses == null) destinoPendiente = i.getData(); /* aún se está abriendo */
             else guardarEn(i.getData(), true);
+            return;
+        }
+        if (que == SACAR) {
+            if (r != RESULT_OK || i == null || i.getData() == null) return;
+            if (ses == null) sitioAdjunto = i.getData();
+            else sacar(i.getData());
             return;
         }
         if (que != ABRIR || r != RESULT_OK || i == null || i.getData() == null) return;
@@ -799,7 +830,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     @Override public void alPulsarEnlace(Textos.Enlace e) {
-        if (e.uri == null || e.uri.isEmpty()) vista.ir(e.pagina, e.x, e.y, e.zoom);
+        if (e.adjunto != null) pedirSitio(e.adjunto);
+        else if (e.uri == null || e.uri.isEmpty()) vista.ir(e.pagina, e.x, e.y, e.zoom);
         else enlaceFuera(e.uri);
     }
 
@@ -1357,6 +1389,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             }
             n.add(0, 1, 0, R.string.compartir);
             n.add(0, 2, 1, R.string.imprimir);
+            if (ses.conCapas) n.add(0, 8, 2, R.string.capas);
+            if (ses.adjuntos.length > 0) n.add(0, 9, 2, R.string.adjuntos);
             n.add(0, 3, 2, R.string.propiedades);
             n.add(0, 4, 3, R.string.pantalla_completa);
         }
@@ -1368,6 +1402,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
                 case 3: propiedades(); break;
                 case 4: barras(false, true); break;
                 case 6: anotador.dibujar(); break;
+                case 8: abrirCapas(); break;
+                case 9: abrirAdjuntos(); break;
                 case 7:
                     vista.quitarSeleccion();
                     anotador.comentar();
@@ -1491,6 +1527,95 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         d.show();
         e.requestFocus();
+    }
+
+    /* ==================== Capas y adjuntos ==================== */
+
+    private void abrirCapas() {
+        if (ses == null || ses.guardado.enMarcha) return; /* las del documento que releva a este ya están puestas */
+        acabarCampo();
+        abrirHoja(R.string.capas, new PanelCapas(this, ses.ap.doc, this::alCambiarCapas), 0);
+    }
+
+    /** Con otras capas cambian también el texto, los enlaces y los campos: se vuelve a pedir todo. */
+    private void alCambiarCapas() {
+        if (ses == null) return;
+        vista.quitarSeleccion();
+        ses.textos.vaciar();
+        if (hallazgos.buscando()) empezarBusqueda();
+        vista.invalidate();
+    }
+
+    private void abrirAdjuntos() {
+        if (ses == null) return;
+        acabarCampo();
+        LinearLayout l = Ui.caja(this, true);
+        l.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 16));
+        apartado(l, R.string.adjuntos_guardar);
+        l.getChildAt(0).setPaddingRelative(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+        for (Adjunto x : ses.adjuntos) {
+            LinearLayout f = Ui.caja(this, true);
+            f.setPaddingRelative(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+            f.setMinimumHeight(Ui.dp(this, 56));
+            f.setGravity(Gravity.CENTER_VERTICAL);
+            f.setBackground(Ui.pulsable(this, 0, 16));
+            TextView n = Ui.texto(this, 16, R.color.texto, false);
+            n.setText(x.nombre);
+            f.addView(n);
+            String t = x.descripcion == null ? "" : x.descripcion;
+            if (x.largo >= 0) t += (t.isEmpty() ? "" : " · ") + Formatter.formatFileSize(this, x.largo);
+            if (!t.isEmpty()) {
+                TextView d = Ui.texto(this, 13, R.color.texto_suave, false);
+                d.setText(t);
+                f.addView(d);
+            }
+            f.setOnClickListener(v -> {
+                if (hoja != null) hoja.cerrar();
+                pedirSitio(x);
+            });
+            Ui.comoBoton(f);
+            l.addView(f, Ui.ancho(this, 0));
+        }
+        ScrollView s = new ScrollView(this);
+        s.addView(l);
+        abrirHoja(R.string.adjuntos, s, 0);
+    }
+
+    /** Un adjunto solo se guarda, y donde diga el usuario. */
+    private void pedirSitio(Adjunto x) {
+        adjunto = x.id;
+        /* el tipo, por el nombre: lo que diga el documento puede ser mentira y cambiaría la extensión */
+        String t = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(x.nombre.substring(x.nombre.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT));
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(t == null ? "application/octet-stream" : t).putExtra(Intent.EXTRA_TITLE, x.nombre), SACAR);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.sin_aplicacion, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void sacar(Uri a) {
+        sitioAdjunto = null;
+        Documento d = ses.ap.doc;
+        Context app = getApplicationContext();
+        int id = adjunto;
+        if (id == 0 || !d.tomar()) return;
+        Hilos.fondo(() -> {
+            int error = Nucleo.E_FICHERO;
+            long[] n = new long[1];
+            try (ParcelFileDescriptor f = app.getContentResolver().openFileDescriptor(a, "wt")) {
+                if (f != null) error = Nucleo.adjuntoGuardar(d.s, id, f.getFd(), Adjunto.TOPE, n);
+            } catch (IOException | RuntimeException e) {
+                android.util.Log.w("KriptaView", "adjunto", e);
+                error = Nucleo.E_FICHERO;
+            } finally {
+                d.dejar();
+            }
+            if (error != Nucleo.OK) Guardado.quitar(app, a);
+            int t = error == Nucleo.OK ? R.string.adjunto_guardado : n[0] >= Adjunto.TOPE ? R.string.adjunto_enorme
+                    : error == Nucleo.E_FORMATO ? R.string.adjunto_mal : R.string.adjunto_no;
+            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, t, Toast.LENGTH_LONG).show());
+        });
     }
 
     /* ==================== Anotaciones ==================== */
@@ -1714,6 +1839,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             t.alLlegar(this::llegaTexto);
             viejos.cerrar();
             if (buscaba) empezarBusqueda();
+            leerPiezas(nuevo);
             alCambiarFormulario();
         });
     }
