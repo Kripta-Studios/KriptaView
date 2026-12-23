@@ -52,6 +52,7 @@ final class Pruebas {
             hallazgos();
             recientes(tmp);
             marcas(tmp);
+            mientrasSeGuarda();
             System.loadLibrary("kriptaview_jni");
             File pdf = new File(tmp, "prueba.pdf");
             escribir(pdf, pdf(12, 612, 792));
@@ -282,6 +283,53 @@ final class Pruebas {
         }
         q.leer();
         comprobar(q.visibles().size() == 1 && q.visibles().get(0).pagina == 4 && q.visibles().get(0).marcas.paginas.length == 0, "lee el formato anterior");
+    }
+
+    private static Formulario.Campo campo(int id, int tipo, String nombre, String valor, boolean marcado) {
+        Formulario.Campo c = new Formulario.Campo();
+        c.id = id;
+        c.tipo = tipo;
+        c.nombre = nombre;
+        c.valor = valor;
+        c.marcado = marcado;
+        return c;
+    }
+
+    /** Lo que se cambia con un guardado en marcha, aunque sea para dejarlo como estaba. */
+    private static void mientrasSeGuarda() {
+        for (int bien = 0; bien < 2; bien++) {
+            Formulario f = new Formulario();
+            Formulario.Campo ciudad = campo(1, Formulario.TEXTO, "ciudad", "Oviedo", false), si = campo(2, Formulario.CASILLA, "si", "Si", false),
+                    a = campo(3, Formulario.RADIO, "g", "a", true), b = campo(4, Formulario.RADIO, "g", "b", false),
+                    pie = campo(5, Formulario.TEXTO, "pie", "", false);
+            Formulario.Campo[] p = {ciudad, si, a, b, pie};
+            f.escribir(ciudad, "Madrid");
+            f.pulsar(si, p);
+            f.pulsar(b, p);
+            comprobar(f.foto().size() == 3, "tres cambios");
+            f.escribir(ciudad, "Oviedo");
+            f.pulsar(si, p);
+            f.pulsar(a, p);
+            f.escribir(pie, "x");
+            f.escribir(pie, "");
+            comprobar(f.valor(ciudad).equals("Oviedo") && !f.marcado(si) && f.marcado(a) && !f.marcado(b), "se ve lo último");
+            if (bien == 0) { /* el documento no ha cambiado: no queda nada por guardar */
+                f.noGuardados();
+                comprobar(!f.hay(), "si falla, vuelve a estar como el documento");
+                continue;
+            }
+            f.guardados();
+            ciudad.valor = "Madrid";
+            si.marcado = b.marcado = true;
+            a.marcado = false;
+            comprobar(f.hay() && f.valor(ciudad).equals("Oviedo") && !f.marcado(si) && f.marcado(a) && !f.marcado(b), "lo corregido sigue pendiente");
+            List<Formulario.Cambio> v = f.foto();
+            comprobar(v.size() == 3 && Arrays.equals(Formulario.ids(v), new int[] {1, 2, 3}), "y se guarda después: %d", v.size());
+            f.escribir(ciudad, "Gijón");
+            f.escribir(ciudad, "Oviedo");
+            f.guardados();
+            comprobar(!f.hay(), "si acaba igual que lo guardado, nada pendiente");
+        }
     }
 
     /* ---------- puente ---------- */
@@ -678,7 +726,7 @@ final class Pruebas {
         List<Formulario.Cambio> foto = q.foto();
         comprobar(Nucleo.guardar(d.s, Formulario.ids(foto), Formulario.valores(foto), Nucleo.utf8(g.getPath())) == Nucleo.OK, "guardar");
         q.escribir(nombre, "Berta");
-        q.guardados(foto);
+        q.guardados();
         comprobar(q.foto().size() == 1 && q.valor(nombre).equals("Berta"), "lo cambiado mientras tanto sigue pendiente");
         byte[] antes = Files.readAllBytes(f.toPath()), despues = Files.readAllBytes(g.toPath());
         comprobar(despues.length > antes.length && java.util.Arrays.equals(antes, java.util.Arrays.copyOf(despues, antes.length)), "el original va delante, intacto");
