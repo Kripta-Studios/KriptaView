@@ -20,19 +20,39 @@ static void clase(GtkWidget *w, const char *nombre) {
 
 static gboolean ocultar(gpointer datos) {
     ventana *v = datos;
+    if (gtk_widget_get_mapped(v->abrir_copia) &&
+        gtk_window_get_focus(GTK_WINDOW(v->marco)) == v->abrir_copia) return G_SOURCE_CONTINUE;
     v->ocultar_id = 0;
     gtk_widget_hide(v->aviso);
     return G_SOURCE_REMOVE;
 }
 
-void aviso(ventana *v, const char *mensaje) {
+static void mostrar_aviso(ventana *v, const char *mensaje, bool copia) {
     if (v->ocultar_id) g_source_remove(v->ocultar_id);
     bool visible = gtk_widget_get_mapped(v->aviso);
+    gtk_widget_set_visible(v->abrir_copia, copia);
     gtk_label_set_text(GTK_LABEL(v->mensaje), mensaje);
     gtk_widget_show(v->aviso);
     /* Al aparecer, la propia barra de información ya se anuncia. */
     if (visible) anunciar(v->marco, mensaje);
-    v->ocultar_id = g_timeout_add_seconds(6, ocultar, v);
+    v->ocultar_id = g_timeout_add_seconds(copia ? 12 : 6, ocultar, v);
+}
+
+void aviso(ventana *v, const char *mensaje) {
+    mostrar_aviso(v, mensaje, false);
+}
+
+void aviso_copia(ventana *v) {
+    mostrar_aviso(v, "Se ha guardado la copia.", true);
+}
+
+static void responder_aviso(GtkInfoBar *barra, int respuesta, ventana *v) {
+    bool abrir_ahora = respuesta == GTK_RESPONSE_APPLY && gtk_widget_get_mapped(v->abrir_copia);
+    GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
+    if (v->doc && foco && gtk_widget_is_ancestor(foco, GTK_WIDGET(barra))) gtk_widget_grab_focus(v->hoja);
+    gtk_widget_hide(GTK_WIDGET(barra));
+    if (abrir_ahora && v->doc && v->doc->ultima_copia && !v->doc->guardando && !hay_cambios(v->doc))
+        abrir(v, v->doc->ultima_copia, NULL);
 }
 
 static void pulsado(GtkButton *b, ventana *v) {
@@ -387,7 +407,9 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     v->aviso = gtk_info_bar_new();
     gtk_info_bar_set_message_type(GTK_INFO_BAR(v->aviso), GTK_MESSAGE_INFO);
     gtk_info_bar_set_show_close_button(GTK_INFO_BAR(v->aviso), TRUE);
-    g_signal_connect_swapped(v->aviso, "response", G_CALLBACK(gtk_widget_hide), v->aviso);
+    v->abrir_copia = gtk_info_bar_add_button(GTK_INFO_BAR(v->aviso), "_Abrir copia", GTK_RESPONSE_APPLY);
+    gtk_widget_set_no_show_all(v->abrir_copia, TRUE);
+    g_signal_connect(v->aviso, "response", G_CALLBACK(responder_aviso), v);
     v->mensaje = gtk_label_new(NULL);
     gtk_label_set_line_wrap(GTK_LABEL(v->mensaje), TRUE);
     gtk_container_add(GTK_CONTAINER(gtk_info_bar_get_content_area(GTK_INFO_BAR(v->aviso))), v->mensaje);

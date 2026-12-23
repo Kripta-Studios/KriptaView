@@ -217,7 +217,7 @@ static void comprobar_edicion(ventana *v, capa *c) {
               "cambiar el comentario original");
 }
 
-static GtkWidget *foco_dialogo(ventana *v) {
+GtkWidget *foco_dialogo(ventana *v) {
     GList *ventanas = gtk_window_list_toplevels();
     GtkWidget *foco = NULL;
     for (GList *p = ventanas; p; p = p->next) {
@@ -489,6 +489,7 @@ static void comprobar_navegacion(ventana *v) {
 }
 
 int prueba_tactil(ventana *v);
+int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
 
 static void comprobar_toque(ventana *v) {
     kv_vista *a = v->doc->vista;
@@ -726,6 +727,13 @@ static gboolean continuar(gpointer datos) {
         if (d->extrayendo) break;
         COMPROBAR(strstr(gtk_label_get_text(GTK_LABEL(v->mensaje)), "conservar el PDF"), "proteger el original");
         if (!adjunto_protegido(g)) break;
+        g->paso = 171;
+        break;
+    }
+    case 171: {
+        int prueba = prueba_guardado(v, &g->otra, g->carpeta);
+        if (!prueba) break;
+        COMPROBAR(prueba > 0, "editar y recargar documentos protegidos");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);
@@ -850,6 +858,7 @@ static gboolean continuar(gpointer datos) {
     case 7:
         if (d->guardando) break;
         COMPROBAR(hay_cambios(d), "volver al valor inicial durante el guardado deja un cambio pendiente");
+        COMPROBAR(!gtk_widget_get_mapped(v->abrir_copia), "no ofrecer la copia si hubo cambios posteriores");
         activar(v, "deshacer");
         COMPROBAR(!hay_cambios(d), "deshacer hasta la revisión guardada");
         imprimir(v, g->salida);

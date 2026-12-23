@@ -132,6 +132,7 @@ static void destruir(documento *ignorado, gpointer datos) {
     if (d->vista) kv_vista_liberar(d->vista);
     if (d->pdf) kv_doc_cerrar(d->pdf);
     dejar_aviso(d->avisos);
+    g_free(d->ultima_copia);
     g_free(d->ruta);
     g_free(d);
 }
@@ -181,12 +182,13 @@ static void liberar_apertura(gpointer datos) {
     g_free(a);
 }
 
-static void cargar(documento *ignorado, gpointer datos) {
-    (void)ignorado;
+static void cargar(documento *origen, gpointer datos) {
     apertura *a = datos;
     documento *d = a->nuevo;
     a->con_clave = a->clave != NULL;
-    d->pdf = a->clave ? kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error) : kv_doc_abrir(d->ruta, &a->error);
+    if (a->clave) d->pdf = kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error);
+    else if (origen) d->pdf = kv_doc_abrir_como(origen->pdf, d->ruta, -1, &a->error);
+    else d->pdf = kv_doc_abrir(d->ruta, &a->error);
     g_clear_pointer(&a->clave, olvidar_clave);
     if (!d->pdf) return;
     d->paginas = kv_doc_paginas(d->pdf);
@@ -274,10 +276,13 @@ static void recordar(const char *ruta) {
 }
 
 static bool conservar_lectura(documento *antes, documento *nuevo) {
-    if (!antes || !g_str_equal(antes->ruta, nuevo->ruta)) return false;
-    /* Los marcadores pudieron cambiar mientras se abría la nueva versión. */
-    g_array_unref(nuevo->marcas);
-    nuevo->marcas = g_array_ref(antes->marcas);
+    if (!antes) return false;
+    if (g_str_equal(antes->ruta, nuevo->ruta)) {
+        /* Las marcas pudieron cambiar mientras se abría la nueva versión.
+         * Una copia con otro nombre conserva sus propias marcas. */
+        g_array_unref(nuevo->marcas);
+        nuevo->marcas = g_array_ref(antes->marcas);
+    }
     if (!kv_vista_cambiar_doc(antes->vista, nuevo->pdf)) return false;
     kv_vista_liberar(nuevo->vista);
     nuevo->vista = g_steal_pointer(&antes->vista);
@@ -288,8 +293,7 @@ static bool conservar_lectura(documento *antes, documento *nuevo) {
     return true;
 }
 
-static void listo(ventana *v, documento *ignorado, gpointer datos) {
-    (void)ignorado;
+static void listo(ventana *v, documento *origen, gpointer datos) {
     apertura *a = datos;
     if (a->id != v->abrir_id) return;
     gtk_spinner_stop(GTK_SPINNER(v->espera));
@@ -315,7 +319,7 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     /* Quitar el foco de la entrada de página antes de traspasar la vista.
      * El evento de salida necesita consultar la página del documento viejo. */
     if (v->doc) gtk_widget_grab_focus(v->hoja);
-    bool recarga = conservar_lectura(v->doc, a->nuevo);
+    bool recarga = conservar_lectura(origen, a->nuevo);
     desconectar(v);
     documento *d = v->doc = a->nuevo;
     a->nuevo = NULL;
@@ -380,7 +384,12 @@ void abrir(ventana *v, const char *ruta, const char *clave) {
     a->nuevo->avisos->refs = 1;
     gtk_widget_show(v->espera);
     gtk_spinner_start(GTK_SPINNER(v->espera));
-    tarea(v, NULL, a, cargar, listo, liberar_apertura);
+    /* Solo una recarga o la última copia de este documento comparten
+     * la sesión de lectura. tarea() mantiene el original abierto. */
+    documento *origen = v->doc;
+    if (origen && !g_str_equal(origen->ruta, a->nuevo->ruta) &&
+        g_strcmp0(origen->ultima_copia, a->nuevo->ruta)) origen = NULL;
+    tarea(v, origen, a, cargar, listo, liberar_apertura);
 }
 
 static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {
