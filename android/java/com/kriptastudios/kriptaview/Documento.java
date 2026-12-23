@@ -35,9 +35,8 @@ final class Documento {
     /** Texturas por ranura. La interfaz solo lee las que le acaba de dar un fotograma. */
     final Object[] tabla = new Object[RANURAS];
     private volatile Receptor receptor;
-    /** Si admite que se rellenen sus campos; no se sabe hasta leer los de alguna página. */
-    volatile boolean rellenable;
-    private boolean mirado;
+    /** Si se le pueden guardar cambios: los cifrados no. */
+    final boolean guardable;
     private java.util.List<Runnable> alCerrar = new java.util.ArrayList<>(); /* null: ya está cerrado del todo */
     private int usos = 1;
     private boolean cerrado;
@@ -60,6 +59,7 @@ final class Documento {
         this.s = s;
         this.texturas = texturas;
         paginas = Nucleo.paginas(s);
+        guardable = Nucleo.guardable(s) == Nucleo.OK;
     }
 
     /** De `n` cosas seguidas, la primera de las `tope` que se atienden para que `actual` quede en medio. */
@@ -134,20 +134,6 @@ final class Documento {
 
     synchronized boolean cerrado() {
         return cerrado;
-    }
-
-    /** Los campos de formulario de una página. Bloquea. */
-    Formulario.Campo[] campos(int pagina) {
-        Formulario.Campo[] v = Formulario.leer(s, pagina);
-        boolean alguno = false;
-        for (Formulario.Campo c : v) alguno |= c.rellenable();
-        synchronized (escucha) {
-            if (alguno && !mirado) {
-                rellenable = Nucleo.rellenable(s);
-                mirado = true;
-            }
-        }
-        return v;
     }
 
     String meta(String clave) {

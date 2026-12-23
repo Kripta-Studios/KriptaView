@@ -18,10 +18,6 @@ final class Textos {
         String uri;
     }
 
-    static final class Nota extends Caja {
-        String autor, texto;
-    }
-
     static final class Pagina {
         final int n;
         long texto;
@@ -98,7 +94,7 @@ final class Textos {
 
     private void leer(Pagina q) {
         q.texto = Nucleo.texto(doc.s, q.n);
-        Object[] e = Nucleo.enlaces(doc.s, q.n);
+        Object[] e = Nucleo.enlaces(doc.s, q.n, q.texto);
         int[] destino = (int[]) e[0];
         float[] v = (float[]) e[1];
         Object[] uri = (Object[]) e[2];
@@ -114,20 +110,8 @@ final class Textos {
             x.uri = Nucleo.cadena((byte[]) uri[i]);
         }
         q.enlaces = en;
-        Object[] m = Nucleo.notas(doc.s, q.n);
-        float[] c = (float[]) m[0];
-        Object[] autor = (Object[]) m[1], texto = (Object[]) m[2];
-        java.util.ArrayList<Nota> no = new java.util.ArrayList<>();
-        for (int i = 0; i < texto.length; i++) {
-            if (texto[i] == null) continue; /* un resaltado sin comentario: no hay nada que leer */
-            Nota x = new Nota();
-            no.add(x);
-            x.poner(c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]);
-            x.autor = Nucleo.cadena((byte[]) autor[i]);
-            x.texto = Nucleo.cadena((byte[]) texto[i]);
-        }
-        q.notas = no.toArray(new Nota[0]);
-        q.campos = doc.campos(q.n);
+        q.notas = Nota.leer(doc.s, q.n);
+        q.campos = Formulario.leer(doc.s, q.n);
     }
 
     /** La página, si ya ha llegado. */

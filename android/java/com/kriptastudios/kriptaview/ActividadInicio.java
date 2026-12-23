@@ -85,6 +85,7 @@ public final class ActividadInicio extends Activity {
         vacio.addView(dibujo, new LinearLayout.LayoutParams(Ui.dp(this, 160), Ui.dp(this, 160)));
         TextView t = Ui.texto(this, 20, R.color.texto, false);
         t.setText(R.string.vacio_titulo);
+        t.setGravity(Gravity.CENTER);
         vacio.addView(t);
         TextView s = Ui.texto(this, 15, R.color.texto_suave, false);
         s.setText(R.string.vacio_texto);

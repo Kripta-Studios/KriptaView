@@ -44,7 +44,7 @@ final class Ui {
 
     static ImageButton icono(Context c, int icono, int texto, View.OnClickListener al) {
         ImageButton b = new ImageButton(c);
-        b.setImageResource(icono);
+        if (icono != 0) b.setImageResource(icono);
         b.setImageTintList(ColorStateList.valueOf(c.getColor(R.color.texto)));
         b.setBackground(pulsable(c, 0, 24));
         b.setScaleType(ImageView.ScaleType.CENTER);

@@ -2,12 +2,10 @@
 /* Puente JNI: traduce Nucleo.java a kv.h. Sin estado global: cada documento abierto es una `sesion`.
  * Qué hilo puede llamar a cada función lo dice Nucleo.java, y Documento.java cuida de que nadie use una sesión cerrada.
  * Los textos cruzan como byte[] UTF-8: NewStringUTF espera otra cosa y aborta con lo que se encuentra en los PDF. */
-#include <fcntl.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "encuadre.h"
 #include "texturas.h"
@@ -185,23 +183,27 @@ static jobjectArray f_indice(JNIEnv *j, jclass k, jlong p) {
     return r;
 }
 
-static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina) {
+/* Los del documento y, detrás, las direcciones y correos escritos en el texto `t` (0: sin ellos). */
+static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina, jlong t) {
     (void)k;
-    kv_enlace *v = NULL;
-    int n = kv_doc_enlaces(S(p)->d, pagina, &v);
-    if (n < 0) n = 0;
+    kv_enlace *del_pdf = NULL, *del_texto = NULL;
+    int n_pdf = kv_doc_enlaces(S(p)->d, pagina, &del_pdf);
+    if (n_pdf < 0) n_pdf = 0;
+    int n_texto = t ? kv_texto_enlaces(T(t), del_pdf, n_pdf, &del_texto) : 0;
+    if (n_texto < 0) n_texto = 0;
+    int n = n_pdf + n_texto;
     jobjectArray r = (*j)->NewObjectArray(j, 3, g_objeto, NULL);
     jintArray a = (*j)->NewIntArray(j, n);
     jfloatArray b = (*j)->NewFloatArray(j, n * 7);
     jobjectArray u = (*j)->NewObjectArray(j, n, g_bytes, NULL);
     if (r && a && b && u) {
         for (int i = 0; i < n; i++) {
-            jint x = v[i].destino.pagina;
-            jfloat y[7] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1,
-                           v[i].destino.x, v[i].destino.y, v[i].destino.zoom};
+            const kv_enlace *v = i < n_pdf ? &del_pdf[i] : &del_texto[i - n_pdf];
+            jint x = v->destino.pagina;
+            jfloat y[7] = {v->caja.x0, v->caja.y0, v->caja.x1, v->caja.y1, v->destino.x, v->destino.y, v->destino.zoom};
             (*j)->SetIntArrayRegion(j, a, i, 1, &x);
             (*j)->SetFloatArrayRegion(j, b, i * 7, 7, y);
-            poner_bytes(j, u, i, v[i].uri);
+            poner_bytes(j, u, i, v->uri);
         }
         (*j)->SetObjectArrayElement(j, r, 0, a);
         (*j)->SetObjectArrayElement(j, r, 1, b);
@@ -209,7 +211,8 @@ static jobjectArray f_enlaces(JNIEnv *j, jclass k, jlong p, jint pagina) {
     } else {
         r = NULL;
     }
-    kv_enlaces_liberar(v, n);
+    kv_enlaces_liberar(del_pdf, n_pdf);
+    kv_enlaces_liberar(del_texto, n_texto);
     return r;
 }
 
@@ -218,19 +221,24 @@ static jobjectArray f_notas(JNIEnv *j, jclass k, jlong p, jint pagina) {
     kv_nota *v = NULL;
     int n = kv_doc_notas(S(p)->d, pagina, &v);
     if (n < 0) n = 0;
-    jobjectArray r = (*j)->NewObjectArray(j, 3, g_objeto, NULL);
-    jfloatArray b = (*j)->NewFloatArray(j, n * 4);
-    jobjectArray t = (*j)->NewObjectArray(j, n, g_bytes, NULL), u = (*j)->NewObjectArray(j, n, g_bytes, NULL);
-    if (r && b && t && u) {
+    jobjectArray r = (*j)->NewObjectArray(j, 6, g_objeto, NULL), t[4];
+    jintArray a = (*j)->NewIntArray(j, n * 3);
+    jfloatArray b = (*j)->NewFloatArray(j, n * 5);
+    for (int i = 0; i < 4; i++) t[i] = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    if (r && a && b && t[0] && t[1] && t[2] && t[3]) {
         for (int i = 0; i < n; i++) {
-            jfloat y[4] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1};
-            (*j)->SetFloatArrayRegion(j, b, i * 4, 4, y);
-            poner_bytes(j, t, i, v[i].autor);
-            poner_bytes(j, u, i, v[i].texto);
+            jint x[3] = {v[i].clase, v[i].id, v[i].color};
+            jfloat y[5] = {v[i].caja.x0, v[i].caja.y0, v[i].caja.x1, v[i].caja.y1, v[i].opacidad};
+            (*j)->SetIntArrayRegion(j, a, i * 3, 3, x);
+            (*j)->SetFloatArrayRegion(j, b, i * 5, 5, y);
+            poner_bytes(j, t[0], i, v[i].tipo);
+            poner_bytes(j, t[1], i, v[i].autor);
+            poner_bytes(j, t[2], i, v[i].texto);
+            poner_bytes(j, t[3], i, v[i].fecha);
         }
-        (*j)->SetObjectArrayElement(j, r, 0, b);
-        (*j)->SetObjectArrayElement(j, r, 1, t);
-        (*j)->SetObjectArrayElement(j, r, 2, u);
+        (*j)->SetObjectArrayElement(j, r, 0, a);
+        (*j)->SetObjectArrayElement(j, r, 1, b);
+        for (int i = 0; i < 4; i++) (*j)->SetObjectArrayElement(j, r, 2 + i, t[i]);
     } else {
         r = NULL;
     }
@@ -240,23 +248,26 @@ static jobjectArray f_notas(JNIEnv *j, jclass k, jlong p, jint pagina) {
 
 /* ---------- formularios ---------- */
 
+enum { CAMPO_I = 10, CAMPO_F = 7 }; /* números por campo; los lee Formulario.leer */
+
 static jobjectArray f_campos(JNIEnv *j, jclass k, jlong p, jint pagina) {
     (void)k;
     kv_campo *v = NULL;
     int n = kv_doc_campos(S(p)->d, pagina, &v);
     if (n < 0) n = 0;
     jobjectArray r = (*j)->NewObjectArray(j, 6, g_objeto, NULL);
-    jintArray a = (*j)->NewIntArray(j, n * 6);
-    jfloatArray b = (*j)->NewFloatArray(j, n * 4);
+    jintArray a = (*j)->NewIntArray(j, n * CAMPO_I);
+    jfloatArray b = (*j)->NewFloatArray(j, n * CAMPO_F);
     jobjectArray t[3], o = (*j)->NewObjectArray(j, n, g_objeto, NULL);
     for (int i = 0; i < 3; i++) t[i] = (*j)->NewObjectArray(j, n, g_bytes, NULL);
     if (r && a && b && o && t[0] && t[1] && t[2]) {
         for (int i = 0; i < n; i++) {
             const kv_campo *c = &v[i];
-            jint x[6] = {c->tipo, (jint)c->marcas, c->id, c->marcado, c->elegida, c->largo};
-            jfloat y[4] = {c->caja.x0, c->caja.y0, c->caja.x1, c->caja.y1};
-            (*j)->SetIntArrayRegion(j, a, i * 6, 6, x);
-            (*j)->SetFloatArrayRegion(j, b, i * 4, 4, y);
+            jint x[CAMPO_I] = {c->tipo, (jint)c->marcas, c->id, c->marcado, c->elegida, c->largo,
+                               c->color, c->alineacion, c->giro, c->fija};
+            jfloat y[CAMPO_F] = {c->caja.x0, c->caja.y0, c->caja.x1, c->caja.y1, c->cuerpo, c->borde, c->unidad};
+            (*j)->SetIntArrayRegion(j, a, i * CAMPO_I, CAMPO_I, x);
+            (*j)->SetFloatArrayRegion(j, b, i * CAMPO_F, CAMPO_F, y);
             poner_bytes(j, t[0], i, c->nombre);
             poner_bytes(j, t[1], i, c->rotulo);
             poner_bytes(j, t[2], i, c->valor);
@@ -277,35 +288,105 @@ static jobjectArray f_campos(JNIEnv *j, jclass k, jlong p, jint pagina) {
     return r;
 }
 
-/* Si el documento admite que se rellene: los cifrados no. */
-static jboolean f_rellenable(JNIEnv *j, jclass k, jlong p) {
-    (void)j; (void)k;
-    int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-    if (fd < 0) return JNI_FALSE;
-    kv_err e = kv_doc_rellenar(S(p)->d, NULL, 0, NULL, fd);
-    close(fd);
-    return e == KV_OK;
+/* El tamaño de la letra de un campo con ese valor. `v`: caja, cuerpo, borde y unidad, como salen de f_campos. */
+static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, jboolean fija, jfloatArray v, jbyteArray valor) {
+    (void)k;
+    jfloat y[CAMPO_F];
+    (*j)->GetFloatArrayRegion(j, v, 0, CAMPO_F, y);
+    char *s = de_bytes(j, valor);
+    kv_campo c = {.caja = {y[0], y[1], y[2], y[3]}, .tipo = (kv_campo_tipo)tipo, .marcas = (unsigned)marcas, .giro = giro,
+                  .fija = fija, .cuerpo = y[4], .borde = y[5], .unidad = y[6]};
+    jfloat r = kv_campo_cuerpo(&c, s ? s : "");
+    free(s);
+    return r;
 }
 
-static jint f_guardar(JNIEnv *j, jclass k, jlong p, jintArray ids, jobjectArray valores, jbyteArray ruta) {
+static jint f_guardable(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_guardable(S(p)->d); }
+
+/* Todo lo que se pide de más al leer una edición de Java, para soltarlo junto. */
+typedef struct bolsa { void **v; int n, cap; bool mal; } bolsa;
+
+static void *a_la_bolsa(bolsa *b, void *p) {
+    if (p && b->n < b->cap) b->v[b->n++] = p;
+    else b->mal = true;
+    return p;
+}
+
+static char *texto_de(JNIEnv *j, bolsa *b, jobjectArray v, int i) {
+    jbyteArray a = (*j)->GetObjectArrayElement(j, v, i);
+    if (!a) return NULL;
+    char *s = a_la_bolsa(b, de_bytes(j, a));
+    (*j)->DeleteLocalRef(j, a);
+    return s;
+}
+
+/* Copia de una tabla de int o de float que está dentro de otra; en *n, cuántos. */
+static void *tabla_de(JNIEnv *j, bolsa *b, jobjectArray v, int i, bool enteros, int *n) {
+    jobject a = (*j)->GetObjectArrayElement(j, v, i);
+    *n = a ? (*j)->GetArrayLength(j, a) : 0;
+    if (!a) return NULL;
+    void *p = a_la_bolsa(b, malloc((size_t)*n * 4 + 4));
+    if (p && enteros) (*j)->GetIntArrayRegion(j, a, 0, *n, p);
+    else if (p) (*j)->GetFloatArrayRegion(j, a, 0, *n, p);
+    (*j)->DeleteLocalRef(j, a);
+    return p;
+}
+
+/* `que`: página, clase y color; `medidas`: caja, opacidad y grosor; `cual`: página, id, borrar y color. */
+static jint f_guardar(JNIEnv *j, jclass k, jlong p, jintArray campos, jobjectArray valores, jintArray que, jfloatArray medidas,
+                      jobjectArray texto, jobjectArray puntos, jobjectArray tramos, jintArray cual, jobjectArray otro,
+                      jintArray ids, jbyteArray ruta) {
     (void)k;
-    int n = (*j)->GetArrayLength(j, ids);
-    kv_cambio *v = calloc((size_t)n + 1, sizeof(*v));
-    char *r = de_bytes(j, ruta);
-    jint *x = v ? (*j)->GetIntArrayElements(j, ids, NULL) : NULL;
-    kv_err e = v && r && x ? KV_OK : KV_E_MEMORIA;
-    for (int i = 0; i < n && !e; i++) {
-        jbyteArray b = (*j)->GetObjectArrayElement(j, valores, i);
-        v[i] = (kv_cambio){x[i], de_bytes(j, b)};
-        if (b && !v[i].valor) e = KV_E_MEMORIA;
-        if (b) (*j)->DeleteLocalRef(j, b);
+    int nc = (*j)->GetArrayLength(j, campos), nn = (*j)->GetArrayLength(j, texto), nm = (*j)->GetArrayLength(j, otro);
+    size_t cap = (size_t)nc + 3 * (size_t)nn + (size_t)nm + 8;
+    bolsa b = {.v = calloc(cap, sizeof(void *))};
+    if (b.v) b.cap = (int)cap;
+    kv_cambio *c = a_la_bolsa(&b, calloc((size_t)nc + 1, sizeof(*c)));
+    kv_nota_nueva *v = a_la_bolsa(&b, calloc((size_t)nn + 1, sizeof(*v)));
+    kv_nota_cambio *m = a_la_bolsa(&b, calloc((size_t)nm + 1, sizeof(*m)));
+    int *id = a_la_bolsa(&b, calloc((size_t)nn + 1, sizeof(int)));
+    char *r = a_la_bolsa(&b, de_bytes(j, ruta));
+    for (int i = 0; i < nc && !b.mal; i++) {
+        jint x;
+        (*j)->GetIntArrayRegion(j, campos, i, 1, &x);
+        c[i] = (kv_cambio){x, texto_de(j, &b, valores, i)};
     }
-    if (!e) e = kv_doc_rellenar(S(p)->d, v, n, r, -1);
-    for (int i = 0; v && i < n; i++) free((char *)v[i].valor);
-    if (x) (*j)->ReleaseIntArrayElements(j, ids, x, JNI_ABORT);
-    free(v);
-    free(r);
-    return e;
+    for (int i = 0; i < nn && !b.mal; i++) {
+        jint x[3];
+        jfloat y[6];
+        int n;
+        (*j)->GetIntArrayRegion(j, que, i * 3, 3, x);
+        (*j)->GetFloatArrayRegion(j, medidas, i * 6, 6, y);
+        v[i] = (kv_nota_nueva){.pagina = x[0], .clase = (kv_nota_clase)x[1], .color = x[2], .caja = {y[0], y[1], y[2], y[3]},
+                               .opacidad = y[4], .grosor = y[5], .texto = texto_de(j, &b, texto, i)};
+        float *q = tabla_de(j, &b, puntos, i, false, &n);
+        if (!q) continue;
+        if (v[i].clase == KV_NOTA_TRAZO) {
+            v[i].puntos = (const kv_punto *)q;
+            v[i].n_puntos = n / 2;
+            v[i].tramos = tabla_de(j, &b, tramos, i, true, &v[i].n_tramos);
+            continue;
+        }
+        /* de x, y, x, y... a como los quiere kv_cuad, en el sitio */
+        for (int l = 0; l + 8 <= n; l += 8) {
+            kv_cuad z;
+            for (int e = 0; e < 4; e++) { z.x[e] = q[l + e * 2]; z.y[e] = q[l + e * 2 + 1]; }
+            memcpy(q + l, &z, sizeof(z));
+        }
+        v[i].cuadros = (const kv_cuad *)q;
+        v[i].n_cuadros = n / 8;
+    }
+    for (int i = 0; i < nm && !b.mal; i++) {
+        jint x[4];
+        (*j)->GetIntArrayRegion(j, cual, i * 4, 4, x);
+        m[i] = (kv_nota_cambio){x[0], x[1], x[2] != 0, x[3], texto_de(j, &b, otro, i)};
+    }
+    kv_edicion e = {.campos = c, .n_campos = nc, .nuevas = v, .n_nuevas = nn, .notas = m, .n_notas = nm, .ids = id};
+    kv_err err = b.mal ? KV_E_MEMORIA : kv_doc_guardar(S(p)->d, &e, r, -1);
+    if (!err && nn) (*j)->SetIntArrayRegion(j, ids, 0, nn, id);
+    for (int i = 0; i < b.n; i++) free(b.v[i]);
+    free(b.v);
+    return err;
 }
 
 /* ---------- relevo: el mismo documento, vuelto a abrir tras guardarlo ---------- */
@@ -418,6 +499,23 @@ static jboolean f_texto_caja(JNIEnv *j, jclass k, jlong t, jint a, jint b, jfloa
     return JNI_TRUE;
 }
 
+/* Los cuadriláteros de [a, b), en puntos de página: x, y de cada esquina. */
+static jfloatArray f_texto_cuadros(JNIEnv *j, jclass k, jlong t, jint a, jint b) {
+    (void)k;
+    int n = kv_texto_cajas(T(t), a, b, NULL, 0);
+    kv_cuad *q = n > 0 ? malloc((size_t)n * sizeof(*q)) : NULL;
+    if (!q) n = 0;
+    else kv_texto_cajas(T(t), a, b, q, n);
+    jfloatArray r = (*j)->NewFloatArray(j, n * 8);
+    for (int i = 0; r && i < n; i++) {
+        jfloat v[8];
+        for (int l = 0; l < 4; l++) { v[l * 2] = q[i].x[l]; v[l * 2 + 1] = q[i].y[l]; }
+        (*j)->SetFloatArrayRegion(j, r, i * 8, 8, v);
+    }
+    free(q);
+    return r;
+}
+
 static jboolean f_columna(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jfloatArray r) {
     (void)k;
     kv_rect c;
@@ -452,20 +550,25 @@ static jlong f_buscar(JNIEnv *j, jclass k, jlong p, jobject escucha, jbyteArray 
     return (jlong)(intptr_t)b;
 }
 
-static jint f_buscar_leer(JNIEnv *j, jclass k, jlong p, jint desde, jintArray v) {
+/* r = página, desde, hasta, número y total. */
+static jint f_buscar_cercano(JNIEnv *j, jclass k, jlong p, jint pagina, jint car, jint sentido, jintArray r) {
     (void)k;
-    busqueda *b = (busqueda *)(intptr_t)p;
-    int tope = (*j)->GetArrayLength(j, v) / 3, total = 0;
-    kv_hallazgo h[256];
-    while (total < tope) {
-        int q = tope - total < N(h) ? tope - total : N(h);
-        int n = kv_busqueda_leer(b->b, desde + total, h, q);
-        if (n <= 0) break;
-        (*j)->SetIntArrayRegion(j, v, total * 3, n * 3, (const jint *)h);
-        total += n;
-        if (n < q) break;
-    }
-    return total;
+    kv_hallazgo h;
+    int numero, total;
+    kv_cerca c = kv_busqueda_cercano(((busqueda *)(intptr_t)p)->b, pagina, car, sentido, &h, &numero, &total);
+    jint v[5] = {h.pagina, h.desde, h.hasta, numero, total};
+    (*j)->SetIntArrayRegion(j, r, 0, 5, v);
+    return c;
+}
+
+/* Se llama en cada fotograma: sin reservar memoria. */
+static jint f_buscar_pagina(JNIEnv *j, jclass k, jlong p, jint pagina, jintArray v) {
+    (void)k;
+    kv_hallazgo h[512];
+    int tope = (*j)->GetArrayLength(j, v) / 3;
+    int n = kv_busqueda_pagina(((busqueda *)(intptr_t)p)->b, pagina, h, tope < N(h) ? tope : N(h));
+    if (n > 0) (*j)->SetIntArrayRegion(j, v, 0, n * 3, (const jint *)h);
+    return n;
 }
 
 static void f_buscar_estado(JNIEnv *j, jclass k, jlong p, jintArray v) {
@@ -675,15 +778,16 @@ static const JNINativeMethod g_metodos[] = {
     {"soltarMemoria", "(J)V", (void *)f_soltar_memoria},
     {"pintar", "(JIIIIILjava/nio/ByteBuffer;)I", (void *)f_pintar},
     {"indice", "(J)[Ljava/lang/Object;", (void *)f_indice},
-    {"enlaces", "(JI)[Ljava/lang/Object;", (void *)f_enlaces},
+    {"enlaces", "(JIJ)[Ljava/lang/Object;", (void *)f_enlaces},
     {"notas", "(JI)[Ljava/lang/Object;", (void *)f_notas},
     {"texto", "(JI)J", (void *)f_texto},
     {"textoSoltar", "(J)V", (void *)f_texto_soltar},
     {"textoN", "(J)I", (void *)f_texto_n},
     {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
     {"campos", "(JI)[Ljava/lang/Object;", (void *)f_campos},
-    {"rellenable", "(J)Z", (void *)f_rellenable},
-    {"guardar", "(J[I[[B[B)I", (void *)f_guardar},
+    {"cuerpo", "(IIIZ[F[B)F", (void *)f_cuerpo},
+    {"guardable", "(J)I", (void *)f_guardable},
+    {"guardar", "(J[I[[B[I[F[[B[[F[[I[I[[B[I[B)I", (void *)f_guardar},
     {"calentar", "(JJI)Z", (void *)f_calentar},
     {"relevar", "(JJ)Z", (void *)f_relevar},
     {"textoCar", "(JFFF)I", (void *)f_texto_car},
@@ -692,9 +796,11 @@ static const JNINativeMethod g_metodos[] = {
     {"textoUtf8", "(JII)[B", (void *)f_texto_utf8},
     {"textoParrafos", "(JI[I)I", (void *)f_texto_parrafos},
     {"textoCaja", "(JII[F)Z", (void *)f_texto_caja},
+    {"textoCuadros", "(JII)[F", (void *)f_texto_cuadros},
     {"columna", "(JFF[F)Z", (void *)f_columna},
     {"buscar", "(J" ESCUCHA "[BIII)J", (void *)f_buscar},
-    {"buscarLeer", "(JI[I)I", (void *)f_buscar_leer},
+    {"buscarCercano", "(JIII[I)I", (void *)f_buscar_cercano},
+    {"buscarPagina", "(JI[I)I", (void *)f_buscar_pagina},
     {"buscarEstado", "(J[I)V", (void *)f_buscar_estado},
     {"buscarCerrar", "(J)V", (void *)f_buscar_cerrar},
     {"ventana", "(JIIIII)V", (void *)f_ventana},
