@@ -6,6 +6,13 @@
 
 enum { HONDO = 120 };
 
+/* con AddressSanitizer cada función ocupa varias veces más */
+#if defined(__SANITIZE_ADDRESS__)
+#define CORTA (4u << 20)
+#else
+#define CORTA (512u << 10)
+#endif
+
 static void *leer(void *arg) {
     kv_doc *d = arg;
     const kv_texto *t = kv_doc_texto(d, 0);
@@ -70,7 +77,7 @@ int main(void) {
     COMPROBAR(d, "abrir: %d", e);
     if (d) {
         fprintf(stderr, "leer\n");
-        en_hilo(leer, d, 512u << 10);
+        en_hilo(leer, d, CORTA);
         fprintf(stderr, "dibujar\n");
         en_hilo(dibujar, d, 8u << 20);
         kv_doc_cerrar(d);
