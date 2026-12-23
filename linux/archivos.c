@@ -161,19 +161,23 @@ typedef struct apertura {
     guint id;
     documento *nuevo;
     char *clave;
+    bool con_clave;
     kv_err error;
     gint64 inicio;
 } apertura;
 
+void olvidar_clave(char *clave) {
+    if (!clave) return;
+    size_t n = strlen(clave);
+    volatile char *s = clave;
+    while (n) s[--n] = 0;
+    g_free(clave);
+}
+
 static void liberar_apertura(gpointer datos) {
     apertura *a = datos;
     dejar_documento(a->nuevo);
-    if (a->clave) {
-        size_t n = strlen(a->clave);
-        volatile char *s = a->clave;
-        while (n) s[--n] = 0;
-        g_free(a->clave);
-    }
+    olvidar_clave(a->clave);
     g_free(a);
 }
 
@@ -181,7 +185,9 @@ static void cargar(documento *ignorado, gpointer datos) {
     (void)ignorado;
     apertura *a = datos;
     documento *d = a->nuevo;
+    a->con_clave = a->clave != NULL;
     d->pdf = a->clave ? kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error) : kv_doc_abrir(d->ruta, &a->error);
+    g_clear_pointer(&a->clave, olvidar_clave);
     if (!d->pdf) return;
     d->paginas = kv_doc_paginas(d->pdf);
     d->vista = kv_vista_nueva(d->pdf);
@@ -193,24 +199,44 @@ static void cargar(documento *ignorado, gpointer datos) {
     leer_marcas(d);
 }
 
-static void contestar_clave(GtkDialog *dlg, int respuesta, ventana *v) {
-    GtkWidget *entrada = g_object_get_data(G_OBJECT(dlg), "entrada");
-    const char *ruta = g_object_get_data(G_OBJECT(dlg), "ruta");
-    if (respuesta == GTK_RESPONSE_OK) abrir(v, ruta, gtk_entry_get_text(GTK_ENTRY(entrada)));
+typedef struct solicitud_clave {
+    ventana *v;
+    documento *d;
+    GtkWidget *entrada;
+    aceptar_clave_fn aceptar;
+    gpointer datos;
+    GDestroyNotify limpiar;
+} solicitud_clave;
+
+static void liberar_solicitud(gpointer datos) {
+    solicitud_clave *s = datos;
+    s->limpiar(s->datos);
+    dejar_documento(s->d);
+    dejar_ventana(s->v);
+    g_free(s);
+}
+
+static void contestar_clave(GtkDialog *dlg, int respuesta, solicitud_clave *s) {
+    GtkEntry *campo = GTK_ENTRY(s->entrada);
+    if (respuesta == GTK_RESPONSE_OK && s->v->marco && s->v->doc == s->d)
+        s->aceptar(s->v, gtk_entry_get_text(campo), s->datos);
+    gtk_entry_set_text(campo, "");
     gtk_widget_destroy(GTK_WIDGET(dlg));
 }
 
-static void pedir_clave(ventana *v, apertura *a) {
-    GtkWidget *dlg = gtk_dialog_new_with_buttons("Documento protegido", GTK_WINDOW(v->marco),
-        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        "_Cancelar", GTK_RESPONSE_CANCEL, "_Abrir", GTK_RESPONSE_OK, NULL);
+void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, aceptar_clave_fn aceptar,
+                 gpointer datos, GDestroyNotify limpiar) {
+    GtkWidget *dlg = gtk_dialog_new_with_buttons(adjunto ? "Adjunto protegido" : "Documento protegido",
+        GTK_WINDOW(v->marco), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "_Cancelar", GTK_RESPONSE_CANCEL, adjunto ? "_Guardar" : "_Abrir", GTK_RESPONSE_OK, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
     GtkWidget *caja = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
     gtk_container_set_border_width(GTK_CONTAINER(caja), 18);
     gtk_box_set_spacing(GTK_BOX(caja), 10);
-    char *nombre = g_filename_display_basename(a->nuevo->ruta);
-    char *texto = g_strdup_printf(a->clave ? "Contraseña incorrecta o cifrado no compatible.\n%s" :
-                                             "Introduce la contraseña de «%s».", nombre);
+    char *nombre = g_filename_display_basename(ruta);
+    char *texto = g_strdup_printf(reintento ? "Contraseña incorrecta o cifrado no compatible.\n%s" :
+                                  adjunto ? "Para guardar «%s», introduce la contraseña del PDF." :
+                                            "Introduce la contraseña de «%s».", nombre);
     GtkWidget *etiqueta = gtk_label_new(texto);
     gtk_label_set_line_wrap(GTK_LABEL(etiqueta), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(etiqueta), 44);
@@ -221,13 +247,20 @@ static void pedir_clave(ventana *v, apertura *a) {
     gtk_entry_set_activates_default(GTK_ENTRY(entrada), TRUE);
     nombre_accesible(entrada, "Contraseña del documento");
     gtk_container_add(GTK_CONTAINER(caja), entrada);
-    g_object_set_data(G_OBJECT(dlg), "entrada", entrada);
-    g_object_set_data_full(G_OBJECT(dlg), "ruta", g_strdup(a->nuevo->ruta), g_free);
-    g_signal_connect(dlg, "response", G_CALLBACK(contestar_clave), v);
+    solicitud_clave *s = g_new(solicitud_clave, 1);
+    *s = (solicitud_clave){v, v->doc, entrada, aceptar, datos, limpiar};
+    v->refs++;
+    if (s->d) s->d->refs++;
+    g_object_set_data_full(G_OBJECT(dlg), "solicitud", s, liberar_solicitud);
+    g_signal_connect(dlg, "response", G_CALLBACK(contestar_clave), s);
     gtk_widget_show_all(dlg);
     gtk_widget_grab_focus(entrada);
     g_free(texto);
     g_free(nombre);
+}
+
+static void abrir_con_clave(ventana *v, const char *clave, gpointer ruta) {
+    abrir(v, ruta, clave);
 }
 
 static void recordar(const char *ruta) {
@@ -261,7 +294,10 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     if (a->id != v->abrir_id) return;
     gtk_spinner_stop(GTK_SPINNER(v->espera));
     gtk_widget_hide(v->espera);
-    if (a->error == KV_E_CONTRASENA) { pedir_clave(v, a); return; }
+    if (a->error == KV_E_CONTRASENA) {
+        pedir_clave(v, a->nuevo->ruta, false, a->con_clave, abrir_con_clave, g_strdup(a->nuevo->ruta), g_free);
+        return;
+    }
     if (a->error != KV_OK || !a->nuevo->teselas) {
         const char *razon = a->error == KV_E_MEMORIA ? "No hay suficiente memoria para abrir este documento." :
                             a->error == KV_E_FICHERO ? "No se puede leer el archivo. Comprueba la ruta y sus permisos." :
