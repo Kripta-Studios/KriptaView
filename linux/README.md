@@ -19,6 +19,8 @@ Para integrarlo en el escritorio, abre `KriptaView-linux-x86_64.deb` con el inst
 
 En Ubuntu necesitas un compilador C11, CMake 3.22 o posterior, `pkg-config`, `libgtk-3-dev`, `libglib2.0-dev-bin` y `zlib1g-dev`. Ejecuta estas órdenes desde la raíz del [repositorio con su submódulo](../README.md).
 
+Para que el lector pueda comprobar la cadena de certificados con las autoridades locales añade `libssl-dev` (OpenSSL 3 o posterior) antes de configurar. En ejecución busca la biblioteca de esa misma versión principal solo cuando consultas una firma. Si falta, podrás seguir viendo la información de la firma y se indicará que la autoridad está sin comprobar. Puedes excluir esta función con `-DKV_CONFIANZA_LOCAL=OFF`. En las pruebas de desarrollo, `libgnutls28-dev` permite crear certificados de ensayo sin instalar ninguna autoridad en tu equipo.
+
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKV_NATIVO=OFF
 cmake --build build --parallel 2 --target kriptaview_gtk
@@ -31,6 +33,8 @@ El ejecutable queda en `~/.local/bin/kriptaview`. El lanzador necesita que `~/.l
 ## Probar el lector con un ejemplo
 
 Abre el [Atlas de mareas](../docs/muestras/mareas.pdf). Este cuaderno ficticio contiene ocho páginas con ilustraciones, un gráfico, enlaces internos y cinco campos de formulario. Prueba a abrir la ficha del final desde el índice y rellenar el lugar. Para combinar la ficha con otro documento, pulsa **Ctrl+Mayús+O**, elige **Añadir PDF** y mueve las páginas nuevas a la posición que quieras. **Intervalos** permite seleccionar páginas de cada PDF en el orden que indiques. Al guardar la copia, el original se mantiene abierto. La [guía del organizador](../docs/ATAJOS.md#organizar-páginas-en-linux) explica qué ocurre con las firmas digitales, las propiedades y los formularios.
+
+![Organizador con una página girada, la vista previa y el botón Añadir PDF](../docs/capturas/linux-organizar.png)
 
 La tecla **i** alterna entre papel claro, sepia y oscuro en la ventana actual. Las miniaturas siguen el tema y el giro de la página. El modo oscuro atenúa también los controles del lector. Si usas un tema de alto contraste, los controles conservan sus colores. **F7** abre el texto de la página y respeta el papel sepia u oscuro.
 
