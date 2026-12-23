@@ -84,7 +84,6 @@ static void destruir(documento *ignorado, gpointer datos) {
     documento *d = datos;
     kv_teselas_liberar(d->teselas);
     soltar_capas(d);
-    guardar_marcas(d);
     if (d->cambios) g_hash_table_unref(d->cambios);
     if (d->marcas) g_array_unref(d->marcas);
     if (d->indice) kv_indice_liberar(d->indice, d->n_indice);
@@ -100,12 +99,15 @@ void dejar_documento(documento *d) {
 }
 
 void desconectar(ventana *v) {
+    if (v->ajustar_barras) g_source_remove(v->ajustar_barras);
+    v->ajustar_barras = 0;
     cerrar_lectura(v);
     detener_gestos(v);
     cerrar_busqueda(v);
     cerrar_interaccion(v);
     limpiar_panel(v);
     if (!v->doc) return;
+    desconectar_marcas(v);
     v->doc->avisos->v = NULL;
     dejar_documento(v->doc);
     v->doc = NULL;
@@ -195,16 +197,9 @@ static void recordar(const char *ruta) {
 
 static bool conservar_lectura(documento *antes, documento *nuevo) {
     if (!antes || !g_str_equal(antes->ruta, nuevo->ruta)) return false;
-    /* Los marcadores pudieron cambiar durante la apertura. Pasan al nuevo
-     * documento y se guardan una sola vez, incluso si se acorta el PDF. */
-    if (antes->marcas_modificadas) {
-        g_array_unref(nuevo->marcas);
-        nuevo->marcas = g_steal_pointer(&antes->marcas);
-        nuevo->marcas_modificadas = true;
-        guint n = nuevo->marcas->len;
-        while (n && g_array_index(nuevo->marcas, int, n-1) >= nuevo->paginas) n--;
-        g_array_set_size(nuevo->marcas, n);
-    }
+    /* Los marcadores pudieron cambiar mientras se abría la nueva versión. */
+    g_array_unref(nuevo->marcas);
+    nuevo->marcas = g_array_ref(antes->marcas);
     if (!kv_vista_cambiar_doc(antes->vista, nuevo->pdf)) return false;
     kv_vista_liberar(nuevo->vista);
     nuevo->vista = g_steal_pointer(&antes->vista);
@@ -259,9 +254,10 @@ static void listo(ventana *v, documento *ignorado, gpointer datos) {
     gtk_widget_show(v->alternar_panel);
     gtk_widget_show(v->lupa);
     gtk_widget_hide(v->guardar);
+    conectar_marcas(v);
     actualizar_indice(v);
     gtk_widget_set_sensitive(v->menu, TRUE);
-    kv_vista_ventana(d->vista, v->ancho, v->alto, v->escala * (96.f/72.f));
+    kv_vista_ventana(d->vista, v->ancho, v->alto, v->densidad);
     if (!recarga) kv_vista_ajustar(d->vista, KV_AJUSTE_AUTO);
     actualizar(v);
     gtk_widget_grab_focus(v->hoja);

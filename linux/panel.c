@@ -24,7 +24,9 @@ void leer_marcas(documento *d) {
         int *paginas = g_key_file_get_integer_list(datos, "lector", "paginas", &n, NULL);
         int anterior = -1;
         for (gsize i = 0; i < n; i++) {
-            if (paginas[i] > anterior && paginas[i] < d->paginas) {
+            /* Una recarga durante la escritura de un PDF puede mostrar
+             * temporalmente menos páginas que la versión anterior. */
+            if (paginas[i] > anterior) {
                 anterior = paginas[i];
                 g_array_append_val(d->marcas, anterior);
             }
@@ -35,20 +37,102 @@ void leer_marcas(documento *d) {
     g_free(ruta);
 }
 
-void guardar_marcas(documento *d) {
-    if (!d->marcas_modificadas || !d->marcas) return;
-    char *ruta = ruta_marcas(d);
+/* Una cola por archivo, compartida por sus ventanas. Solo el hilo de GTK
+ * modifica la lista. El escritor recibe una copia y no espera al cierre
+ * para guardar. Una edición durante la escritura sustituye a la pendiente. */
+struct marcadores {
+    char *archivo;
+    GArray *paginas;
+    GSList *ventanas;
+    bool en_curso, pendiente, fallo;
+};
+
+typedef struct escritura_marcas {
+    struct marcadores *grupo;
+    GArray *paginas;
+    bool guardado;
+} escritura_marcas;
+
+static GSList *abiertos;
+
+void conectar_marcas(ventana *v) {
+    documento *d = v->doc;
+    char *archivo = ruta_marcas(d);
+    for (GSList *p = abiertos; p; p = p->next) {
+        struct marcadores *m = p->data;
+        if (strcmp(m->archivo, archivo)) continue;
+        g_free(archivo);
+        g_array_unref(d->marcas);
+        d->marcas = g_array_ref(m->paginas);
+        d->registro = m;
+        m->ventanas = g_slist_prepend(m->ventanas, v);
+        return;
+    }
+    struct marcadores *m = d->registro = g_new0(struct marcadores, 1);
+    m->archivo = archivo;
+    m->paginas = g_array_ref(d->marcas);
+    m->ventanas = g_slist_prepend(NULL, v);
+    abiertos = g_slist_prepend(abiertos, m);
+}
+
+static void escribir_marcas(documento *d, gpointer datos) {
+    (void)d;
+    escritura_marcas *e = datos;
+    const char *ruta = e->grupo->archivo;
     char *carpeta = g_path_get_dirname(ruta);
     if (!g_mkdir_with_parents(carpeta, 0700)) {
-        GKeyFile *datos = g_key_file_new();
-        if (d->marcas->len)
-            g_key_file_set_integer_list(datos, "lector", "paginas", (int *)d->marcas->data, d->marcas->len);
-        else g_key_file_set_string(datos, "lector", "paginas", "");
-        if (!g_key_file_save_to_file(datos, ruta, NULL)) g_warning("No se pudieron guardar los marcadores.");
-        g_key_file_unref(datos);
+        GKeyFile *clave = g_key_file_new();
+        if (e->paginas->len)
+            g_key_file_set_integer_list(clave, "lector", "paginas", (int *)e->paginas->data, e->paginas->len);
+        else g_key_file_set_string(clave, "lector", "paginas", "");
+        e->guardado = g_key_file_save_to_file(clave, ruta, NULL);
+        g_key_file_unref(clave);
     }
     g_free(carpeta);
-    g_free(ruta);
+}
+
+static void guardar_pendientes(struct marcadores *m);
+
+static void fin_marcas(gpointer datos) {
+    escritura_marcas *e = datos;
+    struct marcadores *m = e->grupo;
+    m->en_curso = false;
+    m->fallo = !e->guardado;
+    if (m->fallo && !m->pendiente) {
+        for (GSList *p = m->ventanas; p; p = p->next)
+            aviso(p->data, "No se pudieron guardar los marcadores en el equipo.");
+        if (!m->ventanas) g_warning("No se pudieron guardar los marcadores.");
+    }
+    g_array_unref(e->paginas);
+    g_free(e);
+    guardar_pendientes(m);
+}
+
+static void guardar_pendientes(struct marcadores *m) {
+    if (m->en_curso) return;
+    if (m->pendiente) {
+        m->pendiente = false;
+        m->en_curso = true;
+        escritura_marcas *e = g_new0(escritura_marcas, 1);
+        e->grupo = m;
+        e->paginas = g_array_sized_new(FALSE, FALSE, sizeof(int), m->paginas->len);
+        if (m->paginas->len) g_array_append_vals(e->paginas, m->paginas->data, m->paginas->len);
+        tarea(NULL, NULL, e, escribir_marcas, NULL, fin_marcas);
+    } else if (!m->ventanas) {
+        abiertos = g_slist_remove(abiertos, m);
+        g_array_unref(m->paginas);
+        g_free(m->archivo);
+        g_free(m);
+    }
+}
+
+void desconectar_marcas(ventana *v) {
+    struct marcadores *m = v->doc->registro;
+    if (!m) return;
+    v->doc->registro = NULL;
+    m->ventanas = g_slist_remove(m->ventanas, v);
+    if (m->fallo && !m->ventanas && !m->en_curso) m->pendiente = true;
+    guardar_pendientes(m);
 }
 
 static int posicion_marca(documento *d, int pag) {
@@ -79,12 +163,13 @@ static void listar_marcas(ventana *v) {
     gtk_tree_store_clear(m);
     for (guint i = 0; i < d->marcas->len; i++) {
         int p = g_array_index(d->marcas, int, i);
+        if (p >= d->paginas) break;
         char linea[64];
         g_snprintf(linea, sizeof(linea), "Página %d", p + 1);
         GtkTreeIter fila;
         gtk_tree_store_insert_with_values(m, &fila, NULL, -1, TITULO, linea, DESTINO, p, -1);
     }
-    gtk_widget_set_visible(v->sin_marcas, !d->marcas->len);
+    gtk_widget_set_visible(v->sin_marcas, !d->marcas->len || g_array_index(d->marcas, int, 0) >= d->paginas);
 }
 
 void marcar_pagina(ventana *v) {
@@ -93,9 +178,13 @@ void marcar_pagina(ventana *v) {
     int p = kv_vista_pagina(d->vista), i = posicion_marca(d, p);
     if (es_marca(d, p, i)) g_array_remove_index(d->marcas, i);
     else g_array_insert_val(d->marcas, i, p);
-    d->marcas_modificadas = true;
-    listar_marcas(v);
-    actualizar_panel(v, false);
+    struct marcadores *m = d->registro;
+    m->pendiente = true;
+    guardar_pendientes(m);
+    for (GSList *item = m->ventanas; item; item = item->next) {
+        listar_marcas(item->data);
+        actualizar_panel(item->data, false);
+    }
 }
 
 static void confirmar_enlace(GtkDialog *dlg, int respuesta, gpointer datos) {
@@ -128,6 +217,7 @@ void abrir_destino(ventana *v, const kv_destino *destino, const char *uri) {
         g_signal_connect(dlg, "response", G_CALLBACK(confirmar_enlace), NULL);
         gtk_widget_show(dlg);
     } else if (destino && destino->pagina >= 0 && destino->pagina < v->doc->paginas) {
+        v->mostrar_resultado = false;
         kv_vista_ir(v->doc->vista, destino);
         gtk_widget_grab_focus(v->hoja);
         actualizar(v);
@@ -279,10 +369,9 @@ static gboolean elegir_mini(GtkWidget *w, GdkEventButton *e, ventana *v) {
 static gboolean tecla_mini(GtkWidget *w, GdkEventKey *e, ventana *v) {
     (void)w;
     if (!v->doc) return FALSE;
-    int p = kv_vista_pagina(v->doc->vista);
     switch (e->keyval) {
-    case GDK_KEY_Up: case GDK_KEY_Left: ir_a(v, p-1); break;
-    case GDK_KEY_Down: case GDK_KEY_Right: ir_a(v, p+1); break;
+    case GDK_KEY_Up: case GDK_KEY_Left: paso(v, -1); break;
+    case GDK_KEY_Down: case GDK_KEY_Right: paso(v, 1); break;
     case GDK_KEY_Home: ir_a(v, 0); break;
     case GDK_KEY_End: ir_a(v, v->doc->paginas-1); break;
     case GDK_KEY_Return: case GDK_KEY_Escape: gtk_widget_grab_focus(v->hoja); break;

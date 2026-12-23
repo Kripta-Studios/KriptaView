@@ -91,15 +91,15 @@ static int numero_elementos(const capa *c) {
 static char *rotulo(lectura *l, int i) {
     const capa *c = l->c;
     if (i < c->n_enlaces) {
-        const kv_enlace *e = c->enlaces+i;
+        const kv_enlace *e = enlace_de(c, i);
         return e->uri ? g_strdup_printf("Enlace · %s", e->uri) :
                         g_strdup_printf("Enlace · Ir a la página %d", e->destino.pagina+1);
     }
     i -= c->n_enlaces;
     if (i < c->n_notas) {
         const kv_nota *n = c->notas+i;
-        return g_strdup_printf("Nota · %s%s%s", n->autor ? n->autor : "",
-                               n->autor && *n->autor ? " · " : "", n->texto ? n->texto : "");
+        return g_strdup_printf("%s · %s%s%s", clase_nota(n), n->autor ? n->autor : "",
+                               n->autor && *n->autor ? " · " : "", n->texto && *n->texto ? n->texto : "Sin comentario");
     }
     return describir_campo(c->campos+i-c->n_notas, l->v->doc->cambios);
 }
@@ -255,8 +255,9 @@ static void usar_elemento(lectura *l) {
         l->nota = true;
         gtk_button_set_label(GTK_BUTTON(l->modo), "_Volver a la lista");
         gtk_widget_hide(l->usar);
-        nombre_accesible(l->texto, n->autor && *n->autor ? n->autor : "Anotación");
-        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto)), n->texto ? n->texto : "", -1);
+        nombre_accesible(l->texto, n->autor && *n->autor ? n->autor : clase_nota(n));
+        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto)),
+                                 n->texto && *n->texto ? n->texto : "Sin comentario", -1);
         leer_desde_el_principio(l);
         return;
     }
@@ -264,7 +265,7 @@ static void usar_elemento(lectura *l) {
     g_atomic_int_inc(&c->refs);
     cerrar_lectura(v);
     if (i < c->n_enlaces) {
-        kv_enlace *e = c->enlaces+i;
+        const kv_enlace *e = enlace_de(c, i);
         abrir_destino(v, &e->destino, e->uri);
     } else editar_campo(v, c, c->campos+i-c->n_enlaces-c->n_notas);
     soltar_capa(c);

@@ -7,9 +7,9 @@
 #include <locale.h>
 
 typedef struct guion {
-    char *carpeta, *entrada, *salida, *copia;
+    char *carpeta, *entrada, *salida, *copia, *marcas;
     GBytes *original;
-    ventana *v;
+    ventana *v, *otra;
     documento *antes;
     int paso, espera_boton, ancho, alto, espera_barra;
     float zoom;
@@ -19,7 +19,8 @@ typedef struct guion {
 
 static void preparar(guion *g) {
     const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\nBT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET\n"
-                         "BT /F1 14 Tf 235 465 Td (Cumbre) Tj ET";
+                         "BT /F1 14 Tf 235 465 Td (Cumbre) Tj ET\n"
+                         "BT /F1 12 Tf 35 245 Td (www.ejemplo.org) Tj ET";
     char *stream = g_strdup_printf("<< /Length %zu >>\nstream\n%s\nendstream", strlen(dibujo), dibujo);
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R 13 0 R] >> >>",
@@ -49,8 +50,29 @@ static void preparar(guion *g) {
     g->copia = g_build_filename(g->carpeta, "copia.pdf", NULL);
     g->original = g_bytes_new(pdf, n);
     COMPROBAR(g_file_set_contents(g->entrada, (const char *)pdf, (gssize)n, NULL), "escribir el PDF de prueba");
+    /* La versión de ayer tenía más páginas. La marca ausente se conserva
+     * en disco, sin ofrecer un destino inexistente en el panel. */
+    char *id = g_compute_checksum_for_string(G_CHECKSUM_SHA256, g->entrada, -1);
+    g->marcas = g_build_filename(g->carpeta, "kriptaview", "marcadores", id, NULL);
+    char *sub = g_path_get_dirname(g->marcas);
+    COMPROBAR(!g_mkdir_with_parents(sub, 0700) && g_file_set_contents(g->marcas, "[lector]\npaginas=6;\n", -1, NULL),
+              "preparar un marcador en una página posterior");
+    g_free(id);
+    g_free(sub);
     g_free(stream);
     free(pdf);
+}
+
+static bool marcas_en_disco(guion *g) {
+    GKeyFile *f = g_key_file_new();
+    gsize n = 0;
+    int *p = NULL;
+    if (g_key_file_load_from_file(f, g->marcas, G_KEY_FILE_NONE, NULL))
+        p = g_key_file_get_integer_list(f, "lector", "paginas", &n, NULL);
+    bool bien = n == 2 && p && p[0] == 0 && p[1] == 6;
+    g_free(p);
+    g_key_file_unref(f);
+    return bien;
 }
 
 static void comprobar_impresion(guion *g) {
@@ -111,6 +133,74 @@ static GtkWidget *foco_dialogo(ventana *v) {
     return foco;
 }
 
+static void tecla_miniatura(ventana *v, guint tecla) {
+    GdkEvent *e = gdk_event_new(GDK_KEY_PRESS);
+    e->key.window = g_object_ref(gtk_widget_get_window(v->miniaturas));
+    e->key.keyval = tecla;
+    gboolean atendido = FALSE;
+    g_signal_emit_by_name(v->miniaturas, "key-press-event", e, &atendido);
+    COMPROBAR(atendido, "tecla de navegación de las miniaturas");
+    gdk_event_free(e);
+}
+
+static void comprobar_navegacion(ventana *v) {
+    documento *d = v->doc;
+    kv_vista *a = d->vista;
+    COMPROBAR(d->modo == KV_PAGINA && d->columnas == 1, "vista por páginas");
+    ir_a(v, 1);
+    desplazar(v, 0, -48, true);
+    COMPROBAR(kv_vista_pagina(a) == 0, "retroceder desde el principio de la segunda página");
+    GdkEvent *e = gdk_event_new(GDK_SCROLL);
+    e->scroll.window = g_object_ref(gtk_widget_get_window(v->hoja));
+    e->scroll.direction = GDK_SCROLL_SMOOTH;
+    e->scroll.delta_y = 1.;
+    GdkSeat *asiento = gdk_display_get_default_seat(gtk_widget_get_display(v->hoja));
+    gdk_event_set_device(e, gdk_seat_get_pointer(asiento));
+    gboolean atendido = FALSE;
+    g_signal_emit_by_name(v->hoja, "scroll-event", e, &atendido);
+    COMPROBAR(atendido && kv_vista_pagina(a) == 1, "pasar de página con una rueda suave");
+    gdk_event_free(e);
+    ir_a(v, 0);
+    activar(v, "doble");
+    tecla_miniatura(v, GDK_KEY_Down);
+    COMPROBAR(kv_vista_pagina(a) == 2, "avanzar una pareja en el panel");
+    tecla_miniatura(v, GDK_KEY_Left);
+    COMPROBAR(kv_vista_pagina(a) == 0, "retroceder una pareja en el panel");
+    activar(v, "doble");
+    v->mostrar_resultado = true;
+    ir_a(v, 1);
+    COMPROBAR(!v->mostrar_resultado, "cancelar un salto pendiente al cambiar de página");
+    ir_a(v, 0);
+    presentar(v, true);
+    e = gdk_event_new(GDK_2BUTTON_PRESS);
+    e->button.window = g_object_ref(gtk_widget_get_window(v->hoja));
+    e->button.button = 1;
+    g_signal_emit_by_name(v->hoja, "button-press-event", e, &atendido);
+    COMPROBAR(kv_vista_pagina(a) == 0, "el aviso de doble clic no debe avanzar otra página");
+    gdk_event_free(e);
+    e = gdk_event_new(GDK_WINDOW_STATE);
+    e->window_state.window = g_object_ref(gtk_widget_get_window(v->marco));
+    e->window_state.changed_mask = GDK_WINDOW_STATE_FULLSCREEN;
+    e->window_state.new_window_state = 0;
+    g_signal_emit_by_name(v->marco, "window-state-event", e, &atendido);
+    COMPROBAR(!v->presentacion && !v->completa && !v->inhibicion && gtk_widget_get_visible(v->barra),
+              "salida de pantalla completa por el gestor de ventanas");
+    gdk_event_free(e);
+}
+
+static void comprobar_toque(ventana *v) {
+    kv_vista *a = v->doc->vista;
+    double x, y;
+    kv_vista_a_pantalla(a, 0, 40, 440, &x, &y);
+    x /= v->escala; y /= v->escala;
+    g_signal_emit_by_name(v->toque, "pressed", 1, x, y);
+    g_signal_emit_by_name(v->toque, "released", 1, x+40., y);
+    COMPROBAR(kv_vista_pagina(a) == 0, "arrastrar sobre un enlace no debe seguirlo");
+    g_signal_emit_by_name(v->toque, "pressed", 1, x, y);
+    g_signal_emit_by_name(v->toque, "released", 1, x, y);
+    COMPROBAR(kv_vista_pagina(a) == 2, "seguir con un toque el enlace interno");
+}
+
 static gboolean continuar(gpointer datos) {
     guion *g = datos;
     ventana *v = g->v;
@@ -125,7 +215,9 @@ static gboolean continuar(gpointer datos) {
         if (!d || v->primera_pintura || !capa_de(d, 0)) break;
         const capa *c = capa_de(d, 0);
         COMPROBAR(d->paginas == 3 && c->texto && kv_texto_n(c->texto), "contenido de la primera página");
-        COMPROBAR(c->n_notas == 1 && c->n_enlaces == 1 && c->n_campos == 2, "anotaciones, enlaces y formulario");
+        COMPROBAR(c->n_notas == 1 && c->n_pdf == 1 && c->n_campos == 2, "anotaciones, enlaces y formulario");
+        COMPROBAR(c->n_enlaces == 2 && enlace_de(c, 1)->uri && strstr(enlace_de(c, 1)->uri, "www.ejemplo.org"),
+                  "reconocer un enlace escrito en el texto");
         seleccionar_pagina(v);
         copiar_seleccion(v);
         activar(v, "panel");
@@ -140,8 +232,11 @@ static gboolean continuar(gpointer datos) {
         g_free(texto);
         quitar_seleccion(v);
         COMPROBAR(gtk_widget_get_visible(v->lateral) && d->n_indice == 1, "panel lateral");
-        marcar_pagina(v);
-        COMPROBAR(d->marcas->len == 1, "marcador de la página 1");
+        for (int i = 0; i < 5; i++) marcar_pagina(v);
+        COMPROBAR(d->marcas->len == 2 && pagina_marcada(d, 0) && pagina_marcada(d, 6),
+                  "marcador de la página 1 y otro en una página pendiente de recuperar");
+        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(GTK_TREE_VIEW(v->marcas)), NULL) == 1,
+                  "ocultar los marcadores que no se pueden seguir");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);
@@ -176,7 +271,7 @@ static gboolean continuar(gpointer datos) {
     case 4:
         if (d == g->antes || v->primera_pintura) break;
         COMPROBAR(kv_vista_pagina(d->vista) == 2 && kv_vista_giro_actual(d->vista) == 90, "posición y giro al recargar");
-        COMPROBAR(d->tema == KV_SEPIA && d->marcas->len == 1, "tema y marcadores al recargar");
+        COMPROBAR(d->tema == KV_SEPIA && d->marcas->len == 2, "tema y marcadores al recargar");
         gtk_widget_grab_focus(v->pagina);
         gtk_entry_set_text(GTK_ENTRY(v->pagina), "1");
         gtk_widget_activate(v->pagina);
@@ -250,8 +345,8 @@ static gboolean continuar(gpointer datos) {
         GtkWidget *w = foco_dialogo(v);
         if (!GTK_IS_TREE_VIEW(w)) break;
         GtkTreeView *lista = GTK_TREE_VIEW(w);
-        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 4,
-                  "un enlace, una nota y dos campos accesibles");
+        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 5,
+                  "dos enlaces, una nota y dos campos accesibles");
         GtkTreePath *ruta = gtk_tree_path_new_first();
         gtk_tree_view_row_activated(lista, ruta, gtk_tree_view_get_column(lista, 0));
         gtk_tree_path_free(ruta);
@@ -336,6 +431,30 @@ static gboolean continuar(gpointer datos) {
         gtk_entry_set_text(GTK_ENTRY(e), "137,5 %");
         gtk_widget_activate(e);
         COMPROBAR(kv_vista_zoom_actual(d->vista) == 1.375f, "zoom con coma decimal");
+        activar(v, "pagina");
+        ir_a(v, 0);
+        g->paso++;
+        break;
+    }
+    case 17: {
+        if (!capa_de(d, 0)) break;
+        comprobar_navegacion(v);
+        comprobar_toque(v);
+        COMPROBAR(marcas_en_disco(g), "guardar las marcas antes del cierre");
+        g->otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), g->entrada);
+        g->paso++;
+        break;
+    }
+    case 18: {
+        ventana *otra = g->otra;
+        if (!otra->doc || otra->primera_pintura) break;
+        ir_a(otra, 2);
+        marcar_pagina(otra);
+        COMPROBAR(pagina_marcada(d, 2), "compartir los cambios de marcas entre ventanas");
+        ir_a(v, 2);
+        marcar_pagina(v);
+        COMPROBAR(!pagina_marcada(otra->doc, 2), "quitar desde otra ventana la marca recién puesta");
+        gtk_widget_destroy(otra->marco);
         /* Las peticiones anteriores no deben actualizar un diálogo nuevo. */
         for (int i = 0; i < 3; i++) {
             abrir_lectura(v, i%2);
@@ -386,22 +505,21 @@ int main(int argc, char **argv) {
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
-    if (!r && g.paso == 16) { comprobar_impresion(&g); comprobar_copia(&g); }
+    if (!r && g.paso == 18) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
     g_remove(g.salida);
     g_remove(g.copia);
     g_remove(g.entrada);
-    char *id = g_compute_checksum_for_string(G_CHECKSUM_SHA256, g.entrada, -1);
-    char *marcas = g_build_filename(g.carpeta, "kriptaview", "marcadores", id, NULL);
-    char *sub = g_path_get_dirname(marcas);
+    COMPROBAR(marcas_en_disco(&g), "la última operación debe quedar escrita al cerrar las dos ventanas");
+    char *sub = g_path_get_dirname(g.marcas);
     char *datos = g_path_get_dirname(sub);
     char *recientes = g_build_filename(g.carpeta, "recently-used.xbel", NULL);
-    g_remove(marcas);
+    g_remove(g.marcas);
     g_remove(recientes);
     g_rmdir(sub);
     g_rmdir(datos);
     g_rmdir(g.carpeta);
-    g_free(id); g_free(marcas); g_free(sub); g_free(datos); g_free(recientes);
+    g_free(g.marcas); g_free(sub); g_free(datos); g_free(recientes);
     g_free(g.entrada); g_free(g.salida); g_free(g.carpeta); g_free(g.copia);
     g_bytes_unref(g.original);
     if (!fallos) puts("GTK: búsqueda, copia, índice, recarga, impresión y cierre correctos.");

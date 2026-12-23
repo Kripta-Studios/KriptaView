@@ -50,6 +50,22 @@ void presentar(ventana *v, bool si) {
     actualizar(v);
 }
 
+static gboolean estado_ventana(GtkWidget *w, GdkEventWindowState *e, ventana *v) {
+    (void)w;
+    if (!(e->changed_mask & GDK_WINDOW_STATE_FULLSCREEN)) return FALSE;
+    bool si = !!(e->new_window_state & GDK_WINDOW_STATE_FULLSCREEN);
+    if (si == v->completa) return FALSE;
+    /* El gestor de ventanas también puede sacar al lector de una
+     * presentación, sin pasar por F11 o Esc. */
+    if (!si && v->presentacion) {
+        v->completa_antes = false;
+        presentar(v, false);
+    }
+    v->completa = si;
+    gtk_widget_set_visible(v->barra, !si && !v->barra_oculta);
+    return FALSE;
+}
+
 void activar(ventana *v, const char *accion) {
     if (!strcmp(accion, "abrir")) { elegir(v); return; }
     if (!strcmp(accion, "atajos")) { atajos(v); return; }
@@ -142,6 +158,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         if (k == GDK_KEY_Left) kv_vista_atras(d->vista);
         else if (k == GDK_KEY_Right) kv_vista_adelante(d->vista);
         else return FALSE;
+        v->mostrar_resultado = false;
         actualizar(v);
         return TRUE;
     }
@@ -245,7 +262,7 @@ void detener_gestos(ventana *v) {
     v->t_rueda = 0;
     if (v->fin_gesto) g_source_remove(v->fin_gesto);
     v->fin_gesto = 0;
-    v->en_gesto = v->arrastre = false;
+    v->en_gesto = v->arrastre = v->toque_breve = false;
 }
 
 static void iniciar_arrastre(ventana *v, double x, double y) {
@@ -275,6 +292,10 @@ static void iniciar_tacto(GtkGestureDrag *g, double x, double y, ventana *v) {
 }
 
 static void tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
+    if (v->toque_breve) {
+        if (!gtk_drag_check_threshold(v->hoja, 0, 0, (int)dx, (int)dy)) return;
+        v->toque_breve = false;
+    }
     double x, y;
     if (gtk_gesture_drag_get_start_point(g, &x, &y)) arrastrar(v, x+dx, y+dy);
 }
@@ -284,7 +305,9 @@ static void soltar_tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
     if (!v->arrastre) return;
     v->arrastre = false;
     gint64 ahora = g_get_monotonic_time();
-    if (!v->en_gesto && ahora-v->ultimo < 85000 && hypot(v->vx, v->vy) > 90) {
+    gboolean animaciones = TRUE;
+    g_object_get(gtk_widget_get_settings(v->hoja), "gtk-enable-animations", &animaciones, NULL);
+    if (animaciones && !v->en_gesto && ahora-v->ultimo < 85000 && hypot(v->vx, v->vy) > 90) {
         v->ultimo = ahora;
         v->inercia = gtk_widget_add_tick_callback(v->hoja, (GtkTickCallback)avanzar, v, NULL);
     } else frenar(v);
@@ -303,6 +326,11 @@ static gboolean rueda(GtkWidget *w, GdkEventScroll *e, ventana *v) {
     if (!v->doc) return FALSE;
     double dx = 0, dy = 0;
     bool suave = gdk_event_get_scroll_deltas((GdkEvent *)e, &dx, &dy);
+    if (suave && gdk_event_is_scroll_stop_event((GdkEvent *)e)) {
+        v->rueda_acumulada = 0;
+        v->t_cambio = 0;
+        return TRUE;
+    }
     if (!suave) {
         dx = (e->direction == GDK_SCROLL_RIGHT) - (e->direction == GDK_SCROLL_LEFT);
         dy = (e->direction == GDK_SCROLL_DOWN) - (e->direction == GDK_SCROLL_UP);
@@ -321,8 +349,30 @@ static gboolean rueda(GtkWidget *w, GdkEventScroll *e, ventana *v) {
     } else {
         if (e->state & GDK_SHIFT_MASK) { dx += dy; dy = 0; }
         double unidad = v->escala * (suave ? 44. : 68.);
+        GdkDevice *origen = gdk_event_get_source_device((GdkEvent *)e);
+        bool panel = suave && origen && gdk_device_get_source(origen) == GDK_SOURCE_TOUCHPAD;
+        bool umbral = panel && v->doc->modo == KV_PAGINA && dy;
+        double antes = 0;
+        gint64 ahora = g_get_monotonic_time();
+        if (umbral) {
+            kv_vista_posicion(v->doc->vista, NULL, &antes, NULL, NULL);
+            if (ahora-v->t_rueda > 180000 || v->rueda_acumulada*dy < 0) v->rueda_acumulada = 0;
+        }
         velocidad_rueda(v, dy * unidad);
-        desplazar(v, dx*unidad, dy*unidad, !suave);
+        /* GDK puede entregar cada muesca de una rueda como desplazamiento
+         * suave. En el panel táctil, en cambio, un gesto genera muchos. */
+        desplazar(v, dx*unidad, dy*unidad, !panel);
+        if (umbral) {
+            double despues;
+            kv_vista_posicion(v->doc->vista, NULL, &despues, NULL, NULL);
+            if (fabs(despues-antes) > .5) v->rueda_acumulada = 0;
+            else v->rueda_acumulada += dy;
+            if (fabs(v->rueda_acumulada) >= 1.4 && ahora-v->t_cambio > 280000) {
+                v->t_cambio = ahora;
+                v->rueda_acumulada = 0;
+                desplazar(v, 0, dy*unidad, true);
+            }
+        }
     }
     return TRUE;
 }
@@ -363,7 +413,15 @@ static void pinza_cancelar(GtkGesture *g, GdkEventSequence *seq, ventana *v) {
 
 static void tocar(GtkGestureMultiPress *g, int veces, double x, double y, ventana *v) {
     (void)g;
-    if (!v->doc || v->en_gesto || veces != 2) return;
+    v->toque_breve = false;
+    if (!v->doc || v->en_gesto) return;
+    if (veces == 1 || v->presentacion) {
+        v->toque_x = x;
+        v->toque_y = y;
+        v->toque_breve = true;
+        return;
+    }
+    if (veces != 2) return;
     kv_vista *a = v->doc->vista;
     float z = kv_vista_zoom_actual(a);
     if (v->zoom_doble > 0) {
@@ -376,12 +434,25 @@ static void tocar(GtkGestureMultiPress *g, int veces, double x, double y, ventan
     actualizar(v);
 }
 
+static void fin_toque(GtkGestureMultiPress *g, int veces, double x, double y, ventana *v) {
+    (void)g; (void)veces;
+    bool breve = v->toque_breve;
+    v->toque_breve = false;
+    if (!breve || !v->doc || v->en_gesto ||
+        gtk_drag_check_threshold(v->hoja, v->toque_x, v->toque_y, x, y)) return;
+    frenar(v);
+    gtk_widget_grab_focus(v->hoja);
+    if (v->presentacion) paso(v, x*v->escala < v->ancho/3. ? -1 : 1);
+    else if (!abrir_elemento(v, x, y)) quitar_seleccion(v);
+}
+
 static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
     if (!v->doc || gdk_event_get_pointer_emulated((GdkEvent *)e)) return FALSE;
     gtk_widget_grab_focus(w);
     frenar(v);
     if (v->presentacion && (e->button == 1 || e->button == 3)) {
-        paso(v, e->button == 1 ? 1 : -1);
+        /* GTK añade 2BUTTON_PRESS y 3BUTTON_PRESS después del clic real. */
+        if (e->type == GDK_BUTTON_PRESS) paso(v, e->button == 1 ? 1 : -1);
         return TRUE;
     }
     if (e->button == 2 || (e->button == 1 && v->mano)) {
@@ -413,6 +484,7 @@ void configurar_entrada(ventana *v) {
     gtk_widget_add_events(v->hoja, GDK_SCROLL_MASK | GDK_SMOOTH_SCROLL_MASK | GDK_BUTTON_PRESS_MASK |
         GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK | GDK_TOUCH_MASK | GDK_TOUCHPAD_GESTURE_MASK);
     g_signal_connect(v->marco, "key-press-event", G_CALLBACK(tecla), v);
+    g_signal_connect(v->marco, "window-state-event", G_CALLBACK(estado_ventana), v);
     g_signal_connect(v->hoja, "scroll-event", G_CALLBACK(rueda), v);
     g_signal_connect(v->hoja, "button-press-event", G_CALLBACK(presionar), v);
     g_signal_connect(v->hoja, "button-release-event", G_CALLBACK(soltar), v);
@@ -425,6 +497,7 @@ void configurar_entrada(ventana *v) {
     v->toque = gtk_gesture_multi_press_new(v->hoja);
     gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(v->toque), TRUE);
     g_signal_connect(v->toque, "pressed", G_CALLBACK(tocar), v);
+    g_signal_connect(v->toque, "released", G_CALLBACK(fin_toque), v);
     v->deslizar = gtk_gesture_drag_new(v->hoja);
     gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(v->deslizar), TRUE);
     g_signal_connect(v->deslizar, "drag-begin", G_CALLBACK(iniciar_tacto), v);

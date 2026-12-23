@@ -106,7 +106,10 @@ static void elegir_resultado(ventana *v, kv_hallazgo resultado) {
     int p = v->actual.pagina;
     const capa *c = capa_de(d, p);
     if (c) mostrar_hallazgo(v, c);
-    else ir_a(v, p);
+    else {
+        ir_a(v, p);
+        v->mostrar_resultado = true;
+    }
     contador(v);
     gtk_widget_queue_draw(v->hoja);
 }

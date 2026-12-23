@@ -373,6 +373,7 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     v->ancho = 1040;
     v->alto = 700;
     v->escala = 1;
+    v->densidad = 96.f/72.f;
     v->marco = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(v->marco), "KriptaView");
     gtk_window_set_default_size(GTK_WINDOW(v->marco), v->ancho, v->alto);

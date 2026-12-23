@@ -22,10 +22,10 @@ struct capa {
     guint64 uso;
     const kv_texto *texto;
     char *etiqueta;
-    kv_enlace *enlaces;
+    kv_enlace *enlaces, *automaticos;
     kv_nota *notas;
     kv_campo *campos;
-    int n_enlaces, n_notas, n_campos;
+    int n_enlaces, n_pdf, n_notas, n_campos;
 };
 
 struct documento {
@@ -41,7 +41,8 @@ struct documento {
     bool portada;
     kv_tema tema;
     GArray *marcas;
-    bool marcas_modificadas, indice_pedido;
+    struct marcadores *registro;
+    bool indice_pedido;
     kv_entrada *indice;
     int n_indice;
     capa *capas[8];
@@ -68,7 +69,8 @@ struct ventana {
     bool mostrar_resultado, buscando;
     guint espera_busqueda;
     cursor ancla, extremo;
-    bool seleccionando, seleccion, pulsado;
+    bool seleccionando, seleccion, pulsado, toque_breve;
+    double toque_x, toque_y;
     double pulsado_x, pulsado_y, puntero_x, puntero_y;
     guint auto_scroll, recuperar_texto;
     GdkCursorType cursor_actual;
@@ -80,8 +82,9 @@ struct ventana {
     int nivel_anterior;
     GtkAdjustment *x, *y;
     documento *doc;
-    guint abrir_id, ocultar_id, impresiones, inhibicion;
+    guint abrir_id, ocultar_id, impresiones, inhibicion, ajustar_barras;
     int escala, ancho, alto;
+    float densidad;
     bool actualizando, completa, presentacion, barra_oculta, mano, arrastre, en_gesto;
     bool completa_antes, panel_antes, dos_g;
     kv_modo modo_antes;
@@ -89,7 +92,8 @@ struct ventana {
     int columnas_antes, pagina_anterior;
     float zoom_antes, inicio_zoom, zoom_doble;
     double x_gesto, y_gesto, px, py, vx, vy;
-    gint64 ultimo, t_pulsado, t_rueda;
+    gint64 ultimo, t_pulsado, t_rueda, t_cambio;
+    double rueda_acumulada;
     guint inercia, fin_gesto;
     GtkGesture *pinza, *toque, *deslizar;
     gint64 t_apertura;
@@ -132,7 +136,8 @@ void alternar_panel(ventana *v);
 void marcar_pagina(ventana *v);
 bool pagina_marcada(documento *d, int p);
 void leer_marcas(documento *d);
-void guardar_marcas(documento *d);
+void conectar_marcas(ventana *v);
+void desconectar_marcas(ventana *v);
 void abrir_destino(ventana *v, const kv_destino *destino, const char *uri);
 void instalar_busqueda(ventana *v, GtkWidget *contenedor);
 void iniciar_busqueda(ventana *v);
@@ -144,6 +149,9 @@ void mostrar_hallazgo(ventana *v, const capa *c);
 void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n);
 void soltar_capas(documento *d);
 void soltar_capa(capa *c);
+const kv_enlace *enlace_de(const capa *c, int i);
+const char *clase_nota(const kv_nota *n);
+bool abrir_elemento(ventana *v, double x, double y);
 void extraer_capa(documento *d, capa *c);
 void abrir_lectura(ventana *v, bool elementos);
 void cerrar_lectura(ventana *v);
