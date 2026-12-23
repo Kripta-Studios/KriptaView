@@ -988,7 +988,7 @@ static gboolean continuar(gpointer datos) {
         break;
     }
     case 42: {
-        if (v->notas.pendiente) break;
+        if (v->notas.pendiente || !capa_de(d, 0)) break;
         capa *c = capa_de(d, 0);
         const kv_nota *notas;
         int n = c ? notas_pagina(d, c, &notas) : 0;
