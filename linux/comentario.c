@@ -17,7 +17,7 @@ typedef struct editor {
     char *anterior;
 } editor;
 
-enum { ELIMINAR = 1 };
+enum { ELIMINAR = 1, MOVER };
 
 static void soltar_editor(gpointer datos) {
     editor *e = datos;
@@ -138,6 +138,7 @@ static bool validar(editor *e, const char *s) {
     if (e->clase == KV_NOTA_TEXTO) {
         kv_nota_renglones *r = NULL;
         const char *error = medir_texto(e, s, &r);
+        if (!error && e->id < 0) e->caja = r->caja;
         free(r);
         if (error) { error_texto(e, error); return false; }
     }
@@ -149,7 +150,7 @@ static void responder(GtkDialog *dlg, int respuesta, editor *e) {
     if (v->marco && v->doc == e->d && respuesta == ELIMINAR && e->id) {
         modificar_nota(v, e->pagina, e->id, NULL, -1, true);
         anunciar(v->hoja, "Anotación eliminada. Ctrl+Z para deshacer");
-    } else if (v->marco && v->doc == e->d && respuesta == GTK_RESPONSE_ACCEPT) {
+    } else if (v->marco && v->doc == e->d && (respuesta == GTK_RESPONSE_ACCEPT || respuesta == MOVER)) {
         char *s = contenido(e);
         if (!validar(e, s)) { g_free(s); return; }
         int color = color_actual(e);
@@ -168,8 +169,21 @@ static void responder(GtkDialog *dlg, int respuesta, editor *e) {
             anunciar(v->hoja, "Anotación añadida");
         }
         g_free(s);
+        if (respuesta == MOVER && e->id) {
+            kv_rect caja = e->caja;
+            kv_nota_clase clase = e->clase;
+            int pagina = e->pagina, id = e->id;
+            gtk_widget_destroy(GTK_WIDGET(dlg));
+            situar_nota(v, pagina, id, clase, caja);
+            return;
+        }
     }
     gtk_widget_destroy(GTK_WIDGET(dlg));
+}
+
+static void mover(GtkButton *boton, GtkDialog *dlg) {
+    (void)boton;
+    gtk_dialog_response(dlg, MOVER);
 }
 
 static void eliminar(GtkButton *boton, GtkDialog *dlg) {
@@ -262,6 +276,12 @@ static void dialogo(ventana *v, int pagina, kv_nota_clase clase, kv_rect caja, c
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(c), fila, FALSE, FALSE, 0);
     if (clase != KV_NOTA_SELLO) elegir_color(e, fila, nota);
+    if (se_puede_mover(nota)) {
+        GtkWidget *b = gtk_button_new_with_mnemonic("_Mover…");
+        gtk_widget_set_tooltip_text(b, "Aplica los cambios y permite mover la anotación con el puntero o las flechas");
+        g_signal_connect(b, "clicked", G_CALLBACK(mover), dlg);
+        gtk_container_add(GTK_CONTAINER(fila), b);
+    }
     if (nota) {
         GtkWidget *borrar = gtk_button_new_with_mnemonic("_Eliminar");
         gtk_widget_set_tooltip_text(borrar, "Eliminar la anotación y sus respuestas. Ctrl+Z para deshacer");

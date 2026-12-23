@@ -62,6 +62,11 @@ static void preparar_marcas(documento *d, gpointer datos) {
 }
 
 bool preparando_anotacion(ventana *v) {
+    if (colocando(v)) {
+        aviso(v, "Confirma la posición con Intro o pulsa Esc para cancelar.");
+        gtk_widget_grab_focus(v->hoja);
+        return true;
+    }
     if (!v->notas.pendiente) return false;
     aviso(v, "Preparando la anotación. Espera o pulsa Esc para cancelar.");
     return true;
@@ -142,10 +147,15 @@ void estado_anotador(ventana *v) {
     gtk_widget_set_sensitive(a->color, !a->pendiente);
     gtk_widget_set_sensitive(a->deshacer, !a->pendiente && v->doc && v->doc->deshacer.length);
     gtk_widget_set_sensitive(a->rehacer, !a->pendiente && v->doc && v->doc->rehacer.length);
-    const char *salida = a->pendiente ? "Cancelar la anotación" : "Cerrar herramientas de anotación";
+    bool ajustar = colocando(v);
+    gtk_widget_set_visible(a->herramientas, !ajustar);
+    gtk_widget_set_visible(a->ajuste, ajustar);
+    const char *salida = ajustar ? "Cancelar el movimiento (Esc)" :
+                         a->pendiente ? "Cancelar la anotación" : "Cerrar herramientas de anotación";
     nombre_accesible(a->cerrar, salida);
     gtk_widget_set_tooltip_text(a->cerrar, salida);
-    const char *s = a->pendiente ? "Preparando la anotación. Esc para cancelar" : utiles[a->activo].indicacion;
+    const char *s = ajustar ? "Arrastra o usa las flechas. Intro para aplicar" :
+                    a->pendiente ? "Preparando la anotación. Esc para cancelar" : utiles[a->activo].indicacion;
     gtk_label_set_text(GTK_LABEL(a->indicacion), s ? s : "");
     gtk_widget_set_visible(a->indicacion, !!s);
     char *nombre = g_strdup_printf("Color de %s", utiles[util_color(a)].nombre);
@@ -157,6 +167,7 @@ void estado_anotador(ventana *v) {
 
 static void activar_util(ventana *v, kv_nota_clase clase) {
     anotador *a = &v->notas;
+    cancelar_posicion(v);
     cancelar_trazo(v);
     a->activo = clase;
     if (clase) {
@@ -174,6 +185,7 @@ void cerrar_anotador(ventana *v) {
     g_clear_object(&a->pendiente);
     a->temporal = false;
     if (a->editor) gtk_widget_destroy(a->editor);
+    cancelar_posicion(v);
     cancelar_trazo(v);
     a->seleccion_tactil = false;
     a->activo = KV_NOTA_OTRA;
@@ -184,6 +196,11 @@ void cerrar_anotador(ventana *v) {
 
 bool salir_anotador(ventana *v) {
     anotador *a = &v->notas;
+    if (cancelar_posicion(v)) {
+        gtk_widget_grab_focus(v->hoja);
+        anunciar(v->hoja, "Movimiento cancelado");
+        return true;
+    }
     if (a->pendiente) {
         g_cancellable_cancel(a->pendiente);
         terminar_marcas(v);
@@ -324,6 +341,7 @@ static void alternar(GtkButton *b, ventana *v) {
     (void)b;
     anotador *a = &v->notas;
     if (a->ajustando) return;
+    if (colocando(v)) { salir_anotador(v); return; }
     if (gtk_widget_get_visible(a->barra)) {
         if (a->pendiente) {
             if (GTK_WIDGET(b) == a->cerrar) salir_anotador(v);
@@ -490,21 +508,25 @@ void instalar_anotador(ventana *v, GtkWidget *contenedor) {
     atk_object_set_role(gtk_widget_get_accessible(fila), ATK_ROLE_TOOL_BAR);
     nombre_accesible(fila, "Herramientas de anotación");
     gtk_container_add(GTK_CONTAINER(caja), fila);
+    a->herramientas = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_container_add(GTK_CONTAINER(fila), a->herramientas);
+    a->ajuste = controles_posicion(v);
+    gtk_container_add(GTK_CONTAINER(fila), a->ajuste);
     for (int i = KV_NOTA_RESALTADO; i <= KV_NOTA_TRAZO; i++) {
         const herramienta *u = &utiles[i];
         a->colores[i] = u->color;
         GtkWidget *b = a->util[i] = boton_util(u->icono, u->nombre, u->ayuda);
         g_object_set_data(G_OBJECT(b), "clase", GINT_TO_POINTER(i));
         g_signal_connect(b, "clicked", G_CALLBACK(pulsar_util), v);
-        gtk_container_add(GTK_CONTAINER(fila), b);
+        gtk_container_add(GTK_CONTAINER(a->herramientas), b);
     }
     a->color = boton_color(v);
-    gtk_container_add(GTK_CONTAINER(fila), a->color);
-    gtk_container_add(GTK_CONTAINER(fila), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+    gtk_container_add(GTK_CONTAINER(a->herramientas), a->color);
+    gtk_container_add(GTK_CONTAINER(a->herramientas), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
     a->deshacer = boton(v, "edit-undo-symbolic", "Deshacer (Ctrl+Z)", "deshacer");
     a->rehacer = boton(v, "edit-redo-symbolic", "Rehacer (Ctrl+Mayús+Z)", "rehacer");
-    gtk_container_add(GTK_CONTAINER(fila), a->deshacer);
-    gtk_container_add(GTK_CONTAINER(fila), a->rehacer);
+    gtk_container_add(GTK_CONTAINER(a->herramientas), a->deshacer);
+    gtk_container_add(GTK_CONTAINER(a->herramientas), a->rehacer);
     a->mover = gtk_button_new_from_icon_name("go-up-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_relief(GTK_BUTTON(a->mover), GTK_RELIEF_NONE);
     nombre_accesible(a->mover, "Mover herramientas arriba");

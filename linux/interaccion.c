@@ -19,6 +19,7 @@ void soltar_capa(capa *c) {
     if (c->automaticos) kv_enlaces_liberar(c->automaticos, c->n_enlaces - c->n_pdf);
     if (c->notas) kv_notas_liberar(c->notas, c->n_notas);
     if (c->notas_visibles) g_array_unref(c->notas_visibles);
+    if (c->tinta_movida) g_ptr_array_unref(c->tinta_movida);
     soltar_rotulos(c);
     if (c->campos) kv_campos_liberar(c->campos, c->n_campos);
     kv_adjuntos_liberar(c->adjuntos, c->n_adjuntos);
@@ -124,16 +125,14 @@ bool limites_seleccion(ventana *v, cursor *a, cursor *b) {
 
 /* La matriz lleva de puntos de la página a píxeles físicos una sola vez
  * por hoja, incluso si hay cientos de resultados o el usuario la ha girado. */
-static bool matriz(kv_vista *a, int p, cairo_t *cr, double *escala) {
+bool matriz_pagina(kv_vista *a, int p, cairo_matrix_t *m) {
     double x, y, x1, y1, x2, y2;
     kv_vista_a_pantalla(a, p, 0, 0, &x, &y);
     kv_vista_a_pantalla(a, p, 1, 0, &x1, &y1);
     kv_vista_a_pantalla(a, p, 0, 1, &x2, &y2);
-    cairo_matrix_t m = {x1-x, y1-y, x2-x, y2-y, x, y};
-    *escala = hypot(m.xx, m.yx);
-    if (!(*escala > 0) || !isfinite(*escala) || !(hypot(m.xy, m.yy) > 0)) return false;
-    cairo_transform(cr, &m);
-    return true;
+    *m = (cairo_matrix_t){x1-x, y1-y, x2-x, y2-y, x, y};
+    double escala = hypot(m->xx, m->yx);
+    return escala > 0 && isfinite(escala) && hypot(m->xy, m->yy) > 0;
 }
 
 void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta) {
@@ -243,16 +242,22 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
         capa *c = capa_de(d, p);
         if (!c) {
             if (!v->en_gesto && !rapido && prioritaria) pedir_capa(v, p);
-            if (!d->apuntes && !v->notas.trazo) continue;
+            if (!d->apuntes && !v->notas.trazo && !v->notas.pos) continue;
         }
         if (c && prioritaria) c->uso = ++d->usos;
         cairo_save(cr);
         cairo_rectangle(cr, round(h[i].x), round(h[i].y), h[i].ancho, h[i].alto);
         cairo_clip(cr);
-        double z;
-        if (matriz(d->vista, p, cr, &z)) {
+        cairo_matrix_t m;
+        if (matriz_pagina(d->vista, p, &m)) {
+            cairo_transform(cr, &m);
+            double z = hypot(m.xx, m.yx);
             dibujar_apuntes(v, p, cr, v->escala/z);
-            if (!c) { cairo_restore(cr); continue; }
+            if (!c) {
+                dibujar_posicion(v, p, cr, v->escala/z);
+                cairo_restore(cr);
+                continue;
+            }
             if (!v->presentacion) notas_y_enlaces(v, cr, c, v->escala/z);
             if (c->n_campos) pintar_campos(cr, c, d, v->presentacion);
             cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
@@ -263,6 +268,7 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
                 pintar_rango(v, cr, c, p == a.pagina ? a.posicion : 0,
                              p == b.pagina ? b.posicion : kv_texto_n(c->texto));
             }
+            dibujar_posicion(v, p, cr, v->escala/z);
         }
         cairo_restore(cr);
     }
@@ -443,7 +449,9 @@ static bool seleccionar_palabra(ventana *v, punto u, bool linea) {
 
 void mantener_pulsado(ventana *v, double x, double y) {
     quitar_seleccion(v);
-    if (!seleccionar_palabra(v, localizar(v, x, y, false), false)) return;
+    punto u = localizar(v, x, y, false);
+    if (coger_nota(v, u.p, u.nota, x, y, true)) return;
+    if (!seleccionar_palabra(v, u, false)) return;
     v->dedo.inicio = v->ancla;
     v->dedo.fin = v->extremo;
     v->dedo.tiradores = v->dedo.moviendo = v->dedo.palabra = true;
@@ -478,6 +486,7 @@ bool clic_texto(ventana *v, GdkEventButton *e) {
     bool ampliar = (e->state & GDK_SHIFT_MASK) && v->seleccion;
     if (!ampliar) quitar_seleccion(v);
     if (!ampliar && !v->notas.activo && (u.enlace || u.nota || u.campo || u.adjunto)) {
+        if (coger_nota(v, u.p, u.nota, e->x, e->y, false)) return true;
         v->pulsado = true;
         v->pulsado_x = e->x;
         v->pulsado_y = e->y;
@@ -530,6 +539,10 @@ static gboolean al_borde(GtkWidget *w, GdkFrameClock *reloj, ventana *v) {
 }
 
 bool mover_texto(ventana *v, GdkEventMotion *e) {
+    if (arrastrar_nota(v, e->x, e->y, false)) {
+        cursor_hoja(v, GDK_FLEUR);
+        return true;
+    }
     if (v->seleccionando) {
         v->puntero_x = e->x;
         v->puntero_y = e->y;
@@ -540,7 +553,8 @@ bool mover_texto(ventana *v, GdkEventMotion *e) {
     }
     punto u = localizar(v, e->x, e->y, false);
     GdkCursorType tipo = GDK_LEFT_PTR;
-    if (v->notas.activo >= KV_NOTA_ICONO) tipo = GDK_CROSSHAIR;
+    if (colocando(v)) tipo = GDK_FLEUR;
+    else if (v->notas.activo >= KV_NOTA_ICONO) tipo = GDK_CROSSHAIR;
     else if (v->notas.activo) tipo = GDK_XTERM;
     else if (v->mano) tipo = GDK_HAND1;
     else if (u.enlace || u.campo || u.nota || u.adjunto) tipo = GDK_HAND2;
@@ -551,6 +565,7 @@ bool mover_texto(ventana *v, GdkEventMotion *e) {
 
 bool soltar_texto(ventana *v, GdkEventButton *e) {
     if (e->button != 1) return false;
+    if (arrastrar_nota(v, e->x, e->y, true)) return true;
     if (v->seleccionando) {
         extender(v, e->x, e->y);
         parar_seleccion(v);

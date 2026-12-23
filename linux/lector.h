@@ -45,7 +45,11 @@ typedef struct tactil {
     cursor inicio, fin;
 } tactil;
 
+typedef struct ubicacion ubicacion;
+
 typedef struct anotador {
+    ubicacion *pos;
+    GtkWidget *herramientas, *ajuste, *coordenadas, *escalar, *aceptar;
     GtkWidget *alternar, *barra, *indicacion, *color, *muestra, *editor;
     GtkWidget *util[KV_NOTA_TRAZO+1], *deshacer, *rehacer, *mover, *cerrar;
     kv_nota_clase activo;
@@ -65,6 +69,7 @@ struct capa {
     kv_enlace *enlaces, *automaticos;
     kv_nota *notas;
     GArray *notas_visibles;
+    GPtrArray *tinta_movida;
     guint64 revision_notas;
     kv_campo *campos;
     struct rotulo_campo *rotulos;
@@ -278,6 +283,18 @@ int notas_pagina(documento *d, capa *c, const kv_nota **notas);
 void agregar_nota(ventana *v, const kv_nota_nueva *nota);
 void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n);
 void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar);
+bool mover_nota(ventana *v, int pagina, int id, kv_rect caja);
+bool se_puede_mover(const kv_nota *n);
+bool colocando(ventana *v);
+bool cancelar_posicion(ventana *v);
+bool tecla_posicion(ventana *v, guint k, bool mayusculas);
+void situar_nota(ventana *v, int pagina, int id, kv_nota_clase clase, kv_rect caja);
+bool coger_nota(ventana *v, int pagina, const kv_nota *n, double x, double y, bool tactil);
+bool pulsar_posicion(ventana *v, double x, double y);
+bool arrastrar_nota(ventana *v, double x, double y, bool fin);
+void dibujar_posicion(ventana *v, int pagina, cairo_t *cr, double unidad);
+GtkWidget *controles_posicion(ventana *v);
+bool matriz_pagina(kv_vista *a, int p, cairo_matrix_t *m);
 void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad);
 const char *disponer_texto(kv_doc *pdf, const kv_nota_nueva *q, bool colocar, kv_nota_renglones **r);
 void dibujar_renglones(cairo_t *cr, const kv_nota_renglones *r, float cuerpo);

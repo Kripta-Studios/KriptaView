@@ -4,7 +4,7 @@
 #include "lector.h"
 #include "prueba.h"
 
-static void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y) {
+void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y) {
     static int id[2];
     GdkWindow *w = gtk_widget_get_window(v->hoja);
     GdkSeat *asiento = gdk_display_get_default_seat(gtk_widget_get_display(v->hoja));

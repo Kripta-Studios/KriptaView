@@ -14,6 +14,7 @@ typedef struct apunte {
     kv_nota_nueva nueva;
     kv_nota_renglones *renglones;
     kv_nota_cambio cambio;          /* id positivo: la anotación venía del PDF */
+    kv_rect destino;                /* si se movió, cambio.caja apunta aquí */
 } apunte;
 
 struct foto_edicion {
@@ -323,7 +324,16 @@ static void abarcar(kv_rect *c, float x, float y) {
     c->y0 = fminf(c->y0, y); c->y1 = fmaxf(c->y1, y);
 }
 
-static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id) {
+static kv_punto *copiar_tinta(const kv_punto *p, int n, kv_rect origen, const kv_rect *destino) {
+    kv_punto *r = duplicar(p, n, sizeof(kv_punto));
+    if (r && destino) {
+        float dx = destino->x0-origen.x0, dy = destino->y0-origen.y0;
+        for (int i = 0; i < n; i++) { r[i].x += dx; r[i].y += dy; }
+    }
+    return r;
+}
+
+static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id, const kv_rect *destino) {
     kv_nota_renglones *renglones = NULL;
     if (q->clase == KV_NOTA_TEXTO) {
         const char *error = disponer_texto(v->doc->pdf, q, true, &renglones);
@@ -339,7 +349,7 @@ static apunte *nuevo(ventana *v, const kv_nota_nueva *q, int id) {
     n->texto = g_strdup(q->texto);
     n->autor = g_strdup(q->autor);
     n->cuadros = duplicar(q->cuadros, q->n_cuadros, sizeof(kv_cuad));
-    n->puntos = duplicar(q->puntos, q->n_puntos, sizeof(kv_punto));
+    n->puntos = copiar_tinta(q->puntos, q->n_puntos, q->caja, destino);
     n->tramos = duplicar(q->tramos, q->n_tramos, sizeof(int));
     kv_rect *c = &n->caja;
     if (n->n_cuadros) {
@@ -363,7 +373,7 @@ void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n) {
     documento *d = v->doc;
     GPtrArray *lote = g_ptr_array_new_with_free_func(soltar_apunte);
     for (int i = 0; i < n; i++) {
-        apunte *a = nuevo(v, notas+i, --d->id_apunte);
+        apunte *a = nuevo(v, notas+i, --d->id_apunte, NULL);
         if (!a) { g_ptr_array_unref(lote); return; }
         g_ptr_array_add(lote, a);
     }
@@ -383,8 +393,9 @@ void agregar_nota(ventana *v, const kv_nota_nueva *nota) {
 
 /* Cada anotación del PDF figura a lo sumo una vez en la edición incremental.
  * Las que se añaden y se borran antes de guardar no llegan al fichero. */
-void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar) {
-    if (!id || !permite_editar(v)) return;
+static bool cambiar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar,
+                         const kv_rect *destino) {
+    if (!id || !permite_editar(v)) return false;
     documento *d = v->doc;
     if (!d->apuntes) d->apuntes = g_ptr_array_new_with_free_func(soltar_apunte);
     guint i = 0;
@@ -393,15 +404,16 @@ void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color
         apunte *a = g_ptr_array_index(d->apuntes, i);
         if (a->id == id && (id < 0 || a->cambio.pagina == pagina)) { anterior = a; break; }
     }
-    if (id < 0 && !anterior) return;
+    if (id < 0 && !anterior) return false;
     apunte *a = NULL;
     if (id < 0) {
         if (!borrar) {
             kv_nota_nueva q = anterior->nueva;
             if (texto) q.texto = texto;
             if (color >= 0) q.color = color;
-            a = nuevo(v, &q, id);
-            if (!a) return;
+            if (destino && q.clase != KV_NOTA_TRAZO) q.caja = *destino;
+            a = nuevo(v, &q, id, destino);
+            if (!a) return false;
         }
     } else {
         const kv_nota_cambio *antes = anterior ? &anterior->cambio : NULL;
@@ -411,11 +423,25 @@ void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color
         a->cambio = (kv_nota_cambio){.pagina=pagina, .id=id, .borrar=borrar,
                                     .color=color >= 0 || !antes ? color : antes->color,
                                     .texto=g_strdup(texto || !antes ? texto : antes->texto)};
+        if (!destino && antes) destino = antes->caja;
+        if (destino && !borrar) {
+            a->destino = *destino;
+            a->cambio.caja = &a->destino;
+        }
     }
     antes_de_editar(d);
     if (anterior) g_ptr_array_remove_index(d->apuntes, i);
     if (a) g_ptr_array_insert(d->apuntes, (gint)i, a);
     terminar_edicion(v, id > 0);
+    return true;
+}
+
+void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color, bool borrar) {
+    cambiar_nota(v, pagina, id, texto, color, borrar, NULL);
+}
+
+bool mover_nota(ventana *v, int pagina, int id, kv_rect caja) {
+    return cambiar_nota(v, pagina, id, NULL, -1, false, &caja);
 }
 
 /* La capa posee las notas originales. La lista derivada solo contiene
@@ -429,6 +455,7 @@ int notas_pagina(documento *d, capa *c, const kv_nota **notas) {
     GArray *lista = c->notas_visibles;
     if (c->revision_notas != d->revision) {
         g_array_set_size(lista, 0);
+        if (c->tinta_movida) g_ptr_array_set_size(c->tinta_movida, 0);
         if (c->n_notas) g_array_append_vals(lista, c->notas, c->n_notas);
         for (guint i = 0; i < d->apuntes->len; i++) {
             const apunte *a = g_ptr_array_index(d->apuntes, i);
@@ -448,6 +475,16 @@ int notas_pagina(documento *d, capa *c, const kv_nota **notas) {
                     if (a->cambio.borrar) { g_array_remove_index(lista, j-1); continue; }
                     if (a->cambio.texto) n->texto = (char *)a->cambio.texto;
                     if (a->cambio.color >= 0) n->color = a->cambio.color;
+                    if (a->cambio.caja) {
+                        /* El historial solo guarda la caja. Reconstruir los puntos
+                         * para el ratón una vez por revisión y solo si se ve. */
+                        if (n->puntos && n->n_puntos) {
+                            if (!c->tinta_movida) c->tinta_movida = g_ptr_array_new_with_free_func(g_free);
+                            n->puntos = copiar_tinta(n->puntos, n->n_puntos, n->caja, a->cambio.caja);
+                            g_ptr_array_add(c->tinta_movida, n->puntos);
+                        }
+                        n->caja = *a->cambio.caja;
+                    }
                 }
             }
         }

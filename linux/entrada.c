@@ -170,6 +170,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     if ((ctrl && k == GDK_KEY_i) || (alt && intro)) { propiedades(v); return TRUE; }
     if (ctrl && !may && k == GDK_KEY_p) { imprimir(v, NULL); return TRUE; }
     if (ctrl && k == GDK_KEY_s) { guardar_copia(v, false); return TRUE; }
+    if (foco == v->hoja && !ctrl && !alt && tecla_posicion(v, k, may)) return TRUE;
     if (foco == v->hoja && intro && colocar_nota(v, -1, -1)) return TRUE;
     if (k == GDK_KEY_F3 || (ctrl && !alt && k == GDK_KEY_g) ||
         (intro && gtk_widget_get_visible(v->buscar) && (foco == v->consulta || foco == v->hoja))) {
@@ -291,6 +292,7 @@ static void frenar(ventana *v) {
 
 void detener_gestos(ventana *v) {
     cancelar_toque(v);
+    cancelar_posicion(v);
     if (v->dedo.moviendo) parar_seleccion(v);
     ocultar_acciones(v);
     frenar(v);
@@ -326,6 +328,14 @@ static void iniciar_tacto(GtkGestureDrag *g, double x, double y, ventana *v) {
     if (!v->doc || v->en_gesto) return;
     cancelar_toque(v);
     ocultar_acciones(v);
+    if (colocando(v)) {
+        frenar(v);
+        v->arrastre = false;
+        v->toque_x = x;
+        v->toque_y = y;
+        pulsar_posicion(v, x, y);
+        return;
+    }
     if (tocar_tirador(v, x, y)) {
         frenar(v);
         v->arrastre = false;
@@ -346,6 +356,7 @@ static void iniciar_tacto(GtkGestureDrag *g, double x, double y, ventana *v) {
 }
 
 static void tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
+    if (arrastrar_nota(v, v->toque_x+dx, v->toque_y+dy, false)) return;
     if (v->notas.trazo) {
         mover_trazo(v, v->toque_x+dx, v->toque_y+dy, false);
         return;
@@ -371,6 +382,7 @@ static void interrumpir_tacto(GtkGesture *g, GdkEventSequence *secuencia, ventan
     frenar(v);
     cancelar_toque(v);
     cancelar_trazo(v);
+    cancelar_posicion(v);
     if (v->notas.seleccion_tactil || v->dedo.palabra) quitar_seleccion(v);
     else if (v->dedo.moviendo) {
         v->ancla = v->dedo.inicio;
@@ -383,6 +395,7 @@ static void interrumpir_tacto(GtkGesture *g, GdkEventSequence *secuencia, ventan
 
 static void soltar_tacto(GtkGestureDrag *g, double dx, double dy, ventana *v) {
     (void)g;
+    if (arrastrar_nota(v, v->toque_x+dx, v->toque_y+dy, true)) return;
     if (v->notas.trazo) {
         mover_trazo(v, v->toque_x+dx, v->toque_y+dy, true);
         return;
@@ -525,7 +538,7 @@ static void tocar(GtkGestureMultiPress *g, int veces, double x, double y, ventan
     (void)g;
     cancelar_toque(v);
     v->toque_breve = false;
-    if (!v->doc || v->en_gesto || v->dedo.moviendo) return;
+    if (!v->doc || v->en_gesto || v->dedo.moviendo || colocando(v)) return;
     if (v->notas.activo == KV_NOTA_TRAZO || (v->notas.activo && v->notas.activo <= KV_NOTA_TACHADO)) return;
     if (veces == 1 || v->presentacion) {
         v->toque_x = x;
@@ -588,6 +601,10 @@ static gboolean presionar(GtkWidget *w, GdkEventButton *e, ventana *v) {
     if (v->presentacion && (e->button == 1 || e->button == 3)) {
         /* GTK añade 2BUTTON_PRESS y 3BUTTON_PRESS después del clic real. */
         if (e->type == GDK_BUTTON_PRESS) paso(v, e->button == 1 ? 1 : -1);
+        return TRUE;
+    }
+    if (e->button == 1 && colocando(v)) {
+        if (e->type == GDK_BUTTON_PRESS) pulsar_posicion(v, e->x, e->y);
         return TRUE;
     }
     if (e->button == 1 && e->type == GDK_BUTTON_PRESS &&
