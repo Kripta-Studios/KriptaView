@@ -132,10 +132,10 @@ static bp_doc *abrir_motor(kv_doc *d) {
     return bp_open_memory(d->datos, d->n_datos, NULL, 0);
 }
 
-/* ¿Abre y encuentra la primera página? */
+/* ¿Abre, encuentra la primera página y se puede confiar en su tabla? */
 static bool sirve(bp_doc *b) {
     bp_page_box c;
-    return b && (pide_contrasena(b) || (bp_page_count(b) > 0 && bp_page_info(b, 0, &c) == 0));
+    return b && (pide_contrasena(b) || (bp_page_count(b) > 0 && bp_page_info(b, 0, &c) == 0 && !kv_tabla_corrida(b)));
 }
 
 /* A veces el motor solo descubre que el fichero pide contraseña al rehacer la tabla. Para la copia cifrada se

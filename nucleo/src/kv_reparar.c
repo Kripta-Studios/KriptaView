@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* PDF con la tabla de referencias dañada o ausente: se recorre el fichero buscando «n g obj», gana la última copia de
  * cada objeto y se añade detrás una tabla nueva. El original queda intacto delante, así que sus posiciones valen. Lo usa
- * kv_doc.c solo cuando el motor no puede abrir el fichero o no encuentra su primera página.
+ * kv_doc.c solo cuando el motor no puede abrir el fichero, no encuentra su primera página o la tabla está corrida.
  *
  * También cuando va cifrado con contraseña y el árbol de páginas está dentro de un flujo de objetos: sin ella el motor
  * no lo ve y no abre. Se le da un catálogo de mentira, /KvFalso, para que abra y pida la contraseña, y se apunta el de
@@ -359,4 +359,28 @@ bool kv_reparar(const uint8_t *datos, size_t n, uint8_t **salida, size_t *n_sali
     *salida = (uint8_t *)r.b.s;
     *n_salida = r.b.n;
     return true;
+}
+
+/* Una tabla que empieza a contar donde no debe («1 7» por «0 7») abre sin errores, pero cada número lleva a otro objeto y
+ * faltan páginas o salen cambiadas de sitio. Basta con mirar unos pocos: si donde se dice que está uno empieza otro, no
+ * se puede confiar en ella. */
+bool kv_tabla_corrida(const bp_doc *b) {
+    enum { MIRAR = 8, BUSCAR = 4096 };
+    for (int num = 1, vistos = 0; num < b->xref_cap && num < BUSCAR && vistos < MIRAR; num++) {
+        size_t p = 0;
+        if (b->xref32) p = b->xref32[num] < 0x80000000u ? b->xref32[num] : 0;
+        else if (b->xref && BP_XREF_TYPE(b->xref[num]) == 1) p = (size_t)BP_XREF_HIGH(b->xref[num]);
+        if (p == 0) continue;
+        vistos++;
+        int x[2] = {0, 0}, i = 0;
+        for (; i < 2; i++) {
+            while (p < b->data_len && blanco(b->data[p])) p++;
+            size_t ini = p;
+            while (p < b->data_len && cifra(b->data[p]) && p - ini < 9) x[i] = x[i] * 10 + (b->data[p++] - '0');
+            if (p == ini) break;
+        }
+        while (p < b->data_len && blanco(b->data[p])) p++;
+        if (i == 2 && x[0] != num && p < b->data_len && b->data_len - p >= 3 && memcmp(b->data + p, "obj", 3) == 0) return true;
+    }
+    return false;
 }

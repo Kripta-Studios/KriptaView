@@ -84,6 +84,8 @@ bool kv_descifrar(bp_doc *b, const char *contrasena, uint8_t **datos, size_t *n)
 /* Copia del fichero con la tabla de referencias rehecha detrás, en *salida (free). false si no se reconoce un PDF.
  * kv_reparar.c */
 bool kv_reparar(const uint8_t *datos, size_t n, uint8_t **salida, size_t *n_salida);
+/* ¿Lleva la tabla de referencias a objetos que no son los que dice? kv_reparar.c */
+bool kv_tabla_corrida(const bp_doc *b);
 
 /* Caja que se ve de la página, igual que la calcula el dibujo del motor. */
 void kv_caja_visible(const bp_page_resolved *p, double caja[4]);

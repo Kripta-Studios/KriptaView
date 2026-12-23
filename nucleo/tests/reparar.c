@@ -137,6 +137,36 @@ int main(int argc, char **argv) {
         kv_doc_cerrar(d);
     }
 
+    /* la tabla cambia una página por otra: abre sin quejarse, pero en otro orden */
+    static const char *const dos[] = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 6 0 R >>",
+        "<< /Length 26 >>\nstream\n1 0 0 rg 20 30 100 50 re f\nendstream",
+        "<< /Length 26 >>\nstream\n0 0 1 rg 20 30 100 50 re f\nendstream",
+    };
+    b = pdf_con(dos, 6, "", &n);
+    kv_doc *sano = kv_doc_abrir_memoria(b, n, &e);
+    m = malloc(n);
+    if (!m || !sano) abort();
+    memcpy(m, b, n);
+    size_t tabla = 0;
+    while (memcmp(m + tabla, "\nxref\n0 7\n", 10) != 0) tabla++;
+    tabla += 10 + 3 * 20;
+    memcpy(m + tabla, b + tabla + 20, 20);
+    memcpy(m + tabla + 20, b + tabla, 20);
+    d = kv_doc_abrir_memoria(m, n, &e);
+    COMPROBAR(d && kv_doc_paginas(d) == 2 && iguales(sano, d, 0) && iguales(sano, d, 1),
+              "tabla cruzada: las páginas no salen en su orden");
+    if (d) {
+        comprobar_copia(d, m, n);
+        kv_doc_cerrar(d);
+    }
+    kv_doc_cerrar(sano);
+    free(m);
+    free(b);
+
     static const char nada[] = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer <</Root 1 0 R>>\n";
     d = kv_doc_abrir_memoria((const uint8_t *)nada, sizeof(nada) - 1, &e);
     COMPROBAR(!d && e == KV_E_FORMATO, "sin páginas: %d", e);
