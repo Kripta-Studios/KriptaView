@@ -37,7 +37,7 @@ La referencia común de las tres plataformas. `Mod` es ⌘ en macOS y Ctrl en Li
 | `Mod`+F, `/` | buscar |
 | Intro, `Mod`+G, F3 / ⇧Intro, ⇧`Mod`+G, ⇧F3 | resultado siguiente / anterior |
 | `Mod`+C | copiar |
-| `Mod`+A | seleccionar toda la página |
+| `Mod`+A | seleccionar todo el documento |
 | `Mod`+O | abrir |
 | `Mod`+P | imprimir |
 | `Mod`+I (Alt+Intro en Linux) | propiedades |

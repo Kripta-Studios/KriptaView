@@ -4,6 +4,7 @@
  * reciente y toma prestadas texturas terminadas. No se dibuja, se libera
  * memoria de la plataforma ni se llama a código ajeno bajo el cerrojo. */
 #include "kv.h"
+#include "kv_hilo.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -331,8 +332,8 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
         t->equipo[i].t = t;
         t->equipo[i].pagina = -1;
     }
-    if (pthread_create(&t->equipo[0].hilo, NULL, trabajar, t->equipo)) goto error_cond;
-    t->hay_apoyo = !pthread_create(&t->equipo[1].hilo, NULL, trabajar, t->equipo + 1);
+    if (!kv_hilo(&t->equipo[0].hilo, trabajar, t->equipo)) goto error_cond;
+    t->hay_apoyo = kv_hilo(&t->equipo[1].hilo, trabajar, t->equipo + 1);
     return t;
 error_cond:
     pthread_cond_destroy(&t->trabajo);

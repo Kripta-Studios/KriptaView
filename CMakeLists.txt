@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "macOS más antiguo en el que funciona")
 project(KriptaView VERSION 0.1.0 LANGUAGES C)
 
 # El motor va como submódulo en motor/. Para probar otra copia: -DKV_MOTOR_DIR=/ruta/KriptaPDF

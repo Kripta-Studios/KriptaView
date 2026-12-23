@@ -9,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "kv_hilo.h"
 #include "kv_texto.h"
 #include "kv_unicode.h"
 
@@ -275,11 +276,7 @@ kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opcione
     b->detras.tope = b->delante.tope = MAX_HALLAZGOS;
     plegar_consulta(&b->q, consulta, opciones);
     pthread_mutex_init(&b->mu, NULL);
-    pthread_attr_t at;
-    pthread_attr_init(&at);
-    pthread_attr_setstacksize(&at, 2u << 20);
-    b->hay_hilo = !b->q.mal && pthread_create(&b->hilo, &at, hilo_busqueda, b) == 0;
-    pthread_attr_destroy(&at);
+    b->hay_hilo = !b->q.mal && kv_hilo(&b->hilo, hilo_busqueda, b);
     if (!b->hay_hilo) b->terminada = true;
     return b;
 }

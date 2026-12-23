@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Documento: abrir, tamaños de página, metadatos y dibujo (con el giro y el tema del usuario). */
 #include "kv_ajeno.h"
+#include "kv_hilo.h"
 
 #include <time.h>
 #if defined(__APPLE__)
@@ -199,7 +200,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
     d->tam0[0] = d->tam[0];
     d->tam0[1] = d->tam[1];
     atomic_store(&d->n_tam, i);
-    if (i < d->n) d->hay_hilo_tam = pthread_create(&d->hilo_tam, NULL, hilo_tamanos, d) == 0;
+    if (i < d->n) d->hay_hilo_tam = kv_hilo(&d->hilo_tam, hilo_tamanos, d);
     if (err) *err = KV_OK;
     return d;
 }
