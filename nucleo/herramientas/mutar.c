@@ -66,13 +66,20 @@ static bool guardar(kv_doc *d, int pagina, const char *ruta, const char *clave) 
 }
 
 /* Una copia de unas cuantas páginas al azar: si se hace, se abre y tiene las que se pidieron. */
-static bool paginas(kv_doc *d, const char *ruta, const char *clave) {
+static bool paginas(kv_doc *d, const char *original, const char *ruta, const char *clave) {
     kv_copiada v[6];
     int total = kv_doc_paginas(d), n = 1 + (int)azar(6);
     if (total <= 0) return true;
     for (int i = 0; i < n; i++) v[i] = (kv_copiada){(int)azar((uint32_t)(total < 50 ? total : 50)), 90 * (int)azar(4)};
     (void)kv_doc_rasgos(d);
-    if (kv_doc_copiar_paginas(d, v, n, ruta, -1) != KV_OK) return true;
+    if (azar(2)) { /* con otro ejemplar de sí mismo, para que coincidan todos los nombres */
+        kv_unida w[6];
+        for (int i = 0; i < n; i++) w[i] = (kv_unida){(int)azar(2), v[i].pagina, v[i].giro};
+        kv_doc *mas = kv_doc_abrir_clave(original, -1, clave, NULL);
+        kv_err e = mas ? kv_doc_unir((kv_doc *[]){d, mas}, 2, w, n, ruta, -1) : KV_E_FORMATO;
+        kv_doc_cerrar(mas);
+        if (e != KV_OK) return true;
+    } else if (kv_doc_copiar_paginas(d, v, n, ruta, -1) != KV_OK) return true;
     kv_doc *otro = kv_doc_abrir_clave(ruta, -1, clave, NULL);
     bool bien = otro && kv_doc_paginas(otro) == n;
     if (otro) kv_doc_cerrar(otro);
@@ -143,7 +150,7 @@ int main(int argc, char **argv) {
                 return 1; /* quedan los dos ficheros */
             }
         }
-        if (azar(4) == 0 && !paginas(d, copia, argv[3])) {
+        if (azar(4) == 0 && !paginas(d, ruta, copia, argv[3])) {
             printf("semilla %s: la copia de páginas no se abre, caso %lu\n", argv[1], casos);
             return 1;
         }

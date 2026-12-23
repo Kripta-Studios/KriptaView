@@ -102,6 +102,9 @@ void kv_sin_prisa(kv_lector *l);
 int kv_num_info(kv_lector *l); /* objeto de /Info, o 0 */
 /* La página a la que lleva un /Dest o /A; -1 si a ninguna. */
 int kv_accion_pagina(kv_lector *l, bp_arena *ar, const bp_val *dic);
+/* Un destino explícito: el objeto de la página, y en `b` lo que va detrás de ella (« /XYZ 0 700 null»). 0 si no lleva a
+ * ninguna. Sigue los nombres. */
+int kv_destino_crudo(kv_lector *l, bp_arena *ar, const bp_val *v, kv_buf *b);
 /* La etiqueta de una página por partes; el prefijo es del documento. false si no tiene. Antes, kv_doc_etiqueta. */
 typedef struct kv_rotulo { char estilo; int64_t numero; const char *prefijo; } kv_rotulo;
 bool kv_rotulo_de(const kv_doc *d, int pagina, kv_rotulo *r);

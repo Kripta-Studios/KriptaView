@@ -4,7 +4,7 @@
  * Las consultas leen los objetos con las funciones internas del motor, sobre el documento de lectura, y pasan por un
  * kv_lector, que lleva la cuenta de lo leído. Lo que sale caro de averiguar se guarda en kv_nav la primera vez: qué
  * página es cada objeto, los destinos con nombre y las etiquetas. */
-#include "kv_nav_interno.h"
+#include "kv_escribir.h"
 
 #include <time.h>
 
@@ -744,6 +744,21 @@ static bool leer_destino(kv_lector *l, bp_arena *ar, bp_val *v, crudo *c, int pr
         break;
     }
     return true;
+}
+
+int kv_destino_crudo(kv_lector *l, bp_arena *ar, const bp_val *v, kv_buf *b) {
+    static const struct { const char *s; int n; } tipos[] = {
+        [A_XYZ] = {"XYZ", 3}, [A_PAGINA] = {"Fit", 0}, [A_ANCHO] = {"FitH", 1}, [A_ALTO] = {"FitV", 1}, [A_CAJA] = {"FitR", 4},
+    };
+    crudo c;
+    if (!leer_destino(l, ar, (bp_val *)(uintptr_t)v, &c, 0) || c.obj <= 0) return 0;
+    kv_buf_f(b, "/%s", tipos[c.tipo].s);
+    for (int i = 0; i < tipos[c.tipo].n; i++) {
+        kv_buf_car(b, ' ');
+        if (isnan(c.v[i])) kv_buf_f(b, "null");
+        else kv_esc_num(b, round((double)c.v[i] * 1000.0) / 1000.0);
+    }
+    return c.obj;
 }
 
 static const kv_destino SIN_DESTINO = {-1, NAN, NAN, 0.0f};

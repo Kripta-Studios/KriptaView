@@ -642,7 +642,7 @@ static bool escribir_base(const kv_doc *d, int fd, const uint8_t *datos, size_t 
     return i == n;
 }
 
-static bool es_original(const kv_doc *d, int fd) {
+bool kv_es_original(const kv_doc *d, int fd) {
     struct stat st;
     return d->fd >= 0 && fstat(fd, &st) == 0 && st.st_dev == d->dispositivo && st.st_ino == d->inodo;
 }
@@ -679,7 +679,7 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
 }
 
 kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx) {
-    if (!ruta) return es_original(d, fd) ? KV_E_ARGUMENTO : fn(ctx, fd) && (d->fd < 0 || kv_archivo_intacto(d)) ? KV_OK : KV_E_FICHERO;
+    if (!ruta) return kv_es_original(d, fd) ? KV_E_ARGUMENTO : fn(ctx, fd) && (d->fd < 0 || kv_archivo_intacto(d)) ? KV_OK : KV_E_FICHERO;
     size_t k = strlen(ruta);
     char *tmp = malloc(k + 8);
     if (!tmp) return KV_E_MEMORIA;
@@ -704,7 +704,7 @@ static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd,
     size_t n = original || !datos ? d->n_archivo : d->n_datos;
     if (!datos && !kv_archivo_intacto(d)) return KV_E_FICHERO;
     if (ruta) return sustituir(d, ruta, datos, n, extra) ? KV_OK : KV_E_FICHERO;
-    if (es_original(d, fd)) return KV_E_ARGUMENTO;
+    if (kv_es_original(d, fd)) return KV_E_ARGUMENTO;
     if (!escribir_base(d, fd, datos, n) || (!datos && !kv_archivo_intacto(d)) ||
         !kv_escribir_todo(fd, (const uint8_t *)extra->s, extra->n)) return KV_E_FICHERO;
     return KV_OK;

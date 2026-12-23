@@ -103,6 +103,7 @@ char *kv_texto_limpio(const char *s, bool saltos);
 kv_err kv_proteccion(kv_lector *l, kv_llave *llave, kv_buf *cifrado, kv_buf *id);
 /* Llama a `fn` para que escriba en `fd`, o en un temporal que acaba en `ruta` si todo va bien. KV_E_FICHERO si no. */
 kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx);
+bool kv_es_original(const kv_doc *d, int fd); /* ¿es el fichero del que se lee? */
 bool kv_escribir_todo(int fd, const uint8_t *s, size_t n);
 
 /* Cada parte de kv_doc_guardar. KV_E_ARGUMENTO si algún cambio no vale; los demás fallos, en la obra. */

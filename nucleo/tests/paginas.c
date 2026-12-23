@@ -24,7 +24,7 @@ static int rojo(kv_doc *d, int pagina) {
 
 /* Cinco páginas con rojo 0, 51, 102, 153 y 204. */
 static const char *const LIBRO[] = {
-    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [15 0 R 16 0 R 18 0 R 19 0 R] /SigFlags 3 >> /Outlines 20 0 R /Names << /Dests 25 0 R >>"
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [15 0 R 16 0 R 18 0 R 19 0 R] /SigFlags 3 /XFA (ZZxfa) >> /Outlines 20 0 R /Names << /Dests 25 0 R >>"
     " /PageLabels << /Nums [0 << /S /r >> 2 << /S /D /P (A-) >>] >> /OpenAction [5 0 R /Fit] /MarkInfo << /Marked true >>"
     " /StructTreeRoot << /Type /StructTreeRoot >> /Perms << /DocMDP 19 0 R >> >>",
     "<< /Type /Pages /Kids [3 0 R 26 0 R] /Count 5 /MediaBox [0 0 200 100] /Resources << /Font << >> >> >>",
@@ -209,6 +209,106 @@ static void encima(kv_doc *d) {
     kv_doc_cerrar(g);
 }
 
+/* Dos páginas (rojo 255 y 230), con un campo «uno», una capa apagada que las tapa, un adjunto y un enlace por nombre. */
+static const char *const OTRO[] = {
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R] /DA (/Rara 9 Tf 0 g) /DR << /Font << /Rara 8 0 R >> >> >>"
+    " /OCProperties << /OCGs [9 0 R 10 0 R] /D << /BaseState /OFF /ON [10 0 R] /Order [9 0 R 10 0 R] >> >>"
+    " /Names << /Dests << /Names [(cuatro) [4 0 R /XYZ 0 50 null]] >> /EmbeddedFiles << /Names [(a) 11 0 R] >> >> /Outlines 13 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 80 100] >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Annots [7 0 R 15 0 R] /Resources << /Properties << /M 9 0 R >> >> >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+    "<< /Length 74 >>\nstream\n1 0 0 rg 0 0 80 100 re f /OC /M BDC 0 0 1 rg 0 0 80 100 re f EMC          \nendstream",
+    "<< /Length 27 >>\nstream\n0.9 0 0 rg 0 0 200 100 re f\nendstream",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (uno) /V (otro) /Rect [0 0 50 20] >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Type /OCG /Name (tapa) >>",
+    "<< /Type /OCG /Name (nada) >>",
+    "<< /Type /Filespec /F (a.txt) /UF (a.txt) /EF << /F 12 0 R >> >>",
+    "<< /Type /EmbeddedFile /Length 4 >>\nstream\nhola\nendstream",
+    "<< /Type /Outlines /First 14 0 R /Last 14 0 R /Count 1 >>",
+    "<< /Title (Del otro) /Parent 13 0 R /Dest (cuatro) >>",
+    "<< /Type /Annot /Subtype /Link /Rect [0 80 10 90] /A << /S /GoTo /D (cuatro) >> >>",
+};
+enum { N_OTRO = sizeof(OTRO) / sizeof(*OTRO) };
+
+static void unir(kv_doc *d) {
+    size_t n;
+    uint8_t *pdf = pdf_de(OTRO, N_OTRO, &n);
+    kv_err e;
+    kv_doc *o = kv_doc_abrir_memoria(pdf, n, &e), *docs[] = {d, o};
+    COMPROBAR(o, "abrir el otro: %d", (int)e);
+    if (!o) {
+        free(pdf);
+        return;
+    }
+    static const kv_unida v[] = {{1, 0, 0}, {0, 1, 0}, {1, 1, 90}, {0, 3, 0}, {0, 0, 0}};
+    for (int vuelta = 0; vuelta < 2; vuelta++) { /* la segunda añade el otro, tal cual, a lo ya unido */
+        e = kv_doc_unir(docs, 2, v, 5, sale, -1);
+        COMPROBAR(e == KV_OK, "unir: %d", (int)e);
+        kv_doc *g = e == KV_OK ? kv_doc_abrir(sale, &e) : NULL;
+        COMPROBAR(g && kv_doc_paginas(g) == 5, "reabrir: %d", (int)e);
+        if (!g) break;
+        COMPROBAR(rojo(g, 0) == 255 && rojo(g, 1) == 51 && rojo(g, 2) >= 229 && rojo(g, 3) == 153 && rojo(g, 4) == 0, "orden: %d %d %d %d %d",
+                  rojo(g, 0), rojo(g, 1), rojo(g, 2), rojo(g, 3), rojo(g, 4));
+        kv_campo *c;
+        int m = kv_doc_campos(g, 0, &c);
+        COMPROBAR(m == 1 && strcmp(c[0].valor, "otro") == 0, "%d campos del otro", m);
+        if (m == 1) { /* rellenarlo no toca el del mismo nombre */
+            char ruta[320];
+            snprintf(ruta, sizeof(ruta), "%s.2", sale);
+            COMPROBAR(kv_doc_guardar(g, &(kv_edicion){.campos = &(kv_cambio){c[0].id, "nuevo"}, .n_campos = 1}, ruta, -1) == KV_OK, "rellenar");
+            kv_doc *h = kv_doc_abrir(ruta, NULL);
+            COMPROBAR(h && campos(h, 0, "nuevo") == 1, "no se ha rellenado");
+            kv_campo *w;
+            int k = h ? kv_doc_campos(h, 1, &w) : 0;
+            COMPROBAR(k == 2 && strcmp(w[0].valor, "valor uno") == 0, "%d campos en la segunda", k);
+            if (h) kv_campos_liberar(w, k);
+            kv_doc_cerrar(h);
+            remove(ruta);
+        }
+        kv_campos_liberar(c, m);
+        kv_enlace *l;
+        m = kv_doc_enlaces(g, 0, &l);
+        COMPROBAR(m == 1 && l[0].destino.pagina == 2, "%d enlaces en la primera, a la %d", m, m ? l[0].destino.pagina : -2);
+        kv_enlaces_liberar(l, m);
+        m = kv_doc_enlaces(g, 4, &l);
+        int van = 0;
+        for (int i = 0; i < m; i++) van += l[i].destino.pagina == 3;
+        COMPROBAR(van == 1, "el enlace por nombre del principal: %d", van);
+        kv_enlaces_liberar(l, m);
+        kv_entrada *en;
+        m = kv_doc_indice(g, &en);
+        COMPROBAR(m == 4 && strcmp(en[3].titulo, "Del otro") == 0 && en[3].destino.pagina == 2 && en[3].nivel == 0, "índice de %d", m);
+        kv_indice_liberar(en, m);
+        kv_capa *ca;
+        m = kv_doc_capas(g, &ca);
+        COMPROBAR(m == 2 && !ca[0].encendida && ca[1].encendida, "%d capas", m);
+        kv_capas_liberar(ca, m);
+        kv_adjunto *a;
+        m = kv_doc_adjuntos(g, -1, &a);
+        COMPROBAR(m == 1 && strcmp(a[0].nombre, "a.txt") == 0, "%d adjuntos", m);
+        kv_adjuntos_liberar(a, m);
+        etiqueta(g, 4, "i");
+        etiqueta(g, 2, "2");
+        kv_doc *dos[] = {g, o};
+        static const kv_unida mas[] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}};
+        char ruta[320];
+        snprintf(ruta, sizeof(ruta), "%s.3", sale);
+        COMPROBAR(kv_doc_unir(dos, 2, mas, 3, ruta, -1) == KV_OK, "volver a unir");
+        kv_doc *h = kv_doc_abrir(ruta, &e);
+        m = h ? kv_doc_adjuntos(h, -1, &a) : 0;
+        COMPROBAR(m == 2 && campos(h, 0, "otro") == 1 && campos(h, 1, "otro") == 1, "%d adjuntos tras la segunda", m);
+        if (h) kv_adjuntos_liberar(a, m);
+        kv_doc_cerrar(h);
+        remove(ruta);
+        kv_doc_cerrar(g);
+    }
+    COMPROBAR(kv_doc_unir((kv_doc *[]){d, d}, 2, v, 5, sale, -1) == KV_E_ARGUMENTO, "dos veces el mismo");
+    COMPROBAR(kv_doc_unir(docs, 1, v, 5, sale, -1) == KV_E_ARGUMENTO, "un documento que no está");
+    kv_doc_cerrar(o);
+    free(pdf);
+}
+
 int main(void) {
     snprintf(sale, sizeof(sale), "%s/kv_paginas_%d.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : "/tmp", (int)getpid());
     for (int i = 0; i < 2; i++) {
@@ -225,6 +325,7 @@ int main(void) {
         muchas(d);
         encima(d);
         malos(d);
+        unir(d);
         kv_doc_cerrar(d);
         free(pdf);
     }

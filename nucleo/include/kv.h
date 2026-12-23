@@ -340,6 +340,12 @@ kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ru
  * errores de kv_doc_guardar; vale también con documentos dañados que solo se pueden leer. Bloquea. */
 typedef struct kv_copiada { int pagina, giro; } kv_copiada;
 kv_err kv_doc_copiar_paginas(kv_doc *d, const kv_copiada *v, int n, const char *ruta, int fd);
+/* Lo mismo con páginas de varios documentos, todos distintos y hasta 1024. Manda el primero: de él son las propiedades y la
+ * protección, así que si no la tiene, las páginas de uno protegido quedan sin ella. Los demás aportan sus páginas con sus
+ * notas, campos (a los de nombre repetido se les añade « (2)»), índice, capas y adjuntos, pero no su estructura para
+ * accesibilidad. `doc`: su lugar en `docs`. */
+typedef struct kv_unida { int doc, pagina, giro; } kv_unida;
+kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, const char *ruta, int fd);
 /* Lo que una copia de páginas puede perder, para avisar antes. No recorre las páginas, pero puede bloquear un poco. */
 enum {
     KV_DOC_FIRMADO = 1,    /* hay alguna firma digital puesta; una casilla de firma vacía no cuenta */
