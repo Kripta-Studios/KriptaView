@@ -43,6 +43,7 @@ final class VistaDocumento extends View {
         void alMover();
         void alEmpezarArrastre();
         void alPulsarEnlace(Textos.Enlace e);
+        void alPulsarCampo(Formulario.Campo c);
         void alSaltar(int desdePagina);
         void alSeleccionar(boolean hay);
         void alCambiarCajaSeleccion();
@@ -289,9 +290,175 @@ final class VistaDocumento extends View {
             c.drawRect(x, y, x + hojas[i * 4 + 2], y + hojas[i * 4 + 3], borde);
         }
         if (Math.abs(velocidad) < 6000) for (int i = 0; i < nh; i++) textos.pedir(ids[i]);
+        for (int i = 0; i < nh; i++) dibujarCampos(c, ids[i]);
         if (hallazgos != null && hallazgos.n > 0) for (int i = 0; i < nh; i++) dibujarHallazgos(c, ids[i]);
         dibujarSeleccion(c);
         if (!pasoPedido) velocidad = 0;
+        if (siguiente != null) {
+            boolean ya = Nucleo.calentar(siguiente.s, d.s, tema);
+            for (int i = 0; i < nh; i++) {
+                textosSiguiente.pedir(ids[i]);
+                ya &= textosSiguiente.pagina(ids[i]) != null;
+            }
+            if (ya) post(relevo);
+        }
+    }
+
+    /* ==================== Relevo ==================== */
+
+    private Documento siguiente;
+    private Textos textosSiguiente;
+    private Runnable alRelevar;
+    private final Runnable relevo = this::acabarRelevo;
+
+    /** Cambia el documento por otra versión suya en cuanto esa tenga dibujado lo que se está viendo. */
+    void relevar(Documento d, Textos t, Runnable hecho) {
+        siguiente = d;
+        textosSiguiente = t;
+        alRelevar = hecho;
+        t.alLlegar(p -> invalidate());
+        postDelayed(relevo, 2500); /* con la pantalla apagada no se dibuja */
+        invalidate();
+    }
+
+    /** Si hay un relevo a medias, lo hace ya. */
+    void acabarRelevo() {
+        removeCallbacks(relevo);
+        if (siguiente == null) return;
+        Documento d = siguiente;
+        siguiente = null;
+        quitarSeleccion();
+        boolean sitio = listo() && Nucleo.relevar(d.s, doc.s);
+        doc = d;
+        textos = textosSiguiente;
+        textosSiguiente = null;
+        hallazgos = null;
+        if (!sitio) { /* sin memoria para conservarlo: por el principio */
+            conVentana = false;
+            columnas = 0;
+            ventana();
+            if (oyente != null) oyente.alCambiarTamano();
+        }
+        accesibilidad.reiniciar();
+        Runnable r = alRelevar;
+        alRelevar = null;
+        r.run();
+        movido();
+    }
+
+    /* ==================== Formularios ==================== */
+
+    /** Lo rellenado, que se enseña encima de la página hasta que se guarda. */
+    Formulario formulario;
+    private Formulario.Campo editado;
+    private final RectF cajaCampo = new RectF();
+    private final Paint pintaCampo = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.text.TextPaint letra = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
+    /** Se compone a ocho unidades por punto: con cuerpos de diez, el redondeo de las letras se notaría. */
+    private static final float FINURA = 8;
+
+    /** El que se está escribiendo, o null. */
+    void editar(Formulario.Campo c) {
+        editado = c;
+        invalidate();
+    }
+
+    void cajaDe(Formulario.Campo c, RectF r) {
+        Nucleo.aPantalla(doc.s, c.pagina, c.x0, c.y0, r2);
+        float x = (float) r2[0], y = (float) r2[1];
+        Nucleo.aPantalla(doc.s, c.pagina, c.x1, c.y1, r2);
+        r.set(x, y, (float) r2[0], (float) r2[1]);
+        r.sort();
+    }
+
+    private void dibujarCampos(Canvas c, int pagina) {
+        Textos.Pagina p = textos.pagina(pagina);
+        if (p == null || formulario == null || !doc.rellenable) return;
+        for (Formulario.Campo k : p.campos) {
+            if (!k.rellenable()) continue;
+            cajaDe(k, cajaCampo);
+            if (!cajaCampo.intersects(0, 0, getWidth(), getHeight())) continue;
+            if (formulario.distinto(k)) dibujarCambio(c, k);
+            pintaCampo.setStyle(Paint.Style.FILL);
+            pintaCampo.setColor((tirador.getColor() & 0xffffff) | 0x18000000);
+            c.drawRect(cajaCampo, pintaCampo);
+            if (editado == null || editado.pagina != k.pagina || editado.id != k.id) continue;
+            pintaCampo.setStyle(Paint.Style.STROKE);
+            pintaCampo.setStrokeWidth(2 * dp);
+            pintaCampo.setColor(tirador.getColor());
+            c.drawRect(cajaCampo, pintaCampo);
+        }
+    }
+
+    private void dibujarCambio(Canvas c, Formulario.Campo k) {
+        float w = k.x1 - k.x0, h = k.y1 - k.y0;
+        int tinta = tema == Nucleo.OSCURO ? 0xffe6e6e6 : 0xff101010;
+        c.save();
+        c.translate(cajaCampo.centerX(), cajaCampo.centerY());
+        c.rotate(giro);
+        float z = (giro % 180 == 0 ? cajaCampo.width() : cajaCampo.height()) / Math.max(w, 0.1f);
+        c.scale(z, z);
+        c.translate(-w / 2, -h / 2);
+        c.clipRect(0, 0, w, h);
+        if (k.marcable()) {
+            float m = Math.min(w, h) * 0.16f, l = Math.min(w, h) - 2 * m, x = (w - l) / 2, y = (h - l) / 2;
+            pintaCampo.setStyle(Paint.Style.FILL);
+            pintaCampo.setColor(papel.getColor());
+            boolean si = formulario.marcado(k);
+            if (k.tipo == Formulario.RADIO) {
+                c.drawCircle(w / 2, h / 2, l / 2, pintaCampo);
+                pintaCampo.setColor(tinta);
+                if (si) c.drawCircle(w / 2, h / 2, l * 0.32f, pintaCampo);
+            } else {
+                c.drawRect(x, y, x + l, y + l, pintaCampo);
+                pintaCampo.setColor(tinta);
+                pintaCampo.setStyle(Paint.Style.STROKE);
+                pintaCampo.setStrokeWidth(l * 0.14f);
+                pintaCampo.setStrokeCap(Paint.Cap.ROUND);
+                if (si) {
+                    c.drawLine(x + l * 0.12f, y + l * 0.55f, x + l * 0.4f, y + l * 0.83f, pintaCampo);
+                    c.drawLine(x + l * 0.4f, y + l * 0.83f, x + l * 0.88f, y + l * 0.2f, pintaCampo);
+                }
+            }
+        } else {
+            c.drawRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, papel);
+            Formulario.Cambio q = formulario.cambio(k);
+            android.text.Layout t = (android.text.Layout) q.dibujo;
+            letra.setColor(tinta);
+            float cuerpo = k.variasLineas() ? 10 : Math.max(4, Math.min(12, h * 0.62f));
+            letra.setTextSize(cuerpo * FINURA);
+            if (t == null) {
+                int ancho = k.variasLineas() ? Math.max(1, (int) ((w - 4) * FINURA)) : 1 << 20;
+                q.dibujo = t = android.text.StaticLayout.Builder.obtain(q.valor, 0, q.valor.length(), letra, ancho).setIncludePad(false).build();
+            }
+            c.translate(2, k.variasLineas() || k.tipo == Formulario.LISTA ? 2 : (h - t.getHeight() / FINURA) / 2);
+            c.scale(1 / FINURA, 1 / FINURA);
+            t.draw(c);
+        }
+        c.restore();
+    }
+
+    private Formulario.Campo campoEn(float x, float y, float margen) {
+        int p = formulario == null || !listo() ? -1 : Nucleo.aPagina(doc.s, x, y, p2);
+        return p < 0 ? null : textos.campo(p, p2[0], p2[1], (float) (margen / Nucleo.zoomActual(doc.s)));
+    }
+
+    void pulsar(Formulario.Campo c) {
+        playSoundEffect(android.view.SoundEffectConstants.CLICK);
+        if (oyente != null) oyente.alPulsarCampo(c);
+    }
+
+    /** Mueve lo justo para que el campo quede entre esas dos alturas. */
+    void asomar(Formulario.Campo c, int arriba, int abajo) {
+        if (!listo()) return;
+        cajaDe(c, cajaCampo);
+        if (cajaCampo.right > getWidth() || cajaCampo.left < 0) {
+            Nucleo.desplazar(doc.s, cajaCampo.left - 24 * dp, 0, r2);
+            movido();
+        }
+        float aire = 16 * dp;
+        if (cajaCampo.top >= arriba + aire && cajaCampo.bottom <= abajo - aire) return;
+        desplazarSuave(cajaCampo.top - arriba - Math.max(aire, (abajo - arriba - cajaCampo.height()) / 2));
     }
 
     private void dibujarHallazgos(Canvas c, int pagina) {
@@ -653,8 +820,14 @@ final class VistaDocumento extends View {
 
         @Override public boolean onSingleTapUp(MotionEvent e) {
             if (e.isFromSource(InputDevice.SOURCE_MOUSE)) return false;
+            if (seleccion.hay()) return false;
+            Formulario.Campo k = campoEn(e.getX(), e.getY(), 10 * dp);
+            if (k != null) {
+                pulsar(k);
+                return enlacePulsado = true;
+            }
             Textos.Enlace en = enlaceEn(e.getX(), e.getY(), 6 * dp);
-            if (en == null || seleccion.hay()) return false;
+            if (en == null) return false;
             playSoundEffect(android.view.SoundEffectConstants.CLICK);
             if (oyente != null) oyente.alPulsarEnlace(en);
             enlacePulsado = true;
@@ -1076,6 +1249,11 @@ final class VistaDocumento extends View {
                 }
                 parar();
                 int p = Nucleo.aPagina(doc.s, e.getX(), e.getY(), p2);
+                Formulario.Campo k = campoEn(e.getX(), e.getY(), 0);
+                if (k != null) {
+                    pulsar(k);
+                    return true;
+                }
                 Textos.Enlace en = enlaceEn(e.getX(), e.getY(), 0);
                 if (en != null) {
                     if (oyente != null) oyente.alPulsarEnlace(en);
@@ -1160,7 +1338,7 @@ final class VistaDocumento extends View {
     @Override public PointerIcon onResolvePointerIcon(MotionEvent e, int i) {
         if (listo()) {
             int tipo = PointerIcon.TYPE_ARROW;
-            if (enlaceEn(e.getX(i), e.getY(i), 0) != null) {
+            if (enlaceEn(e.getX(i), e.getY(i), 0) != null || campoEn(e.getX(i), e.getY(i), 0) != null) {
                 tipo = PointerIcon.TYPE_HAND;
             } else {
                 int p = Nucleo.aPagina(doc.s, e.getX(i), e.getY(i), p2);

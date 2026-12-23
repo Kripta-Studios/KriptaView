@@ -39,6 +39,10 @@ final class Nucleo {
     static native Object[] indice(long s);
     static native Object[] enlaces(long s, int pagina);
     static native Object[] notas(long s, int pagina);
+    static native Object[] campos(long s, int pagina);
+    static native boolean rellenable(long s);
+    /** Escribe en `ruta` el documento con los campos cambiados. Solo la llama Guardado.escribir. */
+    static native int guardar(long s, int[] campos, byte[][] valores, byte[] ruta);
     static native long texto(long s, int pagina);
     static native void soltarMemoria(long s);
     static native void buscarCerrar(long b);
@@ -63,6 +67,10 @@ final class Nucleo {
     static native void buscarEstado(long b, int[] hallazgosPaginasFin);
 
     /* ---- Solo del hilo de interfaz ---- */
+    /** Prepara en `nuevo` lo que enseña `viejo`; true cuando lo tiene todo. */
+    static native boolean calentar(long nuevo, long viejo, int tema);
+    /** `nuevo` pasa a estar donde estaba `viejo`, que ya solo se puede cerrar. */
+    static native boolean relevar(long nuevo, long viejo);
     static native boolean visor(long s, Escucha e, Object[] tabla, long tope);
     static native void ventana(long s, int ancho, int alto, int rellenoSup, int rellenoInf, int borde);
     static native void modo(long s, int modo, int columnas, boolean portada);

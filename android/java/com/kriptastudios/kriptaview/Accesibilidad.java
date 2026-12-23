@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lo que lee TalkBack: un nodo por párrafo, enlace y nota de las páginas a la vista. Cada nodo se identifica por su
+ * Lo que lee TalkBack: un nodo por párrafo, enlace, nota y campo de las páginas a la vista. Cada nodo se identifica por su
  * página y su número en ella, así que el foco sobrevive al desplazamiento.
  */
 final class Accesibilidad extends AccessibilityNodeProvider {
@@ -110,7 +110,7 @@ final class Accesibilidad extends AccessibilityNodeProvider {
         r.set((int) Math.min(a, punto[0]), (int) Math.min(b, punto[1]), (int) Math.ceil(Math.max(a, punto[0])), (int) Math.ceil(Math.max(b, punto[1])));
     }
 
-    /** 0: la página (sin texto); 1..n: párrafos; luego enlaces y notas. Deja su caja en r; false si no existe. */
+    /** 0: la página (sin texto); 1..n: párrafos; luego enlaces, notas y campos. Deja su caja en r; false si no existe. */
     private boolean caja(int pagina, int k, Rect r) {
         Textos.Pagina p = v.textos.pagina(pagina);
         if (k == 0) {
@@ -134,7 +134,13 @@ final class Accesibilidad extends AccessibilityNodeProvider {
             return true;
         }
         k -= p.enlaces.length;
-        if (k >= p.notas.length) return false;
+        if (k >= p.notas.length) {
+            k -= p.notas.length;
+            if (k >= p.campos.length) return false;
+            Formulario.Campo c = p.campos[k];
+            aPantalla(pagina, c.x0, c.y0, c.x1, c.y1, r);
+            return true;
+        }
         Textos.Nota m = p.notas[k];
         aPantalla(pagina, m.x0, m.y0, m.x1, m.y1, r);
         return true;
@@ -143,7 +149,7 @@ final class Accesibilidad extends AccessibilityNodeProvider {
     private int cuantos(int pagina) {
         Textos.Pagina p = v.textos.pagina(pagina);
         if (p == null) return 0;
-        return Math.min(POR_PAGINA - 2, cuantosP[parrafos(pagina)] + p.enlaces.length + p.notas.length);
+        return Math.min(POR_PAGINA - 2, cuantosP[parrafos(pagina)] + p.enlaces.length + p.notas.length + p.campos.length);
     }
 
     private Textos.Enlace enlace(int pagina, int k) {
@@ -152,6 +158,15 @@ final class Accesibilidad extends AccessibilityNodeProvider {
         k -= 1 + cuantosP[parrafos(pagina)];
         return k >= 0 && k < p.enlaces.length ? p.enlaces[k] : null;
     }
+
+    private Formulario.Campo campo(int pagina, int k) {
+        Textos.Pagina p = k == 0 ? null : v.textos.pagina(pagina);
+        if (p == null) return null;
+        k -= 1 + cuantosP[parrafos(pagina)] + p.enlaces.length + p.notas.length;
+        return k >= 0 && k < p.campos.length ? p.campos[k] : null;
+    }
+
+    private static final String[] CLASES = {"EditText", "CheckBox", "RadioButton", "Spinner", "Spinner"};
 
     @Override public AccessibilityNodeInfo createAccessibilityNodeInfo(int id) {
         if (id == View.NO_ID) return anfitrion();
@@ -170,7 +185,17 @@ final class Accesibilidad extends AccessibilityNodeProvider {
             n.setClickable(true);
             n.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
         }
-        n.setEnabled(true);
+        Formulario.Campo f = campo(pagina, k);
+        if (f != null && f.tipo < CLASES.length) {
+            n.setClassName("android.widget." + CLASES[f.tipo]);
+            n.setCheckable(f.marcable());
+            n.setChecked(f.marcable() && v.formulario != null && v.formulario.marcado(f));
+            if (f.rellenable()) {
+                n.setClickable(true);
+                n.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+            }
+        }
+        n.setEnabled(f == null || f.rellenable());
         n.setFocusable(true);
         boolean seVe = r.intersect(0, 0, v.getWidth(), v.getHeight()) && r.height() > 1;
         n.setVisibleToUser(seVe);
@@ -198,6 +223,11 @@ final class Accesibilidad extends AccessibilityNodeProvider {
         if (e != null) {
             return e.uri != null ? v.getContext().getString(R.string.enlace_a, e.uri)
                     : v.getContext().getString(R.string.enlace_pagina, e.pagina + 1);
+        }
+        Formulario.Campo c = campo(pagina, k);
+        if (c != null) {
+            String valor = c.marcable() || c.tipo > Formulario.LISTA || v.formulario == null ? "" : v.formulario.valor(c);
+            return valor.isEmpty() ? c.etiqueta() : c.etiqueta() + ": " + valor;
         }
         Textos.Nota m = p.notas[q - n - p.enlaces.length];
         return m.autor == null || m.autor.isEmpty() ? v.getContext().getString(R.string.nota, m.texto)
@@ -241,6 +271,11 @@ final class Accesibilidad extends AccessibilityNodeProvider {
                 enviar(evento(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED), id);
                 return true;
             case AccessibilityNodeInfo.ACTION_CLICK: {
+                Formulario.Campo c = campo(paginaDe(id), id % POR_PAGINA);
+                if (c != null && c.rellenable()) {
+                    v.pulsar(c);
+                    return true;
+                }
                 Textos.Enlace e = enlace(paginaDe(id), id % POR_PAGINA);
                 if (e == null) return false;
                 v.pulsar(e);

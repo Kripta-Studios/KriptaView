@@ -215,7 +215,7 @@ final class PanelPaginas extends LinearLayout {
             numero = etiqueta(i);
             setContentDescription(getContext().getString(R.string.pagina_n, numero));
             setSelected(i == actual);
-            Nucleo.tamano(doc.s, i, t);
+            if (!doc.cerrado()) Nucleo.tamano(doc.s, i, t);
             invalidate();
         }
 

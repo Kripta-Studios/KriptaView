@@ -60,6 +60,7 @@ final class Pruebas {
             busqueda(pdf);
             errores(raiz, tmp);
             carreras(pdf);
+            formulario(raiz, tmp);
         } finally {
             File[] f = tmp.listFiles();
             if (f != null) for (File x : f) x.delete();
@@ -532,14 +533,96 @@ final class Pruebas {
 
     /* ---------- PDF de prueba ---------- */
 
+    private static Formulario.Campo campo(Formulario.Campo[] v, String nombre, int cual) {
+        for (Formulario.Campo c : v) if (c.nombre.equals(nombre) && cual-- == 0) return c;
+        comprobar(false, "falta %s", nombre);
+        return new Formulario.Campo();
+    }
+
+    private static void formulario(File raiz, File tmp) throws Exception {
+        String on = "/AP << /N << /%s 7 0 R /Off 7 0 R >> >>";
+        String[] w = {
+            "/FT /Tx /T (nombre) /TU (Tu nombre) /V (Ana) /MaxLen 20 /Rect [72 400 272 420]",
+            "/FT /Tx /T (notas) /Ff 4096 /Rect [72 300 272 380]",
+            "/FT /Btn /T (acepto) /Rect [72 270 90 288] /AS /Off " + String.format(on, "Si"),
+            "/FT /Btn /Ff 32768 /T (color) /Rect [100 270 118 288] /AS /rojo /V /rojo " + String.format(on, "rojo"),
+            "/FT /Ch /Ff 131072 /T (pais) /Opt [(Portugal) (Francia)] /V (Portugal) /Rect [72 240 172 260]",
+            "/FT /Tx /Ff 1 /T (fijo) /V (no) /Rect [72 210 172 230]"};
+        File f = new File(tmp, "formulario.pdf"), g = new File(tmp, "relleno.pdf");
+        escribir(f, pdf(3, 612, 792, w));
+        Memoria m = new Memoria(), m2 = new Memoria();
+        Documento d = abrir(f, null, m);
+        Formulario.Campo[] v = d.campos(0);
+        comprobar(v.length == 6 && d.campos(1).length == 0, "campos: %d", v.length);
+        comprobar(d.rellenable, "se puede rellenar");
+        Formulario.Campo nombre = campo(v, "nombre", 0), acepto = campo(v, "acepto", 0), color = campo(v, "color", 0),
+                pais = campo(v, "pais", 0), notas = campo(v, "notas", 0), fijo = campo(v, "fijo", 0);
+        comprobar(nombre.etiqueta().equals("Tu nombre") && nombre.largo == 20 && "Ana".equals(nombre.valor), "texto");
+        comprobar(pais.opciones.length == 2 && pais.elegida == 0 && notas.variasLineas(), "opciones y líneas");
+        cerca(nombre.y0, 792 - 420, 0.01, "caja desde arriba");
+        Formulario q = new Formulario();
+        comprobar(!q.pulsar(fijo, v) && !fijo.rellenable(), "solo lectura");
+        comprobar(q.pulsar(acepto, v) && q.marcado(acepto) && q.distinto(acepto) && q.hay(), "se marca");
+        comprobar(q.pulsar(acepto, v) && !q.marcado(acepto) && !q.hay(), "y se vuelve atrás sin dejar cambio");
+        comprobar(color.marcado && !q.pulsar(color, v), "un radio puesto no se quita");
+        q.escribir(nombre, "Álvaro");
+        q.escribir(nombre, "Ana");
+        comprobar(!q.hay(), "lo mismo que había no es un cambio");
+        q.escribir(nombre, "Begoña");
+        q.escribir(notas, "uno\ndos");
+        q.escribir(pais, "Francia");
+        q.pulsar(acepto, v);
+        Formulario z = new Formulario();
+        z.deTextos(q.aTextos());
+        comprobar(z.foto().size() == 4 && z.valor(nombre).equals("Begoña") && z.marcado(acepto) && z.marcado(color), "ida y vuelta por el estado");
+
+        /* guardar, volver a abrir y relevar sin perder el sitio */
+        Nucleo.ventana(d.s, W, H, RS, RI, RV);
+        Nucleo.desplazar(d.s, 0, 700, new double[2]);
+        Cuadro c = new Cuadro();
+        comprobar(c.esperar(d, 0), "dibujado");
+        float y = c.hojas[1];
+        List<Formulario.Cambio> foto = q.foto();
+        comprobar(Nucleo.guardar(d.s, Formulario.ids(foto), Formulario.valores(foto), Nucleo.utf8(g.getPath())) == Nucleo.OK, "guardar");
+        q.escribir(nombre, "Berta");
+        q.guardados(foto);
+        comprobar(q.foto().size() == 1 && q.valor(nombre).equals("Berta"), "lo cambiado mientras tanto sigue pendiente");
+        byte[] antes = Files.readAllBytes(f.toPath()), despues = Files.readAllBytes(g.toPath());
+        comprobar(despues.length > antes.length && java.util.Arrays.equals(antes, java.util.Arrays.copyOf(despues, antes.length)), "el original va delante, intacto");
+        Documento n = abrir(g, null, m2);
+        boolean lista = false;
+        for (int i = 0; i < 500 && !(lista = Nucleo.calentar(n.s, d.s, 0)); i++) Thread.sleep(10);
+        comprobar(lista, "preparado antes de cambiar");
+        comprobar(Nucleo.relevar(n.s, d.s), "relevo");
+        cerrar(d, m);
+        c.pedir(n, 0);
+        boolean nitido = c.cuenta[1] > 0;
+        for (int i = 0; i < c.cuenta[1]; i++) nitido &= c.ranuras[i] >= 0;
+        comprobar(nitido, "el primer fotograma ya sale nítido");
+        cerca(c.hojas[1], y, 0.51, "en el mismo sitio");
+        v = n.campos(0);
+        comprobar("Begoña".equals(campo(v, "nombre", 0).valor) && campo(v, "acepto", 0).marcado && campo(v, "pais", 0).elegida == 1
+                && "uno\ndos".equals(campo(v, "notas", 0).valor), "lo guardado se lee");
+        comprobar(Nucleo.guardar(n.s, new int[] {campo(v, "nombre", 0).id}, new byte[][] {Nucleo.utf8("un nombre que no cabe en veinte")},
+                Nucleo.utf8(f.getPath())) == Nucleo.E_ARGUMENTO && java.util.Arrays.equals(antes, Files.readAllBytes(f.toPath())), "si algo no vale, no se escribe nada");
+        cerrar(n, m2);
+        d = abrir(new File(raiz, "nucleo/tests/datos/aes_256.pdf"), "clavé", m);
+        comprobar(!Nucleo.rellenable(d.s), "cifrado: no se puede");
+        cerrar(d, m);
+    }
+
     private static void escribir(File f, byte[] b) throws IOException {
         try (FileOutputStream s = new FileOutputStream(f)) { s.write(b); }
     }
 
-    private static byte[] pdf(int paginas, int w, int h) throws IOException {
+    /** `campos`: anotaciones de la primera página. */
+    private static byte[] pdf(int paginas, int w, int h, String... campos) throws IOException {
         List<String> obj = new ArrayList<>();
-        StringBuilder hijos = new StringBuilder();
-        obj.add("<< /Type /Catalog /Pages 2 0 R >>");
+        StringBuilder hijos = new StringBuilder(), anots = new StringBuilder(), todos = new StringBuilder();
+        int primero = 4 + 2 * paginas;
+        for (int i = 0; i < campos.length; i++) todos.append(primero + 1 + i).append(" 0 R ");
+        if (campos.length > 0) anots.append(" /Annots [").append(todos).append("]");
+        obj.add("<< /Type /Catalog /Pages 2 0 R" + (campos.length == 0 ? "" : " /AcroForm << /Fields [" + todos + "] /DA (/Helv 0 Tf 0 g) >>") + " >>");
         obj.add("");
         obj.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
         for (int i = 0; i < paginas; i++) {
@@ -550,9 +633,11 @@ final class Pruebas {
             }
             hijos.append(obj.size() + 1).append(" 0 R ");
             obj.add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + w + " " + h + "] /Contents " + (obj.size() + 2)
-                    + " 0 R /Resources << /Font << /F1 3 0 R >> >> >>");
+                    + " 0 R /Resources << /Font << /F1 3 0 R >> >>" + (i == 0 ? anots : "") + " >>");
             obj.add("<< /Length " + t.length() + " >>\nstream\n" + t + "\nendstream");
         }
+        obj.add("<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0 >>\nstream\n\nendstream");
+        for (String c : campos) obj.add("<< /Subtype /Widget " + c.replace(" 7 0 R", " " + primero + " 0 R") + " >>");
         obj.set(1, "<< /Type /Pages /Kids [" + hijos + "] /Count " + paginas + " >>");
         ByteArrayOutputStream s = new ByteArrayOutputStream();
         s.write("%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1));

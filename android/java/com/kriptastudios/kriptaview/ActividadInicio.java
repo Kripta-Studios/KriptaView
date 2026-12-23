@@ -34,6 +34,8 @@ import java.util.List;
 /** Pantalla de inicio: los documentos recientes, por donde iban, y el botón de abrir. */
 public final class ActividadInicio extends Activity {
     private static final int ABRIR = 1;
+    /** El de escribir hace falta para guardar los formularios en su sitio. */
+    static final int PERMISOS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
 
     private List<Recientes.Entrada> lista = new ArrayList<>();
     private final LruCache<String, Bitmap> miniaturas = new LruCache<>(40);
@@ -141,7 +143,7 @@ public final class ActividadInicio extends Activity {
 
     static Intent selector() {
         return new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                .addFlags(PERMISOS);
     }
 
     private void elegir() {
@@ -158,7 +160,7 @@ public final class ActividadInicio extends Activity {
 
     private void abrir(Uri u, int permisos) {
         startActivity(new Intent(this, ActividadLector.class).setAction(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf")
-                .addFlags(permisos & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)));
+                .addFlags(permisos & PERMISOS));
     }
 
     @Override public boolean onKeyShortcut(int k, KeyEvent e) {

@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -21,7 +22,7 @@ import java.io.IOException;
 
 /** Abre el documento de un URI. Todo bloquea. */
 final class Apertura {
-    final Uri uri;
+    Uri uri;
     String nombre = "";
     long tamano = -1;
     /** Se conserva para imprimir; se cierra con el documento. */
@@ -30,6 +31,8 @@ final class Apertura {
     Recientes.Entrada entrada;
     /** Se ha abierto con contraseña: de lo que contiene no se guarda nada, tampoco la miniatura. */
     boolean protegido;
+    /** Se puede guardar en el mismo sitio. */
+    boolean escribible;
 
     Apertura(Uri uri) {
         this.uri = uri;
@@ -52,11 +55,45 @@ final class Apertura {
             doc.alCerrar(() -> cerrar(d));
             protegido = clave != null;
             entrada = apunte(c);
+            escribible = sePuedeEscribir(c);
         } catch (IOException | ErrnoException | RuntimeException e) {
             android.util.Log.w("KriptaView", "abrir", e);
             throw new Documento.NoSeAbre(Nucleo.E_FICHERO);
         } finally {
             if (clave != null) java.util.Arrays.fill(clave, (byte) 0);
+        }
+    }
+
+    /** El documento recién guardado, aún en su temporal. */
+    void abrirTemporal(Context c, File f) throws Documento.NoSeAbre, IOException {
+        ParcelFileDescriptor d = descriptor = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+        try {
+            doc = Documento.abrir(d.getFd(), null, new Texturas(), tope(c));
+        } catch (Documento.NoSeAbre e) {
+            cerrar(d);
+            throw e;
+        }
+        doc.alCerrar(() -> cerrar(d));
+    }
+
+    /** Lo que hay que saber del sitio en el que se acaba de guardar `d`. */
+    void trasGuardar(Context c, Documento d, long largo) {
+        doc = d;
+        preguntar(c);
+        tamano = largo;
+        entrada = apunte(c);
+        escribible = sePuedeEscribir(c);
+    }
+
+    private boolean sePuedeEscribir(Context c) {
+        if (ContentResolver.SCHEME_FILE.equals(uri.getScheme())) return uri.getPath() != null && new File(uri.getPath()).canWrite();
+        if (c.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        if (!DocumentsContract.isDocumentUri(c, uri)) return true;
+        try (Cursor r = c.getContentResolver().query(uri, new String[] {DocumentsContract.Document.COLUMN_FLAGS}, null, null, null)) {
+            return r == null || !r.moveToFirst() || r.isNull(0) || (r.getInt(0) & DocumentsContract.Document.FLAG_SUPPORTS_WRITE) != 0;
+        } catch (RuntimeException e) {
+            return true; /* no lo dice: se intenta */
         }
     }
 
@@ -139,7 +176,11 @@ final class Apertura {
         y.paginas = doc.paginas;
         y.fecha = System.currentTimeMillis();
         try {
-            c.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                c.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (SecurityException e) { /* sin permiso para escribir */
+                c.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
             y.reabrible = true;
         } catch (RuntimeException e) {
             /* vale para esta vez: se recuerda la posición, pero no se enseña en recientes */

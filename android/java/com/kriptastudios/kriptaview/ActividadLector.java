@@ -63,13 +63,15 @@ import java.util.Calendar;
 import java.util.List;
 
 /** El lector: la página a pantalla completa y, al tocarla, dos barras ligeras. */
-public final class ActividadLector extends Activity implements VistaDocumento.Oyente, Documento.Receptor {
-    private static final int ABRIR = 1;
+public final class ActividadLector extends Activity implements VistaDocumento.Oyente, Documento.Receptor, Guardado.Pantalla,
+        EditorCampo.Oyente {
+    private static final int ABRIR = 1, GUARDAR = 2;
 
     /** Lo que pasa de una actividad a la que la sustituye (cambio de tema, de idioma, de tamaño de letra). */
     private static final class Sesion {
         Apertura ap;
         Textos textos;
+        final Guardado guardado = new Guardado();
         String[] etiquetas;
         PanelPaginas.Entrada[] indice;
         int saltos;
@@ -82,12 +84,21 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private Sesion ses;
     private Uri uri;
     private boolean acabada, abriendo;
+    /** De antes de que el sistema cerrase la aplicación en segundo plano. */
+    private String[] cambiosDeAntes;
+    private long tamanoDeAntes;
+    private Uri destinoPendiente;
+    /** Lo que se iba a hacer cuando se preguntó por los cambios. */
+    private Runnable trasGuardar;
 
     private FrameLayout raiz;
     private VistaDocumento vista;
     private Tirador tirador;
     private TextView burbuja, pildora, numero, titulo, volverA;
     private LinearLayout barraSup, barraInf, barraBuscar;
+    private TextView botonGuardar;
+    private EditorCampo editor;
+    private int teclado;
     private View mensaje;
     private boolean conBarras = true;
     private int margenSup, margenInf, margenIzq, margenDer;
@@ -126,6 +137,10 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         } else if (uri == null) {
             finish();
         } else {
+            if (b != null) {
+                cambiosDeAntes = b.getStringArray("cambios");
+                tamanoDeAntes = b.getLong("tamano");
+            }
             abrir(new Apertura(uri), null);
         }
     }
@@ -143,6 +158,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     /** La sustituta recibe el documento abierto: esta ya no lo cierra. */
     @Override public Object onRetainNonConfigurationInstance() {
         if (ses == null) return null;
+        vista.acabarRelevo();
+        ses.guardado.pantalla = null;
         guardarPosicion(false);
         cerrarBusqueda();
         Sesion s = ses;
@@ -178,8 +195,10 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     private void soltarDocumento() {
+        if (ses != null) vista.acabarRelevo();
         vista.setDocumento(null, null);
         if (ses == null) return;
+        ses.guardado.soltar();
         ses.textos.cerrar();
         ses.ap.doc.cerrar();
         ses = null;
@@ -260,6 +279,16 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         titulo.setText(ses.ap.nombre);
         setTitle(ses.ap.nombre);
         vista.setDocumento(d, ses.textos);
+        vista.formulario = ses.guardado.formulario;
+        ses.guardado.pantalla = this;
+        if (nuevo && cambiosDeAntes != null && tamanoDeAntes == ses.ap.tamano) ses.guardado.formulario.deTextos(cambiosDeAntes);
+        cambiosDeAntes = null;
+        alCambiarFormulario();
+        if (destinoPendiente != null) {
+            Uri u = destinoPendiente;
+            destinoPendiente = null;
+            guardarEn(u, true);
+        }
         vista.setTema(almacen.temaPagina(getResources().getConfiguration()));
         d.receptor(this);
         ses.textos.alLlegar(this::llegaTexto);
@@ -277,7 +306,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         actualizarVolver();
         if (!nuevo) return;
         barras(true, false);
-        if (!ses.ap.protegido) interfaz.postDelayed(() -> Hilos.fondo(() -> almacen.hacerMiniatura(d, x)), 1200);
+        if (!ses.ap.protegido) interfaz.postDelayed(() -> Hilos.fondo(() -> almacen.hacerMiniatura(d, x, false)), 1200);
         almacen.apuntar(x);
         leerEtiquetas(d);
     }
@@ -383,6 +412,10 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         if (isChangingConfigurations() && dialogoClave != null) dialogoClave.dismiss();
+        String[] v = ses != null ? ses.guardado.formulario.aTextos() : cambiosDeAntes;
+        if (v == null) return;
+        b.putStringArray("cambios", v);
+        b.putLong("tamano", ses != null ? ses.ap.tamano : tamanoDeAntes);
     }
 
     private static byte[] utf8(Editable e) {
@@ -397,6 +430,10 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     private void elegir() {
+        conCambios(R.string.descartar, this::elegirYa);
+    }
+
+    private void elegirYa() {
         try {
             startActivityForResult(ActividadInicio.selector(), ABRIR);
         } catch (ActivityNotFoundException e) {
@@ -405,9 +442,15 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     @Override protected void onActivityResult(int que, int r, Intent i) {
+        if (que == GUARDAR) {
+            if (r != RESULT_OK || i == null || i.getData() == null) trasGuardar = null;
+            else if (ses == null) destinoPendiente = i.getData(); /* aún se está abriendo */
+            else guardarEn(i.getData(), true);
+            return;
+        }
         if (que != ABRIR || r != RESULT_OK || i == null || i.getData() == null) return;
         startActivity(new Intent(this, ActividadLector.class).setAction(Intent.ACTION_VIEW).setDataAndType(i.getData(), "application/pdf")
-                .addFlags(i.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)));
+                .addFlags(i.getFlags() & ActividadInicio.PERMISOS));
         finish();
     }
 
@@ -448,10 +491,14 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         barraSup = Ui.caja(this, false);
         barraSup.setBackgroundColor(getColor(R.color.superficie_alta));
         barraSup.setClickable(true);
-        barraSup.addView(Ui.icono(this, R.drawable.ic_atras, R.string.atras, v -> finish()));
+        barraSup.addView(Ui.icono(this, R.drawable.ic_atras, R.string.atras, v -> salir()));
         titulo = Ui.unaLinea(Ui.texto(this, 17, R.color.texto, true), TextUtils.TruncateAt.MIDDLE);
         titulo.setPaddingRelative(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         barraSup.addView(titulo, Ui.reparte());
+        botonGuardar = Ui.boton(this, R.string.guardar, false, v -> pedirGuardar());
+        botonGuardar.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        botonGuardar.setVisibility(View.GONE);
+        barraSup.addView(botonGuardar);
         barraSup.addView(Ui.icono(this, R.drawable.ic_buscar, R.string.buscar, v -> abrirBusqueda(null)));
         barraSup.addView(Ui.icono(this, R.drawable.ic_mas, R.string.mas, this::menu));
         raiz.addView(barraSup, Ui.marco(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -477,6 +524,13 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         barraInf.addView(Ui.icono(this, R.drawable.ic_ajustes, R.string.vista, v -> abrirAjustes()));
         raiz.addView(barraInf, Ui.marco(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
 
+        editor = new EditorCampo(this, this);
+        editor.setVisibility(View.GONE);
+        editor.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> {
+            if (d - b != h - f || b != f) v.post(this::asomarCampo);
+        });
+        raiz.addView(editor, Ui.marco(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
         burbuja.setVisibility(View.GONE);
         pildora.setVisibility(View.GONE);
         volverA.setVisibility(View.GONE);
@@ -501,7 +555,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
      *  las barras del sistema puestas, para que nada se mueva al esconderlas. */
     @SuppressWarnings("deprecation")
     private void margenes(WindowInsets w) {
-        int teclado = 0;
+        teclado = 0;
         if (Build.VERSION.SDK_INT >= 30) {
             Insets b = w.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             margenSup = b.top;
@@ -521,8 +575,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             p.setMargins(margenIzq, 0, margenDer, 0);
             vista.setLayoutParams(p);
         }
-        /* al principio y al final, el documento puede apartarse también de las barras de la aplicación */
-        vista.setRellenos(margenSup + Ui.dp(this, 56), margenInf + Ui.dp(this, 68), margenSup);
+        rellenos();
         int d4 = Ui.dp(this, 4), d8 = Ui.dp(this, 8);
         barraSup.setPadding(margenIzq + d4, margenSup + d4, margenDer + d4, d4);
         barraBuscar.setPadding(margenIzq + d4, margenSup + d4, margenDer + d4, d4);
@@ -530,10 +583,18 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         poner(barraInf, 0, 0, 0, abajo);
         poner(pildora, 0, 0, 0, abajo + d8);
         poner(volverA, 0, 0, 0, abajo + Ui.dp(this, 68));
+        poner(editor, 0, 0, 0, teclado > margenInf ? teclado : 0);
+        editor.setPadding(margenIzq, 0, margenDer, teclado > margenInf ? 0 : margenInf);
         poner(burbuja, 0, 0, margenDer + Ui.dp(this, 72), 0);
         poner(tirador, 0, 0, margenDer, 0);
         if (hoja != null) hoja.margenes(margenSup, margenInf);
         raiz.post(this::pista);
+    }
+
+    /** Al principio y al final, el documento puede apartarse también de las barras de la aplicación y del teclado. */
+    private void rellenos() {
+        int abajo = editor.campo() == null ? margenInf + Ui.dp(this, 68) : Math.max(margenInf, teclado) + editor.getHeight() + Ui.dp(this, 16);
+        vista.setRellenos(margenSup + Ui.dp(this, 56), abajo, margenSup);
     }
 
     private static void poner(View v, int l, int t, int r, int b) {
@@ -556,7 +617,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         long t = animar ? 160 : 0;
         Ui.aparecer(barraSup, si && !busca, t);
         if (!si && busca) cerrarBarraBusqueda();
-        Ui.aparecer(barraInf, si && ses != null, t);
+        Ui.aparecer(barraInf, si && ses != null && editor.campo() == null, t);
         if (si) Ui.aparecer(pildora, false, t);
         sistema(si);
     }
@@ -616,7 +677,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     @Override public void alTocar() {
-        if (hoja == null) barras(!conBarras, true);
+        if (editor.campo() != null) acabarCampo();
+        else if (hoja == null) barras(!conBarras, true);
     }
 
     @Override public void alMover() {
@@ -641,7 +703,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         }
         interfaz.removeCallbacks(esconder);
         interfaz.postDelayed(esconder, 1800);
-        if (conBarras && barraBuscar.getVisibility() != View.VISIBLE) barras(false, true);
+        if (conBarras && barraBuscar.getVisibility() != View.VISIBLE && editor.campo() == null) barras(false, true);
     }
 
     @Override public void alPulsarEnlace(Textos.Enlace e) {
@@ -713,7 +775,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private Object alVolver;
 
     private boolean hayQueVolver() {
-        return hoja != null || barraBuscar.getVisibility() == View.VISIBLE || vista.seleccion.hay() || (ses != null && ses.saltos > 0);
+        return hoja != null || editor.campo() != null || (ses != null && (ses.guardado.hay() || ses.guardado.enMarcha)) || barraBuscar.getVisibility() == View.VISIBLE || vista.seleccion.hay() || (ses != null && ses.saltos > 0);
     }
 
     /** Solo se intercepta el gesto cuando hay algo que cerrar: si no, el sistema enseña lo que hay detrás. */
@@ -737,10 +799,11 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
 
     private void volver() {
         if (hoja != null) hoja.cerrar();
+        else if (editor.campo() != null) acabarCampo();
         else if (vista.seleccion.hay()) vista.quitarSeleccion();
         else if (barraBuscar.getVisibility() == View.VISIBLE) cerrarBarraBusqueda();
         else if (ses != null && ses.saltos > 0) volverSalto();
-        else finish();
+        else salir();
     }
 
     @SuppressWarnings("deprecation")
@@ -1048,7 +1111,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     private void abrirPanel() {
-        if (ses == null) return;
+        if (ses == null || ses.guardado.enMarcha) return;
         Sesion s = ses;
         panel = null;
         PanelPaginas p = new PanelPaginas(this, s.ap.doc, vista.pagina(), s.etiquetas, s.indice, almacen.ajustes.getBoolean("indice", false), new PanelPaginas.AlIr() {
@@ -1149,7 +1212,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         n.add(0, 5, 4, R.string.abrir_otro);
         m.setOnMenuItemClickListener(i -> {
             switch (i.getItemId()) {
-                case 1: compartir(this, ses.ap.uri, ses.ap.nombre); break;
+                case 1: conCambios(R.string.sin_cambios, () -> compartir(this, ses.ap.uri, ses.ap.nombre)); break;
                 case 2: imprimir(); break;
                 case 3: propiedades(); break;
                 case 4: barras(false, true); break;
@@ -1173,6 +1236,14 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     private void imprimir() {
+        if (ses.guardado.formulario.hay() || ses.guardado.enMarcha) { /* se imprime el fichero: sin guardar, saldría sin rellenar */
+            conCambios(R.string.sin_cambios, this::imprimirYa);
+            return;
+        }
+        imprimirYa();
+    }
+
+    private void imprimirYa() {
         Documento d = ses.ap.doc;
         if (!d.tomar()) return;
         try {
@@ -1266,6 +1337,228 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         e.requestFocus();
     }
 
+    /* ==================== Formularios ==================== */
+
+    @Override public void alPulsarCampo(Formulario.Campo c) {
+        if (ses == null || hoja != null) return;
+        if (!ses.ap.doc.rellenable) {
+            Toast.makeText(this, R.string.no_rellenable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (c.marcable()) {
+            acabarCampo();
+            Textos.Pagina p = ses.textos.pagina(c.pagina);
+            if (p == null || !ses.guardado.formulario.pulsar(c, p.campos)) return;
+            vista.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            alCambiarFormulario();
+        } else if (c.tipo == Formulario.TEXTO) {
+            escribirEn(c);
+        } else {
+            acabarCampo();
+            elegirOpcion(c);
+        }
+    }
+
+    private void alCambiarFormulario() {
+        boolean hay = ses.guardado.hay(), estaba = botonGuardar.getVisibility() == View.VISIBLE;
+        botonGuardar.setText(ses.ap.escribible && !ses.guardado.cortado ? R.string.guardar : R.string.guardar_copia);
+        botonGuardar.setVisibility(hay ? View.VISIBLE : View.GONE);
+        botonGuardar.setEnabled(!ses.guardado.enMarcha);
+        botonGuardar.setAlpha(ses.guardado.enMarcha ? 0.5f : 1);
+        if (hay && !estaba && !conBarras) barras(true, true);
+        actualizarVolver();
+        vista.invalidate();
+    }
+
+    private void escribirEn(Formulario.Campo c) {
+        if (barraBuscar.getVisibility() == View.VISIBLE) cerrarBarraBusqueda();
+        vista.quitarSeleccion();
+        editor.abrir(c, ses.guardado.formulario.valor(c), siguienteCampo(c, 1) != null);
+        vista.editar(c);
+        Ui.aparecer(barraInf, false, 100);
+        rellenos();
+        editor.post(this::asomarCampo);
+        actualizarVolver();
+    }
+
+    private void acabarCampo() {
+        if (editor.campo() == null) return;
+        editor.cerrar();
+        vista.editar(null);
+        vista.requestFocus();
+        rellenos();
+        if (conBarras) Ui.aparecer(barraInf, true, 160);
+        actualizarVolver();
+    }
+
+    /** El campo que se escribe, entre la barra de arriba y el editor. */
+    private void asomarCampo() {
+        if (editor.campo() == null || ses == null) return;
+        rellenos();
+        vista.asomar(editor.campo(), margenSup + (conBarras ? Ui.dp(this, 56) : 0), editor.getTop());
+    }
+
+    /** El campo de texto anterior o siguiente, en su página o en las de al lado que ya estén leídas. */
+    private Formulario.Campo siguienteCampo(Formulario.Campo c, int paso) {
+        for (int p = c.pagina; Math.abs(p - c.pagina) < 4; p += paso) {
+            Textos.Pagina t = ses.textos.pagina(p);
+            if (t == null) return null;
+            int n = t.campos.length, i = paso > 0 ? 0 : n - 1;
+            if (p == c.pagina) {
+                for (i = 0; i < n && t.campos[i].id != c.id; i++) { /* se busca a sí mismo */ }
+                i += paso;
+            }
+            for (; i >= 0 && i < n; i += paso) if (t.campos[i].rellenable() && t.campos[i].tipo == Formulario.TEXTO) return t.campos[i];
+        }
+        return null;
+    }
+
+    @Override public void alEscribir(Formulario.Campo c, String s) {
+        if (ses == null) return;
+        ses.guardado.formulario.escribir(c, s);
+        alCambiarFormulario();
+    }
+
+    @Override public void alSeguir(int paso) {
+        Formulario.Campo c = editor.campo(), s = paso == 0 || c == null || ses == null ? null : siguienteCampo(c, paso);
+        if (s != null) escribirEn(s);
+        else if (paso >= 0) acabarCampo();
+    }
+
+    private void elegirOpcion(Formulario.Campo c) {
+        LinearLayout l = Ui.caja(this, true);
+        l.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), Ui.dp(this, 16));
+        if (!c.etiqueta().isEmpty()) {
+            apartado(l, R.string.nombre);
+            TextView t = (TextView) l.getChildAt(0);
+            t.setText(c.etiqueta());
+            t.setPaddingRelative(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+        }
+        String ahora = ses.guardado.formulario.valor(c);
+        if (c.escribible()) {
+            l.addView(opcion(getString(R.string.escribir_otro), false, () -> escribirEn(c)));
+        }
+        for (String o : c.opciones) {
+            l.addView(opcion(o, o.equals(ahora), () -> {
+                ses.guardado.formulario.escribir(c, o);
+                alCambiarFormulario();
+            }));
+        }
+        ScrollView s = new ScrollView(this);
+        s.addView(l);
+        abrirHoja(R.string.elegir_opcion, s, 0);
+    }
+
+    private View opcion(String texto, boolean puesta, Runnable al) {
+        TextView t = Ui.texto(this, 16, puesta ? R.color.sobre_acento_suave : R.color.texto, puesta);
+        t.setText(texto);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinHeight(Ui.dp(this, 52));
+        t.setPaddingRelative(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        t.setBackground(Ui.pulsable(this, puesta ? R.color.acento_suave : 0, 16));
+        t.setSelected(puesta);
+        t.setOnClickListener(v -> {
+            if (hoja != null) hoja.cerrar();
+            if (ses != null) al.run();
+        });
+        Ui.comoBoton(t);
+        return t;
+    }
+
+    /* ==================== Guardar ==================== */
+
+    private void salir() {
+        conCambios(R.string.descartar, this::finish);
+    }
+
+    /** Hace algo que perdería los cambios, o para lo que harían falta: antes pregunta. */
+    private void conCambios(int sinGuardar, Runnable seguir) {
+        acabarCampo();
+        if (ses != null && ses.guardado.enMarcha) {
+            trasGuardar = seguir;
+        } else if (ses == null || !ses.guardado.hay()) {
+            seguir.run();
+        } else {
+            new AlertDialog.Builder(this).setTitle(R.string.guardar_titulo).setMessage(getString(ses.guardado.cortado ? R.string.guardar_cortado : R.string.guardar_texto, ses.ap.nombre))
+                    .setPositiveButton(ses.ap.escribible && !ses.guardado.cortado ? R.string.guardar : R.string.guardar_copia, (d, k) -> {
+                        trasGuardar = seguir;
+                        pedirGuardar();
+                    }).setNegativeButton(sinGuardar, (d, k) -> seguir.run()).setNeutralButton(R.string.cancelar, null).show();
+        }
+    }
+
+    private void pedirGuardar() {
+        if (ses == null) return;
+        acabarCampo();
+        if (ses.ap.escribible && !ses.guardado.cortado) guardarEn(ses.ap.uri, false);
+        else guardarCopia();
+    }
+
+    private void guardarCopia() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf")
+                    .putExtra(Intent.EXTRA_TITLE, ses.ap.nombre), GUARDAR);
+        } catch (ActivityNotFoundException e) {
+            trasGuardar = null;
+            Toast.makeText(this, R.string.sin_aplicacion, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void guardarEn(Uri destino, boolean recien) {
+        if (hoja != null) hoja.cerrar();
+        ses.guardado.guardar(this, ses.ap, destino, recien);
+        alCambiarFormulario();
+    }
+
+    @Override public void relevar(Documento nuevo, Runnable hecho) {
+        Textos viejos = ses.textos, t = new Textos(nuevo);
+        nuevo.receptor(this);
+        vista.relevar(nuevo, t, () -> {
+            boolean buscaba = barraBuscar.getVisibility() == View.VISIBLE;
+            acabarCampo(); /* sus campos son de la versión de antes */
+            if (hoja != null) hoja.cerrar();
+            cerrarBusqueda();
+            hecho.run();
+            ses.textos = t;
+            t.alLlegar(this::llegaTexto);
+            viejos.cerrar();
+            if (buscaba) empezarBusqueda();
+            alCambiarFormulario();
+        });
+    }
+
+    @Override public void alGuardar(int error, Apertura sitio) {
+        Runnable seguir = trasGuardar;
+        trasGuardar = null;
+        if (error != Nucleo.OK) {
+            alCambiarFormulario();
+            new AlertDialog.Builder(this).setTitle(R.string.no_guardado).setMessage(error == Nucleo.E_CONTRASENA ? R.string.no_rellenable
+                    : error == Nucleo.E_FICHERO ? R.string.no_guardado_sitio : R.string.no_guardado_campos)
+                    .setPositiveButton(R.string.guardar_copia, (d, k) -> {
+                        trasGuardar = seguir;
+                        guardarCopia();
+                    }).setNegativeButton(R.string.cancelar, null).show();
+            return;
+        }
+        Apertura ap = ses.ap;
+        ap.uri = uri = sitio.uri;
+        ap.nombre = sitio.nombre;
+        ap.tamano = sitio.tamano;
+        ap.escribible = sitio.escribible;
+        ap.entrada = sitio.entrada;
+        titulo.setText(ap.nombre);
+        setTitle(ap.nombre);
+        /* si el sistema cierra la aplicación, que vuelva a este y no al original */
+        setIntent(new Intent(getIntent()).setAction(Intent.ACTION_VIEW).setDataAndType(ap.uri, "application/pdf"));
+        guardarPosicion(true);
+        Documento d = ap.doc;
+        Recientes.Entrada x = ap.entrada;
+        if (!ap.protegido) Hilos.fondo(() -> almacen.hacerMiniatura(d, x, true));
+        alCambiarFormulario();
+        Toast.makeText(this, R.string.guardado, Toast.LENGTH_SHORT).show();
+        if (seguir != null) seguir.run();
+    }
+
     /* ==================== Teclado ==================== */
 
     @Override public boolean onKeyShortcut(int k, KeyEvent e) {
@@ -1275,7 +1568,8 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
                 case KeyEvent.KEYCODE_G: pedirPagina(); return true;
                 case KeyEvent.KEYCODE_P: imprimir(); return true;
                 case KeyEvent.KEYCODE_O: elegir(); return true;
-                case KeyEvent.KEYCODE_W: finish(); return true;
+                case KeyEvent.KEYCODE_W: salir(); return true;
+                case KeyEvent.KEYCODE_S: if (ses.guardado.hay()) pedirGuardar(); return true;
                 case KeyEvent.KEYCODE_PLUS:
                 case KeyEvent.KEYCODE_EQUALS:
                 case KeyEvent.KEYCODE_NUMPAD_ADD: vista.zoomSuave(1.25); return true;
@@ -1327,6 +1621,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         atajo(c, R.string.buscar, KeyEvent.KEYCODE_F, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.copiar, KeyEvent.KEYCODE_C, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.seleccionar_todo, KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON);
+        atajo(c, R.string.guardar, KeyEvent.KEYCODE_S, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.imprimir, KeyEvent.KEYCODE_P, KeyEvent.META_CTRL_ON);
         atajo(c, R.string.abrir_otro, KeyEvent.KEYCODE_O, KeyEvent.META_CTRL_ON);
         v.add(c);

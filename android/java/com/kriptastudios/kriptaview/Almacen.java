@@ -77,7 +77,8 @@ final class Almacen {
 
     private void soltar(Recientes.Entrada x) {
         try {
-            if (x.reabrible) c.getContentResolver().releasePersistableUriPermission(Uri.parse(x.uri), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (x.reabrible) c.getContentResolver().releasePersistableUriPermission(Uri.parse(x.uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (SecurityException e) {
             /* el permiso ya no existía */
         }
@@ -96,10 +97,10 @@ final class Almacen {
         return BitmapFactory.decodeFile(miniatura(x).getPath(), o);
     }
 
-    /** Dibuja y guarda la de la primera página, si no estaba. Bloquea. */
-    void hacerMiniatura(Documento d, Recientes.Entrada x) {
+    /** Dibuja y guarda la de la primera página, si no estaba o si el documento ha cambiado. Bloquea. */
+    void hacerMiniatura(Documento d, Recientes.Entrada x, boolean otra) {
         File f = miniatura(x);
-        if (f.exists() || !d.tomar()) return;
+        if ((f.exists() && !otra) || !d.tomar()) return;
         Bitmap m = null;
         try {
             float[] t = new float[2];

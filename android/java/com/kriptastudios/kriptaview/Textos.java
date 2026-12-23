@@ -8,7 +8,7 @@ import android.util.SparseArray;
 import java.util.function.IntConsumer;
 
 /**
- * Texto, enlaces y notas de las páginas que se están viendo. Se piden en segundo plano y se consultan solo desde el
+ * Texto, enlaces, notas y campos de las páginas que se están viendo. Se piden en segundo plano y se consultan solo desde el
  * hilo de interfaz, que nunca espera: si no están, no están.
  */
 final class Textos {
@@ -29,6 +29,7 @@ final class Textos {
         long texto;
         Enlace[] enlaces = {};
         Nota[] notas = {};
+        Formulario.Campo[] campos = {};
         boolean lista;
         volatile boolean descartada;
         long uso;
@@ -118,6 +119,7 @@ final class Textos {
             x.texto = Nucleo.cadena((byte[]) texto[i]);
         }
         q.notas = no;
+        q.campos = doc.campos(q.n);
     }
 
     /** La página, si ya ha llegado. */
@@ -142,6 +144,23 @@ final class Textos {
             float q = Math.max(dx, dy);
             if (q <= d && (mejor == null || q < d)) {
                 mejor = e;
+                d = q;
+            }
+        }
+        return mejor;
+    }
+
+    /** El campo que se puede rellenar más cercano al punto. */
+    Formulario.Campo campo(int n, float x, float y, float margen) {
+        Pagina p = pagina(n);
+        if (p == null) return null;
+        Formulario.Campo mejor = null;
+        float d = margen;
+        for (Formulario.Campo c : p.campos) {
+            if (!c.rellenable()) continue;
+            float q = Math.max(Math.max(0, Math.max(c.x0 - x, x - c.x1)), Math.max(0, Math.max(c.y0 - y, y - c.y1)));
+            if (q <= d && (mejor == null || q < d)) {
+                mejor = c;
                 d = q;
             }
         }

@@ -7,6 +7,7 @@
 
 #define HUECO 12.0 /* el SEPARACION de kv_vista con densidad 1 */
 
+static void encajar(kva_encuadre *e);
 static double entre(double x, double a, double b) { return fmin(fmax(x, a), b); }
 
 kva_encuadre *kva_nuevo(kv_doc *d) {
@@ -25,6 +26,14 @@ void kva_liberar(kva_encuadre *e) {
     if (!e) return;
     kv_vista_liberar(e->v);
     free(e);
+}
+
+bool kva_cambiar_doc(kva_encuadre *e, kv_doc *nuevo) {
+    if (!kv_vista_cambiar_doc(e->v, nuevo)) return false;
+    e->d = nuevo;
+    e->n = kv_doc_paginas(nuevo);
+    encajar(e);
+    return true;
 }
 
 /* ---------- filas ---------- */

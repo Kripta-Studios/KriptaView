@@ -46,6 +46,8 @@ void kva_ir_pagina(kva_encuadre *e, int pagina);
 /* Vuelve a una posición guardada: la altura `py` (puntos) de la página, en el borde de arriba útil. */
 void kva_restaurar(kva_encuadre *e, int pagina, double py);
 void kva_ir(kva_encuadre *e, const kv_destino *dst);
+/* El mismo sitio, zoom e historial en otra versión del documento. false: sin memoria, y se queda como estaba. */
+bool kva_cambiar_doc(kva_encuadre *e, kv_doc *nuevo);
 bool kva_atras(kva_encuadre *e);
 bool kva_adelante(kva_encuadre *e);
 void kva_mostrar(kva_encuadre *e, int pagina, kv_rect caja);

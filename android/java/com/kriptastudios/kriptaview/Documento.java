@@ -35,7 +35,10 @@ final class Documento {
     /** Texturas por ranura. La interfaz solo lee las que le acaba de dar un fotograma. */
     final Object[] tabla = new Object[RANURAS];
     private volatile Receptor receptor;
-    private volatile Runnable alCerrar;
+    /** Si admite que se rellenen sus campos; no se sabe hasta leer los de alguna página. */
+    volatile boolean rellenable;
+    private boolean mirado;
+    private java.util.List<Runnable> alCerrar = new java.util.ArrayList<>(); /* null: ya está cerrado del todo */
     private int usos = 1;
     private boolean cerrado;
 
@@ -94,8 +97,12 @@ final class Documento {
         }
         Hilos.cierre(() -> {
             Nucleo.cerrar(s);
-            Runnable r = alCerrar;
-            if (r != null) r.run();
+            java.util.List<Runnable> v;
+            synchronized (this) {
+                v = alCerrar;
+                alCerrar = null;
+            }
+            for (Runnable r : v) r.run();
         });
     }
 
@@ -109,13 +116,33 @@ final class Documento {
         dejar();
     }
 
-    /** Lo que haya que hacer cuando esté cerrado de verdad (soltar el descriptor, en Android). */
+    /** Lo que haya que hacer cuando esté cerrado de verdad, en el orden en que se pide; si ya lo está, en el acto. */
     void alCerrar(Runnable r) {
-        alCerrar = r;
+        synchronized (this) {
+            if (alCerrar != null) {
+                alCerrar.add(r);
+                return;
+            }
+        }
+        r.run();
     }
 
     synchronized boolean cerrado() {
         return cerrado;
+    }
+
+    /** Los campos de formulario de una página. Bloquea. */
+    Formulario.Campo[] campos(int pagina) {
+        Formulario.Campo[] v = Formulario.leer(s, pagina);
+        boolean alguno = false;
+        for (Formulario.Campo c : v) alguno |= c.rellenable();
+        synchronized (escucha) {
+            if (alguno && !mirado) {
+                rellenable = Nucleo.rellenable(s);
+                mirado = true;
+            }
+        }
+        return v;
     }
 
     String meta(String clave) {

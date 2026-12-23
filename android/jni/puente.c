@@ -2,10 +2,12 @@
 /* Puente JNI: traduce Nucleo.java a kv.h. Sin estado global: cada documento abierto es una `sesion`.
  * Qué hilo puede llamar a cada función lo dice Nucleo.java, y Documento.java cuida de que nadie use una sesión cerrada.
  * Los textos cruzan como byte[] UTF-8: NewStringUTF espera otra cosa y aborta con lo que se encuentra en los PDF. */
+#include <fcntl.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "encuadre.h"
 #include "texturas.h"
@@ -234,6 +236,115 @@ static jobjectArray f_notas(JNIEnv *j, jclass k, jlong p, jint pagina) {
     }
     kv_notas_liberar(v, n);
     return r;
+}
+
+/* ---------- formularios ---------- */
+
+static jobjectArray f_campos(JNIEnv *j, jclass k, jlong p, jint pagina) {
+    (void)k;
+    kv_campo *v = NULL;
+    int n = kv_doc_campos(S(p)->d, pagina, &v);
+    if (n < 0) n = 0;
+    jobjectArray r = (*j)->NewObjectArray(j, 6, g_objeto, NULL);
+    jintArray a = (*j)->NewIntArray(j, n * 6);
+    jfloatArray b = (*j)->NewFloatArray(j, n * 4);
+    jobjectArray t[3], o = (*j)->NewObjectArray(j, n, g_objeto, NULL);
+    for (int i = 0; i < 3; i++) t[i] = (*j)->NewObjectArray(j, n, g_bytes, NULL);
+    if (r && a && b && o && t[0] && t[1] && t[2]) {
+        for (int i = 0; i < n; i++) {
+            const kv_campo *c = &v[i];
+            jint x[6] = {c->tipo, (jint)c->marcas, c->id, c->marcado, c->elegida, c->largo};
+            jfloat y[4] = {c->caja.x0, c->caja.y0, c->caja.x1, c->caja.y1};
+            (*j)->SetIntArrayRegion(j, a, i * 6, 6, x);
+            (*j)->SetFloatArrayRegion(j, b, i * 4, 4, y);
+            poner_bytes(j, t[0], i, c->nombre);
+            poner_bytes(j, t[1], i, c->rotulo);
+            poner_bytes(j, t[2], i, c->valor);
+            jobjectArray q = c->n_opciones > 0 ? (*j)->NewObjectArray(j, c->n_opciones, g_bytes, NULL) : NULL;
+            if (!q) continue;
+            for (int l = 0; l < c->n_opciones; l++) poner_bytes(j, q, l, c->opciones[l]);
+            (*j)->SetObjectArrayElement(j, o, i, q);
+            (*j)->DeleteLocalRef(j, q);
+        }
+        (*j)->SetObjectArrayElement(j, r, 0, a);
+        (*j)->SetObjectArrayElement(j, r, 1, b);
+        for (int i = 0; i < 3; i++) (*j)->SetObjectArrayElement(j, r, 2 + i, t[i]);
+        (*j)->SetObjectArrayElement(j, r, 5, o);
+    } else {
+        r = NULL;
+    }
+    kv_campos_liberar(v, n);
+    return r;
+}
+
+/* Si el documento admite que se rellene: los cifrados no. */
+static jboolean f_rellenable(JNIEnv *j, jclass k, jlong p) {
+    (void)j; (void)k;
+    int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return JNI_FALSE;
+    kv_err e = kv_doc_rellenar(S(p)->d, NULL, 0, NULL, fd);
+    close(fd);
+    return e == KV_OK;
+}
+
+static jint f_guardar(JNIEnv *j, jclass k, jlong p, jintArray ids, jobjectArray valores, jbyteArray ruta) {
+    (void)k;
+    int n = (*j)->GetArrayLength(j, ids);
+    kv_cambio *v = calloc((size_t)n + 1, sizeof(*v));
+    char *r = de_bytes(j, ruta);
+    jint *x = v ? (*j)->GetIntArrayElements(j, ids, NULL) : NULL;
+    kv_err e = v && r && x ? KV_OK : KV_E_MEMORIA;
+    for (int i = 0; i < n && !e; i++) {
+        jbyteArray b = (*j)->GetObjectArrayElement(j, valores, i);
+        v[i] = (kv_cambio){x[i], de_bytes(j, b)};
+        if (b && !v[i].valor) e = KV_E_MEMORIA;
+        if (b) (*j)->DeleteLocalRef(j, b);
+    }
+    if (!e) e = kv_doc_rellenar(S(p)->d, v, n, r, -1);
+    for (int i = 0; v && i < n; i++) free((char *)v[i].valor);
+    if (x) (*j)->ReleaseIntArrayElements(j, ids, x, JNI_ABORT);
+    free(v);
+    free(r);
+    return e;
+}
+
+/* ---------- relevo: el mismo documento, vuelto a abrir tras guardarlo ---------- */
+
+/* Pide al nuevo lo que ahora enseña el viejo. true: ya lo tiene todo nítido, y cambiarlos no se notará. */
+static jboolean f_calentar(JNIEnv *j, jclass k, jlong nuevo, jlong viejo, jint tema) {
+    (void)j; (void)k;
+    sesion *b = S(nuevo);
+    kva_encuadre *e = S(viejo)->e;
+    if (!b->t) return JNI_TRUE;
+    atomic_store(&b->avisado, false);
+    int vis = 0;
+    kva_hojas(e, 0.0, 0.0, b->hojas, MAX_HOJAS, &vis);
+    kv_fotograma f = {.hojas = b->hojas, .n = vis, .n_visibles = vis, .ventana_w = e->vw, .ventana_h = e->vh,
+                      .giro = kv_vista_giro_actual(e->v), .tema = (kv_tema)tema};
+    int m = kv_teselas_fotograma(b->t, &f, b->piezas, MAX_PIEZAS);
+    double falta = 0.0;
+    for (int i = 0; i < vis; i++) {
+        const kv_hoja *h = &b->hojas[i];
+        falta += fmax(0.0, fmin(h->x + h->ancho, e->vw) - fmax(h->x, 0.0)) * fmax(0.0, fmin(h->y + h->alto, e->vh) - fmax(h->y, 0.0));
+    }
+    double toda = falta;
+    for (int i = 0; i < m; i++) {
+        const kv_pieza *q = &b->piezas[i];
+        if (!q->nitida || !q->textura) continue;
+        falta -= fmax(0.0, fmin(q->x + q->w, e->vw) - fmax(q->x, 0.0)) * fmax(0.0, fmin(q->y + q->h, e->vh) - fmax(q->y, 0.0));
+    }
+    return falta <= toda * 0.005;
+}
+
+/* El nuevo se queda con el encuadre del viejo. */
+static jboolean f_relevar(JNIEnv *j, jclass k, jlong nuevo, jlong viejo) {
+    (void)j; (void)k;
+    sesion *b = S(nuevo), *a = S(viejo);
+    if (!kva_cambiar_doc(a->e, b->d)) return JNI_FALSE;
+    kva_encuadre *e = a->e;
+    a->e = b->e; /* solo para liberarlo */
+    b->e = e;
+    return JNI_TRUE;
 }
 
 /* ---------- texto ---------- */
@@ -558,6 +669,11 @@ static const JNINativeMethod g_metodos[] = {
     {"textoSoltar", "(J)V", (void *)f_texto_soltar},
     {"textoN", "(J)I", (void *)f_texto_n},
     {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
+    {"campos", "(JI)[Ljava/lang/Object;", (void *)f_campos},
+    {"rellenable", "(J)Z", (void *)f_rellenable},
+    {"guardar", "(J[I[[B[B)I", (void *)f_guardar},
+    {"calentar", "(JJI)Z", (void *)f_calentar},
+    {"relevar", "(JJ)Z", (void *)f_relevar},
     {"textoCar", "(JFFF)I", (void *)f_texto_car},
     {"textoPalabra", "(JI)J", (void *)f_texto_palabra},
     {"textoLinea", "(JI)J", (void *)f_texto_linea},
