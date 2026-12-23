@@ -189,6 +189,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
     pthread_cond_init(&d->cv_bp, NULL);
     pthread_mutex_init(&d->mu_bt, NULL);
     pthread_mutex_init(&d->mu_textos, NULL);
+    pthread_mutex_init(&d->mu_capas, NULL);
 
     /* Los tamaños que quepan en 2 ms, ya; así casi ningún documento cambia de disposición tras abrirse. */
     double limite = ahora_ms() + 2.0;
@@ -301,6 +302,7 @@ void kv_doc_cerrar(kv_doc *d) {
     if (d->hay_hilo_tam) pthread_join(d->hilo_tam, NULL);
     kv_textos_liberar(d);
     kv_nav_liberar(d);
+    kv_capas_soltar(d);
     kv_ajeno_cerrar(d->ajeno);
     if (d->bt) bp_close(d->bt);
     if (d->bp[1]) bp_close(d->bp[1]);
@@ -311,6 +313,7 @@ void kv_doc_cerrar(kv_doc *d) {
     pthread_mutex_destroy(&d->mu_bp);
     pthread_mutex_destroy(&d->mu_bt);
     pthread_mutex_destroy(&d->mu_textos);
+    pthread_mutex_destroy(&d->mu_capas);
     free(d->tam);
     free(d);
 }
@@ -323,7 +326,10 @@ bp_doc *kv_lectura_tomar(kv_doc *d) {
         d->bt = abrir_motor(d);
         d->bt_fallo = !d->bt;
     }
-    if (d->bt) return d->bt;
+    if (d->bt) {
+        kv_capas_aplicar(d, d->bt, &d->v_bt);
+        return d->bt;
+    }
     pthread_mutex_unlock(&d->mu_bt);
     return NULL;
 }
@@ -342,7 +348,10 @@ int kv_dibujo_tomar(kv_doc *d, bool primera) {
     }
     d->ocupado[i] = true;
     pthread_mutex_unlock(&d->mu_bp);
-    if (i == 0 || d->bp[1] || (d->bp[1] = abrir_motor(d))) return i;
+    if (i == 0 || d->bp[1] || (d->bp[1] = abrir_motor(d))) {
+        kv_capas_aplicar(d, d->bp[i], &d->v_bp[i]);
+        return i;
+    }
     pthread_mutex_lock(&d->mu_bp);
     d->bp1_fallo = true;
     pthread_mutex_unlock(&d->mu_bp);
@@ -382,6 +391,7 @@ void kv_doc_soltar_memoria(kv_doc *d) {
     if (!d->ocupado[1] && d->bp[1]) {
         bp_close(d->bp[1]);
         d->bp[1] = NULL;
+        d->v_bp[1] = 0;
     }
     pthread_mutex_unlock(&d->mu_bp);
     if (pthread_mutex_trylock(&d->mu_bt) == 0) {
@@ -511,7 +521,9 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
         o.vy1 = (oy + oh) / h;
     }
     int r = 0;
-    if (cual != 0 || !d->ajeno || !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))
+    /* un motor ajeno no sabe de capas: si no están como las trae el documento, dibuja KriptaPDF */
+    if (cual != 0 || !d->ajeno || atomic_load(&d->capas_cambiadas) ||
+        !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))
         r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo);
     kv_dibujo_dejar(d, cual);
 

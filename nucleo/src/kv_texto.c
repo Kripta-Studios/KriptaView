@@ -169,6 +169,7 @@ static const kv_texto *obtener(kv_doc *d, int pagina, const atomic_bool *cortar)
     bp_doc *b = kv_lectura_tomar(d);
     if (!cortar) atomic_fetch_sub(&c->esperan, 1);
     if (!b) return vacio();
+    unsigned version = d->v_bt;
     pthread_mutex_lock(&d->mu_textos); /* quizá lo ha sacado otro mientras se esperaba */
     t = en_cache(c, pagina);
     pthread_mutex_unlock(&d->mu_textos);
@@ -192,7 +193,8 @@ static const kv_texto *obtener(kv_doc *d, int pagina, const atomic_bool *cortar)
     if (!nuevo) return NULL;
     pthread_mutex_lock(&d->mu_textos);
     t = en_cache(c, pagina);
-    if (!t) guardar(c, pagina, nuevo, cortar == NULL);
+    /* si entretanto han cambiado las capas, vale para quien lo pidió, pero ya no para los demás */
+    if (!t && version == kv_doc_version(d)) guardar(c, pagina, nuevo, cortar == NULL);
     pthread_mutex_unlock(&d->mu_textos);
     if (!t) return nuevo;
     kv_texto_soltar(nuevo);

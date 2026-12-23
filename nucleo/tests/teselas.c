@@ -21,6 +21,7 @@ struct kv_doc {
     int iniciados, listos, avisos, tomados, sueltos;
     int retenida;
     bool parar_motor, fallo, fallo_paso;
+    unsigned version; /* solo la cambia y la mira la interfaz */
 };
 typedef struct textura {
     int w, h;
@@ -29,6 +30,7 @@ typedef struct textura {
 } textura;
 
 int kv_doc_paginas(const kv_doc *d) { (void)d; return 100; }
+unsigned kv_doc_version(const kv_doc *d) { return d->version; }
 
 void kv_doc_tam(kv_doc *d, int p, float *w, float *h) {
     EXIGIR(!pthread_equal(pthread_self(), d->ui));
@@ -231,6 +233,33 @@ static void zoom(void) {
     cerrar(&d, t);
 }
 
+/* Al cambiar las capas se pide todo otra vez. Mientras, lo de antes hace de fondo y no se da por bueno. */
+static void capas(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja a = {1, 0, 0, 600, 800};
+    kv_fotograma f = foto(&a);
+    kv_pieza p[8];
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8) && !kv_teselas_miniatura(t, 1, 120, NULL, NULL));
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && kv_teselas_miniatura(t, 1, 120, NULL, NULL));
+    void *vieja = p[0].textura;
+    pausa(&d, true);
+    d.version++;
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida && p[0].textura == vieja);
+    esperar(&d, &d.iniciados, 3);
+    /* cambian otra vez con ese dibujo en marcha: ya no sirve */
+    d.version++;
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].textura == vieja);
+    EXIGIR(!kv_teselas_miniatura(t, 1, 120, NULL, NULL));
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 4);
+    EXIGIR(leer(&d, &d.iniciados) == 5);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && p[0].textura != vieja);
+    EXIGIR(kv_teselas_miniatura(t, 1, 120, NULL, NULL));
+    cerrar(&d, t);
+}
+
 static void extremos(void) {
     kv_doc d;
     kv_teselas *t = nuevo(&d, 16 * MIB);
@@ -378,6 +407,7 @@ static void pagina_lenta(void) {
 int main(void) {
     prioridad();
     zoom();
+    capas();
     extremos();
     al_alejar();
     desplazamiento();
