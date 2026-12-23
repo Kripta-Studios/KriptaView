@@ -115,7 +115,8 @@ typedef enum kv_nota_clase {
     KV_NOTA_RESALTADO, KV_NOTA_SUBRAYADO, KV_NOTA_TACHADO,
     KV_NOTA_ICONO,         /* un icono con un comentario detrás */
     KV_NOTA_TEXTO,         /* texto escrito sobre la página */
-    KV_NOTA_TRAZO          /* a mano */
+    KV_NOTA_TRAZO,         /* a mano */
+    KV_NOTA_SELLO          /* una imagen: una firma, un logotipo... Los de otros programas pueden ser dibujos */
 } kv_nota_clase;
 
 /* Salen las de esas clases y, de las demás, las que tengan texto que leer. */
@@ -247,6 +248,16 @@ typedef struct kv_calculado { char *nombre, *valor; } kv_calculado;
 int kv_doc_calcular(kv_doc *d, const kv_cambio *campos, int n, kv_calculado **lista);
 void kv_calculados_liberar(kv_calculado *lista, int n);
 
+/* La imagen de un sello: un JPEG entero, que se guarda sin perder calidad ni repetir los datos de la foto (lugar,
+ * cámara), o píxeles RGBA de 8 bits por canal, con el color sin multiplicar por la transparencia y sin huecos entre filas.
+ * Si varias anotaciones del mismo guardado apuntan a la misma kv_imagen, va una sola vez en el fichero. */
+typedef struct kv_imagen {
+    const uint8_t *jpeg; size_t n_jpeg;
+    const uint8_t *rgba; int ancho, alto;   /* si no hay jpeg */
+} kv_imagen;
+/* Su tamaño como se verá (un JPEG puede ir girado, según Exif). false si no vale para un sello. */
+bool kv_imagen_tam(const kv_imagen *im, int *ancho, int *alto);
+
 /* Una anotación nueva. Coordenadas, tamaños y grosores, en puntos de la página como se ve (los de todo kv.h). Lo que no
  * use su clase se deja a 0. */
 typedef struct kv_nota_nueva {
@@ -265,6 +276,7 @@ typedef struct kv_nota_nueva {
     const int *tramos;         /* cuántos puntos tiene cada tramo; NULL si hay uno solo */
     int n_puntos, n_tramos;
     float grosor;              /* trazo: 0 vale por 1 */
+    const kv_imagen *imagen;   /* sello: llena su caja; si no tiene alto, el que le toque por su forma */
 } kv_nota_nueva;
 
 /* Cómo quedará escrita una de KV_NOTA_TEXTO, para enseñarla igual antes de guardarla: dónde se parte cada renglón y la
@@ -282,6 +294,8 @@ typedef struct kv_nota_cambio {
     bool borrar;
     int color;                 /* 0xRRGGBB; -1: el que tenga */
     const char *texto;         /* NULL: el que tenga; "": sin comentario (en KV_NOTA_TEXTO no vale: se borra) */
+    const kv_rect *caja;       /* NULL: donde está. Si no: dónde va; sin ancho o sin alto, solo la mueve. Un icono y un
+                                * texto que señala algo no cambian de tamaño. Lo que marca texto no se puede mover */
 } kv_nota_cambio;
 
 typedef struct kv_edicion {

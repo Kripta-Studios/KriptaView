@@ -511,7 +511,7 @@ static void marcar_widget(kv_obra *o, const campo *c, void *ctx) {
         kv_buf a = {0}, b = {0}, t = {0};
         aspecto_casilla(&a, &e, c->tipo == KV_CAMPO_RADIO, true);
         aspecto_casilla(&b, &e, c->tipo == KV_CAMPO_RADIO, false);
-        int na = kv_obra_aspecto_caja(o, &e, &a, false, 1.0), nb = kv_obra_aspecto_caja(o, &e, &b, false, 1.0);
+        int na = kv_obra_aspecto_caja(o, &e, &a, false, 0, 1.0), nb = kv_obra_aspecto_caja(o, &e, &b, false, 0, 1.0);
         kv_buf_f(&t, "<</N<<");
         kv_esc_nombre(&t, nombre);
         kv_buf_f(&t, " %d 0 R/Off %d 0 R>>>>", na, nb);
@@ -544,7 +544,7 @@ static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
         else o->mal = true;
         free(s);
     }
-    int num = kv_obra_aspecto_caja(o, &e, &b, true, 1.0);
+    int num = kv_obra_aspecto_caja(o, &e, &b, true, 0, 1.0);
     kv_obra_cambiar(o, c->num[0], "AP", con_formato("<</N %d 0 R>>", num), false);
 }
 

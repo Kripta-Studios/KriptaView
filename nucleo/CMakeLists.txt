@@ -13,6 +13,7 @@ add_library(kriptaview STATIC
     src/kv_escribir.c
     src/kv_calculo.c
     src/kv_formularios.c
+    src/kv_imagen.c
     src/kv_nav.c
     src/kv_reparar.c
     src/kv_teselas.c
@@ -40,7 +41,8 @@ else()
     target_compile_definitions(kriptaview PRIVATE _GNU_SOURCE)
 endif()
 target_compile_options(kriptaview PRIVATE -Wall -Wextra)
-target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine)
+find_package(ZLIB REQUIRED) # la misma que usa el motor
+target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine PRIVATE ZLIB::ZLIB)
 
 if(KV_MODULOS)
     target_compile_definitions(kriptaview PRIVATE KV_MODULOS)

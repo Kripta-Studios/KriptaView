@@ -19,6 +19,7 @@ enum { TOPE_PUNTOS = 1 << 20 }; /* en un trazo, y en las notas de una página */
 static const char *const SUBTIPOS[] = {
     [KV_NOTA_OTRA] = "", [KV_NOTA_RESALTADO] = "Highlight", [KV_NOTA_SUBRAYADO] = "Underline", [KV_NOTA_TACHADO] = "StrikeOut",
     [KV_NOTA_ICONO] = "Text", [KV_NOTA_TEXTO] = "FreeText", [KV_NOTA_TRAZO] = "Ink",
+    [KV_NOTA_SELLO] = "Stamp",
 };
 enum { CLASES = sizeof(SUBTIPOS) / sizeof(*SUBTIPOS) };
 
@@ -105,6 +106,7 @@ typedef struct anot {
     double guia[6];         /* /CL: la línea que señala, desde la punta */
     int n_guia;             /* puntos */
     bool flecha;
+    int imagen, orienta;    /* su objeto y cómo está guardada (Exif) */
 } anot;
 
 static void liberar_anot(anot *a) {
@@ -264,6 +266,15 @@ static bool dibujar_texto(kv_obra *o, anot *a, kv_buf *b, kv_estilo *fuera) {
     return faltan == 0;
 }
 
+/* La imagen, derecha y llenando su caja. Cada orientación, como la matriz que lleva el cuadrado de lado 1 a su sitio. */
+static void dibujar_imagen(const anot *a, kv_buf *b) {
+    static const int m[8][6] = {{1, 0, 0, 1, 0, 0}, {-1, 0, 0, 1, 1, 0}, {-1, 0, 0, -1, 1, 1}, {1, 0, 0, -1, 0, 1},
+                                {0, -1, -1, 0, 1, 1}, {0, -1, 1, 0, 0, 1}, {0, 1, 1, 0, 0, 0}, {0, 1, -1, 0, 1, 0}};
+    const int *g = m[a->orienta - 1];
+    double w = a->e.w, h = a->e.h;
+    kv_dibujar(b, "q # # # # # # cm /KvI Do Q\n", g[0] * w, g[1] * h, g[2] * w, g[3] * h, g[4] * w, g[5] * h);
+}
+
 /* Dibuja la anotación y ajusta su /Rect a lo dibujado. Devuelve el objeto del aspecto. */
 static kv_err aspecto(kv_obra *o, anot *a, int *num) {
     kv_buf b = {0}, k = {0};
@@ -279,6 +290,10 @@ static kv_err aspecto(kv_obra *o, anot *a, int *num) {
         medir_caja(a, &fuera);
         dibujar_icono(a, &b);
         break;
+    case KV_NOTA_SELLO:
+        medir_caja(a, &fuera);
+        dibujar_imagen(a, &b);
+        break;
     default:
         kv_poner_color(&b, a->color, 3, !funde);
         if (a->clase == KV_NOTA_TRAZO) dibujar_trazo(a, &b);
@@ -290,8 +305,8 @@ static kv_err aspecto(kv_obra *o, anot *a, int *num) {
         free(b.s);
         return err;
     }
-    if (a->clase == KV_NOTA_TEXTO || a->clase == KV_NOTA_ICONO) {
-        *num = kv_obra_aspecto_caja(o, &fuera, &b, a->clase == KV_NOTA_TEXTO, a->alfa);
+    if (a->clase == KV_NOTA_TEXTO || a->clase == KV_NOTA_ICONO || a->clase == KV_NOTA_SELLO) {
+        *num = kv_obra_aspecto_caja(o, &fuera, &b, a->clase == KV_NOTA_TEXTO, a->imagen, a->alfa);
         return KV_OK;
     }
     kv_dibujar(&k, "/BBox[# # # #]", a->rect[0], a->rect[1], a->rect[2], a->rect[3]);
@@ -322,7 +337,17 @@ typedef struct hoja {
     kv_buf mas;             /* las nuevas */
 } hoja;
 
-typedef struct taller { kv_obra *o; hoja *v; int n, cap; char fecha[80]; uint64_t sello; } taller;
+typedef struct puesta { const kv_imagen *im; int num, orienta; } puesta;
+
+typedef struct taller {
+    kv_obra *o;
+    hoja *v;
+    int n, cap;
+    puesta *im;             /* las imágenes que ya están */
+    int n_im, cap_im;
+    char fecha[80];
+    uint64_t sello;
+} taller;
 
 static hoja *hoja_de(taller *t, int pagina) {
     kv_lector *l = t->o->l;
@@ -538,6 +563,29 @@ kv_err kv_nota_lineas(kv_doc *d, const kv_nota_nueva *q, kv_nota_renglones **r) 
     return err;
 }
 
+static bool nuevo_sello(taller *t, const hoja *h, const kv_nota_nueva *q, anot *a) {
+    int w, alto;
+    if (!kv_imagen_tam(q->imagen, &w, &alto)) return false;
+    double x1 = q->caja.x1, y1 = q->caja.y1 > q->caja.y0 ? q->caja.y1 : q->caja.y0 + (x1 - q->caja.x0) * alto / w;
+    if (!(x1 > q->caja.x0) || !caja_a_rect(h, q->caja.x0, q->caja.y0, x1, y1, a->rect) || !rect_posible(a->rect)) return false;
+    int i = 0;
+    while (i < t->n_im && t->im[i].im != q->imagen) i++;
+    if (i == t->n_im) {
+        puesta p = {.im = q->imagen};
+        p.num = kv_obra_imagen(t->o, q->imagen, &p.orienta);
+        puesta *v = p.num ? kv_crecer(t->im, i, &t->cap_im, sizeof(puesta)) : NULL;
+        if (!v) {
+            t->o->mal = true;
+            return true;
+        }
+        t->im = v;
+        v[t->n_im++] = p;
+    }
+    a->imagen = t->im[i].num;
+    a->orienta = t->im[i].orienta;
+    return true;
+}
+
 static void esc_da(kv_buf *b, const kv_estilo *e, const double c[3]) {
     kv_buf t = {0};
     kv_buf_f(&t, "/%s ", e->fija ? "Cour" : "Helv");
@@ -550,6 +598,17 @@ static void esc_da(kv_buf *b, const kv_estilo *e, const double c[3]) {
 }
 
 static void esc_rect(kv_buf *b, const double r[4]) { kv_dibujar(b, "[# # # #]", r[0], r[1], r[2], r[3]); }
+
+static void esc_tinta(kv_buf *b, const anot *a) {
+    const double (*p)[2] = (const double (*)[2])a->pt;
+    kv_buf_car(b, '[');
+    for (int i = 0; i < a->n_tramos; i++) {
+        kv_buf_car(b, '[');
+        for (int k = 0; k < a->tramo[i]; k++, p++) kv_dibujar(b, "# # ", p[0][0], p[0][1]);
+        kv_buf_car(b, ']');
+    }
+    kv_buf_car(b, ']');
+}
 
 static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
     kv_obra *o = t->o;
@@ -575,9 +634,10 @@ static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
     if (marca) vale = nuevos_cuadros(h, q, &a);
     else if (trazo) vale = nuevo_trazo(h, q, &a);
     else if (q->clase == KV_NOTA_TEXTO) vale = nueva_caja_texto(o, h, q, &a);
+    else if (q->clase == KV_NOTA_SELLO) vale = nuevo_sello(t, h, q, &a);
     else vale = caja_a_rect(h, q->caja.x0, q->caja.y0, q->caja.x0 + (double)LADO, q->caja.y0 + (double)LADO, a.rect);
     int ap = 0;
-    kv_err err = vale ? aspecto(o, &a, &ap) : KV_E_ARGUMENTO;
+    kv_err err = !vale ? KV_E_ARGUMENTO : o->mal ? KV_OK : aspecto(o, &a, &ap);
     if (err != KV_OK) {
         liberar_anot(&a);
         return err;
@@ -606,7 +666,7 @@ static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
         kv_buf_f(&b, "/Border[0 0 0]/DA");
         esc_da(&b, &a.e, a.color);
         if (a.giro) kv_buf_f(&b, "/Rotate %d", a.giro);
-    } else {
+    } else if (q->clase != KV_NOTA_SELLO) {
         kv_dibujar(&b, "/C[# # #]", a.color[0], a.color[1], a.color[2]);
     }
     if (marca) {
@@ -617,14 +677,8 @@ static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
         }
         kv_buf_car(&b, ']');
     } else if (trazo) {
-        kv_dibujar(&b, "/BS<</W #>>/InkList[", a.grosor);
-        const double (*p)[2] = (const double (*)[2])a.pt;
-        for (int i = 0; i < a.n_tramos; i++) {
-            kv_buf_car(&b, '[');
-            for (int k = 0; k < a.tramo[i]; k++, p++) kv_dibujar(&b, "# # ", p[0][0], p[0][1]);
-            kv_buf_car(&b, ']');
-        }
-        kv_buf_car(&b, ']');
+        kv_dibujar(&b, "/BS<</W #>>/InkList", a.grosor);
+        esc_tinta(&b, &a);
     } else if (q->clase == KV_NOTA_ICONO) {
         kv_buf_f(&b, "/Name/Comment");
     }
@@ -736,8 +790,41 @@ static void poner(kv_obra *o, int num, const char *k, kv_buf *b) {
     *b = (kv_buf){0};
 }
 
-/* `color` y `texto`, ya reunidos de todos los cambios a la misma. */
-static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *texto) {
+/* Lleva la anotación a `caja`: pone su /Rect y mueve lo que se dibuja con números propios. */
+static bool mover(const hoja *h, const kv_rect *caja, anot *a) {
+    double v[4], r[4], *viejo = a->rect;
+    bp_mat_apply(h->m, viejo[0], viejo[1], &v[0], &v[1]);
+    bp_mat_apply(h->m, viejo[2], viejo[3], &v[2], &v[3]);
+    double w = (double)caja->x1 - caja->x0, alto = (double)caja->y1 - caja->y0;
+    if (!(w > 0.0) || !(alto > 0.0) || a->clase == KV_NOTA_ICONO || a->n_guia > 0) {
+        w = fabs(v[2] - v[0]);
+        alto = fabs(v[3] - v[1]);
+    }
+    if (!caja_a_rect(h, caja->x0, caja->y0, caja->x0 + w, caja->y0 + alto, r) || !rect_posible(r)) return false;
+    for (int i = 0; i < a->n_guia * 2; i++) a->guia[i] += r[i & 1] - viejo[i & 1];
+    if (a->clase == KV_NOTA_TEXTO && (a->dentro[0] + a->dentro[2] >= r[2] - r[0] || a->dentro[1] + a->dentro[3] >= r[3] - r[1])) return false;
+    if (a->clase == KV_NOTA_TRAZO) { /* de donde están los puntos a la caja nueva sin el margen del grosor */
+        double p[4], m = a->grosor / 2.0 + 0.5, k[2];
+        int n = 0;
+        vaciar_rect(p);
+        for (int i = 0; i < a->n_tramos; i++) n += a->tramo[i];
+        for (int i = 0; i < n; i++) sumar(p, a->pt[i][0], a->pt[i][1], 0.0);
+        for (int i = 0; i < 2; i++) {
+            double antes = p[i + 2] - p[i], cambia = (r[i + 2] - r[i]) - (viejo[i + 2] - viejo[i]);
+            k[i] = antes > 1e-3 && fabs(cambia) > 0.01 ? fmax(r[i + 2] - r[i] - 2.0 * m, 1e-3) / antes : 1.0;
+        }
+        for (int i = 0; i < n; i++)
+            for (int c = 0; c < 2; c++)
+                a->pt[i][c] = k[c] == 1.0 ? a->pt[i][c] + r[c] - viejo[c] : r[c] + m + (a->pt[i][c] - p[c]) * k[c];
+    }
+    memcpy(viejo, r, sizeof(r));
+    return true;
+}
+
+/* Un cambio con lo de todos los que hay a la misma. */
+static kv_err cambiar(taller *t, const hoja *h, const kv_nota_cambio *q) {
+    int id = q->id, color = q->color;
+    const char *texto = q->texto;
     kv_obra *o = t->o;
     kv_lector *l = o->l;
     const bp_val *an = kv_dic(kv_objeto(l, &l->t, id));
@@ -745,13 +832,17 @@ static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *t
     double viejo[4];
     anot a = {.clase = clase_de(l, an), .giro = h->giro, .alfa = opacidad(l, an)};
     kv_err err = KV_OK;
-    bool libre = a.clase == KV_NOTA_TEXTO;
+    bool libre = a.clase == KV_NOTA_TEXTO, trazo = a.clase == KV_NOTA_TRAZO;
+    /* moverlas no cambia su dibujo, que se estira hasta /Rect */
+    bool dibuja = color >= 0 || libre || (trazo && q->caja);
+    if (a.clase == KV_NOTA_SELLO && color >= 0) return KV_E_ARGUMENTO;
+    if (a.clase <= KV_NOTA_TACHADO && q->caja) return KV_E_ARGUMENTO;
     a.margen = MARGEN / h->u;
     a.texto = texto ? kv_texto_limpio(texto, true) : libre ? texto_nota(l, an) : NULL;
     if (libre && !a.texto && !texto) a.texto = calloc(1, 1); /* una caja vacía */
     if ((texto || libre) && !a.texto) o->mal = true;
     if (libre && !o->mal && texto && !*a.texto) err = KV_E_ARGUMENTO;
-    if (!o->mal && err == KV_OK && (color >= 0 || libre)) {
+    if (!o->mal && err == KV_OK && (dibuja || q->caja)) {
         if (!kv_rect_de(l, &l->t, an, "Rect", viejo)) err = KV_E_ARGUMENTO;
         else memcpy(a.rect, (double[4]){fmin(viejo[0], viejo[2]), fmin(viejo[1], viejo[3]), fmax(viejo[0], viejo[2]),
                                         fmax(viejo[1], viejo[3])}, sizeof(a.rect));
@@ -763,16 +854,31 @@ static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *t
             }
         } else if (err == KV_OK && libre) {
             leer_texto_libre(l, an, &a);
-        } else if (err == KV_OK && !(a.clase == KV_NOTA_TRAZO ? leer_trazo(o, an, &a) : leer_cuadros(o, an, &a))) {
+        } else if (err == KV_OK && dibuja && !(trazo ? leer_trazo(o, an, &a) : leer_cuadros(o, an, &a))) {
             err = KV_E_ARGUMENTO;
         }
+        if (err == KV_OK && !o->mal && q->caja && !mover(h, q->caja, &a)) err = KV_E_ARGUMENTO;
+        double c[4];
         if (color >= 0) color_de(color, a.color);
+        else if (trazo) (void)a_rgb(c, kv_leer_color(l, an, "C", c), a.color);
         memcpy(a.e.marco, a.color, sizeof(a.color));
         int ap = 0;
-        if (err == KV_OK && !o->mal) err = aspecto(o, &a, &ap);
+        if (err == KV_OK && !o->mal && dibuja) err = aspecto(o, &a, &ap);
         if (err == KV_OK && !o->mal) {
             esc_rect(&b, a.rect);
             poner(o, id, "Rect", &b);
+        }
+        if (err == KV_OK && !o->mal && q->caja && trazo) {
+            esc_tinta(&b, &a);
+            poner(o, id, "InkList", &b);
+        }
+        if (err == KV_OK && !o->mal && q->caja && a.n_guia > 0) {
+            kv_buf_car(&b, '[');
+            for (int i = 0; i < a.n_guia; i++) kv_dibujar(&b, "# # ", a.guia[i * 2], a.guia[i * 2 + 1]);
+            kv_buf_car(&b, ']');
+            poner(o, id, "CL", &b);
+        }
+        if (err == KV_OK && !o->mal && dibuja) {
             kv_buf_f(&b, "<</N %d 0 R>>", ap);
             poner(o, id, "AP", &b);
             kv_obra_cambiar(o, id, "AS", NULL, true);
@@ -785,7 +891,7 @@ static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *t
                     kv_esc_texto(&b, a.texto);
                     poner(o, id, "Contents", &b);
                 }
-            } else {
+            } else if (color >= 0) {
                 kv_dibujar(&b, "[# # #]", a.color[0], a.color[1], a.color[2]);
                 poner(o, id, "C", &b);
             }
@@ -829,15 +935,15 @@ static kv_err un_cambio(taller *t, const kv_nota_cambio *v, int n, int i) {
     }
     for (int k = i + 1; k < n; k++)
         if (v[k].id == q->id) return KV_OK;
-    int color = -1;
-    const char *texto = NULL;
+    kv_nota_cambio todo = {.pagina = q->pagina, .id = q->id, .color = -1};
     for (int k = 0; k <= i; k++) {
         if (v[k].id != q->id) continue;
         if (v[k].borrar) return KV_OK;
-        if (v[k].color >= 0) color = v[k].color;
-        if (v[k].texto) texto = v[k].texto;
+        if (v[k].color >= 0) todo.color = v[k].color;
+        if (v[k].texto) todo.texto = v[k].texto;
+        if (v[k].caja) todo.caja = v[k].caja;
     }
-    return color < 0 && !texto ? KV_OK : cambiar(t, h, q->id, color, texto);
+    return todo.color < 0 && !todo.texto && !todo.caja ? KV_OK : cambiar(t, h, &todo);
 }
 
 static void poner_fecha(taller *t) {
@@ -867,6 +973,7 @@ kv_err kv_anotar(kv_obra *o, const kv_edicion *c) {
         free(t.v[i].mas.s);
     }
     free(t.v);
+    free(t.im);
     return err;
 }
 
@@ -973,7 +1080,7 @@ int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
         if (kv_rect_de(&l, &l.t, an, "Rect", r)) {
             (void)kv_caja(&p, r, &v[n].caja);
             if (clase != KV_NOTA_OTRA && puntos < TOPE_PUNTOS) puntos += geometria(&l, &p, an, r, &v[n]);
-            v[n].recolorea = v[n].id && (clase == KV_NOTA_TRAZO ? v[n].n_puntos > 0 : clase != KV_NOTA_TEXTO || hay_letra(texto));
+            v[n].recolorea = v[n].id && clase != KV_NOTA_SELLO && (clase == KV_NOTA_TRAZO ? v[n].n_puntos > 0 : clase != KV_NOTA_TEXTO || hay_letra(texto));
         }
         n++;
     }

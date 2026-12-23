@@ -33,10 +33,13 @@ static bool guardar(kv_doc *d, int pagina, const char *ruta, const char *clave) 
     kv_nota *no;
     kv_campo *ca;
     int notas = kv_doc_notas(d, pagina, &no), campos = kv_doc_campos(d, pagina, &ca);
+    const kv_rect sitio = {15, 25, azar(2) ? 90 : 0, 60};
     kv_nota_cambio cambio = {.pagina = pagina, .color = 0x123456, .texto = "otro"};
     if (notas > 0) {
         cambio.id = no[azar((uint32_t)notas)].id;
-        cambio.borrar = azar(2);
+        cambio.borrar = azar(3) == 0;
+        if (azar(2)) cambio.caja = &sitio;
+        if (azar(2)) cambio.color = -1;
     }
     kv_cambio campo = {0};
     if (campos > 0) {
@@ -46,8 +49,9 @@ static bool guardar(kv_doc *d, int pagina, const char *ruta, const char *clave) 
     }
     kv_cuad q = {{10, 90, 90, 10}, {10, 10, 30, 30}};
     kv_punto pt[3] = {{5, 5}, {50, 60}, {70, 20}};
-    kv_nota_nueva nueva = {.pagina = pagina, .clase = (kv_nota_clase)(1 + azar(6)), .color = 0xFFCC00, .opacidad = 0.5f,
-                           .texto = "nota", .cuadros = &q, .n_cuadros = 1, .caja = {20, 20, 80, 40}, .puntos = pt, .n_puntos = 3};
+    kv_nota_nueva nueva = {.pagina = pagina, .clase = (kv_nota_clase)(1 + azar(7)), .color = 0xFFCC00, .opacidad = 0.5f,
+                           .texto = "nota", .cuadros = &q, .n_cuadros = 1, .caja = {20, 20, 80, 40}, .puntos = pt, .n_puntos = 3,
+                           .imagen = &(kv_imagen){.rgba = (const uint8_t *)"\xFF\0\0\xFF\0\0\0\0", .ancho = 2, .alto = 1}};
     uint32_t que = azar(8);
     kv_edicion e = {.campos = &campo, .n_campos = campos > 0 && que & 1, .nuevas = &nueva, .n_nuevas = que & 2 ? 1 : 0,
                     .notas = &cambio, .n_notas = cambio.id && que & 4 ? 1 : 0};

@@ -331,10 +331,15 @@ void kv_obra_cambiar(kv_obra *o, int num, const char *k, char *txt, bool quitar)
 }
 
 int kv_obra_nuevo(kv_obra *o, kv_buf *b) {
+    size_t largo = b->n;
     char *s = kv_buf_fin(b);
     kv_obj *n = s ? nuevo_objeto(o, o->sig) : NULL;
-    if (n) n->nuevo = s;
-    else free(s);
+    if (n) {
+        n->nuevo = s;
+        n->n_nuevo = largo;
+    } else {
+        free(s);
+    }
     if (!n) o->mal = true;
     *b = (kv_buf){0};
     return o->sig++;
@@ -353,7 +358,7 @@ int kv_obra_aspecto(kv_obra *o, kv_buf *claves, kv_buf *dibujo) {
     return kv_obra_nuevo(o, &b);
 }
 
-int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool letra, double alfa) {
+int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool letra, int imagen, double alfa) {
     static const int giros[4][4] = {{1, 0, 0, 1}, {0, 1, -1, 0}, {-1, 0, 0, -1}, {0, -1, 1, 0}};
     const int *g = giros[e->giro / 90 % 4];
     kv_buf b = {0};
@@ -363,6 +368,7 @@ int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool le
     if (letra)
         kv_buf_f(&b, "/Font<</KvF<</Type/Font/Subtype/Type1/BaseFont/%s/Encoding/WinAnsiEncoding>>>>",
                  e->fija ? "Courier" : "Helvetica");
+    if (imagen) kv_buf_f(&b, "/XObject<</KvI %d 0 R>>", imagen);
     if (alfa < 1.0) kv_dibujar(&b, "/ExtGState<</G<</Type/ExtGState/ca #/CA #>>>>", alfa, alfa);
     kv_buf_f(&b, ">>");
     return kv_obra_aspecto(o, &b, dibujo);
@@ -413,7 +419,7 @@ static void componer(kv_obra *o, const final *f, kv_buf *b) {
         x->pos = base + b->n;
         kv_buf_f(b, "%d %d obj\n", x->num, x->gen);
         if (x->nuevo) {
-            kv_buf_mas(w, x->nuevo, strlen(x->nuevo));
+            kv_buf_mas(w, x->nuevo, x->n_nuevo);
         } else {
             kv_buf_f(w, "<<");
             for (int k = 0; k < x->dic->u.dict.len; k++) {

@@ -62,6 +62,7 @@ typedef struct kv_obj {
     kv_clave c[16];
     int n;
     char *nuevo;
+    size_t n_nuevo;
     size_t pos;
 } kv_obj;
 
@@ -84,8 +85,11 @@ int kv_obra_nuevo(kv_obra *o, kv_buf *b);
 void kv_obra_cambiar(kv_obra *o, int num, const char *k, char *txt, bool quitar);
 /* Aspecto (formulario XObject) con esas claves en su diccionario, además de /Type, /Subtype y /Length. Libera los dos. */
 int kv_obra_aspecto(kv_obra *o, kv_buf *claves, kv_buf *dibujo);
-/* El de una caja de w por h con su giro. `letra`: usa /KvF; `alfa`: si no es 1, lo pone en /G. */
-int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool letra, double alfa);
+/* El de una caja de w por h con su giro. `letra`: usa /KvF; `imagen`: su objeto, si usa /KvI; `alfa`: si no es 1, lo
+ * pone en /G. */
+int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool letra, int imagen, double alfa);
+/* Imagen nueva: devuelve su objeto y cómo hay que girarla (Exif, de 1 a 8). 0 si no vale o sin memoria. kv_imagen.c */
+int kv_obra_imagen(kv_obra *o, const kv_imagen *im, int *orienta);
 /* Generación con que está escrito un objeto suelto; 0 si va en un object stream. */
 int kv_generacion(const bp_doc *b, int num);
 
