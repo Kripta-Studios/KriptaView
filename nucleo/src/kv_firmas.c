@@ -695,6 +695,40 @@ static bool escribir_tramo(void *ctx, int fd) {
     return bien;
 }
 
+bool kv_doc_comparar(kv_doc *a, int pa, kv_doc *b, int pb, kv_rect *caja) {
+    float w = 0.0f, h = 0.0f, w2 = 0.0f, h2 = 0.0f;
+    bool hay_a = a && pa >= 0 && pa < kv_doc_paginas(a), hay_b = b && pb >= 0 && pb < kv_doc_paginas(b);
+    if (hay_a) kv_doc_tam(a, pa, &w, &h);
+    if (hay_b) kv_doc_tam(b, pb, &w2, &h2);
+    if (caja) *caja = (kv_rect){0.0f, 0.0f, hay_b ? w2 : w, hay_b ? h2 : h};
+    if (!hay_a || !hay_b || fabsf(w - w2) > 0.01f || fabsf(h - h2) > 0.01f) return hay_a || hay_b;
+    /* dos píxeles por punto, sin pasar de unos cuatro millones */
+    double e = fmin(2.0, sqrt(4e6 / fmax(1.0, (double)w * h)));
+    int pw = (int)fmax(1.0, fmin(4000.0, ceil(w * e))), ph = (int)fmax(1.0, fmin(4000.0, ceil(h * e)));
+    size_t fila = (size_t)pw * 4;
+    uint8_t *x = malloc(fila * (size_t)ph), *y = malloc(fila * (size_t)ph);
+    kv_pintar qa = {.pagina = pa, .ancho = pw, .alto = ph, .w = pw, .h = ph}, qb = qa;
+    qb.pagina = pb;
+    int x0 = pw, y0 = ph, x1 = -1, y1 = -1;
+    bool bien = x && y && kv_doc_pintar(a, &qa, x, fila) == 0 && kv_doc_pintar(b, &qb, y, fila) == 0;
+    for (int j = 0; bien && j < ph; j++) {
+        const uint8_t *p = x + fila * (size_t)j, *q = y + fila * (size_t)j;
+        if (memcmp(p, q, fila) == 0) continue;
+        int de = 0, hasta = pw - 1;
+        while (memcmp(p + 4 * de, q + 4 * de, 4) == 0) de++;
+        while (memcmp(p + 4 * hasta, q + 4 * hasta, 4) == 0) hasta--;
+        if (de < x0) x0 = de;
+        if (hasta > x1) x1 = hasta;
+        if (j < y0) y0 = j;
+        y1 = j;
+    }
+    free(x);
+    free(y);
+    if (bien && y1 < 0) return false;
+    if (bien && caja) *caja = (kv_rect){(float)x0 * w / (float)pw, (float)y0 * h / (float)ph, (float)(x1 + 1) * w / (float)pw, (float)(y1 + 1) * h / (float)ph};
+    return true;
+}
+
 kv_err kv_doc_copiar_firmado(kv_doc *d, int64_t largo, const char *ruta, int fd) {
     if (!d || (!ruta && fd < 0) || largo <= 0 || (uint64_t)largo > d->n_archivo) return KV_E_ARGUMENTO;
     return kv_fichero_nuevo(d, ruta, fd, escribir_tramo, &(tramo){d, largo});

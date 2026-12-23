@@ -309,7 +309,23 @@ static void unir(kv_doc *d) {
     free(pdf);
 }
 
+/* Un formulario XFA se reconoce si es dinámico; el estático se ve y se rellena como los demás. */
+static void xfa(void) {
+    for (int i = 0; i < 2; i++) {
+        const char *obj[] = {i ? "<</Type/Catalog/Pages 2 0 R/NeedsRendering true/AcroForm<</Fields[]/XFA(x)>>>>"
+                               : "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[]/XFA(x)>>>>",
+                             "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>"};
+        size_t n;
+        uint8_t *b = pdf_de(obj, 3, &n);
+        kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+        COMPROBAR(kv_doc_rasgos(d) == (i ? KV_DOC_XFA : 0), "XFA %d: rasgos %d", i, kv_doc_rasgos(d));
+        kv_doc_cerrar(d);
+        free(b);
+    }
+}
+
 int main(void) {
+    xfa();
     snprintf(sale, sizeof(sale), "%s/kv_paginas_%d.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : "/tmp", (int)getpid());
     for (int i = 0; i < 2; i++) {
         size_t n;

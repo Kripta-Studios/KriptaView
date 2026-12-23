@@ -351,7 +351,9 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
 enum {
     KV_DOC_FIRMADO = 1,    /* hay alguna firma digital puesta; una casilla de firma vacía no cuenta */
     KV_DOC_ETIQUETADO = 2, /* lleva la estructura para accesibilidad */
-    KV_DOC_PROTEGIDO = 4   /* va cifrado, aunque se abra sin contraseña */
+    KV_DOC_PROTEGIDO = 4,  /* va cifrado, aunque se abra sin contraseña */
+    KV_DOC_XFA = 8         /* formulario XFA dinámico: sus páginas de verdad solo las sabe hacer Acrobat, y las que se ven
+                            * suelen ser un aviso de «espere»: conviene decirlo */
 };
 int kv_doc_rasgos(kv_doc *d);
 /* ¿Se le pueden guardar cambios a este documento? KV_OK, KV_E_CONTRASENA o KV_E_FORMATO, como kv_doc_guardar. No lee
@@ -397,6 +399,11 @@ int kv_doc_firmas(kv_doc *d, kv_firma **lista);
 void kv_firmas_liberar(kv_firma *lista, int n);
 /* El documento tal como estaba al firmarlo: sus primeros `largo` bytes. Se abre como cualquier otro. Bloquea. */
 kv_err kv_doc_copiar_firmado(kv_doc *d, int64_t largo, const char *ruta, int fd);
+/* ¿Se ven distintas estas dos páginas? Para saber qué ha cambiado desde la firma, con el documento que da la función
+ * anterior; el añadir otra firma también se ve. En `caja` (puede ser NULL), la zona que cambia, en puntos de `b`; la página
+ * entera si solo está en un documento, cambia de tamaño o no se puede dibujar. Lo que no se dibuja (enlaces, adjuntos) no lo
+ * ve. Dibuja las dos: bloquea. */
+bool kv_doc_comparar(kv_doc *a, int pagina_a, kv_doc *b, int pagina_b, kv_rect *caja);
 
 /* ==================== Texto (kv_texto.c) ==================== */
 

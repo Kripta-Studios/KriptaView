@@ -127,6 +127,33 @@ static void datos(const char *dir) {
     COMPROBAR(kv_doc_firmas(NULL, &v) == 0 && !v, "sin documento");
 }
 
+/* Qué se ve distinto desde la primera firma. */
+static void distintas(const char *dir, const char *f, const kv_rect *esperada) {
+    size_t n;
+    uint8_t *b = leer(dir, f, &n);
+    kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+    kv_firma *v;
+    int k = kv_doc_firmas(d, &v);
+    char ruta[] = "/tmp/kv_firmado_XXXXXX";
+    int fd = mkstemp(ruta);
+    if (fd < 0) abort();
+    COMPROBAR(k > 0 && kv_doc_copiar_firmado(d, v[0].largo, NULL, fd) == KV_OK, "%s: sacar lo firmado", f);
+    kv_doc *a = kv_doc_abrir_fd(fd, NULL);
+    kv_rect c = {0};
+    bool si = kv_doc_comparar(a, 0, d, 0, &c);
+    COMPROBAR(si == (esperada != NULL), "%s: distinta %d", f, si);
+    COMPROBAR(!si || !esperada || (c.x0 >= esperada->x0 - 1 && c.y0 >= esperada->y0 - 1 && c.x1 <= esperada->x1 + 1 && c.y1 <= esperada->y1 + 1 && c.x1 > c.x0 + 20),
+              "%s: %g %g %g %g", f, (double)c.x0, (double)c.y0, (double)c.x1, (double)c.y1);
+    COMPROBAR(kv_doc_comparar(a, 1, d, 0, &c) && c.x1 == 595.0f, "%s: una página que no está", f);
+    COMPROBAR(!kv_doc_comparar(a, 1, d, 1, NULL) && !kv_doc_comparar(NULL, 0, NULL, 0, NULL), "%s: ninguna", f);
+    kv_doc_cerrar(a);
+    kv_doc_cerrar(d);
+    kv_firmas_liberar(v, k);
+    close(fd);
+    unlink(ruta);
+    free(b);
+}
+
 /* Con un byte cambiado, la firma no puede cuadrar, salvo en el hueco de la propia firma, que tiene partes sin firmar (los
  * certificados de más y el relleno). Ahí basta con que no se rompa nada, y que no salga otro nombre. */
 static void cambiados(const char *dir, const char *f) {
@@ -163,6 +190,8 @@ int main(int argc, char **argv) {
     if (argc < 2) return 2;
     casos(argv[1]);
     datos(argv[1]);
+    distintas(argv[1], "ampliada", NULL);
+    distintas(argv[1], "dos", &(kv_rect){60, 722, 290, 782});
     cambiados(argv[1], "rsa");
     cambiados(argv[1], "p256");
     cambiados(argv[1], "sellada");

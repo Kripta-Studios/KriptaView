@@ -988,6 +988,8 @@ int kv_doc_rasgos(kv_doc *d) {
     const bp_val *f = kv_de(&l, &l.a, kv_de(&l, &l.a, l.catalogo, "AcroForm"), "Fields");
     int r = kv_es(kv_de(&l, &l.a, l.catalogo, "StructTreeRoot"), BP_VAL_DICT) ? KV_DOC_ETIQUETADO : 0;
     if (d->conservar_cifrado || l.b->cifra_tr) r |= KV_DOC_PROTEGIDO;
+    const bp_val *nr = kv_de(&l, &l.a, l.catalogo, "NeedsRendering");
+    if (kv_es(nr, BP_VAL_BOOL) && nr->u.b && kv_de(&l, &l.a, kv_de(&l, &l.a, l.catalogo, "AcroForm"), "XFA")) r |= KV_DOC_XFA;
     for (int i = 0; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len && !(r & KV_DOC_FIRMADO); i++)
         if (firmado(&l, f->u.arr.items[i], NULL, 0)) r |= KV_DOC_FIRMADO;
     kv_lector_cerrar(&l);
