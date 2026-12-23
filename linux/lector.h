@@ -30,6 +30,7 @@ typedef struct panel_adjuntos {
     GtkWidget *panel, *lista, *estado, *guardar;
     GCancellable *consulta;
     struct lote_adjuntos *lote;
+    gint64 proximo_aviso;
     guint completar;
     int siguiente, total;
     bool terminado;
