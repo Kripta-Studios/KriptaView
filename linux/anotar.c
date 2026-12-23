@@ -346,7 +346,11 @@ static void alternar(GtkButton *b, ventana *v) {
     (void)b;
     anotador *a = &v->notas;
     if (a->ajustando) return;
-    if (colocando(v)) { salir_anotador(v); return; }
+    if (colocando(v)) {
+        if (GTK_WIDGET(b) == a->cerrar) salir_anotador(v);
+        else { estado_anotador(v); preparando_anotacion(v); }
+        return;
+    }
     if (gtk_widget_get_visible(a->barra)) {
         if (a->pendiente) {
             if (GTK_WIDGET(b) == a->cerrar) salir_anotador(v);

@@ -236,8 +236,17 @@ static void respuesta_campo(GtkDialog *dlg, int respuesta, editor *e) {
     gtk_widget_destroy(GTK_WIDGET(dlg));
 }
 
+bool permite_firma_visible(const documento *d, const kv_campo *k) {
+    return d && d->guardable == KV_OK && k->tipo == KV_CAMPO_FIRMA && !k->marcado &&
+           !(k->marcas & KV_CAMPO_SOLO_LECTURA) && k->caja.x0 < k->caja.x1 && k->caja.y0 < k->caja.y1;
+}
+
 void editar_campo(ventana *v, capa *c, const kv_campo *k) {
     if (!v->doc || !c || !k) return;
+    if (!v->presentacion && permite_firma_visible(v->doc, k)) {
+        dibujar_firma(v, c->pagina, k->caja);
+        return;
+    }
     if (!editable(k)) {
         const char *s = "Este campo es de solo lectura.";
         if (k->tipo == KV_CAMPO_FIRMA)

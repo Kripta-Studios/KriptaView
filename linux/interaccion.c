@@ -306,8 +306,19 @@ static punto localizar(ventana *v, double x, double y, bool cerca) {
             u.nota = notas+i;
             return u;
         }
-    for (int i = u.c->n_campos-1; i >= 0; i--)
-        if (contiene(u.c->campos[i].caja, u.x, u.y)) { u.campo = u.c->campos+i; return u; }
+    for (int i = u.c->n_campos-1; i >= 0; i--) {
+        const kv_campo *k = u.c->campos+i;
+        if (!contiene(k->caja, u.x, u.y)) continue;
+        if (permite_firma_visible(v->doc, k)) {
+            for (int j = n-1; j >= 0; j--)
+                if (notas[j].clase == KV_NOTA_SELLO && contiene(notas[j].caja, u.x, u.y)) {
+                    u.nota = notas+j;
+                    return u;
+                }
+        }
+        u.campo = k;
+        return u;
+    }
     for (int i = u.c->n_adjuntos-1; i >= 0; i--)
         if (contiene(u.c->adjuntos[i].caja, u.x, u.y)) { u.adjunto = u.c->adjuntos+i; return u; }
     float margen = 4.f*v->escala/(v->densidad*kv_vista_zoom_actual(v->doc->vista));
@@ -668,7 +679,7 @@ void copiar_seleccion(ventana *v) {
 static gboolean ayuda(GtkWidget *w, gint x, gint y, gboolean teclado, GtkTooltip *tip, ventana *v) {
     (void)w;
     if (teclado || !v->doc || v->seleccionando || v->arrastre || v->presentacion ||
-        v->notas.editor || v->notas.activo) return FALSE;
+        v->notas.editor || v->notas.activo || v->notas.pos) return FALSE;
     punto u = localizar(v, x, y, false);
     if (u.enlace && u.enlace->uri) gtk_tooltip_set_text(tip, u.enlace->uri);
     else if (u.enlace) {
@@ -683,7 +694,9 @@ static gboolean ayuda(GtkWidget *w, gint x, gint y, gboolean teclado, GtkTooltip
         char *texto = g_utf8_substring(u.nota->texto, 0, MIN(180, g_utf8_strlen(u.nota->texto, -1)));
         gtk_tooltip_set_text(tip, texto);
         g_free(texto);
-    } else if (u.campo) gtk_tooltip_set_text(tip, u.campo->rotulo ? u.campo->rotulo : u.campo->nombre);
+    } else if (u.campo && permite_firma_visible(v->doc, u.campo))
+        gtk_tooltip_set_text(tip, "Dibujar una firma como imagen");
+    else if (u.campo) gtk_tooltip_set_text(tip, u.campo->rotulo ? u.campo->rotulo : u.campo->nombre);
     else return FALSE;
     return TRUE;
 }

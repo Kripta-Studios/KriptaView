@@ -205,7 +205,7 @@ static void lista(ventana *v, documento *d, gpointer datos) {
     carga *c = datos;
     if (v->notas.pendiente != c->cancelar) return;
     terminar_anotacion(v);
-    if (c->im) situar_imagen(v, c->im);
+    if (c->im) situar_imagen(v, c->im, -1, NULL);
     else aviso(v, c->error ? c->error->message : "No se pudo leer la imagen. Elige un PNG o un JPEG.");
 }
 
@@ -247,11 +247,46 @@ void elegir_imagen(ventana *v) {
     gtk_widget_show(dlg);
 }
 
+static void elegir_origen(GtkButton *boton, ventana *v) {
+    gtk_popover_popdown(gtk_menu_button_get_popover(GTK_MENU_BUTTON(v->notas.insertar)));
+    if (g_object_get_data(G_OBJECT(boton), "firma")) dibujar_firma(v, -1, (kv_rect){0});
+    else elegir_imagen(v);
+}
+
 GtkWidget *boton_insertar(ventana *v) {
-    GtkWidget *b = gtk_button_new_from_icon_name("insert-image-symbolic", GTK_ICON_SIZE_BUTTON);
+    GtkWidget *b = gtk_menu_button_new();
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
-    gtk_widget_set_tooltip_text(b, "Insertar imagen (Ctrl+Mayús+I)");
-    nombre_accesible(b, "Insertar imagen");
-    g_signal_connect_swapped(b, "clicked", G_CALLBACK(elegir_imagen), v);
+    gtk_widget_set_tooltip_text(b, "Insertar una imagen o dibujar una firma");
+    nombre_accesible(b, "Imagen o firma");
+    GtkWidget *flecha = gtk_bin_get_child(GTK_BIN(b));
+    if (flecha) gtk_container_remove(GTK_CONTAINER(b), flecha);
+    GtkWidget *cara = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_container_add(GTK_CONTAINER(cara), gtk_image_new_from_icon_name("insert-image-symbolic", GTK_ICON_SIZE_BUTTON));
+    gtk_container_add(GTK_CONTAINER(cara), gtk_image_new_from_icon_name("pan-down-symbolic", GTK_ICON_SIZE_MENU));
+    gtk_container_add(GTK_CONTAINER(b), cara);
+    GtkWidget *pop = gtk_popover_new(b);
+    GtkWidget *menu = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+    gtk_container_set_border_width(GTK_CONTAINER(menu), 5);
+    for (int i = 0; i < 2; i++) {
+        const char *accion = i ? "Dibujar firma…" : "Insertar imagen…";
+        const char *atajo = i ? "Ctrl+Mayús+D" : "Ctrl+Mayús+I";
+        GtkWidget *item = gtk_button_new();
+        gtk_button_set_relief(GTK_BUTTON(item), GTK_RELIEF_NONE);
+        nombre_accesible(item, accion);
+        gtk_widget_set_tooltip_text(item, atajo);
+        GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 24);
+        GtkWidget *a = gtk_label_new(accion), *t = gtk_label_new(atajo);
+        gtk_label_set_xalign(GTK_LABEL(a), 0);
+        gtk_style_context_add_class(gtk_widget_get_style_context(t), "dim-label");
+        gtk_box_pack_start(GTK_BOX(fila), a, TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(fila), t, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(item), fila);
+        g_object_set_data(G_OBJECT(item), "firma", GINT_TO_POINTER(i));
+        g_signal_connect(item, "clicked", G_CALLBACK(elegir_origen), v);
+        gtk_container_add(GTK_CONTAINER(menu), item);
+    }
+    gtk_container_add(GTK_CONTAINER(pop), menu);
+    gtk_widget_show_all(menu);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(b), pop);
     return b;
 }

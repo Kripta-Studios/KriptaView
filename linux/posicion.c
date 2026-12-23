@@ -10,7 +10,7 @@ struct ubicacion {
     imagen_nota *imagen;
     guint64 revision;
     kv_nota_clase clase;
-    kv_rect origen, caja, inicio;
+    kv_rect origen, caja, inicio, previa;
     float ancho, alto;
     double x, y;
     bool manual, barra, arrastrando, umbral;
@@ -61,7 +61,9 @@ static void confirmar(ventana *v) {
     if (!v->marco || !vigente) { soltar_imagen(im); return; }
     gtk_widget_grab_focus(v->hoja);
     if (im) {
+        kv_vista_mostrar(v->doc->vista, p, r);
         agregar_sello(v, p, r, im);
+        actualizar(v);
         soltar_imagen(im);
         anunciar(v->hoja, "Imagen insertada. Ctrl+Z para deshacer");
         return;
@@ -82,7 +84,7 @@ static gboolean anunciar_posicion(gpointer datos) {
  * alargar el anuncio de una posición entera con cuatro «coma cero». */
 static void puntos(char *s, gsize n, double x) {
     g_snprintf(s, n, "%.1f", x);
-    char *p = strchr(s, '.');
+    char *p = strpbrk(s, ".,");
     if (p) *p = p[1] == '0' ? 0 : ',';
 }
 
@@ -106,6 +108,17 @@ static void mostrar(ventana *v, bool seguir) {
         kv_vista_mostrar(v->doc->vista, u->pagina, r);
         actualizar(v);
     } else gtk_widget_queue_draw(v->hoja);
+}
+
+/* Ceder el contacto a la pinza, la búsqueda o el lector. Perder un
+ * arrastre no debe borrar el dibujo que aún se está colocando. */
+void interrumpir_posicion(ventana *v) {
+    ubicacion *u = v->notas.pos;
+    if (!u || !u->imagen) { cancelar_posicion(v); return; }
+    if (!u->arrastrando) return;
+    u->arrastrando = false;
+    u->caja = u->previa;
+    if (v->marco) mostrar(v, false);
 }
 
 static void ajustar_caja(ubicacion *u, double x, double y, double w, double h) {
@@ -182,18 +195,26 @@ static void modo_manual(ventana *v) {
         "Mover con las flechas. Mayús para avanzar diez puntos. Intro para aplicar. Esc para cancelar");
 }
 
-void situar_imagen(ventana *v, imagen_nota *im) {
+void situar_imagen(ventana *v, imagen_nota *im, int p, const kv_rect *hueco) {
     if (!im || !permite_editar(v)) return;
     elegir_util(v, KV_NOTA_OTRA);
     quitar_seleccion(v);
     kv_vista *a = v->doc->vista;
-    int p = kv_vista_pagina(a), centro;
+    if (p < 0) p = kv_vista_pagina(a);
     float w, h, x, y;
     kv_doc_tam(v->doc->pdf, p, &w, &h);
-    if (!kv_vista_a_pagina(a, v->ancho/2., v->alto/2., &centro, &x, &y) || centro != p) {
-        x = w/2; y = h/2;
+    double factor;
+    if (hueco && hueco->x1 > hueco->x0 && hueco->y1 > hueco->y0) {
+        x = (hueco->x0+hueco->x1)/2;
+        y = (hueco->y0+hueco->y1)/2;
+        factor = .94*MIN(MIN(hueco->x1-hueco->x0, w)/im->ancho, MIN(hueco->y1-hueco->y0, h)/im->alto);
+    } else {
+        int centro;
+        if (!kv_vista_a_pagina(a, v->ancho/2., v->alto/2., &centro, &x, &y) || centro != p) {
+            x = w/2; y = h/2;
+        }
+        factor = MIN(MIN(w*.50, 216.)/im->ancho, h*.35/im->alto);
     }
-    double factor = MIN(MIN(w*.50, 216.)/im->ancho, h*.35/im->alto);
     double ancho = factor*im->ancho, alto = factor*im->alto;
     ubicacion *u = preparar(v, p, 0, KV_NOTA_SELLO, (kv_rect){0});
     u->imagen = retener_imagen(im);
@@ -231,6 +252,7 @@ bool pulsar_posicion(ventana *v, double x, double y) {
     if (!kv_vista_a_pagina(v->doc->vista, x*v->escala, y*v->escala, &p, &px, &py) ||
         p != u->pagina) return true;
     kv_rect r = u->caja;
+    u->previa = r;
     if (px < r.x0 || px > r.x1 || py < r.y0 || py > r.y1) {
         double w = r.x1-r.x0, h = r.y1-r.y0;
         ajustar_caja(u, px-w/2, py-h/2, w, h);

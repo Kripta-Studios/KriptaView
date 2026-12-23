@@ -74,6 +74,7 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | Mayús+F10 o tecla de menú | copiar, resaltar, subrayar, tachar o comentar una selección |
 | Ctrl+E | editar la nota abierta en F8 |
 | Ctrl+Mayús+I | insertar una imagen PNG o JPEG |
+| Ctrl+Mayús+D | dibujar una firma e insertarla como imagen |
 | Ctrl+Intro | confirmar el comentario o el texto que se está escribiendo |
 | Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
 | Ctrl+S | guardar una copia con los cambios |
@@ -91,7 +92,11 @@ Para dejar una nota o escribir sobre una página, elige la herramienta y pulsa e
 
 Arrastra una nota, un texto añadido, un trazo o un sello para moverlo en la misma página. Esc cancela el arrastre. Con el teclado, abre el elemento en F8, pulsa Ctrl+E y elige **Mover**. El lector aplica primero el comentario y el color. Usa las flechas para avanzar un punto o Mayús y las flechas para avanzar diez. En un sello, + y − cambian el tamaño sin deformarlo. Intro confirma la posición y Esc la descarta. También puedes mantener el dedo sobre la anotación, arrastrar y pulsar **Aplicar**.
 
-Para insertar una imagen PNG o JPEG, abre el botón de imagen de la barra de anotación o pulsa Ctrl+Mayús+I. Colócala pulsando la página, arrastrando o usando las flechas. Puedes cambiar el tamaño con los botones − y +. Pulsa **Aplicar** para añadirla como sello. Esc la descarta. El PDF conserva la transparencia del PNG. El JPEG mantiene su resolución y orientación, y se guarda sin volver a comprimirlo. Puedes añadir una descripción en el comentario del sello. Si cubre un campo del formulario, podrás seguir accediendo al campo con F8.
+Para insertar una imagen PNG o JPEG, elige **Insertar imagen** en la barra de anotación o pulsa Ctrl+Mayús+I. Colócala pulsando la página, arrastrando o usando las flechas. Puedes cambiar el tamaño con los botones − y +. Pulsa **Aplicar** para añadirla como sello. Esc la descarta. El PDF conserva la transparencia del PNG. El JPEG mantiene su resolución y orientación, y se guarda sin volver a comprimirlo. Puedes añadir una descripción en el comentario del sello. Si cubre un campo del formulario, podrás seguir accediendo al campo con F8.
+
+Para añadir una firma manuscrita, elige **Dibujar firma** en ese mismo menú. Traza la firma con el ratón, un lápiz o el dedo. Ctrl+Z deshace el último trazo. Ctrl+Mayús+Z lo recupera. Pulsa **Colocar** o Ctrl+Intro para ajustar la posición y el tamaño. Se añade una imagen transparente al PDF. El lector no guarda una plantilla de la firma ni aplica una firma digital.
+
+En un formulario puedes pulsar un espacio de firma vacío y disponible para ajustar la imagen a su tamaño. También puedes abrirlo con F8 e Intro. El campo de firma digital seguirá sin firmar. Para corregir la imagen, pulsa sobre ella como en los demás sellos.
 
 Al guardar, sigues en el original. Para continuar en el archivo nuevo, pulsa «Abrir copia» en el aviso de guardado. Desde la página, Mayús+F6 lleva el foco a ese botón. La copia se abre en la misma página, con el mismo zoom, giro y tema. Cada archivo conserva sus propios marcadores. Si el PDF requiere contraseña, puedes abrir la copia o recargar el archivo con Ctrl+R sin volver a escribirla mientras siga siendo válida en esa ventana.
 

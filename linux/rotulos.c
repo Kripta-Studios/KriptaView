@@ -52,7 +52,7 @@ char *describir_campo(capa *c, int indice, const documento *d) {
         tipo = k->tipo == KV_CAMPO_RADIO ? "Opción" : "Casilla";
         s = e.marcado ? "marcada" : "sin marcar";
     } else if (k->tipo == KV_CAMPO_FIRMA) {
-        tipo = "Firma";
+        tipo = "Firma digital";
         s = k->marcado ? "sin verificar" : "sin firmar";
     } else if (k->tipo == KV_CAMPO_BOTON) tipo = "Botón";
     else if (k->tipo == KV_CAMPO_LISTA || k->tipo == KV_CAMPO_DESPLEGABLE) tipo = "Lista";
@@ -71,6 +71,7 @@ char *describir_campo(capa *c, int indice, const documento *d) {
     }
     return g_strdup_printf("%s · %s · %s%s%s%s", tipo, nombre, s && *s ? s : "vacío", detalle,
                            k->marcas & KV_CAMPO_OBLIGATORIO ? " · obligatorio" : "",
+                           permite_firma_visible(d, k) ? " · Intro para colocar una imagen de la firma" :
                            e.editable ? "" : " · solo lectura");
 }
 
@@ -190,7 +191,22 @@ static void pintar(cairo_t *cr, capa *c, const documento *d, bool presentacion, 
         const kv_campo *k = c->campos+j;
         kv_rect r = k->caja;
         if (r.x1 <= x0 || r.x0 >= x1 || r.y1 <= y0 || r.y0 >= y1 ||
-            k->tipo == KV_CAMPO_FIRMA || k->tipo == KV_CAMPO_BOTON || (k->marcas & KV_CAMPO_CONTRASENA)) continue;
+            k->tipo == KV_CAMPO_BOTON || (k->marcas & KV_CAMPO_CONTRASENA)) continue;
+        if (k->tipo == KV_CAMPO_FIRMA) {
+            if (!presentacion && permite_firma_visible(d, k)) {
+                /* Una pauta de pantalla. No tapar el dibujo de un sello
+                 * situado sobre el campo ni simular un valor digital. */
+                cairo_save(cr);
+                cairo_set_source_rgba(cr, .2, .5, .82, .8);
+                cairo_set_dash(cr, (double[]){3,2}, 2, 0);
+                cairo_set_line_width(cr, 1.);
+                cairo_move_to(cr, r.x0, r.y1-.5);
+                cairo_line_to(cr, r.x1, r.y1-.5);
+                cairo_stroke(cr);
+                cairo_restore(cr);
+            }
+            continue;
+        }
         if (papel && (k->marcas & KV_CAMPO_SOLO_PANTALLA)) continue;
         double w = r.x1-r.x0, h = r.y1-r.y0;
         if (w <= 0 || h <= 0) continue;
