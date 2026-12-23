@@ -32,6 +32,14 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 **El modo oscuro invierte la luminosidad y conserva el tono**: un enlace azul sigue siendo azul.
 
+**Guardar no reescribe el documento.** Detrás del original, intacto, se añade una sola actualización incremental con los campos y las anotaciones (`kv_escribir.c`), y el fichero se sustituye de una vez al acabar: o están todos los cambios o no hay ninguno. Después se abre lo guardado y la vista cambia de documento sin moverse.
+
+**Un PDF dañado se arregla fuera del motor.** Si no se puede abrir o no aparece la primera página, `kv_reparar.c` busca los objetos en los bytes y añade una tabla de referencias nueva, en memoria.
+
+**Las capas cambian la versión del documento.** Encender o apagar una sube `kv_doc_version`, que va en la clave de cada textura y de cada texto guardado: nada anterior se da por bueno, y mientras llega lo nuevo se ve lo de antes.
+
+**Buscar cede el paso.** La búsqueda suelta el motor a mitad de página si alguien quiere leer, y guarda las letras de cada página en forma compacta: la segunda búsqueda no vuelve a tocar el PDF.
+
 ## Comprobaciones
 
 | Qué | Cómo |
