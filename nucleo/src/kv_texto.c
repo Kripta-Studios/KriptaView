@@ -4,11 +4,12 @@
 #include "kv_texto.h"
 #include "kv_unicode.h"
 
+#include <limits.h>
 #include <time.h>
 
 /* ==================== Caché ==================== */
 
-enum { TOPE_TEXTOS = 16 << 20, CUBOS = 512 };
+enum { TOPE_TEXTOS = 16 << 20, TOPE_LETRAS = 8 << 20, CUBOS = 512 };
 
 typedef struct entrada {
     kv_texto *t;                     /* con una referencia de la caché */
@@ -25,9 +26,10 @@ struct kv_textos {
     entrada *cubo[CUBOS];
     entrada *primera, *ultima;
     size_t bytes;
-    atomic_int esperan;              /* hilos que quieren un texto ya: la búsqueda les cede el paso */
     kv_extractor *x;                 /* bajo mu_bt */
     guiones guiones;
+    uint8_t **letras;                /* por página, el texto compacto de `compactar`; NULL, sin leer */
+    size_t bytes_letras;
 };
 
 static const kv_texto *tomar_ref(kv_texto *t) {
@@ -68,21 +70,28 @@ static void quitar(struct kv_textos *c, entrada *e) {
     free(e);
 }
 
-/* Con mu_textos. */
-static const kv_texto *en_cache(struct kv_textos *c, int pagina) {
-    if (!c) return NULL;
-    for (entrada *e = c->cubo[pagina % CUBOS]; e; e = e->otra) {
-        if (e->pagina != pagina) continue;
-        desenlazar(c, e);
-        al_frente(c, e);
-        return tomar_ref(e->t);
-    }
-    return NULL;
+static entrada *buscar_entrada(const struct kv_textos *c, int pagina) {
+    entrada *e = c->cubo[pagina % CUBOS];
+    while (e && e->pagina != pagina) e = e->otra;
+    return e;
 }
 
-/* Con mu_textos. Con `desalojar`, tira lo menos usado para hacerle sitio; sin él, solo entra si cabe. */
-static void guardar(struct kv_textos *c, int pagina, kv_texto *t, bool desalojar) {
-    if (!desalojar && c->bytes + t->bytes > TOPE_TEXTOS) return;
+/* Con mu_textos, las dos. Mirar no cuenta como uso. */
+static const kv_texto *mirar_cache(const struct kv_textos *c, int pagina) {
+    entrada *e = buscar_entrada(c, pagina);
+    return e ? tomar_ref(e->t) : NULL;
+}
+
+static const kv_texto *en_cache(struct kv_textos *c, int pagina) {
+    entrada *e = c ? buscar_entrada(c, pagina) : NULL;
+    if (!e) return NULL;
+    desenlazar(c, e);
+    al_frente(c, e);
+    return tomar_ref(e->t);
+}
+
+/* Con mu_textos. Tira lo menos usado para hacerle sitio. */
+static void guardar(struct kv_textos *c, int pagina, kv_texto *t) {
     entrada *e = malloc(sizeof(*e));
     if (!e) return;
     *e = (entrada){.t = t, .pagina = pagina, .otra = c->cubo[pagina % CUBOS]};
@@ -147,39 +156,30 @@ static void marcar_guiones(guiones *g, kv_car *c, int n) {
             c[i].marcas |= KV_CAR_SIGUE;
 }
 
-/* cortar no es NULL: trabajo de fondo. */
-static const kv_texto *obtener(kv_doc *d, int pagina, const atomic_bool *cortar) {
+/* Con mu_textos: la caché, que se crea la primera vez. */
+static struct kv_textos *textos_de(kv_doc *d) {
+    if (!d->textos) d->textos = calloc(1, sizeof(*d->textos));
+    return d->textos;
+}
+
+const kv_texto *kv_doc_texto(kv_doc *d, int pagina) {
     if (!d || pagina < 0 || pagina >= kv_doc_paginas(d)) return vacio();
     pthread_mutex_lock(&d->mu_textos);
-    if (!d->textos) d->textos = calloc(1, sizeof(*d->textos));
-    struct kv_textos *c = d->textos;
+    struct kv_textos *c = textos_de(d);
     const kv_texto *t = en_cache(c, pagina);
     pthread_mutex_unlock(&d->mu_textos);
     if (t || !c) return t;
 
-    if (cortar) {
-        while (atomic_load(&c->esperan) > 0 && !atomic_load(cortar)) {
-            struct timespec p = {0, 300000};
-            nanosleep(&p, NULL);
-        }
-    } else {
-        atomic_fetch_add(&c->esperan, 1);
-    }
     kv_glifos g = {0};
     bp_doc *b = kv_lectura_tomar(d);
-    if (!cortar) atomic_fetch_sub(&c->esperan, 1);
     if (!b) return vacio();
     unsigned version = d->v_bt;
     pthread_mutex_lock(&d->mu_textos); /* quizá lo ha sacado otro mientras se esperaba */
     t = en_cache(c, pagina);
     pthread_mutex_unlock(&d->mu_textos);
-    if (!t) kv_extraer(b, &c->x, pagina, cortar, &g);
+    if (!t) (void)kv_extraer(b, &c->x, pagina, NULL, NULL, &g);
     kv_lectura_dejar(d);
     if (t) return t;
-    if (cortar && atomic_load(cortar)) {
-        free(g.v);
-        return NULL;
-    }
 
     kv_car *cars;
     int n = kv_texto_ordenar(&g, &cars);
@@ -194,15 +194,181 @@ static const kv_texto *obtener(kv_doc *d, int pagina, const atomic_bool *cortar)
     pthread_mutex_lock(&d->mu_textos);
     t = en_cache(c, pagina);
     /* si entretanto han cambiado las capas, vale para quien lo pidió, pero ya no para los demás */
-    if (!t && version == kv_doc_version(d)) guardar(c, pagina, nuevo, cortar == NULL);
+    if (!t && version == kv_doc_version(d)) guardar(c, pagina, nuevo);
     pthread_mutex_unlock(&d->mu_textos);
     if (!t) return nuevo;
     kv_texto_soltar(nuevo);
     return t;
 }
 
-const kv_texto *kv_doc_texto(kv_doc *d, int pagina) { return obtener(d, pagina, NULL); }
-const kv_texto *kv_doc_texto_fondo(kv_doc *d, int pagina, const atomic_bool *cortar) { return obtener(d, pagina, cortar); }
+/* ==================== Letras para buscar ==================== */
+
+/* Cuatro bytes con el largo y los caracteres en UTF-8, que en texto corriente es un byte por letra. Los que llevan marcas
+ * van tras un byte 0x10..0x1F con ellas; también los menores de 0x20, que si no se confundirían. */
+static uint8_t *compactar(const kv_car *c, int n, size_t *bytes) {
+    static const uint8_t blanca[4] = {0};
+    size_t k = 4;
+    for (int i = 0; i < n; i++)
+        k += (c[i].marcas != 0 || c[i].u < 0x20 ? 1u : 0u) + (c[i].u < 0x80 ? 1u : c[i].u < 0x800 ? 2u : c[i].u < 0x10000 ? 3u : 4u);
+    *bytes = k;
+    if (n == 0) return (uint8_t *)(uintptr_t)blanca; /* hay documentos con miles de páginas sin texto */
+    uint8_t *s = malloc(k);
+    if (!s) return NULL;
+    uint32_t largo = (uint32_t)(k - 4);
+    memcpy(s, &largo, 4);
+    k = 4;
+    for (int i = 0; i < n; i++) {
+        uint32_t m = c[i].marcas;
+        if (m != 0 || c[i].u < 0x20) s[k++] = (uint8_t)(0x10 | (m & 7) | (m & KV_CAR_SIGUE ? 8 : 0));
+        if (c[i].u < 0x80) s[k++] = (uint8_t)c[i].u;
+        else k += (size_t)kv_uni_a_utf8(c[i].u, (char *)s + k);
+    }
+    return s;
+}
+
+static bool blanca(const uint8_t *s) {
+    uint32_t n;
+    memcpy(&n, s, 4);
+    return n == 0;
+}
+
+/* Lo contrario, sobre `s`, sin rellenar las cajas. */
+static bool descompactar(const uint8_t *p, size_t bytes, kv_letras *s) {
+    s->n = 0;
+    if (bytes > (size_t)s->cap) {
+        size_t cap = bytes + bytes / 2;
+        kv_car *v = cap <= INT_MAX ? realloc(s->v, cap * sizeof(*v)) : NULL;
+        if (!v) return false;
+        s->v = v;
+        s->cap = (int)cap;
+    }
+    for (size_t i = 0; i < bytes;) {
+        kv_car *c = &s->v[s->n++];
+        c->marcas = 0;
+        if (p[i] >= 0x10 && p[i] < 0x20) {
+            c->marcas = (p[i] & 7u) | (p[i] & 8 ? KV_CAR_SIGUE : 0);
+            i++;
+        }
+        if (p[i] < 0x80) c->u = p[i++];
+        else i += (size_t)kv_uni_de_utf8((const char *)p + i, bytes - i, &c->u);
+    }
+    return true;
+}
+
+/* Con mu_textos: ¿está la página? Sus bytes, a s->bytes; el cerrojo se suelta antes de descompactarla. */
+static bool copiar_letras(const struct kv_textos *c, int pagina, kv_letras *s, size_t *n) {
+    const uint8_t *p = c->letras ? c->letras[pagina] : NULL;
+    if (!p) return false;
+    uint32_t largo;
+    memcpy(&largo, p, 4);
+    if (largo > s->cap_bytes) {
+        uint8_t *b = realloc(s->bytes, (size_t)largo * 2);
+        if (!b) return false;
+        s->bytes = b;
+        s->cap_bytes = (size_t)largo * 2;
+    }
+    if (largo) memcpy(s->bytes, p + 4, largo);
+    *n = largo;
+    return true;
+}
+
+/* Con mu_textos. Lo que no cabe se vuelve a leer en la búsqueda siguiente. */
+static void guardar_letras(struct kv_textos *c, int paginas, int pagina, const kv_car *v, int n) {
+    if (!c->letras) {
+        if ((size_t)paginas > TOPE_LETRAS / 4 / sizeof(*c->letras)) return;
+        c->letras = calloc((size_t)paginas, sizeof(*c->letras));
+        if (!c->letras) return;
+        c->bytes_letras = (size_t)paginas * sizeof(*c->letras);
+    }
+    if (c->letras[pagina] || c->bytes_letras >= TOPE_LETRAS) return;
+    size_t k;
+    uint8_t *p = compactar(v, n, &k);
+    if (!p) return;
+    if (n > 0 && c->bytes_letras + k > TOPE_LETRAS) {
+        free(p);
+        return;
+    }
+    c->letras[pagina] = p;
+    if (n > 0) c->bytes_letras += k;
+}
+
+/* Con mu_textos. */
+static void soltar_letras(struct kv_textos *c, int paginas) {
+    for (int i = 0; c->letras && i < paginas; i++)
+        if (c->letras[i] && !blanca(c->letras[i])) free(c->letras[i]);
+    free(c->letras);
+    c->letras = NULL;
+    c->bytes_letras = 0;
+}
+
+static bool cortado(const atomic_bool *cortar) { return cortar && atomic_load_explicit(cortar, memory_order_relaxed); }
+
+bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *s) {
+    enum { INTENTOS = 4 };
+    s->n = 0;
+    int paginas = d ? kv_doc_paginas(d) : 0;
+    if (pagina < 0 || pagina >= paginas) return false;
+    size_t bytes = 0;
+    pthread_mutex_lock(&d->mu_textos);
+    struct kv_textos *c = textos_de(d);
+    bool esta = c && copiar_letras(c, pagina, s, &bytes);
+    const kv_texto *t = c && !esta ? mirar_cache(c, pagina) : NULL;
+    pthread_mutex_unlock(&d->mu_textos);
+    if (!c) return false;
+    if (esta) return descompactar(s->bytes, bytes, s);
+
+    kv_car *cars = NULL;
+    int n = 0;
+    unsigned version = 0;
+    if (!t) {
+        kv_glifos g = {0};
+        bool entera = false;
+        /* Si mientras tanto alguien quiere leer, se deja la página y se empieza de nuevo cuando acabe (con las fuentes ya
+         * cargadas); a la cuarta, hasta el final, o con la interfaz moviéndose no se avanzaría. */
+        for (int k = 1; !entera; k++) {
+            while (atomic_load(&d->esperan) > 0 && !cortado(cortar)) {
+                struct timespec p = {0, 100000};
+                nanosleep(&p, NULL);
+            }
+            if (cortado(cortar)) break;
+            g.n = 0;
+            bp_doc *b = kv_lectura_tomar(d);
+            if (!b) break;
+            version = d->v_bt;
+            entera = kv_extraer(b, &c->x, pagina, cortar, k < INTENTOS ? &d->esperan : NULL, &g);
+            kv_lectura_dejar(d);
+        }
+        if (entera) n = kv_texto_ordenar(&g, &cars);
+        free(g.v);
+        if (!entera || n < 0) return false;
+    }
+    pthread_mutex_lock(&d->mu_textos);
+    if (n > 0) marcar_guiones(&c->guiones, cars, n);
+    /* si entretanto han cambiado las capas, ya no valen para los demás */
+    const entrada *e = t ? buscar_entrada(c, pagina) : NULL;
+    if (t ? e && e->t == t : version == kv_doc_version(d))
+        guardar_letras(c, paginas, pagina, t ? t->cars : cars, t ? t->n : n);
+    pthread_mutex_unlock(&d->mu_textos);
+    if (t) {
+        bool cabe = t->n <= s->cap;
+        if (!cabe) {
+            kv_car *v = realloc(s->v, (size_t)t->n * sizeof(*v));
+            if (v) {
+                s->v = v;
+                s->cap = t->n;
+                cabe = true;
+            }
+        }
+        if (cabe && t->n > 0) memcpy(s->v, t->cars, (size_t)t->n * sizeof(*s->v));
+        if (cabe) s->n = t->n;
+        kv_texto_soltar(t);
+        return cabe;
+    }
+    free(s->v);
+    s->v = cars;
+    s->n = s->cap = n;
+    return true;
+}
 
 const kv_texto *kv_doc_texto_si_esta(kv_doc *d, int pagina) {
     if (!d || pagina < 0 || pagina >= kv_doc_paginas(d)) return NULL;
@@ -216,6 +382,7 @@ void kv_textos_recortar(kv_doc *d) {
     pthread_mutex_lock(&d->mu_textos);
     struct kv_textos *c = d->textos;
     while (c && c->primera) quitar(c, c->primera);
+    if (c) soltar_letras(c, kv_doc_paginas(d));
     pthread_mutex_unlock(&d->mu_textos);
     if (c && pthread_mutex_trylock(&d->mu_bt) == 0) {
         kv_extractor_liberar(c->x);
@@ -329,7 +496,7 @@ int kv_texto_n(const kv_texto *t) { return t ? t->n : 0; }
 const kv_car *kv_texto_cars(const kv_texto *t) { return t ? t->cars : NULL; }
 
 /* Línea que contiene el carácter i (0 <= i < n). */
-static const kv_linea *linea_de(const kv_texto *t, int i) {
+const kv_linea *kv_texto_linea_de(const kv_texto *t, int i) {
     int lo = 0, hi = t->n_lineas - 1;
     while (lo < hi) {
         int m = (lo + hi + 1) / 2;
@@ -497,7 +664,7 @@ void kv_texto_palabra(const kv_texto *t, int i, int *desde, int *hasta) {
 void kv_texto_linea(const kv_texto *t, int i, int *desde, int *hasta) {
     *desde = *hasta = 0;
     if (!t || t->n == 0) return;
-    const kv_linea *l = linea_de(t, i < 0 ? 0 : i >= t->n ? t->n - 1 : i);
+    const kv_linea *l = kv_texto_linea_de(t, i < 0 ? 0 : i >= t->n ? t->n - 1 : i);
     *desde = l->desde;
     *hasta = l->hasta;
 }
@@ -519,7 +686,7 @@ static bool recortar(const kv_texto *t, int *desde, int *hasta) {
 int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int tope) {
     if (!recortar(t, &desde, &hasta)) return 0;
     int n = 0;
-    for (const kv_linea *l = linea_de(t, desde); l < t->lineas + t->n_lineas && l->desde < hasta; l++, n++) {
+    for (const kv_linea *l = kv_texto_linea_de(t, desde); l < t->lineas + t->n_lineas && l->desde < hasta; l++, n++) {
         if (n >= tope || !cajas) continue;
         float u0 = INFINITY, u1 = -INFINITY, v0 = INFINITY, v1 = -INFINITY;
         for (int i = l->desde > desde ? l->desde : desde; i < l->hasta && i < hasta; i++) {

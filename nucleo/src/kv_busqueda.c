@@ -3,6 +3,7 @@
  *
  * El texto y la consulta se pliegan igual (minúsculas, sin acentos, ligaduras deshechas, cualquier blanco o salto de
  * línea en un espacio) y se comparan carácter a carácter. */
+#include <limits.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -81,20 +82,19 @@ static void plegar(plegado *p, uint32_t u, int i, unsigned op) {
     }
 }
 
-static void plegar_texto(plegado *p, const kv_texto *t, unsigned op) {
-    const kv_car *c = t->cars;
+static void plegar_texto(plegado *p, const kv_car *c, int n, unsigned op) {
     p->n = 0;
-    for (int i = 0; i < t->n; i++) {
+    for (int i = 0; i < n; i++) {
         if ((c[i].marcas & KV_CAR_FIN_LINEA) == 0) {
             plegar(p, c[i].u, i, op);
-        } else if (kv_texto_guion_partido(c, t->n, i) || (kv_uni_es_guion(c[i].u) && (c[i].marcas & KV_CAR_SIGUE))) {
+        } else if (kv_texto_guion_partido(c, n, i) || (kv_uni_es_guion(c[i].u) && (c[i].marcas & KV_CAR_SIGUE))) {
             mas(p, GUION_PARTIDO, i);
         } else {
             plegar(p, c[i].u, i, op);
-            if (i + 1 == t->n) continue;
+            if (i + 1 == n) continue;
             /* en coreano las líneas se cortan entre palabras o por cualquier sílaba, y no siempre se sabe */
             if (kv_uni_es_guion(c[i].u) || (kv_uni_es_hangul(c[i].u) && kv_uni_es_hangul(c[i + 1].u))) mas(p, SALTO_OPCIONAL, i);
-            else if (!kv_texto_pegadas(c, t->n, i)) espacio(p, i);
+            else if (!kv_texto_pegadas(c, n, i)) espacio(p, i);
         }
     }
 }
@@ -151,17 +151,16 @@ static int casa(const plegado *t, int p, const plegado *q) {
 static bool de_palabra(uint32_t u) { return (kv_uni_es_letra(u) || u == '_' || kv_uni_es_marca(u)) && !kv_uni_es_cjk(u); }
 
 /* ¿Hay frontera de palabra entre los caracteres i - 1 e i? */
-static bool frontera(const kv_texto *t, int i) {
-    if (i <= 0 || i >= t->n) return true;
-    const kv_car *c = t->cars;
-    if (kv_texto_guion_partido(c, t->n, i - 1) || kv_texto_guion_partido(c, t->n, i)) return false;
+static bool frontera(const kv_car *c, int n, int i) {
+    if (i <= 0 || i >= n) return true;
+    if (kv_texto_guion_partido(c, n, i - 1) || kv_texto_guion_partido(c, n, i)) return false;
     if ((c[i - 1].marcas & KV_CAR_SIGUE) && kv_uni_es_hangul(c[i - 1].u)) return !de_palabra(c[i].u);
     return (c[i - 1].marcas & KV_CAR_FIN_LINEA) || !de_palabra(c[i - 1].u) || !de_palabra(c[i].u);
 }
 
-static bool buscar(const kv_texto *t, int pagina, const plegado *q, unsigned op, plegado *aux, lista *l) {
-    if (q->n == 0 || t->n == 0) return true;
-    plegar_texto(aux, t, op);
+static bool buscar(const kv_car *c, int n, int pagina, const plegado *q, unsigned op, plegado *aux, lista *l) {
+    if (q->n == 0 || n == 0) return true;
+    plegar_texto(aux, c, n, op);
     if (aux->mal) return true;
     uint32_t primero = q->u[0];
     for (int p = 0; p < aux->n;) {
@@ -175,8 +174,12 @@ static bool buscar(const kv_texto *t, int pagina, const plegado *q, unsigned op,
             continue;
         }
         kv_hallazgo h = {pagina, aux->i[p], aux->i[j - 1] + 1};
-        while (h.hasta < t->n && kv_uni_es_marca(t->cars[h.hasta].u)) h.hasta++;
-        if ((op & KV_BUSCAR_PALABRA) && !(frontera(t, h.desde) && frontera(t, h.hasta))) {
+        while (h.hasta < n && kv_uni_es_marca(c[h.hasta].u)) h.hasta++;
+        if (l->n > 0 && h.desde < l->v[l->n - 1].hasta) { /* dos «s» en una «ß»: es el mismo sitio */
+            p = j;
+            continue;
+        }
+        if ((op & KV_BUSCAR_PALABRA) && !(frontera(c, n, h.desde) && frontera(c, n, h.hasta))) {
             p++;
             continue;
         }
@@ -191,7 +194,7 @@ int kv_texto_buscar(const kv_texto *t, int pagina, const char *consulta, unsigne
     plegado q = {0}, aux = {0};
     plegar_consulta(&q, consulta, opciones);
     lista l = {.tope = tope};
-    if (!q.mal) (void)buscar(t, pagina, &q, opciones, &aux, &l);
+    if (!q.mal) (void)buscar(t->cars, t->n, pagina, &q, opciones, &aux, &l);
     if (l.n) memcpy(v, l.v, (size_t)l.n * sizeof(*v));
     free(l.v);
     free(q.u);
@@ -234,13 +237,12 @@ static void *hilo_busqueda(void *arg) {
     double ultimo = -1e9;
     plegado aux = {0};
     lista l = {0};
+    kv_letras s = {0};
     for (int k = 0; k < n && b->q.n > 0 && total < MAX_HALLAZGOS && !atomic_load(&b->cortar); k++) {
         int pagina = (int)(((int64_t)b->primera + k) % n);
-        const kv_texto *t = kv_doc_texto_fondo(b->d, pagina, &b->cortar);
         l.n = 0;
         l.tope = MAX_HALLAZGOS - total;
-        if (t) (void)buscar(t, pagina, &b->q, b->opciones, &aux, &l);
-        kv_texto_soltar(t);
+        if (kv_doc_letras(b->d, pagina, &b->cortar, &s)) (void)buscar(s.v, s.n, pagina, &b->q, b->opciones, &aux, &l);
         pthread_mutex_lock(&b->mu);
         lista *a = pagina >= b->primera ? &b->detras : &b->delante;
         for (int i = 0; i < l.n && hallar(a, l.v[i]); i++) total++;
@@ -253,6 +255,8 @@ static void *hilo_busqueda(void *arg) {
         }
     }
     free(l.v);
+    free(s.v);
+    free(s.bytes);
     free(aux.u);
     free(aux.i);
     if (atomic_load(&b->cortar)) return NULL;
@@ -302,6 +306,50 @@ int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope) {
     for (; k < tope && j < b->detras.n; j++) v[k++] = b->detras.v[j];
     pthread_mutex_unlock(&b->mu);
     return k;
+}
+
+static const kv_hallazgo *hallazgo(const kv_busqueda *b, int i) {
+    return i < b->delante.n ? &b->delante.v[i] : &b->detras.v[i - b->delante.n];
+}
+
+kv_cerca kv_busqueda_cercano(kv_busqueda *b, int pagina, int car, int sentido, kv_hallazgo *h, int *numero, int *total) {
+    kv_hallazgo r = {-1, 0, 0};
+    int i = -1, n = 0;
+    kv_cerca cerca = KV_CERCA_NO_HAY;
+    if (b) {
+        int paginas = kv_doc_paginas(b->d);
+        pagina = pagina < 0 ? 0 : pagina >= paginas ? paginas - 1 : pagina;
+        if (sentido < 0 && car <= 0) { /* antes de la primera letra: desde el final de la página anterior */
+            pagina = pagina > 0 ? pagina - 1 : paginas - 1;
+            car = INT_MAX;
+        }
+        pthread_mutex_lock(&b->mu);
+        n = b->delante.n + b->detras.n;
+        bool todo = b->terminada || b->vistas >= paginas;
+        int lo = 0, hi = n; /* el primero que empieza en el sitio o después */
+        while (lo < hi) {
+            int m = lo + (hi - lo) / 2;
+            const kv_hallazgo *x = hallazgo(b, m);
+            if (x->pagina < pagina || (x->pagina == pagina && x->desde < car)) lo = m + 1;
+            else hi = m;
+        }
+        if (n > 0) {
+            i = sentido < 0 ? (lo > 0 ? lo - 1 : n - 1) : lo < n ? lo : 0;
+            r = *hallazgo(b, i);
+            /* Lo visto son `vistas` páginas seguidas desde `primera`. ¿Están ahí todas las que hay del sitio al hallazgo? */
+            int a = sentido < 0 ? r.pagina : pagina, z = sentido < 0 ? pagina : r.pagina;
+            bool vuelta = r.pagina == pagina && (sentido < 0) == (r.desde >= car); /* al mismo sitio, por el otro lado */
+            int64_t hasta = (int64_t)(a - b->primera + paginas) % paginas + (z - a + paginas) % paginas;
+            cerca = todo || (!vuelta && hasta < b->vistas) ? KV_CERCA_SEGURO : KV_CERCA_SIN_SABER;
+        } else if (!todo) {
+            cerca = KV_CERCA_SIN_SABER;
+        }
+        pthread_mutex_unlock(&b->mu);
+    }
+    if (h) *h = r;
+    if (numero) *numero = i;
+    if (total) *total = n;
+    return cerca;
 }
 
 void kv_busqueda_estado(kv_busqueda *b, int *hallazgos, int *paginas_vistas, bool *terminada) {

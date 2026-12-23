@@ -30,6 +30,106 @@ static void busca_(int linea, const kv_texto *t, const char *q, unsigned op, int
 }
 #define BUSCA(...) busca_(__LINE__, t, __VA_ARGS__)
 
+/* ---------- el más cercano, mientras se busca ---------- */
+
+static kv_hallazgo orden[400]; /* todos los de «aguja», por orden */
+static int n_orden;
+static atomic_int seguros, sin_saber, paradas; /* se mira desde los dos hilos */
+static kv_busqueda *_Atomic en_curso;
+
+/* Lo mismo que kv_busqueda_cercano, a mano: página a página desde el sitio. `vista`: páginas recorridas desde `primera`. */
+static kv_cerca a_mano(int primera, int vistas, int pagina, int car, int sentido, int *cual) {
+    for (int k = 0; k <= PAGINAS; k++) {
+        int p = ((sentido < 0 ? pagina - k : pagina + k) % PAGINAS + PAGINAS) % PAGINAS;
+        bool vista = (p - primera + PAGINAS) % PAGINAS < vistas;
+        if (!vista && !(sentido < 0 && k == 0 && car <= 0)) return KV_CERCA_SIN_SABER;
+        for (int j = 0; j < n_orden; j++) {
+            int i = sentido < 0 ? n_orden - 1 - j : j;
+            if (orden[i].pagina != p) continue;
+            bool antes = orden[i].desde < car;
+            if ((k == 0 && antes != (sentido < 0)) || (k == PAGINAS && antes == (sentido < 0))) continue;
+            *cual = i;
+            return KV_CERCA_SEGURO;
+        }
+    }
+    return KV_CERCA_NO_HAY;
+}
+
+static void cerca_(kv_busqueda *b, int primera, int vistas, int pagina, int car, int sentido) {
+    kv_hallazgo h;
+    int numero, total, cual = -1;
+    kv_cerca c = kv_busqueda_cercano(b, pagina, car, sentido, &h, &numero, &total);
+    COMPROBAR(numero < total && (numero >= 0) == (h.pagina >= 0), "número %d de %d", numero, total);
+    seguros += c == KV_CERCA_SEGURO;
+    sin_saber += c == KV_CERCA_SIN_SABER;
+    if (vistas >= 0) { /* la búsqueda está parada: se sabe qué tiene que salir */
+        kv_cerca e = a_mano(primera, vistas, pagina, car, sentido, &cual);
+        int delante = 0; /* los ya vistos que van antes que él */
+        for (int i = 0; i < cual; i++) delante += (orden[i].pagina - primera + PAGINAS) % PAGINAS < vistas;
+        COMPROBAR(c == e && (e != KV_CERCA_SEGURO || (memcmp(&h, &orden[cual], sizeof(h)) == 0 && numero == delante)),
+                  "desde %d, vistas %d: (%d, %d) %+d da %d y no %d", primera, vistas, pagina, car, sentido, (int)c, (int)e);
+    } else if (c == KV_CERCA_SEGURO) { /* en marcha: si dice que es seguro, tiene que ser el definitivo */
+        (void)a_mano(0, PAGINAS, pagina, car, sentido, &cual);
+        COMPROBAR(cual >= 0 && memcmp(&h, &orden[cual], sizeof(h)) == 0, "en marcha: (%d, %d) %+d da la página %d", pagina, car, sentido, h.pagina);
+    }
+}
+
+/* El aviso llega desde el hilo de búsqueda, que entretanto no avanza. */
+static void parar_y_mirar(void *ctx) {
+    kv_busqueda *b;
+    while (!(b = en_curso)) dormir(); /* kv_busqueda_nueva puede no haber vuelto todavía */
+    int vistas;
+    kv_busqueda_estado(b, NULL, &vistas, NULL);
+    paradas++;
+    static const int cars[] = {0, 1, 15, 16, 24, 1000};
+    for (int p = 0; p < PAGINAS; p += p % 10 == 1 ? 8 : 1) /* alrededor de las que tienen «aguja» */
+        for (int k = 0; k < 12; k++) cerca_(b, *(int *)ctx, vistas, p, cars[k / 2], k % 2 ? 1 : -1);
+}
+
+static void cercanos(kv_doc *d) {
+    for (int p = 0; p < PAGINAS; p++) {
+        const kv_texto *t = kv_doc_texto(d, p);
+        n_orden += kv_texto_buscar(t, p, "aguja", 0, orden + n_orden, 400 - n_orden);
+        kv_texto_soltar(t);
+    }
+    int primeras[] = {0, 5, 205, 210, 211, PAGINAS - 1};
+    for (int k = 0; k < 6 * 4; k++) {
+        if (k % 2 == 0) kv_doc_soltar_memoria(d);
+        en_curso = NULL;
+        int *primera = &primeras[k % 6];
+        bool fin = false;
+        kv_busqueda *b = kv_busqueda_nueva(d, "aguja", 0, *primera, k < 12 ? parar_y_mirar : NULL, primera);
+        en_curso = b;
+        for (unsigned x = (unsigned)k; !fin;) { /* a la vez, desde aquí, con la búsqueda en marcha */
+            for (int j = 0; j < 50; j++) {
+                x = x * 1103515245u + 12345u;
+                cerca_(b, *primera, -1, (int)(x >> 16) % PAGINAS, (int)(x >> 8 & 31), x >> 30 & 1 ? 1 : -1);
+            }
+            kv_busqueda_estado(b, NULL, NULL, &fin);
+        }
+        int numero, total;
+        kv_hallazgo h = orden[0];
+        for (int j = 1; j <= n_orden; j++) { /* de uno en uno, hasta dar la vuelta */
+            kv_cerca c = kv_busqueda_cercano(b, h.pagina, h.desde + 1, 1, &h, &numero, &total);
+            COMPROBAR(c == KV_CERCA_SEGURO && numero == j % n_orden && total == n_orden, "siguiente: %d de %d", numero, total);
+        }
+        for (int j = n_orden - 1; j >= 0; j--) {
+            kv_cerca c = kv_busqueda_cercano(b, h.pagina, h.desde, -1, &h, &numero, NULL);
+            COMPROBAR(c == KV_CERCA_SEGURO && numero == j, "anterior: %d y no %d", numero, j);
+        }
+        kv_busqueda_cerrar(b);
+    }
+    COMPROBAR(paradas > 0 && seguros > 0 && sin_saber > 0, "paradas %d, seguros %d, sin saber %d", paradas, seguros, sin_saber);
+    kv_busqueda *b = kv_busqueda_nueva(d, "no está", 0, 7, NULL, NULL);
+    kv_hallazgo h;
+    int numero, total;
+    kv_cerca c;
+    while ((c = kv_busqueda_cercano(b, 3, 0, 1, &h, &numero, &total)) == KV_CERCA_SIN_SABER) dormir();
+    COMPROBAR(c == KV_CERCA_NO_HAY && h.pagina == -1 && numero == -1 && total == 0, "no hay ninguno");
+    kv_busqueda_cerrar(b);
+    COMPROBAR(kv_busqueda_cercano(NULL, 0, 0, 1, &h, &numero, &total) == KV_CERCA_NO_HAY && total == 0, "sin búsqueda");
+}
+
 int main(void) {
     /* La 1.ª página lleva el texto de las pruebas de página; las demás, «aguja» si su número es múltiplo de 10. */
     char **obj = calloc(PAGINAS * 2 + 3, sizeof(*obj)), *kids = malloc(PAGINAS * 12 + 64);
@@ -75,6 +175,7 @@ int main(void) {
     BUSCA("ción", KV_BUSCAR_PALABRA, 0, NULL);
     BUSCA("canción?  cancionero", 0, 1, NULL);                 /* cruza de línea, con espacios de más */
     BUSCA("strasse", 0, 1, "Straße");
+    BUSCA("s", KV_BUSCAR_MAYUSCULAS, 2, NULL);                    /* «Straße» tiene una, no dos */
     BUSCA("it's", 0, 1, "It\xe2\x80\x99s");
     BUSCA("bien-venido", 0, 1, NULL);
     BUSCA("", 0, 0, NULL);
@@ -114,6 +215,29 @@ int main(void) {
     COMPROBAR(kv_busqueda_leer(b, total, h, 4) == 0, "tras el último");
     kv_busqueda_cerrar(b);
     COMPROBAR(atomic_load(&avisos) >= 1, "avisa al terminar");
+
+    /* la segunda búsqueda sale de la copia compacta, y la tercera, otra vez del PDF: lo mismo que página a página */
+    static const char *const varias[] = {"a", "n", "página 3", "información", "ex-alumno", "zzz"};
+    for (int k = 0; k < 6 * 4; k++) {
+        unsigned op = (unsigned)(k / 6 * 2);
+        static kv_hallazgo uno[4000], todos[4000];
+        int suma = 0;
+        for (int p = 0; p < PAGINAS; p++) {
+            t = kv_doc_texto(d, p);
+            suma += kv_texto_buscar(t, p, varias[k % 6], op, uno + suma, 4000 - suma);
+            kv_texto_soltar(t);
+        }
+        for (int vez = 0; vez < 3; vez++) {
+            if (vez != 1) kv_doc_soltar_memoria(d);
+            b = kv_busqueda_nueva(d, varias[k % 6], op, k * 17, NULL, NULL);
+            for (fin = false; !fin;) kv_busqueda_estado(b, &total, NULL, &fin);
+            m = kv_busqueda_leer(b, 0, todos, 4000);
+            COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "«%s», opciones %u, vez %d: %d y no %d", varias[k % 6], op, vez, m, suma);
+            kv_busqueda_cerrar(b);
+        }
+    }
+
+    cercanos(d);
 
     /* se corta sin esperar, y no avisa después */
     for (int i = 0; i < 20; i++) {

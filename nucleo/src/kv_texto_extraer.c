@@ -44,6 +44,7 @@ typedef struct ejecucion {
     bp_arena *a;
     kv_glifos *g;
     const atomic_bool *cortar;
+    const atomic_int *esperan; /* quien quiere leer: si hay alguien, se deja la página a medias */
     float ancho, alto;         /* página */
     int64_t trabajo;
     size_t contenido, guardado;
@@ -55,7 +56,7 @@ typedef struct ejecucion {
     int nivel;
     int ocultas;               /* marcas de contenido opcional apagado que están abiertas */
     int64_t mostradas;         /* cadenas mostradas, para saber si un formulario tiene texto */
-    bool fin;
+    bool fin, cortada;
 } ejecucion;
 
 /* ==================== Léxico ==================== */
@@ -522,7 +523,10 @@ static const uint8_t *tras_imagen(const uint8_t *p, const uint8_t *e) {
 static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uint8_t *p, size_t n);
 
 static void mirar_si_basta(ejecucion *e) {
-    if (e->trabajo <= 0 || (e->cortar && atomic_load_explicit(e->cortar, memory_order_relaxed))) e->fin = true;
+    if (e->trabajo <= 0) e->fin = true;
+    if ((e->cortar && atomic_load_explicit(e->cortar, memory_order_relaxed)) ||
+        (e->esperan && atomic_load_explicit(e->esperan, memory_order_relaxed) > 0))
+        e->fin = e->cortada = true;
 }
 
 static void hacer(ejecucion *e, recursos *r, const estado *g, const uint8_t *s, size_t n) {
@@ -783,7 +787,8 @@ static uint8_t *contenido_de(ejecucion *e, const bp_val *v, size_t *n) {
     uint8_t *d = NULL;
     size_t cap = 0;
     for (int i = 0; i < v->u.arr.len && *n < MAX_CONTENIDO; i++) {
-        if (e->cortar && atomic_load_explicit(e->cortar, memory_order_relaxed)) break;
+        mirar_si_basta(e);
+        if (e->fin) break;
         size_t k;
         uint8_t *t = kvm_leer_flujo(e->b, e->a, bp_resolve(e->b, e->a, v->u.arr.items[i]), MAX_CONTENIDO - *n, &k);
         if (!t) continue;
@@ -821,8 +826,9 @@ void kv_extractor_liberar(kv_extractor *x) {
     free(x);
 }
 
-void kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cortar, kv_glifos *g) {
-    if (!*x && !(*x = calloc(1, sizeof(**x)))) return;
+bool kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cortar, const atomic_int *esperan, kv_glifos *g) {
+    bool entera = true;
+    if (!*x && !(*x = calloc(1, sizeof(**x)))) return true;
     if ((*x)->bytes > MAX_FUENTES_BYTES) {
         soltar_fuentes(&(*x)->fuentes);
         (*x)->bytes = 0;
@@ -835,7 +841,7 @@ void kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cort
         double c[4];
         kv_caja_visible(&pag, c);
         double w = c[2] - c[0], h = c[3] - c[1], u = pag.user_unit > 0 && pag.user_unit < 1e6 ? pag.user_unit : 1;
-        ejecucion e = {.b = b, .x = *x, .a = &a, .g = g, .cortar = cortar, .trabajo = MAX_TRABAJO};
+        ejecucion e = {.b = b, .x = *x, .a = &a, .g = g, .cortar = cortar, .esperan = esperan, .trabajo = MAX_TRABAJO};
         e.ancho = (float)((pag.rotate % 180 ? h : w) * u);
         e.alto = (float)((pag.rotate % 180 ? w : h) * u);
         estado ini = {.ctm = kv_matriz_pagina(&pag), .th = 1};
@@ -851,6 +857,8 @@ void kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cort
         kvm_mapa_vaciar(&e.objetos);
         soltar_fuentes(&e.sueltas);
         kvf_liberar(e.defecto);
+        entera = !e.cortada;
     }
     bp_arena_free(&a);
+    return entera;
 }

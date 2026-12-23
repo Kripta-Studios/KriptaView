@@ -295,6 +295,61 @@ static void seleccion(void) {
     cerrar(d, t);
 }
 
+/* Los enlaces del texto, uno por renglón y con «| » delante si es la segunda caja del mismo. */
+static void enlaces_(int linea, const char *contenido, const kv_enlace *ya, int n_ya, const char *espera) {
+    kv_doc *d = abrir(&(hoja){.contenido = contenido});
+    const kv_texto *t = kv_doc_texto(d, 0);
+    kv_enlace *v;
+    int n = kv_texto_enlaces(t, ya, n_ya, &v);
+    char s[2000] = "";
+    size_t k = 0;
+    for (int i = 0; i < n; i++) {
+        bool otra = i > 0 && strcmp(v[i].uri, v[i - 1].uri) == 0 && v[i].caja.y0 > v[i - 1].caja.y0;
+        k += (size_t)snprintf(s + k, sizeof(s) - k, "%s%s", i ? otra ? "| " : "\n" : "", otra ? "" : v[i].uri);
+        COMPROBAR(v[i].caja.x1 > v[i].caja.x0 && v[i].caja.y1 > v[i].caja.y0 && v[i].destino.pagina == -1, "línea %d: caja", linea);
+    }
+    COMPROBAR(strcmp(s, espera) == 0, "línea %d:\n  sale   «%s»\n  espera «%s»", linea, s, espera);
+    kv_enlaces_liberar(v, n);
+    cerrar(d, t);
+}
+#define ENLACES(texto, espera) enlaces_(__LINE__, "BT /F1 12 Tf 14 TL 50 700 Td (" texto ") Tj ET", NULL, 0, espera)
+
+static void enlaces(void) {
+    ENLACES("Mira http://ejemplo.es, o https://a.es/b.html. Fin", "http://ejemplo.es\nhttps://a.es/b.html");
+    ENLACES("\\(en www.ejemplo.es/a_\\(b\\)\\), y ya; \\(http://a.es/x\\).", "http://www.ejemplo.es/a_(b)\nhttp://a.es/x");
+    ENLACES("<HTTP://A.es/B?c=d&e=%20f#g>, \"WWW.b.es\"!", "http://A.es/B?c=d&e=%20f#g\nhttp://www.b.es");
+    ENLACES("escribe a ana.gil+pdf@correo.uni.es. O a X@Y.COM", "mailto:ana.gil+pdf@correo.uni.es\nmailto:X@Y.COM");
+    ENLACES("https://a.es/@ana y http://u:c@b.es/", "https://a.es/@ana\nhttp://u:c@b.es/");
+    ENLACES("http://a.es/Espa\\361a https://localhost:80/x", "http://a.es/Espa%C3%B1a\nhttps://localhost:80/x");
+    ENLACES("http:// http://. www. www.a http://yann. awww.a.es a@b @a.es a@b.c \\\\pgf@x.es b@c.The http:/a.es", "");
+    ENLACES("www.www.www.www. http://http://a.es", "http://www.www.www.www\nhttp://http://a.es");
+    /* en dos líneas; la primera llega al margen */
+#define DOS(a, b) ENLACES("Una linea que marca hasta donde llega el margen) Tj T* (" a ") Tj T* (" b ") Tj T* (y otra que lo llena todo tambien hasta el final", DOS_)
+#define DOS_ "https://www.ejemplo.es/carpeta/uno-dos.html| "
+    DOS("como se ve en https://www.ejemplo.es/carpeta/", "uno-dos.html, que tambien vale.");
+    DOS("como se puede ver en https://www.ejemplo.es", "/carpeta/uno-dos.html, que tambien vale.");
+    DOS("o tambien mirando en la pagina https://www.", "ejemplo.es/carpeta/uno-dos.html, que vale.");
+    DOS("esto esta en https://www.ejemplo.es/carpeta/uno-", "dos.html, que tambien vale.");
+#undef DOS_
+#define DOS_ "https://www.ejemplo.es/carpeta/"
+    DOS("como se ve en https://www.ejemplo.es/carpeta/", "y en otros sitios");
+    DOS("mira https://www.ejemplo.es/carpeta/", "uno-dos.html va aparte: se corto antes del margen");
+#undef DOS_
+#define DOS_ "https://www.ejemplo.es/carp\nhttp://otro.es/a"
+    DOS("como se puede ver en https://www.ejemplo.es/carp", "http://otro.es/a es otra");
+#undef DOS_
+#define DOS_ "mailto:ana@correo.ejemplo.es| "
+    DOS("para cualquier cosa hay que escribir a ana@correo.", "ejemplo.es, que contesta.");
+    /* la virgulilla y el guion, como los pinta TeX */
+    enlaces_(__LINE__, "BT /F1 12 Tf 50 700 Td (http://a.es/) Tj /Span << /ActualText <FEFF223C> >> BDC (x) Tj EMC (ana) Tj /Span << /ActualText <FEFF2010> >> BDC (x) Tj EMC (b) Tj ET",
+             NULL, 0, "http://a.es/~ana-b");
+    /* lo que ya cubre una anotación no sale; lo que no, sí */
+    kv_enlace ya = {.caja = {49, 85, 120, 105}};
+    enlaces_(__LINE__, "BT /F1 12 Tf 50 700 Td (http://ejemplo.es) Tj 0 -40 Td (www.b.es) Tj ET", &ya, 1, "http://www.b.es");
+    kv_enlace *v = &ya;
+    COMPROBAR(kv_texto_enlaces(NULL, NULL, 0, &v) == 0 && v == NULL, "sin texto");
+}
+
 static void hostil(void) {
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
@@ -334,6 +389,7 @@ int main(void) {
     orden();
     cajas();
     seleccion();
+    enlaces();
     hostil();
     return fallos != 0;
 }

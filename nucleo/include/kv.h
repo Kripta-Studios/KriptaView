@@ -304,6 +304,11 @@ int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int 
 bool kv_texto_bloque(const kv_texto *t, float x, float y, kv_rect *caja);
 char *kv_texto_utf8(const kv_texto *t, int desde, int hasta); /* free() */
 
+/* Direcciones (http, https, www.) y correos escritos en el texto, como enlaces: uno por línea que ocupen y con el mismo
+ * `uri`. `ya`, los de kv_doc_enlaces de esa página (puede ser NULL): no se repite lo que cubra alguno. Es rápida y no
+ * bloquea, así que lo normal es pintar con los del PDF y añadir estos cuando esté el texto. kv_enlaces_liberar(). */
+int kv_texto_enlaces(const kv_texto *t, const kv_enlace *ya, int n_ya, kv_enlace **lista);
+
 enum { KV_BUSCAR_MAYUSCULAS = 1, KV_BUSCAR_ACENTOS = 2, KV_BUSCAR_PALABRA = 4 }; /* distinguir / palabra entera */
 typedef struct kv_hallazgo { int pagina, desde, hasta; } kv_hallazgo;
 /* Todas las apariciones en una página; devuelve cuántas (tope incluido). No bloquea. */
@@ -318,6 +323,20 @@ void kv_busqueda_cerrar(kv_busqueda *b); /* la corta y espera a su hilo */
 /* Copia los hallazgos desde el número `desde`, por orden de página. Devuelve cuántos ha copiado. */
 int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope);
 void kv_busqueda_estado(kv_busqueda *b, int *hallazgos, int *paginas_vistas, bool *terminada);
+
+/* El hallazgo más cercano a un sitio, con su número (desde 0, en el orden de kv_busqueda_leer) y cuántos hay, todo del
+ * mismo instante: mientras se busca entran hallazgos por delante y los números cambian, así que no hay que guardarlos ni
+ * encadenar llamadas a kv_busqueda_leer.
+ *
+ * sentido >= 0: el primero que empieza en el carácter `car` de `pagina` o después. sentido < 0: el último que empieza
+ * antes. Los dos dan la vuelta al documento. Desde el hallazgo h en que se está: el siguiente, con h.desde + 1; el
+ * anterior, con h.desde; y él mismo, para saber qué número tiene ahora, con h.desde y sentido 0. */
+typedef enum kv_cerca {
+    KV_CERCA_NO_HAY = 0,   /* ninguno en todo el documento */
+    KV_CERCA_SEGURO,       /* es ese, y lo seguirá siendo */
+    KV_CERCA_SIN_SABER     /* falta por mirar alguna página de en medio: da el mejor hasta ahora (pagina -1 si ninguno) */
+} kv_cerca;
+kv_cerca kv_busqueda_cercano(kv_busqueda *b, int pagina, int car, int sentido, kv_hallazgo *h, int *numero, int *total);
 
 /* ==================== Vista: disposición, zoom y desplazamiento (kv_vista.c) ==================== */
 
