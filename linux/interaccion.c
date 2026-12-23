@@ -154,7 +154,7 @@ void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta) 
         v->actual.desde == desde && v->actual.hasta == hasta) {
         cairo_fill_preserve(cr);
         cairo_save(cr);
-        cairo_set_source_rgb(cr, v->doc->tema == KV_OSCURO ? 1. : .78, .35, .02);
+        cairo_set_source_rgb(cr, kv_tema_es_oscuro(v->doc->tema) ? 1. : .78, .35, .02);
         cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
         cairo_stroke(cr);
         cairo_restore(cr);
@@ -262,7 +262,7 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
             if (!v->presentacion) notas_y_enlaces(v, cr, c, v->escala/z);
             if (c->n_campos) pintar_campos(cr, c, d, v->presentacion);
             dibujar_sellos(d, p, cr);
-            cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
+            cairo_set_operator(cr, kv_tema_es_oscuro(d->tema) ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
             cairo_set_line_width(cr, v->escala/z);
             if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
             if (c->texto && seleccion && a.pagina <= p && p <= b.pagina) {

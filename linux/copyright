@@ -9,4 +9,5 @@ general Affero de GNU, versión 3 (AGPL-3.0-only). El texto se incluye en
 licencias/2_LICENSE.txt.
 
 En licencias/ se incluyen los avisos de KriptaView y KriptaPDF, así como
-los de libdeflate, Quijote y Adobe Glyph List.
+los de libdeflate, Quijote y Adobe Glyph List. Las fuentes Arimo, Tinos y
+Cousine se distribuyen según la SIL Open Font License incluida en esa carpeta.

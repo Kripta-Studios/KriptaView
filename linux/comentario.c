@@ -41,9 +41,7 @@ static void error_texto(editor *e, const char *mensaje) {
 
 static int color_actual(editor *e) {
     if (!e->color || !gtk_widget_get_sensitive(e->color)) return e->rgb;
-    GdkRGBA c;
-    gtk_color_chooser_get_rgba(GTK_COLOR_CHOOSER(e->color), &c);
-    return ((int)lround(c.red*255)<<16) | ((int)lround(c.green*255)<<8) | (int)lround(c.blue*255);
+    return color_elegido(e->color);
 }
 
 static char *contenido(editor *e) {
@@ -201,7 +199,7 @@ static gboolean al_teclear(GtkWidget *dlg, GdkEventKey *k, editor *e) {
 static void elegir_color(editor *e, GtkWidget *fila, const kv_nota *nota) {
     GtkWidget *etiqueta = gtk_label_new_with_mnemonic("Co_lor");
     gtk_container_add(GTK_CONTAINER(fila), etiqueta);
-    GdkRGBA color = {((e->rgb>>16)&255)/255., ((e->rgb>>8)&255)/255., (e->rgb&255)/255., 1};
+    GdkRGBA color = color_gdk((unsigned)e->rgb);
     e->color = gtk_color_button_new_with_rgba(&color);
     if (nota && nota->id > 0 && !nota->recolorea) {
         gtk_widget_set_sensitive(e->color, FALSE);

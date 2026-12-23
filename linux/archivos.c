@@ -359,7 +359,7 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     documento *d = v->doc = a->nuevo;
     a->nuevo = NULL;
     d->avisos->v = v;
-    tema_ventana(v, v->marco);
+    if (!recarga) d->tema = papel_inicial(v);
     v->primera_pintura = true;
     v->t_apertura = a->inicio;
     v->pagina_anterior = -1;

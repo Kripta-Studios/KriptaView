@@ -45,9 +45,8 @@ static void dibujar_pieza(cairo_t *cr, const kv_pieza *p) {
 }
 
 void color_papel(cairo_t *cr, kv_tema tema) {
-    if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .094, .094, .094);
-    else if (tema == KV_SEPIA) cairo_set_source_rgb(cr, .957, .925, .847);
-    else cairo_set_source_rgb(cr, 1, 1, 1);
+    GdkRGBA papel_rgb = color_gdk(kv_tema_color(tema, 0xffffff));
+    gdk_cairo_set_source_rgba(cr, &papel_rgb);
 }
 
 static void papel(cairo_t *cr, const kv_hoja *a, kv_tema tema, int escala) {
@@ -113,9 +112,11 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     if (cantidad < 0) cantidad = kv_teselas_fotograma(d->teselas, &f, piezas, G_N_ELEMENTS(piezas));
     cairo_save(cr);
     cairo_scale(cr, 1./v->escala, 1./v->escala);
+    GdkRGBA fondo;
+    bool oscuro = gtk_style_context_lookup_color(gtk_widget_get_style_context(w), "theme_bg_color", &fondo) &&
+                  fondo.red+fondo.green+fondo.blue < 1.5;
     if (v->presentacion) cairo_set_source_rgb(cr, 0, 0, 0);
-    else if (d->tema == KV_OSCURO) cairo_set_source_rgb(cr, .045, .045, .055);
-    else if (d->tema == KV_SEPIA) cairo_set_source_rgb(cr, .80, .765, .695);
+    else if (oscuro) cairo_set_source_rgb(cr, .045, .045, .055);
     else cairo_set_source_rgb(cr, .835, .843, .871);
     cairo_paint(cr);
     for (int i = 0; i < visibles; i++) papel(cr, hojas+i, d->tema, v->escala);

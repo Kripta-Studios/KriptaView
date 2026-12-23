@@ -492,50 +492,6 @@ static void comprobar_utiles(ventana *v, capa *c) {
     pulsar_tecla(v->marco, GDK_KEY_H, ambos);
 }
 
-/* Dos ventanas del mismo archivo pueden leer en temas distintos. Indicar
- * alto contraste en los ajustes de este proceso debe retirar el estilo
- * local y conservar tanto el tema del papel como la posición de lectura. */
-static bool fondo(GtkWidget *w, GdkRGBA *c) {
-    return gtk_style_context_lookup_color(gtk_widget_get_style_context(w), "theme_bg_color", c);
-}
-
-static void comprobar_tema(ventana *v, ventana *otra) {
-    GtkSettings *s = gtk_widget_get_settings(v->marco);
-    kv_tema original = v->doc->tema;
-    int pagina = kv_vista_pagina(otra->doc->vista);
-    gboolean oscuro, despues;
-    g_object_get(s, "gtk-application-prefer-dark-theme", &oscuro, NULL);
-    GdkRGBA inicio = {0}, actual = {0};
-    bool comparar = fondo(v->barra, &inicio);
-    activar(otra, "t2");
-    g_object_get(s, "gtk-application-prefer-dark-theme", &despues, NULL);
-    COMPROBAR(otra->doc->tema == KV_OSCURO && v->doc->tema == original && oscuro == despues,
-              "oscurecer solo una ventana del archivo");
-    COMPROBAR(!comparar || (fondo(v->barra, &actual) && gdk_rgba_equal(&inicio, &actual)),
-              "el color de la otra cabecera se mantiene");
-    if (!g_getenv("GTK_THEME")) {
-        g_object_set(s, "gtk-theme-name", "Adwaita", NULL);
-        GtkWidget *pop = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(otra->menu)));
-        GtkWidget *controles[] = {otra->barra, otra->pagina, otra->miniaturas, pop};
-        for (guint i = 0; i < G_N_ELEMENTS(controles); ++i) {
-            GtkWidget *w = controles[i];
-            COMPROBAR(w && fondo(w, &actual) && actual.red < .5 && actual.green < .5 && actual.blue < .5,
-                      "oscurecer el control %u de la ventana activa", i);
-        }
-        g_object_set(s, "gtk-theme-name", "HighContrast", NULL);
-        COMPROBAR(!g_object_get_data(G_OBJECT(otra->barra), "kv-estilo") &&
-                  !g_object_get_data(G_OBJECT(otra->pagina), "kv-estilo") &&
-                  otra->doc->tema == KV_OSCURO, "respetar el alto contraste con el documento oscuro");
-        g_object_set(s, "gtk-theme-name", "Adwaita", NULL);
-        COMPROBAR(fondo(otra->barra, &actual) && actual.red < .5, "retomar el tema de lectura");
-        gtk_settings_reset_property(s, "gtk-theme-name");
-    }
-    activar(otra, "tema");
-    COMPROBAR(otra->doc->tema == KV_CLARO && kv_vista_pagina(otra->doc->vista) == pagina &&
-              !g_object_get_data(G_OBJECT(otra->miniaturas), "kv-estilo"),
-              "volver al papel claro sin mover la página");
-}
-
 static void comprobar_navegacion(ventana *v) {
     documento *d = v->doc;
     kv_vista *a = d->vista;
@@ -739,6 +695,7 @@ static gboolean continuar(gpointer datos) {
     case 0: {
         if (!d || v->primera_pintura || !capa_de(d, 0)) break;
         const capa *c = capa_de(d, 0);
+        COMPROBAR(d->tema == KV_CLARO, "los colores originales son la opción inicial");
         COMPROBAR(d->paginas == 3 && c->texto && kv_texto_n(c->texto), "contenido de la primera página");
         COMPROBAR(c->n_notas == 1 && c->n_pdf == 1 && c->n_campos == 2, "anotaciones, enlaces y formulario");
         COMPROBAR(c->n_adjuntos == 1 && c->adjuntos->id == 20 && !strcmp(c->adjuntos->nombre, "aviso.txt"),
@@ -1207,7 +1164,7 @@ static gboolean continuar(gpointer datos) {
         if (!otra->doc || otra->primera_pintura) break;
         capa *c = capa_de(otra->doc, 0);
         if (!c) break;
-        comprobar_tema(v, otra);
+        COMPROBAR(prueba_colores(v, otra), "aspecto de la aplicación y papel independientes");
         ir_a(otra, 2);
         marcar_pagina(otra);
         COMPROBAR(pagina_marcada(d, 2), "compartir los cambios de marcas entre ventanas");
@@ -1280,6 +1237,19 @@ static void comenzar(GtkApplication *app, guion *g) {
     g_timeout_add(20, continuar, g);
 }
 
+static void comprobar_preferencias(const char *carpeta) {
+    char *ruta = g_build_filename(carpeta, "kriptaview", "colores.ini", NULL);
+    GKeyFile *f = g_key_file_new();
+    COMPROBAR(g_key_file_load_from_file(f, ruta, G_KEY_FILE_NONE, NULL) &&
+              g_key_file_get_integer(f, "vista", "aspecto", NULL) == INTERFAZ_OSCURA &&
+              g_key_file_get_integer(f, "vista", "papel", NULL) == (int)kv_tema_fondo_propio(0x164056) &&
+              g_key_file_get_integer(f, "vista", "personalizado", NULL) == 0x164056,
+              "recordar por separado el aspecto y el color de la página al cerrar");
+    g_key_file_unref(f);
+    g_remove(ruta);
+    g_free(ruta);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--salida")) return prueba_salida();
     const char *backend = g_getenv("GDK_BACKEND");
@@ -1311,6 +1281,7 @@ int main(int argc, char **argv) {
     COMPROBAR(!g_resources_get_info(KV_ICONO, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL, NULL, NULL),
               "soltar los recursos al cerrar la aplicación");
     g_object_unref(app);
+    comprobar_preferencias(g.carpeta);
     trazar(&g, "comprobar archivos");
     if (!r && g.paso == 20) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);

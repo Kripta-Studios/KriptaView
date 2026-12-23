@@ -1,6 +1,6 @@
 # KriptaView en Linux
 
-Los dos paquetes para x86-64 contienen el mismo lector, el lanzador de escritorio, el icono, la [guía de atajos](../docs/ATAJOS.md) y las licencias. Se enlazan con las bibliotecas de la distribución. Se prueban en Ubuntu 24.04 con GTK 3.24. Para ver los símbolos de los controles en Ubuntu instala `adwaita-icon-theme` y `librsvg2-common`. El paquete Debian ya los pide. Si faltan, se usan flechas y rótulos breves.
+Los dos paquetes para x86-64 contienen el mismo lector, las fuentes de sustitución, el lanzador de escritorio, el icono, la [guía de atajos](../docs/ATAJOS.md) y las licencias. Se enlazan con las bibliotecas de la distribución. Se prueban en Ubuntu 24.04 con GTK 3.24. Para ver los símbolos de los controles en Ubuntu instala `adwaita-icon-theme` y `librsvg2-common`. El paquete Debian ya los pide. Si faltan, se usan flechas y rótulos breves.
 
 ## Probarlo sin instalar
 
@@ -38,7 +38,14 @@ Abre el [Atlas de mareas](../docs/muestras/mareas.pdf). Este cuaderno ficticio c
 
 ![Organizador con una página girada, la vista previa y el botón Añadir PDF](../docs/capturas/linux-organizar.png)
 
-La tecla **i** alterna entre papel claro, sepia y oscuro en la ventana actual. Las miniaturas siguen el tema y el giro de la página. El modo oscuro atenúa también los controles del lector. Si usas un tema de alto contraste, los controles conservan sus colores. **F7** abre el texto de la página y respeta el papel sepia u oscuro.
+En el menú **Aspecto y color** puedes cambiar dos ajustes independientes.
+
+- **Aspecto** aplica el tema del sistema o elige controles claros u oscuros para todas las ventanas. El alto contraste del escritorio tiene prioridad.
+- **Color de la página** conserva de entrada los colores del PDF. La tecla **i** recorre los colores originales, sepia, gris oscuro e invertidos sobre fondo negro. También puedes elegir un fondo personalizado. El lector ajusta la tinta para que contraste. Al invertir la luminosidad mantiene el tono de los colores y también cambia las fotos.
+
+El papel se aplica a la ventana activa y sus miniaturas. Las demás ventanas mantienen su papel. El lector recuerda ambos ajustes al cerrar y usa el último papel elegido en los documentos que abras después. Estos cambios de vista no alteran las copias guardadas, la impresión ni el texto que copias.
+
+![La interfaz oscura muestra el PDF en sus colores originales junto a los dos ajustes](../docs/capturas/linux-color.png)
 
 ![Lectura en modo oscuro con miniaturas y un gráfico de las mareas](../docs/capturas/linux-oscuro.png)
 

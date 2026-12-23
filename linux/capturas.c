@@ -102,7 +102,7 @@ static gboolean avanzar(gpointer datos) {
         if (!capturar(r, v->marco, "doble.png")) goto fin;
         activar(v, "doble");
         ir_a(v, 6);
-        activar(v, "t1");
+        cambiar_papel(v, KV_SEPIA);
         iniciar_busqueda(v);
         gtk_entry_set_text(GTK_ENTRY(v->consulta), "muelle");
         break;
@@ -112,17 +112,31 @@ static gboolean avanzar(gpointer datos) {
         if (!capturar(r, v->marco, "buscar.png")) goto fin;
         cerrar_busqueda(v);
         activar(v, "panel");
-        activar(v, "t2");
+        cambiar_aspecto(v, INTERFAZ_OSCURA);
+        cambiar_papel(v, KV_OSCURO);
         ir_a(v, 2);
         break;
     case 6:
         if (!asentada(r, nitida(v))) return G_SOURCE_CONTINUE;
         if (!capturar(r, v->marco, "oscuro.png")) goto fin;
         activar(v, "panel");
-        activar(v, "t0");
+        cambiar_papel(v, KV_CLARO);
+        gtk_window_resize(GTK_WINDOW(v->marco), 1248, 732);
+        break;
+    case 7:
+        if (!asentada(r, nitida(v))) return G_SOURCE_CONTINUE;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->menu), TRUE);
+        g_object_set(gtk_menu_button_get_popover(GTK_MENU_BUTTON(v->menu)), "visible-submenu", "color", NULL);
+        break;
+    case 8:
+        if (!asentada(r, nitida(v))) return G_SOURCE_CONTINUE;
+        if (!capturar(r, v->marco, "color.png")) goto fin;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->menu), FALSE);
+        gtk_window_resize(GTK_WINDOW(v->marco), 1080, 786);
+        cambiar_aspecto(v, INTERFAZ_SISTEMA);
         ir_a(v, 7);
         break;
-    case 7: {
+    case 9: {
         capa *c = capa_de(d, 7);
         if (!c) return G_SOURCE_CONTINUE;
         if (c->n_campos != 5) goto fin;
@@ -135,7 +149,7 @@ static gboolean avanzar(gpointer datos) {
         }
         break;
     }
-    case 8:
+    case 10:
         if (!asentada(r, nitida(v) && !d->calculando)) return G_SOURCE_CONTINUE;
         if (!capturar(r, v->marco, "formulario.png")) goto fin;
         r->bien = true;

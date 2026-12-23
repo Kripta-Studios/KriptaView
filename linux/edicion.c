@@ -601,7 +601,9 @@ void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
         if (q->id >= 0 || a->pagina != pagina || q->clase == KV_NOTA_ICONO || a->imagen) continue;
         if (q->caja.x0 > x1 || q->caja.x1 < x0 || q->caja.y0 > y1 || q->caja.y1 < y0) continue;
         cairo_save(cr);
-        color_nota(cr, q->color, q->opacidad > 0 ? q->opacidad : 1.);
+        unsigned rgb = (unsigned)q->color;
+        if (q->clase != KV_NOTA_RESALTADO) rgb = kv_tema_color(d->tema, rgb);
+        color_nota(cr, (int)rgb, q->opacidad > 0 ? q->opacidad : 1.);
         if (q->clase == KV_NOTA_TRAZO) {
             for (int j = 0, k = 0; j < MAX(1, q->n_tramos); j++) {
                 int n = q->n_tramos ? q->tramos[j] : q->n_puntos;
@@ -613,7 +615,7 @@ void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
         } else if (q->clase == KV_NOTA_TEXTO) {
             dibujar_renglones(cr, a->renglones, a->cuerpo);
         } else if (q->clase == KV_NOTA_RESALTADO) {
-            cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
+            cairo_set_operator(cr, kv_tema_es_oscuro(d->tema) ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
             for (int j = 0; j < q->n_cuadros; j++) {
                 const kv_cuad *c = &q->cuadros[j];
                 cairo_move_to(cr, c->x[0], c->y[0]);
@@ -636,7 +638,7 @@ void dibujar_apuntes(ventana *v, int pagina, cairo_t *cr, double unidad) {
     }
     if (v->notas.trazo && v->notas.pagina == pagina) {
         cairo_save(cr);
-        color_nota(cr, v->notas.colores[KV_NOTA_TRAZO], 1.);
+        color_nota(cr, (int)kv_tema_color(d->tema, (unsigned)v->notas.colores[KV_NOTA_TRAZO]), 1.);
         tinta(cr, (const kv_punto *)v->notas.trazo->data, (int)v->notas.trazo->len, GROSOR_LAPIZ);
         cairo_stroke(cr);
         cairo_restore(cr);

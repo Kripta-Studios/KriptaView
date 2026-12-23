@@ -235,13 +235,13 @@ void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c) {
      * El resultado activo se pinta siempre y al final, también si es lejano. */
     kv_hallazgo lista[512];
     int m = kv_busqueda_pagina(b, c->pagina, lista, G_N_ELEMENTS(lista));
-    cairo_set_source_rgba(cr, 1., .82, .09, v->doc->tema == KV_OSCURO ? .32 : .43);
+    cairo_set_source_rgba(cr, 1., .82, .09, kv_tema_es_oscuro(v->doc->tema) ? .32 : .43);
     for (int k = 0; k < m; k++) {
         if (v->actual.pagina == c->pagina && lista[k].desde == v->actual.desde) continue;
         pintar_rango(v, cr, c, lista[k].desde, lista[k].hasta);
     }
     if (v->actual.pagina == c->pagina) {
-        cairo_set_source_rgba(cr, 1., .37, .04, v->doc->tema == KV_OSCURO ? .49 : .56);
+        cairo_set_source_rgba(cr, 1., .37, .04, kv_tema_es_oscuro(v->doc->tema) ? .49 : .56);
         pintar_rango(v, cr, c, v->actual.desde, v->actual.hasta);
     }
 }

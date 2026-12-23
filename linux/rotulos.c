@@ -168,13 +168,13 @@ static void rotular(cairo_t *cr, PangoLayout *l, const kv_campo *k, const char *
 
 static void tinta(cairo_t *cr, int color, kv_tema tema, bool rojo) {
     if (rojo) {
-        if (tema == KV_OSCURO) cairo_set_source_rgb(cr, 1., .57, .56);
+        if (kv_tema_es_oscuro(tema)) cairo_set_source_rgb(cr, 1., .57, .56);
         else cairo_set_source_rgb(cr, .67, .04, .08);
     } else {
         double r = (color >> 16 & 255)/255., g = (color >> 8 & 255)/255., b = (color & 255)/255.;
         double brillo = .21*r+.72*g+.07*b;
-        if (tema == KV_OSCURO && brillo < .72) cairo_set_source_rgb(cr, .90, .93, .99);
-        else if (tema != KV_OSCURO && brillo > .38) cairo_set_source_rgb(cr, .08, .16, .26);
+        if (kv_tema_es_oscuro(tema) && brillo < .72) cairo_set_source_rgb(cr, .90, .93, .99);
+        else if (!kv_tema_es_oscuro(tema) && brillo > .38) cairo_set_source_rgb(cr, .08, .16, .26);
         else cairo_set_source_rgb(cr, r, g, b);
     }
 }
@@ -184,7 +184,7 @@ static void tinta(cairo_t *cr, int color, kv_tema tema, bool rojo) {
  * marca para imprimir. En presentación se omiten las señales de edición. */
 static void pintar(cairo_t *cr, capa *c, const documento *d, bool presentacion, bool papel) {
     double x0, y0, x1, y1;
-    kv_tema tema = presentacion ? KV_CLARO : d->tema;
+    kv_tema tema = papel ? KV_CLARO : d->tema;
     PangoLayout *l = NULL;
     cairo_clip_extents(cr, &x0, &y0, &x1, &y1);
     for (int j = 0; j < c->n_campos; j++) {
@@ -219,10 +219,9 @@ static void pintar(cairo_t *cr, capa *c, const documento *d, bool presentacion, 
         cairo_rectangle(cr, 0, 0, w, h);
         cairo_clip(cr);
         if (!propio && (editando || e.cambio || espera)) {
-            if (tema == KV_OSCURO) cairo_set_source_rgb(cr, .14, .20, .29);
-            else if (tema == KV_SEPIA) cairo_set_source_rgb(cr, .93, .90, .82);
-            else if (editando) cairo_set_source_rgb(cr, .91, .95, 1.);
-            else cairo_set_source_rgb(cr, 1., 1., 1.);
+            unsigned fondo = kv_tema_color(tema, editando ? 0xe9f2ff : 0xffffff);
+            GdkRGBA tono = color_gdk(fondo);
+            gdk_cairo_set_source_rgba(cr, &tono);
             cairo_paint(cr);
         }
         if (!propio && e.casilla) {

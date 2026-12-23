@@ -176,12 +176,6 @@ static void estado_opcion(GtkWidget *fila, ventana *v) {
         gtk_label_set_text(GTK_LABEL(texto), s);
         nombre_accesible(fila, s);
     }
-    GtkWidget *marca = g_object_get_data(G_OBJECT(fila), "marca");
-    if (marca) {
-        bool activo = d->tema == (kv_tema)(accion[1]-'0');
-        gtk_widget_set_opacity(marca, activo ? 1. : 0.);
-        atk_object_set_description(gtk_widget_get_accessible(fila), activo ? "Tema en uso" : "");
-    }
 }
 
 static GtkWidget *pagina_menu(ventana *v, const opcion *lista, bool escala) {
@@ -232,11 +226,6 @@ static GtkWidget *pagina_menu(ventana *v, const opcion *lista, bool escala) {
             clase(atajo, "dim-label");
             gtk_box_pack_end(GTK_BOX(contenido), atajo, FALSE, FALSE, 0);
         }
-        if (*p->accion == 't' && g_ascii_isdigit(p->accion[1])) {
-            GtkWidget *marca = simbolo("object-select-symbolic", GTK_ICON_SIZE_BUTTON);
-            gtk_box_pack_end(GTK_BOX(contenido), marca, FALSE, FALSE, 0);
-            g_object_set_data(G_OBJECT(fila), "marca", marca);
-        }
         gtk_container_add(GTK_CONTAINER(fila), contenido);
         nombre_accesible(fila, p->texto);
         g_object_set_data(G_OBJECT(fila), "texto", etiqueta);
@@ -259,6 +248,9 @@ static GtkWidget *opciones(ventana *v, const opcion *lista, const opcion *vista,
         GtkWidget *detalle = pagina_menu(v, vista, false);
         gtk_container_add(GTK_CONTAINER(pop), detalle);
         gtk_container_child_set(GTK_CONTAINER(pop), detalle, "submenu", "vista", NULL);
+        GtkWidget *color = menu_colores(v);
+        gtk_container_add(GTK_CONTAINER(pop), color);
+        gtk_container_child_set(GTK_CONTAINER(pop), color, "submenu", "color", NULL);
     }
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(b), pop);
     gtk_widget_set_tooltip_text(b, nombre);
@@ -299,22 +291,21 @@ static void cabecera(ventana *v) {
         { "Organizar páginas y unir PDF…", "organizar", "Ctrl+Mayús+O" },
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
         { "Firmas digitales…", "firmas", "F12" },
+        { "Aspecto y color", ">color", NULL }, { "Vista", ">vista", NULL },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
         { "Leer el texto", "leer", "F7" }, { "Elementos de la página", "elementos", "F8" },
         { "Archivos adjuntos", "adjuntos", NULL },
         { "Panel lateral", "panel", "F4" }, { "", NULL, NULL },
-        { "Vista y tema", ">vista", NULL },
         { "Pantalla completa", "completa", "F11" }, { "Presentación", "presentar", "F5" },
         { "", NULL, NULL }, { "Volver a cargar", "recargar", "Ctrl+R" },
         { "Atajos de teclado", "atajos", "F1" }, { "Cerrar", "cerrar", "Ctrl+W" }, { NULL, NULL, NULL }
     };
     static const opcion vista[] = {
-        { "Vista y tema", ">main", NULL }, { "", NULL, NULL },
+        { "Vista", ">main", NULL }, { "", NULL, NULL },
         { "Girar a la derecha", "girar", "R" }, { "Girar a la izquierda", "antigiro", "Mayús+R" },
         { "", NULL, NULL }, { "Ver página a página", "modo", "C" }, { "Ver dos páginas", "doble", "D" },
-        { "Separar la portada", "portada", "Mayús+D" }, { "", NULL, NULL },
-        { "Papel claro", "t0", NULL }, { "Papel sepia", "t1", NULL }, { "Papel oscuro", "t2", NULL },
+        { "Separar la portada", "portada", "Mayús+D" },
         { NULL, NULL, NULL }
     };
     v->barra = gtk_header_bar_new();
@@ -485,6 +476,7 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     g_signal_connect(v->marco, "delete-event", G_CALLBACK(confirmar_cierre), v);
     gtk_widget_show_all(caja);
     gtk_widget_show_all(v->barra);
+    tema_ventana(v, v->marco);
     gtk_widget_hide(v->aviso);
     gtk_widget_hide(v->herramientas);
     gtk_widget_hide(v->alternar_panel);
@@ -497,7 +489,8 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
 }
 
 static void iniciar(GtkApplication *app, gpointer ctx) {
-    (void)app; (void)ctx;
+    (void)ctx;
+    iniciar_colores(app);
     /* GTK ha activado el idioma del escritorio. Los números que lee y
      * escribe el motor siguen la sintaxis de PDF, siempre con punto. */
     setlocale(LC_NUMERIC, "C");
@@ -507,8 +500,6 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv .kv-abrir {padding: 9px 22px; font-weight: bold;}"
         ".kv .kv-seccion {font-weight: bold; margin-top: 6px;}"
         ".kv-lectura {font-size: 13pt;}"
-        ".kv-sepia .kv-lectura, .kv-sepia .kv-lectura text {background-color: #f4ecd8; color: #30261a;"
-        "    caret-color: #30261a;}"
         ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
         ".kv-orden header button, .kv-orden header button:disabled {color: @theme_fg_color; opacity: 1;}"
         ".kv .kv-pestanas button {min-width: 46px; padding: 5px 6px;}"
@@ -533,8 +524,21 @@ static void finalizar(GApplication *app, gpointer ctx) {
     recursos_unregister_resource();
 }
 
+/* El tar se puede mover entero, con cualquier directorio de trabajo. */
+static void fuentes_del_lector(void) {
+    char *exe = g_file_read_link("/proc/self/exe", NULL);
+    if (!exe) return;
+    char *dir = g_path_get_dirname(exe);
+    char *ruta = g_canonicalize_filename("../share/kriptaview/fuentes", dir);
+    kv_fuentes(ruta);
+    g_free(ruta);
+    g_free(dir);
+    g_free(exe);
+}
+
 GtkApplication *nueva_aplicacion(void) {
     t_inicio = g_get_monotonic_time();
+    fuentes_del_lector();
     metricas = g_strcmp0(g_getenv("KV_METRICAS"), "1") == 0;
     g_set_prgname(KV_ID);
     g_set_application_name("KriptaView");

@@ -30,7 +30,7 @@ jobs:
         timeout-minutes: 4
         run: |
           bash .github/apt.sh libgtk-3-dev libglib2.0-dev-bin desktop-file-utils dpkg-dev file \
-            xvfb xauth locales librsvg2-common adwaita-icon-theme libssl-dev python3-yaml cppcheck shellcheck dbus-daemon
+            xvfb xauth locales fonts-dejavu-core librsvg2-common adwaita-icon-theme libssl-dev python3-yaml cppcheck shellcheck dbus-daemon
       - name: Comprobar las dependencias del código, los flujos y los reintentos de apt
         if: runner.os == 'Linux' && matrix.modo == 'normal'
         run: |
@@ -50,7 +50,7 @@ jobs:
       - name: Analizar Linux
         if: runner.os == 'Linux' && matrix.modo == 'normal'
         run: |
-          shellcheck .github/apt.sh linux/*.sh
+          shellcheck .github/*.sh linux/*.sh
           cppcheck --project=build/compile_commands.json --file-filter='linux/*.c' -j2 \
             --enable=warning,performance,portability --library=gtk --library=cairo --library=posix \
             --error-exitcode=1 --template=gcc
@@ -70,6 +70,7 @@ jobs:
                 ctest --test-dir build --no-tests=error --output-on-failure -R '^gtk$' --repeat until-fail:2
             else
               ctest --test-dir build --no-tests=error --output-on-failure --parallel 4
+              bash .github/sin-fuentes.sh
             fi
           else
             ctest --test-dir build --no-tests=error --output-on-failure --parallel 4
@@ -95,6 +96,9 @@ jobs:
             cmp motor/NOTICE "$licencias/3_KriptaPDF_NOTICE.txt"
             cmp motor/COPYING.libdeflate "$licencias/4_libdeflate.txt"
             cmp nucleo/fuentes/OFL.txt "$licencias/"*_Arimo_Tinos_Cousine_OFL.txt
+            fuentes=raiz/usr/share/kriptaview/fuentes
+            for f in nucleo/fuentes/*.ttf; do cmp "$f" "$fuentes/${f##*/}"; done
+            test "$(find "$fuentes" -name '*.ttf' -type f | wc -l)" -eq 12
             cmp motor/LICENSES/Quijote-MIT.txt "$licencias/"*_Quijote-MIT.txt
             grep -q 'Redistributions in binary form' "$licencias/"*_Adobe_Glyph_List.txt
             test -s raiz/usr/share/doc/kriptaview/ATAJOS.md

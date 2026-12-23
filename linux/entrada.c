@@ -118,10 +118,8 @@ void activar(ventana *v, const char *accion) {
             d->columnas = 2;
         } else d->columnas = 3 - d->columnas;
         kv_vista_modo(a, d->modo, d->columnas, d->portada);
-    } else if (!strcmp(accion, "tema") || (*accion == 't' && accion[1] >= '0' && accion[1] <= '2')) {
-        d->tema = !strcmp(accion, "tema") ? (kv_tema)((d->tema + 1) % 3) : (kv_tema)(accion[1]-'0');
-        tema_ventana(v, v->marco);
-        gtk_widget_queue_draw(v->miniaturas);
+    } else if (!strcmp(accion, "tema")) {
+        cambiar_papel(v, d->tema < KV_INVERTIR ? (kv_tema)(d->tema+1) : KV_CLARO);
     } else if (!strcmp(accion, "completa")) {
         if (v->presentacion) presentar(v, false);
         else completa(v, !v->completa);

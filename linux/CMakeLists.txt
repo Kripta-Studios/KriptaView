@@ -69,7 +69,7 @@ if(KV_PRUEBAS)
     endif()
 
     add_executable(kv_prueba_gtk pruebas.c prueba_salida.c prueba_tactil.c prueba_guardado.c prueba_calculos.c
-        prueba_posicion.c prueba_imagenes.c prueba_organizar.c prueba_firmas.c)
+        prueba_posicion.c prueba_imagenes.c prueba_organizar.c prueba_firmas.c prueba_colores.c)
     target_include_directories(kv_prueba_gtk PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)
     target_link_options(kv_prueba_gtk PRIVATE "-Wl,--wrap=g_application_release")
@@ -93,6 +93,19 @@ if(KV_PRUEBAS)
     target_link_libraries(kv_medicion PRIVATE kv_linux)
     target_link_options(kv_medicion PRIVATE "-Wl,--wrap=kv_teselas_fotograma")
 endif()
+
+# El ejecutable de build/linux y el instalado en bin comparten la misma ruta relativa.
+set(datos_fuentes "share/kriptaview/fuentes")
+set(fuentes)
+foreach(familia Arimo Cousine Tinos)
+    foreach(estilo Regular Bold Italic BoldItalic)
+        set(nombre "${familia}-${estilo}.ttf")
+        set(archivo "${PROJECT_SOURCE_DIR}/nucleo/fuentes/${nombre}")
+        configure_file("${archivo}" "${PROJECT_BINARY_DIR}/${datos_fuentes}/${nombre}" COPYONLY)
+        list(APPEND fuentes "${archivo}")
+    endforeach()
+endforeach()
+install(FILES ${fuentes} DESTINATION "${CMAKE_INSTALL_DATADIR}/kriptaview/fuentes")
 
 install(TARGETS kriptaview_gtk RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES com.kriptastudios.KriptaView.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")

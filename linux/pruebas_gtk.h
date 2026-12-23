@@ -10,6 +10,7 @@ void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
 void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y);
 GtkWidget *buscar_hijo(GtkWidget *w, GType tipo);
 
+bool prueba_colores(ventana *v, ventana *otra);
 int prueba_tactil(ventana *v);
 int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta);
