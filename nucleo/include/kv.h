@@ -257,6 +257,13 @@ typedef struct kv_edicion {
     int *ids;                  /* NULL o sitio para n_nuevas: el id de cada una en el documento guardado */
 } kv_edicion;
 
+/* Copia los bytes del documento abierto, aunque se haya sustituido el fichero de origen. Si se reparó, copia la
+ * versión reparada. Si iba cifrado, siempre copia el original cifrado. No necesita que se pueda editar. En `ruta`
+ * (sustitución atómica) o, si es NULL, en `fd` desde su posición actual, que no se cierra ni puede ser el original.
+ * Si no se pudo fijar el fichero al abrirlo y se detecta un cambio en el mismo descriptor, da KV_E_FICHERO.
+ * Como en kv_doc_guardar, al fallar la escritura en un descriptor puede quedar una copia incompleta. Bloquea. */
+kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd);
+
 /* Escribe un documento nuevo, que se abre como cualquier otro, con todos los cambios: el original intacto y detrás una
  * sola actualización incremental. En `ruta`, que se sustituye de una vez al acabar (puede ser la del fichero abierto), o,
  * si es NULL, en `fd` (que no puede ser el fichero abierto). O se aplican todos o no se escribe nada:

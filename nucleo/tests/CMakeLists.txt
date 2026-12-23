@@ -29,6 +29,7 @@ kv_prueba(texto)
 kv_prueba(busqueda)
 file(GLOB cifrados "${CMAKE_CURRENT_SOURCE_DIR}/datos/*.pdf")
 kv_prueba(reparar ${cifrados})
+kv_prueba(copiar)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 
 # El planificador, con dobles de kv_doc_*: sin motor ni PDF

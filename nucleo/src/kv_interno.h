@@ -6,6 +6,8 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <sys/types.h>
+#include <time.h>
 
 #include "bp_internal.h"
 #include "kv.h"
@@ -25,10 +27,15 @@ struct kv_doc {
     int fd;                    /* propio, para reabrir el mismo fichero aunque lo hayan sustituido; -1 en memoria */
     const uint8_t *datos;      /* si no es NULL, el motor lee de aquí y no de `fd` */
     size_t n_datos;
+    const uint8_t *sellado;    /* antes de abrir o reparar el cifrado, propio si fd >= 0 */
+    size_t n_archivo;
+    dev_t dispositivo;
+    ino_t inodo;               /* los del fichero de entrada, antes de clonarlo */
+    struct timespec fecha;     /* para detectar escrituras sobre el mismo descriptor cuando no hay copia */
     bool proyectado;           /* `datos` es una proyección propia */
     bool copiado;              /* `datos` es una copia propia, de malloc (fichero pequeño, reparado o descifrado) */
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
-    bool descifrado;           /* `datos` está en claro y el fichero no: guardarlo tal cual le quitaría la contraseña */
+    bool conservar_cifrado;    /* el motor tiene otra versión (reparada o en claro): nunca copiarla ni editarla */
 
     bp_doc *bp[2];
     bool ocupado[2];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */
@@ -59,6 +66,8 @@ struct kv_doc {
     atomic_bool capas_cambiadas; /* no están como las trae el documento */
     unsigned v_bp[2], v_bt;    /* la versión que tiene puesta cada instancia; de quien la ocupa */
 };
+
+bool kv_archivo_intacto(const kv_doc *d);
 
 /* Documento de lectura con su cerrojo tomado (NULL, y sin cerrojo, si no se puede abrir). */
 bp_doc *kv_lectura_tomar(kv_doc *d);
