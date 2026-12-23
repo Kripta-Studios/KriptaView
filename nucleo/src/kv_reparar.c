@@ -261,7 +261,7 @@ static bool abrir_flujos(reparo *r, bp_doc *d) {
         bp_arena_init(&a, 16384);
         const bp_val *v = bp_load_obj(d, &a, c.num);
         size_t largo = 0, pos = 0;
-        const uint8_t *t = kv_es(v, BP_VAL_STREAM) ? bp_decode_stream(d, &a, v, &largo) : NULL;
+        uint8_t *t = kv_es(v, BP_VAL_STREAM) ? bp_decode_stream(d, &a, v, &largo) : NULL;
         bool bien = true;
         int64_t cuantos = t ? bp_val_int(bp_dict_get_resolved(d, &a, v->u.stream.dict, "N"), 0) : 0;
         for (int i = 0; bien && i < cuantos && i < 0xFFFFFF; i++) {
@@ -276,6 +276,7 @@ static bool abrir_flujos(reparo *r, bp_doc *d) {
             bien = apuntar(r, (objeto){.num = (int)x[0], .pos = c.pos, .stm = c.num, .i = i});
             if (x[0] > r->mayor) r->mayor = (int)x[0];
         }
+        free(t);
         bp_arena_free(&a);
         if (!bien) return false;
     }

@@ -64,7 +64,7 @@ static void ceder(kv_doc *d) {
     }
 }
 
-enum { PERDIDAS = 2000 }; /* seguidas */
+enum { PERDIDAS = 64 }; /* seguidas */
 
 static void *hilo_tamanos(void *arg) {
     kv_doc *d = arg;
@@ -73,7 +73,8 @@ static void *hilo_tamanos(void *arg) {
         bp_doc *b = kv_lectura_tomar(d);
         if (!b) break;
         int hasta = i + 64 < d->n ? i + 64 : d->n;
-        for (; i < hasta; i++) malas = medir(b, i, d->tam + 2 * (size_t)i) ? 0 : malas + 1;
+        do malas = medir(b, i, d->tam + 2 * (size_t)i) ? 0 : malas + 1;
+        while (++i < hasta && atomic_load_explicit(&d->esperan, memory_order_relaxed) == 0); /* una sola puede tardar */
         kv_lectura_dejar(d);
         atomic_store_explicit(&d->n_tam, i, memory_order_release);
         if (malas >= PERDIDAS) { /* un /Count falso puede anunciar millones: las que faltan, como la primera */
