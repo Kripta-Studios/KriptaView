@@ -26,8 +26,11 @@ static gboolean ocultar(gpointer datos) {
 
 void aviso(ventana *v, const char *mensaje) {
     if (v->ocultar_id) g_source_remove(v->ocultar_id);
+    bool visible = gtk_widget_get_mapped(v->aviso);
     gtk_label_set_text(GTK_LABEL(v->mensaje), mensaje);
     gtk_widget_show(v->aviso);
+    /* Al aparecer, la propia barra de información ya se anuncia. */
+    if (visible) anunciar(v->marco, mensaje);
     v->ocultar_id = g_timeout_add_seconds(6, ocultar, v);
 }
 
@@ -119,13 +122,15 @@ static void cabecera(ventana *v) {
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
+        { "Leer el texto", "leer", "F7" }, { "Enlaces, notas y campos", "elementos", "F8" },
         { "Panel lateral", "panel", "F4" }, { "", NULL, NULL },
         { "Girar a la derecha", "girar", "R" }, { "Girar a la izquierda", "antigiro", "Mayús+R" },
         { "Cambiar modo de página", "modo", "C" }, { "Alternar doble página", "doble", "D" },
+        { "Alternar portada suelta", "portada", "Mayús+D" },
         { "Cambiar tema del papel", "tema", "I" }, { "", NULL, NULL },
         { "Pantalla completa", "completa", "F11" }, { "Presentación", "presentar", "F5" },
         { "", NULL, NULL }, { "Volver a cargar", "recargar", "Ctrl+R" },
-        { "Cerrar", "cerrar", "Ctrl+W" }, { NULL, NULL, NULL }
+        { "Atajos de teclado", "atajos", "F1" }, { "Cerrar", "cerrar", "Ctrl+W" }, { NULL, NULL, NULL }
     };
     v->barra = gtk_header_bar_new();
     GtkHeaderBar *barra = GTK_HEADER_BAR(v->barra);
@@ -237,6 +242,7 @@ static void soltar_archivo(GtkWidget *w, GdkDragContext *ctx, int x, int y, GtkS
 
 static void al_cerrar(GtkWidget *w, ventana *v) {
     (void)w;
+    permitir_reposo(v);
     v->marco = NULL;
     if (v->ocultar_id) g_source_remove(v->ocultar_id);
     desconectar(v);
@@ -299,6 +305,8 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv .kv-titulo {font-size: 24pt; font-weight: 700; letter-spacing: -0.5px;}"
         ".kv .kv-abrir {padding: 9px 22px; font-weight: bold;}"
         ".kv .kv-seccion {font-weight: bold; margin-top: 6px;}"
+        ".kv-lectura {font-size: 13pt;}"
+        ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
         ".kv .kv-pestanas button {min-width: 46px; padding: 5px 7px;}"
         ".kv headerbar {min-height: 44px;}"
         ".kv headerbar entry {padding: 3px 4px;}", -1, NULL);

@@ -68,6 +68,25 @@ static bool editable(const kv_campo *c) {
            c->tipo != KV_CAMPO_FIRMA && c->tipo != KV_CAMPO_BOTON;
 }
 
+char *describir_campo(const kv_campo *k, GHashTable *cambios) {
+    const valor *e = buscado(cambios, k);
+    const char *nombre = k->rotulo && *k->rotulo ? k->rotulo : *k->nombre ? k->nombre : "Sin nombre";
+    const char *tipo = "Campo";
+    const char *s = e ? e->texto : k->valor;
+    if (k->marcas & KV_CAMPO_CONTRASENA) s = "contenido oculto";
+    else if (casilla(k)) {
+        tipo = k->tipo == KV_CAMPO_RADIO ? "Opción" : "Casilla";
+        s = marcado(k, e) ? "marcada" : "sin marcar";
+    } else if (k->tipo == KV_CAMPO_FIRMA) {
+        tipo = "Firma";
+        s = k->marcado ? "sin verificar" : "sin firmar";
+    } else if (k->tipo == KV_CAMPO_BOTON) tipo = "Botón";
+    else if (k->tipo == KV_CAMPO_LISTA || k->tipo == KV_CAMPO_DESPLEGABLE) tipo = "Lista";
+    return g_strdup_printf("%s · %s · %s%s%s", tipo, nombre, s && *s ? s : "vacío",
+                           k->marcas & KV_CAMPO_OBLIGATORIO ? " · obligatorio" : "",
+                           editable(k) ? "" : " · solo lectura");
+}
+
 bool hay_cambios(const documento *d) {
     return d && d->revision != d->guardada && d->cambios && g_hash_table_size(d->cambios);
 }

@@ -70,7 +70,6 @@ static void primera_pieza(ventana *v) {
 }
 
 static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
-    (void)w;
     documento *d = v->doc;
     if (!d || v->ancho < 1 || v->alto < 1) return FALSE;
     kv_hoja hojas[64];
@@ -94,6 +93,9 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     for (int i = 0; i < cantidad; i++) dibujar_pieza(cr, piezas+i);
     solicitar_capas(v, cr, hojas, visibles);
     cairo_restore(cr);
+    if (!v->presentacion && gtk_widget_has_visible_focus(w))
+        gtk_render_focus(gtk_widget_get_style_context(w), cr, 2, 2,
+                         MAX(1, gtk_widget_get_allocated_width(w)-4), MAX(1, gtk_widget_get_allocated_height(w)-4));
     if (cantidad && v->primera_pintura) primera_pieza(v);
     return TRUE;
 }
@@ -182,12 +184,13 @@ void actualizar(ventana *v) {
         const capa *c = capa_de(d, pagina);
         gtk_widget_set_tooltip_text(v->total, c ? c->etiqueta : NULL);
         gtk_widget_set_sensitive(v->atras, pagina > 0);
-        gtk_widget_set_sensitive(v->adelante, pagina + 1 < d->paginas);
         g_snprintf(texto, sizeof(texto), "Página %d de %d", pagina + 1, d->paginas);
         nombre_accesible(v->hoja, texto);
         v->pagina_anterior = pagina;
         actualizar_panel(v, true);
     }
+    int salto = d->columnas == 2 && (!d->portada || pagina != 0) ? 2 : 1;
+    gtk_widget_set_sensitive(v->adelante, pagina + salto < d->paginas);
     g_snprintf(texto, sizeof(texto), "%.0f %%", kv_vista_zoom_actual(d->vista) * 100.);
     if (g_strcmp0(gtk_label_get_text(GTK_LABEL(v->zoom)), texto))
         gtk_label_set_text(GTK_LABEL(v->zoom), texto);
@@ -204,15 +207,19 @@ void ajustar(ventana *v, kv_ajuste a) {
 void ir_a(ventana *v, int pagina) {
     if (!v->doc) return;
     detener_gestos(v);
+    int anterior = kv_vista_pagina(v->doc->vista);
     kv_vista_ir_pagina(v->doc->vista, CLAMP(pagina, 0, v->doc->paginas-1));
     actualizar(v);
+    if (!v->lector && anterior != v->pagina_anterior &&
+        (gtk_widget_has_focus(v->hoja) || gtk_widget_has_focus(v->miniaturas)))
+        anunciar(v->hoja, atk_object_get_name(gtk_widget_get_accessible(v->hoja)));
 }
 
 void paso(ventana *v, int n) {
     if (!v->doc) return;
     documento *d = v->doc;
     int actual = kv_vista_pagina(d->vista);
-    int saltar = d->columnas == 2 ? (actual == 0 && n > 0 ? 1 : 2) : 1;
+    int saltar = d->columnas == 2 && (!d->portada || actual != 0) ? 2 : 1;
     ir_a(v, actual + n * saltar);
 }
 

@@ -11,12 +11,20 @@ static void completa(ventana *v, bool si) {
     gtk_widget_set_visible(v->barra, !si && !v->barra_oculta);
 }
 
+void permitir_reposo(ventana *v) {
+    if (!v->inhibicion) return;
+    gtk_application_uninhibit(GTK_APPLICATION(g_application_get_default()), v->inhibicion);
+    v->inhibicion = 0;
+}
+
 void presentar(ventana *v, bool si) {
     documento *d = v->doc;
     if (!d || v->presentacion == si) return;
     v->presentacion = si;
     int p = kv_vista_pagina(d->vista);
     if (si) {
+        v->inhibicion = gtk_application_inhibit(GTK_APPLICATION(g_application_get_default()),
+            GTK_WINDOW(v->marco), GTK_APPLICATION_INHIBIT_IDLE, "Presentación de un documento");
         cerrar_busqueda(v);
         quitar_seleccion(v);
         v->modo_antes = d->modo;
@@ -28,12 +36,13 @@ void presentar(ventana *v, bool si) {
         d->modo = KV_PAGINA;
         d->columnas = 1;
     } else {
+        permitir_reposo(v);
         d->modo = v->modo_antes;
         d->columnas = v->columnas_antes;
     }
     completa(v, si || v->completa_antes);
     gtk_widget_set_visible(v->lateral, !si && v->panel_antes);
-    kv_vista_modo(d->vista, d->modo, d->columnas, true);
+    kv_vista_modo(d->vista, d->modo, d->columnas, d->portada);
     if (si || v->ajuste_antes != KV_LIBRE) kv_vista_ajustar(d->vista, si ? KV_AJUSTE_PAGINA : v->ajuste_antes);
     else kv_vista_zoom(d->vista, v->zoom_antes, v->ancho/2.f, v->alto/2.f);
     kv_vista_ir_pagina(d->vista, p);
@@ -43,12 +52,15 @@ void presentar(ventana *v, bool si) {
 
 void activar(ventana *v, const char *accion) {
     if (!strcmp(accion, "abrir")) { elegir(v); return; }
+    if (!strcmp(accion, "atajos")) { atajos(v); return; }
     if (!g_strcmp0(accion, "cerrar")) { gtk_window_close(GTK_WINDOW(v->marco)); return; }
     documento *d = v->doc;
     if (!d) return;
     kv_vista *a = d->vista;
     float x = v->ancho/2.f, y = v->alto/2.f;
     if (!strcmp(accion, "anterior")) paso(v, -1);
+    else if (!strcmp(accion, "leer")) abrir_lectura(v, false);
+    else if (!strcmp(accion, "elementos")) abrir_lectura(v, true);
     else if (!strcmp(accion, "buscar")) iniciar_busqueda(v);
     else if (!strcmp(accion, "imprimir")) imprimir(v, NULL);
     else if (!strcmp(accion, "guardar")) guardar_copia(v, false);
@@ -67,11 +79,14 @@ void activar(ventana *v, const char *accion) {
     else if (*accion == 'z') kv_vista_zoom(a, atoi(accion+1)/100.f, x, y);
     else if (!strcmp(accion, "girar")) kv_vista_giro(a, (kv_vista_giro_actual(a)+90)%360);
     else if (!strcmp(accion, "antigiro")) kv_vista_giro(a, (kv_vista_giro_actual(a)+270)%360);
-    else if (!strcmp(accion, "modo") || !strcmp(accion, "doble")) {
+    else if (!strcmp(accion, "modo") || !strcmp(accion, "doble") || !strcmp(accion, "portada")) {
         if (v->presentacion) presentar(v, false);
         if (!strcmp(accion, "modo")) d->modo = d->modo == KV_PAGINA ? KV_CONTINUO : KV_PAGINA;
-        else d->columnas = 3 - d->columnas;
-        kv_vista_modo(a, d->modo, d->columnas, true);
+        else if (!strcmp(accion, "portada")) {
+            d->portada = !d->portada;
+            d->columnas = 2;
+        } else d->columnas = 3 - d->columnas;
+        kv_vista_modo(a, d->modo, d->columnas, d->portada);
     } else if (!strcmp(accion, "tema")) d->tema = (kv_tema)((d->tema + 1) % 3);
     else if (!strcmp(accion, "completa")) {
         if (v->presentacion) presentar(v, false);
@@ -86,11 +101,15 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
     guint k = gdk_keyval_to_lower(ev->keyval);
     bool ctrl = ev->state & GDK_CONTROL_MASK, alt = ev->state & GDK_MOD1_MASK, may = ev->state & GDK_SHIFT_MASK;
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
+    if (k == GDK_KEY_F1 || (ctrl && k == GDK_KEY_question)) { atajos(v); return TRUE; }
     if (ctrl && k == GDK_KEY_o) { elegir(v); return TRUE; }
     if (ctrl && k == GDK_KEY_w) { activar(v, "cerrar"); return TRUE; }
     if (!v->doc) return FALSE;
     documento *d = v->doc;
+    if (k == GDK_KEY_F6) { cambiar_foco(v, may); return TRUE; }
+    if (k == GDK_KEY_F7 || k == GDK_KEY_F8) { abrir_lectura(v, k == GDK_KEY_F8); return TRUE; }
     if (k == GDK_KEY_Escape) {
+        if (cancelar_copia(v)) return TRUE;
         if (gtk_widget_get_visible(v->buscar)) cerrar_busqueda(v);
         else if (GTK_IS_EDITABLE(foco)) gtk_widget_grab_focus(v->hoja);
         else if (quitar_seleccion(v)) return TRUE;
@@ -134,7 +153,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         case GDK_KEY_8: accion = "pagina"; break;
         case GDK_KEY_r: accion = "recargar"; break;
         case GDK_KEY_d: accion = "marcar"; break;
-        case GDK_KEY_a: seleccionar_pagina(v); break;
+        case GDK_KEY_a: if (may) seleccionar_pagina(v); else seleccionar_documento(v); break;
         case GDK_KEY_c: copiar_seleccion(v); break;
         case GDK_KEY_Page_Down: accion = "siguiente"; break;
         case GDK_KEY_Page_Up: accion = "anterior"; break;
@@ -161,7 +180,7 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         case GDK_KEY_r: accion = may ? "antigiro" : "girar"; break;
         case GDK_KEY_i: accion = "tema"; break;
         case GDK_KEY_c: accion = "modo"; break;
-        case GDK_KEY_d: accion = "doble"; break;
+        case GDK_KEY_d: accion = may ? "portada" : "doble"; break;
         case GDK_KEY_s: v->mano = false; break;
         case GDK_KEY_h: v->mano = true; break;
         case GDK_KEY_n: accion = "siguiente"; break;

@@ -32,14 +32,17 @@ capa *capa_de(documento *d, int pagina) {
     return NULL;
 }
 
-static void extraer(documento *d, gpointer datos) {
-    capa *c = ((peticion *)datos)->c;
+void extraer_capa(documento *d, capa *c) {
     int p = c->pagina;
     c->texto = kv_doc_texto(d->pdf, p);
     c->n_enlaces = kv_doc_enlaces(d->pdf, p, &c->enlaces);
     c->n_notas = kv_doc_notas(d->pdf, p, &c->notas);
     c->n_campos = kv_doc_campos(d->pdf, p, &c->campos);
     c->etiqueta = kv_doc_etiqueta(d->pdf, p);
+}
+
+static void extraer(documento *d, gpointer datos) {
+    extraer_capa(d, ((peticion *)datos)->c);
 }
 
 static void liberar_peticion(gpointer datos) {
@@ -290,13 +293,30 @@ bool quitar_seleccion(ventana *v) {
     return true;
 }
 
+bool cancelar_copia(ventana *v) {
+    if (!v->copia_pendiente) return false;
+    g_cancellable_cancel(v->copia_pendiente);
+    g_clear_object(&v->copia_pendiente);
+    return true;
+}
+
 void cerrar_interaccion(ventana *v) {
     quitar_seleccion(v);
-    if (v->copia_pendiente) g_cancellable_cancel(v->copia_pendiente);
-    g_clear_object(&v->copia_pendiente);
+    cancelar_copia(v);
     if (v->recuperar_texto) g_source_remove(v->recuperar_texto);
     v->recuperar_texto = 0;
     if (v->marco) cursor_hoja(v, GDK_LEFT_PTR);
+}
+
+void seleccionar_documento(ventana *v) {
+    if (!v->doc) return;
+    parar_seleccion(v);
+    v->seleccion = true;
+    v->ancla = (cursor){0, 0};
+    /* El núcleo recorta el límite al final del texto. No hay que extraer
+     * la última página para seleccionar ahora las que están en pantalla. */
+    v->extremo = (cursor){v->doc->paginas-1, G_MAXINT};
+    gtk_widget_queue_draw(v->hoja);
 }
 
 void seleccionar_pagina(ventana *v) {
@@ -475,8 +495,7 @@ void copiar_seleccion(ventana *v) {
     cursor a, b;
     if (!v->doc || !extremos(v, &a, &b)) return;
     copia *e = g_new0(copia, 1);
-    if (v->copia_pendiente) g_cancellable_cancel(v->copia_pendiente);
-    g_clear_object(&v->copia_pendiente);
+    cancelar_copia(v);
     v->copia_pendiente = g_cancellable_new();
     e->cancelar = g_object_ref(v->copia_pendiente);
     e->a = a;
