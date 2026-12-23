@@ -68,7 +68,7 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | F1 | buscar un atajo por acción o tecla |
 | F6 / ⇧F6 | recorrer el documento, la búsqueda, las herramientas de anotación, el panel lateral y la cabecera en ambos sentidos |
 | F7 | leer el texto de la página con cursor, selección y lector de pantalla |
-| F8 | recorrer los enlaces, las notas y los campos de la página con ↑ y ↓. Intro abre el elemento |
+| F8 | recorrer enlaces, notas, campos y adjuntos de la página con ↑ y ↓. Intro abre el elemento o permite guardar el adjunto |
 | Ctrl+Re Pág / Ctrl+Av Pág | página anterior o siguiente, también en F7 y F8 |
 | Ctrl+Mayús+A | seleccionar solo la página actual |
 | Mayús+F10 o tecla de menú | copiar, resaltar, subrayar, tachar o comentar una selección |
@@ -97,6 +97,14 @@ Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo
 Si el PDF contiene capas, abre el panel con F4 y elige el icono del ojo. Usa F6 para llegar a la lista, ↑ y ↓ para elegir una capa y Espacio o Intro para cambiar su visibilidad. También puedes pulsar su nombre o su casilla. Las flechas ← y → pliegan y despliegan los grupos. «Restablecer capas» recupera la vista inicial.
 
 El documento puede bloquear una capa o hacer que se apague al encender otra. La búsqueda y la impresión tienen en cuenta las capas visibles. Guardar una copia conserva la configuración de capas original del PDF.
+
+### Archivos adjuntos en Linux
+
+Elige «Archivos adjuntos» en el menú para ver los ficheros del documento y de sus páginas. Si ya hay un clip en la barra lateral, también puedes pulsarlo. La lista indica de dónde viene cada adjunto y, cuando el PDF lo indica, su tamaño. Se actualiza al cambiar de capa. Al ocultar la lista se pausa la búsqueda en las páginas restantes.
+
+Usa F6 para llegar a la lista, ↑ y ↓ para elegir un fichero e Intro para guardarlo. También puedes pulsar el clip de la página o elegir el adjunto con F8. El lector te pedirá un destino y nunca abrirá el archivo automáticamente.
+
+El tamaño indicado en el PDF puede diferir del real. El límite inicial es de 256 MiB. Puedes elegir 1 GiB o el espacio disponible en el destino. Si se supera el límite, el archivo que hubiera en el destino queda intacto.
 
 ## Ratón, trackpad y pantalla táctil
 

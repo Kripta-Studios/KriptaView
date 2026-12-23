@@ -376,12 +376,15 @@ kv_cambio *valores_campos(GHashTable *cambios, int *n) {
     return lista;
 }
 
+bool mismo_fichero(const char *original, const char *destino) {
+    GStatBuf src, dst;
+    return !strcmp(original, destino) || (!g_stat(original, &src) && !g_stat(destino, &dst) &&
+                                         src.st_dev == dst.st_dev && src.st_ino == dst.st_ino);
+}
+
 static void guardar(documento *d, gpointer datos) {
     guardado *g = datos;
-    GStatBuf src, dst;
-    g->mismo = !strcmp(d->ruta, g->ruta) ||
-               (!g_stat(d->ruta, &src) && !g_stat(g->ruta, &dst) &&
-                src.st_dev == dst.st_dev && src.st_ino == dst.st_ino);
+    g->mismo = mismo_fichero(d->ruta, g->ruta);
     g->error = g->mismo ? KV_E_ARGUMENTO : guardar_foto(d, g->foto, g->ruta, -1);
 }
 

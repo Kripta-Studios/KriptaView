@@ -230,7 +230,8 @@ static void cabecera(ventana *v) {
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
-        { "Leer el texto", "leer", "F7" }, { "Enlaces, notas y campos", "elementos", "F8" },
+        { "Leer el texto", "leer", "F7" }, { "Elementos de la página", "elementos", "F8" },
+        { "Archivos adjuntos", "adjuntos", NULL },
         { "Panel lateral", "panel", "F4" }, { "", NULL, NULL },
         { "Vista y tema", ">vista", NULL },
         { "Pantalla completa", "completa", "F11" }, { "Presentación", "presentar", "F5" },
@@ -431,8 +432,8 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv .kv-seccion {font-weight: bold; margin-top: 6px;}"
         ".kv-lectura {font-size: 13pt;}"
         ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
-        ".kv .kv-pestanas button {min-width: 46px; padding: 5px 7px;}"
-        ".kv .kv-pestanas.kv-compactas button {min-width: 24px; padding: 6px 7px;}"
+        ".kv .kv-pestanas button {min-width: 46px; padding: 5px 6px;}"
+        ".kv .kv-pestanas.kv-compactas button {min-width: 22px; padding: 6px 6px;}"
         ".kv headerbar {min-height: 44px;}"
         ".kv headerbar entry:not(:focus):not(:hover) {background-color: transparent; background-image: none;"
         "    border-color: alpha(currentColor,0.17); box-shadow: none;}"

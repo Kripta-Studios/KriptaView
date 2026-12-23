@@ -26,6 +26,15 @@ typedef struct panel_capas {
     bool aparte;
 } panel_capas;
 
+typedef struct panel_adjuntos {
+    GtkWidget *panel, *lista, *estado, *guardar;
+    GCancellable *consulta;
+    struct lote_adjuntos *lote;
+    guint completar;
+    int siguiente, total;
+    bool terminado;
+} panel_adjuntos;
+
 typedef struct cursor { int pagina, posicion; } cursor;
 typedef struct anotador {
     GtkWidget *alternar, *barra, *indicacion, *color, *muestra, *editor;
@@ -49,7 +58,8 @@ struct capa {
     GArray *notas_visibles;
     guint64 revision_notas;
     kv_campo *campos;
-    int n_enlaces, n_pdf, n_notas, n_campos;
+    kv_adjunto *adjuntos;
+    int n_enlaces, n_pdf, n_notas, n_campos, n_adjuntos;
 };
 
 struct documento {
@@ -83,7 +93,7 @@ struct documento {
     struct fondo *relevo;
     kv_err guardable;
     int id_apunte;
-    bool guardando, preparando_fondo;
+    bool guardando, preparando_fondo, extrayendo;
 };
 
 struct ventana {
@@ -93,6 +103,7 @@ struct ventana {
     GtkWidget *horizontal, *vertical, *menu;
     GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
     panel_capas opcionales;
+    panel_adjuntos adjuntos;
     GtkWidget *sin_indice, *sin_marcas, *boton_marca;
     GtkWidget *lupa, *guardar, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
     anotador notas;
@@ -169,6 +180,14 @@ void descartar_relevo(documento *d);
 void instalar_panel(ventana *v, GtkWidget *contenido);
 void ajustar_pestanas(ventana *v);
 void instalar_capas_pdf(ventana *v);
+void instalar_adjuntos(ventana *v);
+void ofrecer_adjuntos(ventana *v);
+void cargar_adjuntos(ventana *v);
+void abrir_adjuntos(ventana *v);
+void limpiar_adjuntos(ventana *v, bool recomenzar);
+void proponer_adjunto(ventana *v, const kv_adjunto *a);
+void extraer_adjunto(ventana *v, int id, const char *ruta, gint64 tope);
+bool mismo_fichero(const char *original, const char *destino);
 void solicitar_capas_pdf(ventana *v);
 void limpiar_panel_capas(ventana *v);
 void soltar_capas_pdf(documento *d);

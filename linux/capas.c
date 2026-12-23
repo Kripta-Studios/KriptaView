@@ -100,6 +100,7 @@ static void cambiar(ventana *v, const kv_capa *c) {
     cancelar_trazo(v);
     v->notas.seleccion_tactil = false;
     soltar_capas(d);
+    limpiar_adjuntos(v, true);
     reiniciar_busqueda(v);
     gtk_widget_queue_draw(v->hoja);
     gtk_widget_queue_draw(v->miniaturas);

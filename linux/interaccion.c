@@ -20,6 +20,7 @@ void soltar_capa(capa *c) {
     if (c->notas) kv_notas_liberar(c->notas, c->n_notas);
     if (c->notas_visibles) g_array_unref(c->notas_visibles);
     if (c->campos) kv_campos_liberar(c->campos, c->n_campos);
+    kv_adjuntos_liberar(c->adjuntos, c->n_adjuntos);
     free(c->etiqueta);
     g_free(c);
 }
@@ -48,6 +49,7 @@ void extraer_capa(documento *d, capa *c) {
         c->n_enlaces += kv_texto_enlaces(c->texto, c->enlaces, c->n_pdf, &c->automaticos);
     c->n_notas = kv_doc_notas(d->pdf, p, &c->notas);
     c->n_campos = kv_doc_campos(d->pdf, p, &c->campos);
+    c->n_adjuntos = kv_doc_adjuntos(d->pdf, p, &c->adjuntos);
     c->etiqueta = kv_doc_etiqueta(d->pdf, p);
 }
 
@@ -80,6 +82,7 @@ static void mostrar_capa(ventana *v, documento *d, gpointer datos) {
     c->uso = ++d->usos;
     e->c = d->capas[lugar];
     d->capas[lugar] = c;
+    if (c->n_adjuntos) ofrecer_adjuntos(v);
     mostrar_hallazgo(v, c);
     if (c->pagina == p && c->etiqueta && *c->etiqueta) {
         gtk_widget_set_tooltip_text(v->total, c->etiqueta);
@@ -158,6 +161,34 @@ void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta) 
     if (cajas != local) g_free(cajas);
 }
 
+static void clip_adjunto(cairo_t *cr, kv_rect r) {
+    double l = fmin(r.x1-r.x0, r.y1-r.y0);
+    if (l <= 0) return;
+    cairo_save(cr);
+    cairo_translate(cr, .5*(r.x0+r.x1-l), .5*(r.y0+r.y1-l));
+    cairo_scale(cr, l/24., l/24.);
+    cairo_arc(cr, 12, 12, 11.5, 0, 2*G_PI);
+    cairo_set_source_rgb(cr, .93, .96, 1.);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgb(cr, .09, .3, .51);
+    cairo_set_line_width(cr, 1.);
+    cairo_stroke(cr);
+    cairo_translate(cr, 12, 12);
+    cairo_rotate(cr, G_PI/4);
+    cairo_set_line_width(cr, 1.65);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_move_to(cr, -4.5, -4);
+    cairo_line_to(cr, -4.5, 3.5);
+    cairo_arc_negative(cr, 0, 3.5, 4.5, G_PI, 0);
+    cairo_line_to(cr, 4.5, -4.5);
+    cairo_arc_negative(cr, 1.25, -4.5, 3.25, 0, -G_PI);
+    cairo_line_to(cr, -2, 3);
+    cairo_arc_negative(cr, 0, 3, 2, G_PI, 0);
+    cairo_line_to(cr, 2, -4);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+}
+
 static void notas_y_enlaces(ventana *v, cairo_t *cr, capa *c, double unidad) {
     cairo_set_line_width(cr, unidad);
     cairo_set_source_rgba(cr, .12, .43, .76, .52);
@@ -187,6 +218,7 @@ static void notas_y_enlaces(ventana *v, cairo_t *cr, capa *c, double unidad) {
         }
         cairo_stroke(cr);
     }
+    for (int i = 0; i < c->n_adjuntos; i++) clip_adjunto(cr, c->adjuntos[i].caja);
 }
 
 static gboolean al_frenar(gpointer datos) {
@@ -241,6 +273,7 @@ typedef struct punto {
     const kv_enlace *enlace;
     const kv_nota *nota;
     const kv_campo *campo;
+    const kv_adjunto *adjunto;
 } punto;
 
 static bool contiene(kv_rect r, float x, float y) {
@@ -256,6 +289,8 @@ static punto localizar(ventana *v, double x, double y, bool cerca) {
     if (!dentro || !u.c) return u;
     for (int i = u.c->n_campos-1; i >= 0; i--)
         if (contiene(u.c->campos[i].caja, u.x, u.y)) { u.campo = u.c->campos+i; return u; }
+    for (int i = u.c->n_adjuntos-1; i >= 0; i--)
+        if (contiene(u.c->adjuntos[i].caja, u.x, u.y)) { u.adjunto = u.c->adjuntos+i; return u; }
     const kv_nota *notas;
     int n = notas_pagina(v->doc, u.c, &notas);
     float margen = 4.f*v->escala/(v->densidad*kv_vista_zoom_actual(v->doc->vista));
@@ -411,7 +446,7 @@ bool clic_texto(ventana *v, GdkEventButton *e) {
     }
     bool ampliar = (e->state & GDK_SHIFT_MASK) && v->seleccion;
     if (!ampliar) quitar_seleccion(v);
-    if (!ampliar && !v->notas.activo && (u.enlace || u.nota || u.campo)) {
+    if (!ampliar && !v->notas.activo && (u.enlace || u.nota || u.campo || u.adjunto)) {
         v->pulsado = true;
         v->pulsado_x = e->x;
         v->pulsado_y = e->y;
@@ -466,7 +501,7 @@ bool mover_texto(ventana *v, GdkEventMotion *e) {
     if (v->notas.activo >= KV_NOTA_ICONO) tipo = GDK_CROSSHAIR;
     else if (v->notas.activo) tipo = GDK_XTERM;
     else if (v->mano) tipo = GDK_HAND1;
-    else if (u.enlace || u.campo || u.nota) tipo = GDK_HAND2;
+    else if (u.enlace || u.campo || u.nota || u.adjunto) tipo = GDK_HAND2;
     else if (posicion(&u, 2) >= 0) tipo = GDK_XTERM;
     cursor_hoja(v, tipo);
     return false;
@@ -493,6 +528,7 @@ bool abrir_elemento(ventana *v, double x, double y) {
     else if (u.nota && u.nota->id && v->doc->guardable == KV_OK) editar_nota(v, u.p, u.nota);
     else if (u.nota) nota(v, u.nota, x, y);
     else if (u.campo) editar_campo(v, u.c, u.campo);
+    else if (u.adjunto) proponer_adjunto(v, u.adjunto);
     else return false;
     return true;
 }
@@ -573,6 +609,10 @@ static gboolean ayuda(GtkWidget *w, gint x, gint y, gboolean teclado, GtkTooltip
         char texto[72];
         g_snprintf(texto, sizeof(texto), "Ir a la página %d", u.enlace->destino.pagina+1);
         gtk_tooltip_set_text(tip, texto);
+    } else if (u.adjunto) {
+        char *texto = g_strdup_printf("Guardar adjunto «%s»", u.adjunto->nombre);
+        gtk_tooltip_set_text(tip, texto);
+        g_free(texto);
     } else if (u.nota && u.nota->texto) {
         char *texto = g_utf8_substring(u.nota->texto, 0, MIN(180, g_utf8_strlen(u.nota->texto, -1)));
         gtk_tooltip_set_text(tip, texto);
