@@ -86,6 +86,19 @@ final class Formato {
         return u.startsWith("https://") || u.startsWith("http://") || u.startsWith("ftp://") || u.startsWith("mailto:") || u.startsWith("tel:");
     }
 
+    /** Texto cortado a mano a un ancho fijo: une las líneas de cada párrafo, que en el teléfono se volverían a partir. */
+    static String reunir(String s) {
+        StringBuilder r = new StringBuilder();
+        String antes = "";
+        for (String l : s.replace("\r", "").split("\n", -1)) {
+            String t = l.trim();
+            boolean sigue = antes.length() >= 55 && !t.isEmpty() && !t.matches("(-|\\*|\\d+\\.|[a-z]\\)|\\(c\\)) .*");
+            r.append(sigue ? " " : r.length() == 0 ? "" : "\n").append(sigue ? t : l);
+            antes = t;
+        }
+        return r.toString();
+    }
+
     /** Texto copiado: los finales de línea de la maquetación no son del texto, los de párrafo sí. */
     static String copiar(String s) {
         return s.replace('\u0000', ' ').replace("\u00ad\n", "").trim();

@@ -34,6 +34,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ActividadAcerca"
+            android:exported="false"
+            android:label="@string/acerca" />
+
         <!-- Los giros y cambios de ventana no recrean la actividad; los demás sí, y el documento abierto se conserva. -->
         <activity
             android:name=".ActividadLector"

@@ -46,6 +46,7 @@ final class Pruebas {
         File tmp = Files.createTempDirectory("kv-pruebas").toFile();
         try {
             formato();
+            reunir();
             pinza();
             seleccion();
             movimiento();
@@ -94,6 +95,12 @@ final class Pruebas {
                 && Formato.pagina("x", 4, null) == -1, "por número");
         comprobar(Formato.enlaceSeguro(" HTTPS://a.b") && !Formato.enlaceSeguro("javascript:x") && !Formato.enlaceSeguro("file:///a")
                 && !Formato.enlaceSeguro("intent://x"), "enlaces");
+    }
+
+    private static void reunir() {
+        String largo = "Una línea bastante larga, cortada a mano al llegar al margen del";
+        comprobar(Formato.reunir(largo + "\n   fichero\n\nOtro").equals(largo + " fichero\n\nOtro"), "une el párrafo");
+        comprobar(Formato.reunir(largo + "\n  - punto\ncorta\nsuelta").equals(largo + "\n  - punto\ncorta\nsuelta"), "listas y títulos, como están");
     }
 
     private static void pinza() {

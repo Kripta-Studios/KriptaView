@@ -56,9 +56,21 @@ nativo() {
         -o "$C/apk/lib/arm64-v8a/libkriptaview_jni.so" "$C/jni/libkriptaview_jni.so"
 }
 
+# La licencia y los avisos de lo que lleva dentro: acompañan al binario y se leen en «Acerca de».
+avisos() {
+    local a=$C/assets/avisos f n=4
+    rm -rf "$C/assets"; mkdir -p "$a"
+    cp "$RAIZ/NOTICE" "$a/1_KriptaView_NOTICE.txt" && cp "$RAIZ/LICENSE" "$a/2_LICENSE.txt" &&
+        cp "$MOTOR/NOTICE" "$a/3_KriptaPDF_NOTICE.txt" && cp "$MOTOR/COPYING.libdeflate" "$a/4_libdeflate.txt" || return 1
+    for f in "$MOTOR"/LICENSES/*; do n=$((n + 1)); cp "$f" "$a/${n}_$(basename "$f" .txt).txt" || return 1; done
+    # el NOTICE del motor remite a la cabecera de esta tabla
+    sed -n '2,/\*\//{s#^/\{0,1\} \{0,1\}\*\{1,\}/\{0,1\} \{0,1\}##;s# *\*/$##;p;}' "$MOTOR/src/kripta_fnt_datos.h" >"$a/$((n + 1))_Adobe_Glyph_List.txt"
+    grep -q "Redistributions in binary form" "$a/$((n + 1))_Adobe_Glyph_List.txt"
+}
+
 java_dex() {
     "$HERR/aapt2" compile --dir "$AQUI/res" -o "$C/res.zip"
-    "$HERR/aapt2" link -o "$C/base.apk" -I "$JAR" --manifest "$AQUI/AndroidManifest.xml" --java "$C/gen" \
+    "$HERR/aapt2" link -o "$C/base.apk" -I "$JAR" -A "$C/assets" --manifest "$AQUI/AndroidManifest.xml" --java "$C/gen" \
         --min-sdk-version $MIN --target-sdk-version "$OBJETIVO" --version-code $CODIGO --version-name "$VERSION" \
         --proguard "$C/aapt.pro" --no-version-vectors "$C/res.zip"
     # shellcheck disable=SC2046
@@ -70,6 +82,7 @@ java_dex() {
 }
 
 rm -rf "$C/clases" "$C/gen" "$C/apk"; mkdir -p "$C/clases" "$C/gen" "$C/apk"
+avisos || falta "faltan la licencia o los avisos de terceros"
 nativo & n=$!
 java_dex & j=$!
 wait $n || falta "ha fallado la parte nativa"

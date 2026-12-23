@@ -138,4 +138,9 @@
         <item quantity="one">%d page</item>
         <item quantity="other">%d pages</item>
     </plurals>
+    <string name="acerca">About</string>
+    <string name="version_n">Version %s</string>
+    <string name="licencia_texto">© 2026 Kripta Studios. Free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only): you can use it, study it, share it and change it. It comes with no warranty.</string>
+    <string name="codigo_fuente">Source code</string>
+    <string name="avisos">Licence and third-party notices</string>
 </resources>
