@@ -372,6 +372,11 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
                 free(k->formato);
                 k->formato = NULL;
             }
+            if (k->valor && k->formato) {
+                char *s = k->valor;
+                k->valor = kv_formato_editar(k->formato, s);
+                free(s);
+            }
             char *cuenta = guion(&l, &c, "C"), *vale = kv_calcular(cuenta, NULL, NULL);
             if (cuenta) k->marcas |= vale ? KV_CAMPO_CALCULADO : KV_CAMPO_SIN_CALCULAR;
             free(cuenta);
@@ -543,11 +548,12 @@ static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
     kv_obra_cambiar(o, c->num[0], "AP", con_formato("<</N %d 0 R>>", num), false);
 }
 
-/* `texto` pasa a ser de aquí. */
-static void escribir_texto(relleno *f, const campo *c, char *texto) {
+/* `texto` pasa a ser de aquí. `tal_cual`: es lo que hay que guardar y no lo que ha escrito alguien, en el que «1.234»
+ * pueden ser mil. */
+static void escribir_texto(relleno *f, const campo *c, char *texto, bool tal_cual) {
     kv_obra *o = f->o;
     char *formato = c->tipo == KV_CAMPO_TEXTO ? guion(o->l, c, "F") : NULL;
-    char *guardado = kv_formato_guardar(formato, texto);
+    char *guardado = tal_cual ? strdup(texto) : kv_formato_guardar(formato, texto);
     escrito x = {.elegida = -1};
     char *ve = guardado ? visto(formato, guardado, &x.rojo) : NULL;
     kv_buf b = {0};
@@ -612,7 +618,7 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
             free(texto);
             return false;
         }
-        escribir_texto(f, &c, texto);
+        escribir_texto(f, &c, texto, false);
         return true;
     } else {
         const bp_val *opt = heredado(l, &l->t, &c, "Opt");
@@ -755,12 +761,14 @@ static void calcular(relleno *f, kv_calculado **lista, int *n) {
         if (v && !l->agotado && strcmp(v, antes ? antes : "") != 0) {
             kv_calculado *w = lista ? kv_crecer(*lista, *n, &cap, sizeof(**lista)) : NULL;
             if (w) {
+                char *formato = guion(l, &c, "F");
                 *lista = w;
-                w[*n] = (kv_calculado){nombre_completo(l, &c), strdup(v)};
+                w[*n] = (kv_calculado){nombre_completo(l, &c), kv_formato_editar(formato, v)};
+                free(formato);
                 if (w[*n].nombre && w[*n].valor) ++*n;
                 else o->mal = true;
             }
-            escribir_texto(f, &c, v);
+            escribir_texto(f, &c, v, true);
             v = NULL;
         }
         free(antes);

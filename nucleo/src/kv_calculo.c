@@ -339,6 +339,16 @@ char *kv_formato_guardar(const char *js, const char *s) {
     return vale ? numero_a_texto(x) : strdup(s);
 }
 
+char *kv_formato_editar(const char *js, const char *s) {
+    formato f = leer_formato(js);
+    char *t = strdup(s), *punto = t ? strchr(t, '.') : NULL;
+    if (!punto || (f.clase != F_NUMERO && f.clase != F_PORCENTAJE) || (f.estilo != 2 && f.estilo != 3)) return t;
+    for (const char *p = t + (*t == '-'); *p; p++)
+        if (p != punto && !cifra(*p)) return t; /* no lo hemos guardado así nosotros ni Acrobat */
+    *punto = ',';
+    return t;
+}
+
 /* Cifras de un código postal o un teléfono, en su dibujo. */
 static bool especial(kv_buf *b, int cual, const char *s) {
     static const char *const dibujo[] = {"00000", "00000-0000", "(000) 000-0000", "000-00-0000"};

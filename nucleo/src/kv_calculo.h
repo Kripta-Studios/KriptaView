@@ -9,6 +9,9 @@
 bool kv_formato_conocido(const char *js);
 /* Lo que se guarda en /V de lo que alguien ha escrito: en los números, sin separadores de miles y con punto decimal. free(). */
 char *kv_formato_guardar(const char *js, const char *escrito);
+/* Al revés: lo guardado como lo escribiría alguien en ese campo, «1.234» como «1,234» si sus decimales van con coma. Con
+ * kv_formato_guardar vuelve a dar lo mismo. free(). */
+char *kv_formato_editar(const char *js, const char *guardado);
 /* Lo que se enseña de lo guardado; si no se entiende, lo mismo. `rojo`: un negativo que se pinta así; puede ser NULL.
  * free(). */
 char *kv_formato_ver(const char *js, const char *guardado, bool *rojo);

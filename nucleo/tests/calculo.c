@@ -40,6 +40,18 @@ static void formatos(void) {
         free(g);
         free(s);
     }
+    static const struct { const char *js, *guardado, *escrito; } w[] = {
+        {"AFNumber_Format(2, 2, 0, 0, '', false)", "1.234", "1,234"}, {"AFNumber_Format(2, 3, 0, 0, '', false)", "-0.5", "-0,5"},
+        {"AFPercent_Format(2, 2)", "0.125", "0,125"},                 {"AFNumber_Format(2, 0, 0, 0, '', false)", "1.234", "1.234"},
+        {"AFNumber_Format(2, 4, 0, 0, '', false)", "1.234", "1.234"}, {"AFNumber_Format(2, 2, 0, 0, '', false)", "1234", "1234"},
+        {"AFNumber_Format(2, 2, 0, 0, '', false)", "", ""},           {"AFDate_FormatEx('dd.mm.yy')", "1.2", "1.2"},
+    };
+    for (size_t i = 0; i < sizeof(w) / sizeof(*w); i++) {
+        char *s = kv_formato_editar(w[i].js, w[i].guardado), *g = kv_formato_guardar(w[i].js, s);
+        COMPROBAR(strcmp(s, w[i].escrito) == 0 && strcmp(g, w[i].guardado) == 0, "%s con «%s»: «%s», «%s»", w[i].js, w[i].guardado, s, g);
+        free(s);
+        free(g);
+    }
     bool rojo;
     free(kv_formato_ver("AFNumber_Format(2, 0, 1, 0, '', false)", "-3", &rojo));
     COMPROBAR(rojo, "negativo en rojo");
@@ -157,7 +169,7 @@ static void documento(void) {
     kv_calculado *q;
     k = kv_doc_calcular(d, c, 3, &q);
     COMPROBAR(k == 2 && strcmp(q[0].nombre, "suma") == 0 && strcmp(q[0].valor, "1335") == 0 && strcmp(q[1].nombre, "total") == 0 &&
-              strcmp(q[1].valor, "-1615.35") == 0, "%d calculados: %s, %s", k, k > 0 ? q[0].valor : "", k > 1 ? q[1].valor : "");
+              strcmp(q[1].valor, "-1615,35") == 0, "%d calculados: %s, %s", k, k > 0 ? q[0].valor : "", k > 1 ? q[1].valor : "");
     kv_calculados_liberar(q, k);
     COMPROBAR(kv_doc_calcular(d, NULL, 0, &q) == 0 && !q, "sin cambios no hay nada que calcular");
     e = kv_doc_rellenar(d, c, 3, ruta, -1);
@@ -169,9 +181,9 @@ static void documento(void) {
     COMPROBAR(d, "reabrir: %d", (int)e);
     if (!d) return;
     k = kv_doc_campos(d, 0, &v);
-    VALOR(campo(v, k, "precio"), "1234.5");
+    VALOR(campo(v, k, "precio"), "1234,5");
     VALOR(campo(v, k, "suma"), "1335");
-    VALOR(campo(v, k, "total"), "-1615.35");
+    VALOR(campo(v, k, "total"), "-1615,35");
     VALOR(campo(v, k, "mano"), "a mano");
     COMPROBAR(!campo(v, k, "raro")->valor, "lo que no se entiende se queda como estaba");
     if (hay_letras()) {
@@ -187,11 +199,63 @@ static void documento(void) {
     remove(ruta);
 }
 
+/* Un resultado y un valor de antes con tres decimales, en campos que ponen puntos de miles, siguen valiendo lo mismo. */
+static void miles(void) {
+    static const char *const obj[] = {
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R 7 0 R] /CO [5 0 R 7 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 100] >>",
+        "<< /Type /Page /Parent 2 0 R /Annots [4 0 R 5 0 R 6 0 R 7 0 R] >>",
+        "<< /Subtype /Widget /FT /Tx /T (unidades) /Rect [0 10 40 30] >>",
+        "<< /Subtype /Widget /FT /Tx /T (total) /Ff 1 /Rect [40 10 80 30] /AA << /C << /S /JavaScript /JS (event.value = getField\\('unidades'\\).value / 1000) >> "
+        "/F << /S /JavaScript /JS (" NUM ") >> >> >>",
+        "<< /Subtype /Widget /FT /Tx /T (viejo) /Rect [80 10 120 30] /V (1.234)" AF("F", NUM) " >>",
+        "<< /Subtype /Widget /FT /Tx /T (doble) /Ff 1 /Rect [120 10 160 30]" AF("C", "event.value = getField\\('total'\\).value * 2 + getField\\('viejo'\\).value") " >>",
+    };
+    char ruta[64], b[4096] = "";
+    snprintf(ruta, sizeof(ruta), "/tmp/kv_miles_%d.pdf", (int)getpid());
+    size_t n;
+    kv_err e;
+    uint8_t *pdf = pdf_de(obj, 7, &n);
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    kv_campo *v;
+    int k = kv_doc_campos(d, 0, &v);
+    VALOR(campo(v, k, "viejo"), "1,234");
+    const kv_cambio c[] = {{4, "1234"}, {6, campo(v, k, "viejo")->valor}};
+    kv_calculado *q;
+    int m = kv_doc_calcular(d, c, 2, &q);
+    COMPROBAR(m == 2 && strcmp(q[0].valor, "1,234") == 0 && strcmp(q[1].valor, "3.702") == 0, "%d: %s", m, m ? q[0].valor : "");
+    for (int i = 0; i < 2 && m; i++) {
+        char *s = kv_campo_visto(campo(v, k, i ? "viejo" : "total"), i ? c[1].valor : q[0].valor);
+        COMPROBAR(strcmp(s, "1,23 €") == 0, "se ve «%s»", s);
+        free(s);
+    }
+    kv_calculados_liberar(q, m);
+    COMPROBAR(kv_doc_rellenar(d, c, 2, ruta, -1) == KV_OK, "rellenar");
+    kv_campos_liberar(v, k);
+    kv_doc_cerrar(d);
+    d = kv_doc_abrir(ruta, &e);
+    k = kv_doc_campos(d, 0, &v);
+    VALOR(campo(v, k, "total"), "1,234");
+    VALOR(campo(v, k, "viejo"), "1,234");
+    VALOR(campo(v, k, "doble"), "3.702");
+    kv_campos_liberar(v, k);
+    kv_doc_cerrar(d);
+    FILE *f = fopen(ruta, "rb"); /* en el fichero, con punto: «1.234» en hexadecimal */
+    int veces = 0;
+    if (f && fseek(f, (long)n, SEEK_SET) == 0) b[fread(b, 1, sizeof(b) - 1, f)] = 0;
+    if (f) fclose(f);
+    for (const char *p = b; (p = strstr(p, "/V <312E323334>")); p++) veces++;
+    COMPROBAR(veces == 2, "guardado con punto, %d", veces);
+    remove(ruta);
+    free(pdf);
+}
+
 int main(void) {
     for (int i = 0; i < 2; i++) {
         formatos();
         cuentas();
         documento();
+        miles();
         if (!setlocale(LC_ALL, "es_ES.UTF-8")) setlocale(LC_ALL, "de_DE.UTF-8"); /* coma decimal */
     }
     return fallos != 0;
