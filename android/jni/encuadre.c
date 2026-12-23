@@ -5,9 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define HUECO 12.0 /* el SEPARACION de kv_vista con densidad 1 */
+#define HUECO 12.0 /* separación entre hojas */
 
-static void encajar(kva_encuadre *e);
 static double entre(double x, double a, double b) { return fmin(fmax(x, a), b); }
 
 kva_encuadre *kva_nuevo(kv_doc *d) {
@@ -32,7 +31,6 @@ bool kva_cambiar_doc(kva_encuadre *e, kv_doc *nuevo) {
     if (!kv_vista_cambiar_doc(e->v, nuevo)) return false;
     e->d = nuevo;
     e->n = kv_doc_paginas(nuevo);
-    encajar(e);
     return true;
 }
 
@@ -80,37 +78,13 @@ static void tam_fila(const kva_encuadre *e, int f, double *w, double *h) {
     }
 }
 
-/* ---------- rellenos ---------- */
-
-static bool cabe(const kva_encuadre *e) {
-    if (e->modo == KV_PAGINA) {
-        double w, h;
-        tam_fila(e, kva_fila(e, kv_vista_pagina(e->v)), &w, &h);
-        return h * kv_vista_zoom_actual(e->v) + 2.0 * HUECO <= e->vh;
-    }
-    double alto;
-    kv_vista_posicion(e->v, NULL, NULL, NULL, &alto);
-    return alto <= e->vh + 0.5;
-}
-
-void kva_desplazar(kva_encuadre *e, double dx, double dy, double *resto_x, double *resto_y) {
-    double rx, ry;
-    kv_vista_desplazar(e->v, dx, dy - e->desfase, &rx, &ry);
-    e->desfase = cabe(e) ? 0.0 : entre(-ry, -e->ri, e->rs);
-    if (resto_x) *resto_x = rx;
-    if (resto_y) *resto_y = ry + e->desfase;
-    if (cabe(e) && resto_y) *resto_y = ry;
-}
-
-/* Tras cualquier cambio que no sea desplazar: recoloca el desfase con la posición nueva. */
-static void encajar(kva_encuadre *e) { kva_desplazar(e, 0.0, 0.0, NULL, NULL); }
+/* ---------- disposición ---------- */
 
 void kva_ventana(kva_encuadre *e, int ancho, int alto, double rs, double ri, double rv) {
     if (ancho <= 0 || alto <= 0) return;
     bool primera = e->vw == 0;
     int p = kv_vista_pagina(e->v);
     bool cambia = ancho != e->vw || alto != e->vh;
-    double antes = e->rs;
     e->rs = rs;
     e->ri = ri;
     e->rv = rv;
@@ -118,10 +92,8 @@ void kva_ventana(kva_encuadre *e, int ancho, int alto, double rs, double ri, dou
     e->vh = alto;
     e->lado = 0.0;
     if (cambia) kv_vista_ventana(e->v, ancho, alto, 1.0f);
-    if (primera) kva_ir_pagina(e, 0);
-    else if (cambia && e->modo == KV_PAGINA) kva_ir_pagina(e, p);
-    else if (e->desfase >= antes && antes > 0.0) e->desfase = rs;
-    encajar(e);
+    kv_vista_margenes(e->v, HUECO, rs, ri, rv);
+    if (primera || (cambia && e->modo == KV_PAGINA)) kva_ir_pagina(e, primera ? 0 : p);
 }
 
 void kva_modo(kva_encuadre *e, kv_modo modo, int columnas, bool portada) {
@@ -138,11 +110,6 @@ void kva_giro(kva_encuadre *e, int giro) {
     int p = kv_vista_pagina(e->v);
     kv_vista_giro(e->v, giro);
     kva_ir_pagina(e, p);
-}
-
-void kva_ajustar(kva_encuadre *e, kv_ajuste a) {
-    kv_vista_ajustar(e->v, a);
-    encajar(e);
 }
 
 /* Las mismas cuentas que kv_vista: solo hacen falta para animar el cambio y para las filas vecinas. */
@@ -168,11 +135,6 @@ double kva_zoom_ajuste(kva_encuadre *e, kv_ajuste a) {
     return r;
 }
 
-void kva_zoom(kva_encuadre *e, double zoom, double cx, double cy) {
-    kv_vista_zoom(e->v, (float)zoom, (float)cx, (float)(cy - e->desfase));
-    encajar(e);
-}
-
 /* ---------- barra de desplazamiento ---------- */
 
 void kva_recorrido(const kva_encuadre *e, double *pos, double *total) {
@@ -184,7 +146,7 @@ void kva_recorrido(const kva_encuadre *e, double *pos, double *total) {
         return;
     }
     *total = alto > e->vh + 0.5 ? alto - e->vh + e->rs + e->ri : 0.0;
-    *pos = *total > 0.0 ? entre(y - e->desfase + e->rs, 0.0, *total) : 0.0;
+    *pos = *total > 0.0 ? entre(y + e->rs, 0.0, *total) : 0.0;
 }
 
 void kva_poner_recorrido(kva_encuadre *e, double pos) {
@@ -195,13 +157,12 @@ void kva_poner_recorrido(kva_encuadre *e, double pos) {
     }
     double p, total;
     kva_recorrido(e, &p, &total);
-    if (total > 0.0) kva_desplazar(e, 0.0, entre(pos, 0.0, total) - p, NULL, NULL);
+    if (total > 0.0) kv_vista_desplazar(e->v, 0.0, entre(pos, 0.0, total) - p, NULL, NULL);
 }
 
 /* ---------- ir a ---------- */
 
 void kva_ir_pagina(kva_encuadre *e, int pagina) {
-    e->desfase = 0.0;
     e->lado = 0.0;
     kv_vista_ir_pagina(e->v, pagina);
     kv_ajuste a = kv_vista_ajuste_actual(e->v);
@@ -209,8 +170,6 @@ void kva_ir_pagina(kva_encuadre *e, int pagina) {
         kv_vista_ajustar(e->v, a);
         kv_vista_ir_pagina(e->v, pagina);
     }
-    /* que la cabecera no quede debajo de la cámara ni, al principio, de la barra */
-    kva_desplazar(e, 0.0, kva_fila(e, pagina) == 0 ? -e->rs : -e->rv, NULL, NULL);
 }
 
 void kva_restaurar(kva_encuadre *e, int pagina, double py) {
@@ -219,52 +178,23 @@ void kva_restaurar(kva_encuadre *e, int pagina, double py) {
     if (!(py > 0.0) || kv_vista_giro_actual(e->v) != 0) return;
     double y;
     kva_a_pantalla(e, pagina, 0.0, py, NULL, &y);
-    kva_desplazar(e, 0.0, y - e->rv, NULL, NULL);
-}
-
-void kva_ir(kva_encuadre *e, const kv_destino *dst) {
-    e->desfase = 0.0;
-    e->lado = 0.0;
-    kv_vista_ir(e->v, dst);
-    kva_desplazar(e, 0.0, -e->rv, NULL, NULL);
-}
-
-static void tras_historial(kva_encuadre *e) {
-    double y;
-    kv_vista_posicion(e->v, NULL, &y, NULL, NULL);
-    e->desfase = y <= 0.5 ? e->rs : 0.0;
-    e->lado = 0.0;
-    encajar(e);
-}
-
-bool kva_atras(kva_encuadre *e) {
-    if (!kv_vista_atras(e->v)) return false;
-    tras_historial(e);
-    return true;
-}
-
-bool kva_adelante(kva_encuadre *e) {
-    if (!kv_vista_adelante(e->v)) return false;
-    tras_historial(e);
-    return true;
+    kv_vista_desplazar(e->v, 0.0, y - e->rv, NULL, NULL);
 }
 
 void kva_mostrar(kva_encuadre *e, int pagina, kv_rect c) {
     if (e->modo == KV_PAGINA && kva_fila(e, pagina) != kva_fila(e, kv_vista_pagina(e->v))) kva_ir_pagina(e, pagina);
     kv_vista_mostrar(e->v, pagina, c);
-    encajar(e);
 }
 
 /* ---------- puntos ---------- */
 
 bool kva_a_pagina(kva_encuadre *e, double x, double y, int *pagina, float *px, float *py) {
-    return kv_vista_a_pagina(e->v, x - e->lado, y - e->desfase, pagina, px, py);
+    return kv_vista_a_pagina(e->v, x - e->lado, y, pagina, px, py);
 }
 
 void kva_a_pantalla(kva_encuadre *e, int pagina, double px, double py, double *x, double *y) {
     kv_vista_a_pantalla(e->v, pagina, (float)px, (float)py, x, y);
     if (x) *x += e->lado;
-    if (y) *y += e->desfase;
 }
 
 /* ---------- hojas ---------- */
@@ -301,14 +231,10 @@ static bool se_ve(const kva_encuadre *e, const kv_hoja *h) {
 
 int kva_hojas(kva_encuadre *e, double margen, double velocidad, kv_hoja *h, int tope, int *n_visibles) {
     int n = 0, v = 0;
-    if (e->modo == KV_CONTINUO) {
-        n = kv_vista_fotograma(e->v, margen, velocidad, h, tope, n_visibles);
-        for (int i = 0; i < n; i++) h[i].y += floor(e->desfase + 0.5);
-        return n;
-    }
+    if (e->modo == KV_CONTINUO) return kv_vista_fotograma(e->v, margen, velocidad, h, tope, n_visibles);
     int f = kva_fila(e, kv_vista_pagina(e->v)), sentido = e->lado > 0.0 ? -1 : 1;
     n = kv_vista_hojas(e->v, 0.0, h, tope);
-    for (int i = 0; i < n; i++) { h[i].x += floor(e->lado + 0.5); h[i].y += floor(e->desfase + 0.5); }
+    for (int i = 0; i < n; i++) h[i].x += floor(e->lado + 0.5);
     for (int k = 0; k < 2; k++, sentido = -sentido) {
         int g = f + sentido;
         if (g >= 0 && g < kva_filas(e)) n += fila_al_lado(e, g, sentido, h + n, tope - n);

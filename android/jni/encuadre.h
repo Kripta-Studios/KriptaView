@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Encuadre: kv_vista más lo propio de un teléfono. Aritmética pura, del hilo de interfaz.
- *  - Rellenos: el documento va de borde a borde, pero al principio y al final se puede desplazar un poco más para que
- *    nada quede tapado por la barra de estado, la cámara o la barra de gestos.
- *  - Modo página: las filas vecinas se colocan a los lados, para pasar página arrastrando en horizontal.
+/* Encuadre: kv_vista más lo propio de un teléfono. Aritmética pura, del hilo de interfaz;
+ * en modo página, las filas vecinas se colocan a los lados, para pasar página arrastrando en horizontal. Lo que no tiene
+ * función aquí se le pide directamente a kv_vista.
  * Aquí el 100 % es un píxel por punto: así la separación entre hojas es de 12 píxeles y no de 12 puntos. */
 #ifndef KVA_ENCUADRE_H
 #define KVA_ENCUADRE_H
@@ -17,9 +16,7 @@ typedef struct kva_encuadre {
     int columnas;
     bool portada;
     int vw, vh;
-    double rs, ri;      /* rellenos: hasta dónde se puede apartar el principio y el final */
-    double rv;          /* altura a la que se deja una página al ir a ella (la primera, bajo todo el relleno) */
-    double desfase;     /* lo que está metido en ellos: de -ri a rs */
+    double rs, ri, rv;  /* los márgenes superior e inferior y la cabecera de kv_vista */
     double lado;        /* modo página: lo que lleva arrastrado el paso de página; > 0, hacia la derecha */
 } kva_encuadre;
 
@@ -28,11 +25,8 @@ void kva_liberar(kva_encuadre *e);
 void kva_ventana(kva_encuadre *e, int ancho, int alto, double relleno_sup, double relleno_inf, double borde);
 void kva_modo(kva_encuadre *e, kv_modo modo, int columnas, bool portada);
 void kva_giro(kva_encuadre *e, int giro);
-void kva_ajustar(kva_encuadre *e, kv_ajuste a);
 /* El zoom que daría un ajuste, sin mover nada. */
 double kva_zoom_ajuste(kva_encuadre *e, kv_ajuste a);
-void kva_zoom(kva_encuadre *e, double zoom, double cx, double cy);
-void kva_desplazar(kva_encuadre *e, double dx, double dy, double *resto_x, double *resto_y);
 /* Barra de desplazamiento: posición y recorrido (0 si cabe entero). */
 void kva_recorrido(const kva_encuadre *e, double *pos, double *total);
 void kva_poner_recorrido(kva_encuadre *e, double pos);
@@ -45,11 +39,8 @@ int kva_vecina(const kva_encuadre *e, int pasos);
 void kva_ir_pagina(kva_encuadre *e, int pagina);
 /* Vuelve a una posición guardada: la altura `py` (puntos) de la página, en el borde de arriba útil. */
 void kva_restaurar(kva_encuadre *e, int pagina, double py);
-void kva_ir(kva_encuadre *e, const kv_destino *dst);
 /* El mismo sitio, zoom e historial en otra versión del documento. false: sin memoria, y se queda como estaba. */
 bool kva_cambiar_doc(kva_encuadre *e, kv_doc *nuevo);
-bool kva_atras(kva_encuadre *e);
-bool kva_adelante(kva_encuadre *e);
 void kva_mostrar(kva_encuadre *e, int pagina, kv_rect caja);
 
 bool kva_a_pagina(kva_encuadre *e, double x, double y, int *pagina, float *px, float *py);

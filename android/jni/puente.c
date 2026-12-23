@@ -497,14 +497,14 @@ static void f_modo(JNIEnv *j, jclass k, jlong p, jint modo, jint columnas, jbool
     kva_modo(S(p)->e, (kv_modo)modo, columnas, portada);
 }
 static void f_giro(JNIEnv *j, jclass k, jlong p, jint g) { (void)j; (void)k; kva_giro(S(p)->e, g); }
-static void f_ajustar(JNIEnv *j, jclass k, jlong p, jint a) { (void)j; (void)k; kva_ajustar(S(p)->e, (kv_ajuste)a); }
+static void f_ajustar(JNIEnv *j, jclass k, jlong p, jint a) { (void)j; (void)k; kv_vista_ajustar(S(p)->e->v, (kv_ajuste)a); }
 static jdouble f_zoom_ajuste(JNIEnv *j, jclass k, jlong p, jint a) {
     (void)j; (void)k;
     return kva_zoom_ajuste(S(p)->e, (kv_ajuste)a);
 }
 static void f_zoom(JNIEnv *j, jclass k, jlong p, jdouble z, jdouble cx, jdouble cy) {
     (void)j; (void)k;
-    kva_zoom(S(p)->e, z, cx, cy);
+    kv_vista_zoom(S(p)->e->v, (float)z, (float)cx, (float)cy);
 }
 static jdouble f_zoom_actual(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_vista_zoom_actual(S(p)->e->v); }
 static jint f_ajuste_actual(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_vista_ajuste_actual(S(p)->e->v); }
@@ -512,7 +512,7 @@ static jint f_ajuste_actual(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; re
 static void f_desplazar(JNIEnv *j, jclass k, jlong p, jdouble dx, jdouble dy, jdoubleArray r) {
     (void)k;
     jdouble v[2] = {0.0, 0.0};
-    kva_desplazar(S(p)->e, dx, dy, &v[0], &v[1]);
+    kv_vista_desplazar(S(p)->e->v, dx, dy, &v[0], &v[1]);
     if (r) (*j)->SetDoubleArrayRegion(j, r, 0, 2, v);
 }
 
@@ -540,10 +540,22 @@ static void f_ir(JNIEnv *j, jclass k, jlong p, jint g, jfloat x, jfloat y, jfloa
     (void)j; (void)k;
     /* un zoom fijo se pensó para un monitor: en el teléfono se conserva el que haya */
     kv_destino d = {g, x, y, zoom > 0.0f ? 0.0f : zoom};
-    kva_ir(S(p)->e, &d);
+    kva_encuadre *e = S(p)->e;
+    e->lado = 0.0;
+    kv_vista_ir(e->v, &d);
+    kv_ajuste a = kv_vista_ajuste_actual(e->v);
+    if (e->modo == KV_PAGINA && a != KV_LIBRE) kv_vista_ajustar(e->v, a); /* cada fila, con su propio ajuste */
 }
-static jboolean f_atras(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kva_atras(S(p)->e); }
-static jboolean f_adelante(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kva_adelante(S(p)->e); }
+static jboolean f_atras(JNIEnv *j, jclass k, jlong p) {
+    (void)j; (void)k;
+    S(p)->e->lado = 0.0;
+    return kv_vista_atras(S(p)->e->v);
+}
+static jboolean f_adelante(JNIEnv *j, jclass k, jlong p) {
+    (void)j; (void)k;
+    S(p)->e->lado = 0.0;
+    return kv_vista_adelante(S(p)->e->v);
+}
 static void f_mostrar(JNIEnv *j, jclass k, jlong p, jint g, jfloat x0, jfloat y0, jfloat x1, jfloat y1) {
     (void)j; (void)k;
     kva_mostrar(S(p)->e, g, (kv_rect){x0, y0, x1, y1});
