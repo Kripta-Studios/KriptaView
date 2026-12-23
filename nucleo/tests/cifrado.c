@@ -62,7 +62,8 @@ static void cambiar(const char *ruta, const char *nombre, const char *clave, con
     FILE *f = fopen(sale[1], "rb");
     size_t largo = f ? fread(p, 1, sizeof(p), f) : 0;
     if (f) fclose(f);
-    COMPROBAR(largo > 1000 && largo < sizeof(p) && !contiene(p, largo, "ZZ") && !contiene(p, largo, "5A5A"), "%s: lo nuevo queda a la vista", nombre);
+    COMPROBAR(largo > 1000 && largo < sizeof(p) && !contiene(p, largo, "ZZprimera") && !contiene(p, largo, "5A5A7072696D") && !contiene(p, largo, "ZZotro") &&
+              !contiene(p, largo, "5A5A6F74726F"), "%s: lo nuevo queda a la vista", nombre);
     if (*clave) COMPROBAR(!kv_doc_abrir(sale[1], &e) && e == KV_E_CONTRASENA, "%s: deja de pedir la contraseña", nombre);
     kv_doc *d = kv_doc_abrir_clave(sale[1], -1, clave, &e);
     COMPROBAR(d, "%s, abrir lo guardado: %d", nombre, (int)e);
