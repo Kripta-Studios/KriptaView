@@ -3,6 +3,8 @@
 
 #import <ApplicationServices/ApplicationServices.h>
 
+#include <pthread.h>
+
 /* La vista previa del panel se dibuja en el hilo principal, donde no se puede llamar al motor: se pinta lo que haya y,
  * cuando llega la página, `version` cambia y el panel la vuelve a pedir. */
 @interface KVOpcionesImpresion : NSViewController <NSPrintPanelAccessorizing>
@@ -74,11 +76,32 @@ static double resolucion(NSPrintInfo *i) {
     return fmin(fmax(r.hRes, 150), 600);
 }
 
+/* kv_doc_pintar gasta pila con cada formulario dentro de otro, y los hilos de AppKit y de libdispatch solo tienen
+ * 512 KiB: se pinta en uno propio. */
+typedef struct encargo { kv_doc *d; const kv_pintar *p; uint8_t *px; size_t paso; } encargo;
+
+static void *pintarlo(void *x) {
+    const encargo *e = x;
+    kv_doc_pintar(e->d, e->p, e->px, e->paso);
+    return NULL;
+}
+
+static void pintar(encargo e) {
+    pthread_attr_t a;
+    pthread_t h;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 8u << 20);
+    pthread_attr_set_qos_class_np(&a, qos_class_self(), 0);
+    if (pthread_create(&h, &a, pintarlo, &e) == 0) pthread_join(h, NULL); /* si no, la página sale en blanco */
+    pthread_attr_destroy(&a);
+}
+
 static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
     size_t paso = (size_t)p->w * 4, n = paso * (size_t)p->h;
     NSMutableData *d = [NSMutableData dataWithLength:n];
     if (!d) return NULL;
-    kv_doc_pintar(f.doc, p, d.mutableBytes, paso);
+    memset(d.mutableBytes, 0xFF, n);
+    pintar((encargo){f.doc, p, d.mutableBytes, paso});
     CGDataProviderRef pr = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
     CGColorSpaceRef e = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGImageRef im = CGImageCreate((size_t)p->w, (size_t)p->h, 8, 32, paso, e, kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaNoneSkipFirst, pr, NULL, true, kCGRenderingIntentDefault);

@@ -140,3 +140,5 @@
 "El formulario está dañado o no admite uno de los valores." = "The form is damaged or doesn’t accept one of the values.";
 "No se ha podido guardar «%@»." = "“%@” couldn’t be saved.";
 "El fichero ha cambiado en el disco" = "The file has changed on disk";
+"Nota de %@" = "Note by %@";
+"Nota" = "Note";

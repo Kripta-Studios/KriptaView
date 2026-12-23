@@ -11,7 +11,15 @@
     KVDatos *_de;
     NSString *_s;
     NSMutableData *_mapa; /* de cada carácter del núcleo a su posición en _s; uno más al final */
+    KVDatos *_deCosas;
+    NSArray *_cosas;
 }
+- (KVHoja)hoja;
+- (NSRect)enPantalla:(CGRect)r;
+@end
+
+@interface KVPaginaAccesible (Cosas)
+- (NSArray *)cosas;
 @end
 
 @implementation KVPaginaAccesible
@@ -150,6 +158,82 @@
 
 @end
 
+/* Un enlace o una nota de la página: VoiceOver los recorre detrás de su texto. */
+@interface KVCosaAccesible : NSAccessibilityElement <NSAccessibilityButton> {
+@public
+    __weak KVPaginaAccesible *en;
+    KVDatos *datos; /* dueño de lo que se señala */
+    const kv_enlace *enlace;
+    const kv_nota *nota;
+}
+@end
+
+/* Lo que está escrito dentro de una caja: el nombre de un enlace. */
+static NSString *textoEn(const kv_texto *t, kv_rect r) {
+    const kv_car *c = kv_texto_cars(t);
+    int n = t ? kv_texto_n(t) : 0, a = -1, b = -1;
+    for (int i = 0; i < n; i++) {
+        float x = (c[i].caja.x[0] + c[i].caja.x[2]) / 2, y = (c[i].caja.y[0] + c[i].caja.y[2]) / 2;
+        if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1) { if (a >= 0) break; continue; }
+        if (a < 0) a = i;
+        b = i + 1;
+    }
+    NSString *s = a < 0 ? nil : KVTexto(kv_texto_utf8(t, a, b));
+    return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+@implementation KVCosaAccesible
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSAccessibilityRole)accessibilityRole { return enlace ? NSAccessibilityLinkRole : NSAccessibilityStaticTextRole; }
+- (id)accessibilityParent { return en->lienzo; }
+- (id)accessibilityWindow { return en->lienzo.window; }
+- (id)accessibilityTopLevelUIElement { return en->lienzo.window; }
+- (NSString *)accessibilityLabel {
+    if (nota) return nota->autor && *nota->autor ? [NSString stringWithFormat:L(@"Nota de %@"), @(nota->autor)] : L(@"Nota");
+    NSString *s = textoEn(datos.texto, enlace->caja);
+    if (s.length) return s;
+    return enlace->uri ? @(enlace->uri) : [NSString stringWithFormat:L(@"Ir a la página %@"), @(enlace->destino.pagina + 1)];
+}
+- (id)accessibilityValue { return nota ? @(nota->texto ?: "") : nil; }
+- (NSString *)accessibilityHelp {
+    if (!enlace) return nil;
+    return enlace->uri ? @(enlace->uri) : [NSString stringWithFormat:L(@"Ir a la página %@"), @(enlace->destino.pagina + 1)];
+}
+- (NSRect)accessibilityFrame {
+    KVPaginaAccesible *p = en;
+    KVVisor *v = p->lienzo.visor;
+    kv_rect c = enlace ? enlace->caja : nota->caja;
+    if (!v.vista) return NSZeroRect;
+    KVHoja h = p.hoja;
+    CGPoint a = [v puntoX:c.x0 y:c.y0 enHoja:&h], b = [v puntoX:c.x1 y:c.y1 enHoja:&h];
+    return [p enPantalla:CGRectMake(fmin(a.x, b.x), fmin(a.y, b.y), fabs(a.x - b.x), fabs(a.y - b.y))];
+}
+- (BOOL)accessibilityPerformPress {
+    if (!enlace) return NO;
+    [en->lienzo seguirEnlace:enlace];
+    return YES;
+}
+- (void)setAccessibilityFocused:(BOOL)f { [en setAccessibilityFocused:f]; }
+@end
+
+@implementation KVPaginaAccesible (Cosas)
+- (NSArray *)cosas {
+    KVDatos *d = [lienzo datos:pagina];
+    if (d == _deCosas) return _cosas;
+    _deCosas = d;
+    NSMutableArray *v = [NSMutableArray new];
+    for (int i = 0; i < d.nEnlaces + d.nNotas; i++) {
+        KVCosaAccesible *c = [KVCosaAccesible new];
+        c->en = self;
+        c->datos = d;
+        if (i < d.nEnlaces) c->enlace = &d.enlaces[i];
+        else c->nota = &d.notas[i - d.nEnlaces];
+        [v addObject:c];
+    }
+    return _cosas = v;
+}
+@end
+
 static char claveElementos;
 
 @implementation KVLienzo (Accesible)
@@ -196,7 +280,9 @@ static char claveElementos;
     }
     NSMutableArray *v = [NSMutableArray new];
     for (int p = a; p < b; p++) {
-        [v addObject:[self elemento:p]];
+        KVPaginaAccesible *e = [self elemento:p];
+        [v addObject:e];
+        [v addObjectsFromArray:e.cosas];
         [v addObjectsFromArray:[self.formulario camposDe:p]];
     }
     return NSAccessibilityUnignoredChildren(v);
@@ -210,6 +296,8 @@ static char claveElementos;
     if ([self.formulario campoEn:q escribir:NULL rotulo:NULL])
         for (NSView *v in [self.formulario camposDe:pag])
             if (NSPointInRect(q, [self convertRect:v.bounds fromView:v])) return [v accessibilityHitTest:p];
+    if (dentro)
+        for (KVCosaAccesible *c in [self elemento:pag].cosas) if (NSPointInRect(p, c.accessibilityFrame)) return c;
     if (dentro) return [self elemento:pag];
     return self;
 }

@@ -303,6 +303,10 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
         if (et && ![et isEqualToString:num]) num = [NSString stringWithFormat:@"%@ (%@)", et, num];
         float z = kv_vista_zoom_actual(v.vista);
         [self.indicador pagina:num de:n zoom:z enseñar:si && (p != _dichaPagina || z != _dichoZoom)];
+        /* sin ver la página, pasar a otra no se nota */
+        if (p != _dichaPagina && si && NSWorkspace.sharedWorkspace.voiceOverEnabled)
+            NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification,
+                @{NSAccessibilityAnnouncementKey: [NSString stringWithFormat:L(@"Página %d de %d"), p + 1, n], NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
         _dichaPagina = p;
         _dichoZoom = z;
     }

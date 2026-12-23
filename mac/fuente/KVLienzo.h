@@ -27,6 +27,7 @@
 
 @property (nonatomic, readonly) BOOL haySeleccion;
 - (void)quitarSeleccion;
+- (void)seguirEnlace:(const kv_enlace *)l;
 - (void)dobleToque:(NSPoint)p; /* en el lienzo */
 - (void)textoSeleccionado:(void (^)(NSString *))listo;
 - (NSString *)textoSeleccionadoYa; /* solo de las páginas que ya tienen su texto */

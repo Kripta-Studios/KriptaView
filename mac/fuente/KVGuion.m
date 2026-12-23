@@ -126,6 +126,25 @@ static void imprimir(NSString *ruta, int a, int b) {
     decir([NSString stringWithFormat:@"imprimir: %d", [o runOperation]]);
 }
 
+/* Lo que oye VoiceOver, de arriba abajo; «SIN NOMBRE», lo que se puede usar y no dice para qué es. */
+static void arbol(id e, int nivel) {
+    if (nivel > 14) return;
+    NSString *r = [e respondsToSelector:@selector(accessibilityRole)] ? [e accessibilityRole] : @"?";
+    NSString *(^t)(SEL) = ^NSString *(SEL s) {
+        if (![e respondsToSelector:s]) return @"";
+        id x = ((id(*)(id, SEL))[e methodForSelector:s])(e, s);
+        NSString *d = [x isKindOfClass:NSAttributedString.class] ? [x string] : [x description] ?: @"";
+        return [[d substringToIndex:MIN(d.length, 60u)] stringByReplacingOccurrencesOfString:@"\n" withString:@"⏎"];
+    };
+    NSString *nombre = t(@selector(accessibilityLabel)), *titulo = t(@selector(accessibilityTitle)), *ayuda = t(@selector(accessibilityHelp));
+    BOOL usa = [@[@"AXButton", @"AXTextField", @"AXCheckBox", @"AXRadioButton", @"AXPopUpButton", @"AXMenuButton", @"AXTable", @"AXOutline", @"AXLink", @"AXImage"] containsObject:r];
+    id padre = [e respondsToSelector:@selector(accessibilityParent)] ? [e accessibilityParent] : nil;
+    if (![r isEqual:@"AXUnknown"])
+        decir([NSString stringWithFormat:@"%*s%@ «%@»%@ = %@%@%@", nivel * 2, "", r, nombre.length ? nombre : titulo, ayuda.length ? [@" ayuda " stringByAppendingString:ayuda] : @"", t(@selector(accessibilityValue)),
+               usa && !nombre.length && !titulo.length ? @"  <<< SIN NOMBRE" : @"", padre || nivel == 0 ? @"" : @"  <<< sin padre"]);
+    if ([e respondsToSelector:@selector(accessibilityChildren)]) for (id h in [e accessibilityChildren]) arbol(h, nivel + 1);
+}
+
 static void seguir(void);
 static void dentroDe(double s) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(s * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ seguir(); }); }
 
@@ -227,6 +246,7 @@ static void seguir(void) {
         [NSApp postEvent:arriba atStart:NO];
         [v().window sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
     }
+    else if ([k isEqual:@"arbol"]) arbol(NSAccessibilityUnignoredDescendant(v().window), 0);
     else if ([k isEqual:@"campos"]) {
         NSMutableArray *c = [NSMutableArray new];
         for (KVCambio *x in visor().lienzo.formulario.cambios) [c addObject:[NSString stringWithFormat:@"%@=%@", x->clave, x->valor]];

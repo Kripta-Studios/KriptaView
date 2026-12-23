@@ -498,6 +498,7 @@ static NSRect cajaEn(kv_rect c, float w, float h, int giro) {
 - (void)rotular:(KVCampo *)c {
     if (!c->vista) return;
     NSString *dice = @(c->c->rotulo ?: c->c->nombre) ?: @"";
+    if (c->c->tipo == KV_CAMPO_RADIO && c->c->valor) dice = [NSString stringWithFormat:@"%@: %@", dice, @(c->c->valor) ?: @""];
     NSView *a = [c->vista isKindOfClass:NSScrollView.class] ? ((NSScrollView *)c->vista).documentView : c->vista;
     /* en los controles, quien habla con VoiceOver es la celda */
     id voz = [a isKindOfClass:NSTableView.class] ? a : ((NSControl *)a).cell;
