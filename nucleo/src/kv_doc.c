@@ -66,13 +66,10 @@ static bool medir(bp_doc *b, int pagina, float t[2]) {
     return true;
 }
 
-/* Los cerrojos no guardan turno: quien lo suelta y lo vuelve a pedir al momento se lo suele quedar. Este hilo deja pasar
- * antes a quien espera para leer. */
-static void ceder(kv_doc *d) {
-    for (int i = 0; i < 100 && atomic_load(&d->esperan) > 0 && !atomic_load(&d->cerrando); i++) {
-        struct timespec t = {0, 50000};
-        nanosleep(&t, NULL);
-    }
+void kv_ceder(kv_doc *d) {
+    pthread_mutex_lock(&d->mu_turno);
+    if (atomic_load(&d->esperan) > 0) pthread_cond_wait(&d->cv_turno, &d->mu_turno);
+    pthread_mutex_unlock(&d->mu_turno);
 }
 
 enum { PERDIDAS = 64 }; /* seguidas */
@@ -92,7 +89,7 @@ static void *hilo_tamanos(void *arg) {
             for (; i < d->n; i++) memcpy(d->tam + 2 * (size_t)i, d->tam0, sizeof(d->tam0));
             atomic_store_explicit(&d->n_tam, i, memory_order_release);
         }
-        ceder(d);
+        kv_ceder(d);
     }
     return NULL;
 }
@@ -225,6 +222,8 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     pthread_mutex_init(&d->mu_bp, NULL);
     pthread_cond_init(&d->cv_bp, NULL);
     pthread_mutex_init(&d->mu_bt, NULL);
+    pthread_mutex_init(&d->mu_turno, NULL);
+    pthread_cond_init(&d->cv_turno, NULL);
     pthread_mutex_init(&d->mu_textos, NULL);
     pthread_mutex_init(&d->mu_capas, NULL);
 
@@ -376,6 +375,8 @@ void kv_doc_cerrar(kv_doc *d) {
     bp_close(d->bp[0]);
     soltar_archivo(d);
     pthread_cond_destroy(&d->cv_bp);
+    pthread_cond_destroy(&d->cv_turno);
+    pthread_mutex_destroy(&d->mu_turno);
     pthread_mutex_destroy(&d->mu_bp);
     pthread_mutex_destroy(&d->mu_bt);
     pthread_mutex_destroy(&d->mu_textos);
@@ -388,7 +389,11 @@ void kv_doc_cerrar(kv_doc *d) {
 bp_doc *kv_lectura_tomar(kv_doc *d) {
     atomic_fetch_add(&d->esperan, 1);
     pthread_mutex_lock(&d->mu_bt);
-    atomic_fetch_sub(&d->esperan, 1);
+    if (atomic_fetch_sub(&d->esperan, 1) == 1) {
+        pthread_mutex_lock(&d->mu_turno);
+        pthread_cond_broadcast(&d->cv_turno);
+        pthread_mutex_unlock(&d->mu_turno);
+    }
     if (!d->bt && !d->bt_fallo) {
         d->bt = abrir_motor(d);
         d->bt_fallo = !d->bt;
@@ -435,9 +440,7 @@ void kv_dibujo_dejar(kv_doc *d, int i) {
 
 int kv_doc_paginas(const kv_doc *d) { return d ? d->n : 0; }
 
-int kv_doc_tam_sabidos(const kv_doc *d) {
-    return atomic_load_explicit(&((kv_doc *)d)->n_tam, memory_order_acquire);
-}
+int kv_doc_tam_sabidos(kv_doc *d) { return atomic_load_explicit(&d->n_tam, memory_order_acquire); }
 
 void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto) {
     const float *t = d->tam0;

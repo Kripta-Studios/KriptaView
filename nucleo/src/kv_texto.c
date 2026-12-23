@@ -326,10 +326,7 @@ bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *
         /* Si mientras tanto alguien quiere leer, se deja la página y se empieza de nuevo cuando acabe (con las fuentes ya
          * cargadas); a la cuarta, hasta el final, o con la interfaz moviéndose no se avanzaría. */
         for (int k = 1; !entera; k++) {
-            while (atomic_load(&d->esperan) > 0 && !cortado(cortar)) {
-                struct timespec p = {0, 100000};
-                nanosleep(&p, NULL);
-            }
+            kv_ceder(d);
             if (cortado(cortar)) break;
             g.n = 0;
             bp_doc *b = kv_lectura_tomar(d);
@@ -368,14 +365,6 @@ bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *
     s->v = cars;
     s->n = s->cap = n;
     return true;
-}
-
-const kv_texto *kv_doc_texto_si_esta(kv_doc *d, int pagina) {
-    if (!d || pagina < 0 || pagina >= kv_doc_paginas(d)) return NULL;
-    pthread_mutex_lock(&d->mu_textos);
-    const kv_texto *t = en_cache(d->textos, pagina);
-    pthread_mutex_unlock(&d->mu_textos);
-    return t;
 }
 
 void kv_textos_recortar(kv_doc *d) {

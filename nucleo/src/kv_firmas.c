@@ -439,7 +439,7 @@ static int en_pagina(kv_lector *l, const bp_val *w, int num) {
 static void apuntar(recorrido *x, const bp_val *campo, int num, const char *nombre) {
     kv_lector *l = x->l;
     bp_arena *a = &l->a;
-    const bp_val *v = bp_dict_get(campo, "V"), *s = kv_dic(kv_res(l, a, (bp_val *)(uintptr_t)v));
+    const bp_val *v = bp_dict_get(campo, "V"), *s = kv_dic(kv_res(l, a, v));
     if (!s || x->n >= TOPE_FIRMAS) return;
     puesta *w = kv_crecer(x->v, x->n, &x->cap, sizeof(*w));
     if (!w) return;
@@ -525,8 +525,8 @@ static uint8_t *hueco(const kv_doc *d, const puesta *w, size_t *n) {
     uint8_t antes, luego;
     bien = dentro || (bien && leer_archivo(d, r[1] - 1, &antes, 1) && leer_archivo(d, r[2], &luego, 1) && antes == '<' && luego == '>');
     for (int64_t i = dentro; bien && i < largo - dentro; i++) {
-        uint8_t c = b[i], q = (uint8_t)(c | 0x20);
-        int x = c >= '0' && c <= '9' ? c - '0' : q >= 'a' && q <= 'f' ? q - 'a' + 10 : -1;
+        uint8_t c = b[i];
+        int x = kv_hexa(c);
         if (x < 0) bien = c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == 0;
         else if (medio < 0) medio = x;
         else b[k++] = (uint8_t)(medio << 4 | x), medio = -1;

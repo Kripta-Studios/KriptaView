@@ -84,7 +84,8 @@ static void vaciar(bp_arena *a) {
     }
 }
 
-bp_val *kv_res(kv_lector *l, bp_arena *ar, bp_val *v) {
+bp_val *kv_res(kv_lector *l, bp_arena *ar, const bp_val *ref) {
+    bp_val *v = (bp_val *)(uintptr_t)ref;
     for (int i = 0; v && v->type == BP_VAL_REF; i++) {
         if (i == 16 || l->agotado) return NULL;
         bp_arena_block *antes = ar->head;
@@ -127,10 +128,13 @@ bool kv_rect_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, do
     return kv_numeros(l, ar, kv_de(l, ar, dic, k), 0, 4, r);
 }
 
-char *kv_texto_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, kv_limpieza modo) {
-    const bp_val *v = kv_de(l, ar, dic, k);
+char *kv_texto_val(const bp_val *v, kv_limpieza modo) {
     if (!kv_es(v, BP_VAL_STR) && !kv_es(v, BP_VAL_NAME)) return NULL;
     return kv_cadena((const uint8_t *)v->u.str.s, v->u.str.len, modo);
+}
+
+char *kv_texto_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, kv_limpieza modo) {
+    return kv_texto_val(kv_de(l, ar, dic, k), modo);
 }
 
 uint8_t *kv_flujo(kv_lector *l, bp_arena *ar, const bp_val *v, size_t tope, size_t *n) {
@@ -275,13 +279,13 @@ static void recorrer_paginas(kv_lector *l) {
         }
         int pos = n.base;
         for (int i = 0; i < hijos->u.arr.len && pos < n.tope && !l->agotado; i++) {
-            const bp_val *r = hijos->u.arr.items[i];
-            if (!kv_es(r, BP_VAL_REF)) continue;
+            const bp_val *ref = hijos->u.arr.items[i];
+            if (!kv_es(ref, BP_VAL_REF)) continue;
             vaciar(&y);
-            const bp_val *hijo = kv_objeto(l, &y, r->u.ref.num);
+            const bp_val *hijo = kv_objeto(l, &y, ref->u.ref.num);
             if (!kv_es(hijo, BP_VAL_DICT)) continue;
             if (!bp_val_is_name(bp_dict_get(hijo, "Type"), "Pages") && !bp_dict_get(hijo, "Kids")) {
-                poner_pagina(v, pos++, r->u.ref.num, n.her);
+                poner_pagina(v, pos++, ref->u.ref.num, n.her);
                 continue;
             }
             int64_t cuantas = bp_val_int(kv_de(l, &y, hijo, "Count"), 0);
@@ -290,7 +294,7 @@ static void recorrer_paginas(kv_lector *l) {
             nodo *np_ = kv_crecer(pila, np, &cap, sizeof(nodo));
             if (!np_) break;
             pila = np_;
-            pila[np++] = (nodo){r->u.ref.num, pos, tope, n.her, n.prof + 1};
+            pila[np++] = (nodo){ref->u.ref.num, pos, tope, n.her, n.prof + 1};
             pos = tope;
         }
     }
@@ -419,8 +423,8 @@ const bp_val *kv_trailer(const uint8_t *d, size_t n, bp_arena *ar, int64_t pos, 
         if (!t) return NULL;
         p = (size_t)(t - d) + 7;
     } else {
-        if (!kv_es(bp_parse_obj_at(NULL, ar, d, n, &p), BP_VAL_INT) || !kv_es(bp_parse_obj_at(NULL, ar, d, n, &p), BP_VAL_INT))
-            return NULL;
+        for (int i = 0; i < 2; i++) /* número y generación */
+            if (!kv_es(bp_parse_obj_at(NULL, ar, d, n, &p), BP_VAL_INT)) return NULL;
         while (p < n && d[p] <= ' ') p++;
         if (!empieza_en(d, n, p, "obj")) return NULL;
         p += 3;

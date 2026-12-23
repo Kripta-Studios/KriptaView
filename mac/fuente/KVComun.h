@@ -25,6 +25,14 @@ void KVMarca(const char *que);
 void KVTrasPrimerFotograma(void (^hacer)(void));
 void KVPrimerFotogramaListo(void);
 
+/* Abre un documento en su ventana y, si no se puede, lo dice. En KVDocumento.m. */
+void KVAbrir(NSURL *u);
+
+/* La tecla sin modificadores; 0 si no da ningún carácter o da varios. */
+static inline unichar KVTecla(NSEvent *e) {
+    return e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
+}
+
 static inline dispatch_queue_t KVFondo(void) { return dispatch_get_global_queue(QOS_CLASS_UTILITY, 0); }
 
 static inline NSString *KVTexto(char *utf8) { /* y libera */

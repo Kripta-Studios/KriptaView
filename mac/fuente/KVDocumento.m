@@ -22,6 +22,11 @@ enum { MAX_POSICIONES = 400 };
 
 @end
 
+void KVAbrir(NSURL *u) {
+    [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:u display:YES
+        completionHandler:^(NSDocument *d, BOOL ya, NSError *e) { if (e) [NSApp presentError:e]; }];
+}
+
 @implementation KVDocumento {
     KVVigia *_vigia;
     BOOL _recargando;

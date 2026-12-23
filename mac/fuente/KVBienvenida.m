@@ -66,19 +66,14 @@
     return self;
 }
 
-- (void)abrir:(KVReciente *)b { [self abrirURL:b->url]; }
-- (void)abrirURL:(NSURL *)u {
-    [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:u display:YES completionHandler:^(NSDocument *d, BOOL ya, NSError *e) {
-        if (e) [NSApp presentError:e];
-    }];
-}
+- (void)abrir:(KVReciente *)b { KVAbrir(b->url); }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)d { _encima = YES; self.needsDisplay = YES; return NSDragOperationCopy; }
 - (void)draggingExited:(id<NSDraggingInfo>)d { _encima = NO; self.needsDisplay = YES; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)d {
     [self draggingExited:nil];
     NSArray *v = [d.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-    for (NSURL *u in v) [self abrirURL:u];
+    for (NSURL *u in v) KVAbrir(u);
     return v.count > 0;
 }
 - (void)drawRect:(NSRect)r {

@@ -25,9 +25,9 @@ static void rellenar(const char *c, uint8_t out[32]) {
     size_t n = 0;
     const uint8_t *p = (const uint8_t *)c;
     while (*p && n < 32) {
-        if (p[0] < 0x80) out[n++] = *p++;
-        else if ((p[0] == 0xC2 || p[0] == 0xC3) && (p[1] & 0xC0) == 0x80) { out[n++] = (uint8_t)(p[0] << 6 | (p[1] & 0x3F)); p += 2; }
-        else out[n++] = *p++;
+        bool dos = (p[0] == 0xC2 || p[0] == 0xC3) && (p[1] & 0xC0) == 0x80;
+        out[n++] = dos ? (uint8_t)(p[0] << 6 | (p[1] & 0x3F)) : p[0];
+        p += dos ? 2 : 1;
     }
     memcpy(out + n, RELLENO, 32 - n);
 }

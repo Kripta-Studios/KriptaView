@@ -128,7 +128,9 @@ static void cambiar(kv_doc *d) {
     const kv_texto *antes = kv_doc_texto(d, 0);
     COMPROBAR(kv_doc_capa_poner(d, 5, true) == KV_OK && kv_doc_version(d) == 0, "ya estaba así");
     COMPROBAR(kv_doc_capa_poner(d, 5, false) == KV_OK && kv_doc_version(d) != 0, "apagar");
-    COMPROBAR(kv_doc_texto_si_esta(d, 0) == NULL, "queda el texto de antes");
+    const kv_texto *despues = kv_doc_texto(d, 0);
+    COMPROBAR(despues != antes, "queda el texto de antes");
+    kv_texto_soltar(despues);
     COMPROBAR(kv_texto_n(antes) >= 3, "el que alguien tenga sigue valiendo");
     kv_texto_soltar(antes);
     COMPROBAR(!strcmp(colores(d, s), "--b-"), "sin la 5: %s", s);
@@ -188,7 +190,7 @@ static void sin_apagadas(void) {
 
 /* ==================== Motor ajeno ==================== */
 
-static int32_t m_abrir(const kv_motor_fuente *f, void **doc) { (void)f; *doc = (void *)CONTENIDO; return KV_ME_OK; }
+static int32_t m_abrir(const kv_motor_fuente *f, void **doc) { (void)f; static int doc_; *doc = &doc_; return KV_ME_OK; }
 static void m_cerrar(void *doc) { (void)doc; }
 static int32_t m_paginas(void *doc) { (void)doc; return 1; }
 static int32_t m_pagina(void *doc, int32_t i, kv_motor_pagina *p) {
@@ -261,29 +263,25 @@ static void hilos(const uint8_t *pdf, size_t n) {
 /* ==================== Hostiles ==================== */
 
 static void abuso(void) {
-    enum { N = 60000, HONDO = 3000 };
-    char *orden = malloc(N * 8 + HONDO * 2 + 64), *radio = malloc(N * 8 + 64), *cat = malloc(512), *nombre = malloc(5100);
-    size_t k = 0, r = 0;
-    orden[k++] = '[';
-    for (int i = 0; i < 200; i++) k += (size_t)sprintf(orden + k, "[");
-    for (int i = 0; i < 200; i++) k += (size_t)sprintf(orden + k, "]");
-    for (int i = 0; i < N; i++) k += (size_t)sprintf(orden + k, "7 0 R ");
-    orden[k++] = ']';
-    orden[k] = 0;
-    radio[r++] = '[';
-    for (int i = 0; i < N; i++) r += (size_t)sprintf(radio + r, "%s ", i % 2 ? "8 0 R" : "7 0 R");
-    radio[r++] = ']';
-    radio[r] = 0;
+    enum { N = 60000, CABE = N * 8 + 512 };
+    static const char cat[] = "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs 6 0 R /D << /OFF 6 0 R /Order 4 0 R /RBGroups 5 0 R >> >> >>";
+    char *orden = malloc(CABE), *radio = malloc(CABE), *grupos = malloc(CABE), *nombre = malloc(5100);
+    size_t k = 0, r = 0, g = 0;
+    pon(orden, CABE, &k, "[");
+    for (int i = 0; i < 200; i++) pon(orden, CABE, &k, "[");
+    for (int i = 0; i < 200; i++) pon(orden, CABE, &k, "]");
+    for (int i = 0; i < N; i++) pon(orden, CABE, &k, "7 0 R ");
+    pon(orden, CABE, &k, "]");
+    pon(radio, CABE, &r, "[");
+    for (int i = 0; i < N; i++) pon(radio, CABE, &r, "%s ", i % 2 ? "8 0 R" : "7 0 R");
+    pon(radio, CABE, &r, "]");
     memset(nombre, 'x', 5000);
     memcpy(nombre, "<< /Type /OCG /Name (", 21);
     strcpy(nombre + 5000, ") >>");
-    sprintf(cat, "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs 6 0 R /D << /OFF 6 0 R /Order 4 0 R /RBGroups 5 0 R >> >> >>");
     /* /RBGroups [6 0 R 6 0 R ...], cada uno con N miembros */
-    char *grupos = malloc(N * 8 + 64);
-    size_t g = 0;
-    grupos[g++] = '[';
-    for (int i = 0; i < N; i++) g += (size_t)sprintf(grupos + g, "6 0 R ");
-    strcpy(grupos + g, "]");
+    pon(grupos, CABE, &g, "[");
+    for (int i = 0; i < N; i++) pon(grupos, CABE, &g, "6 0 R ");
+    pon(grupos, CABE, &g, "]");
     const char *obj[] = {cat, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
                          orden, grupos, radio, nombre, "<< /Type /OCG /Name (y) >>"};
     size_t n;
@@ -303,7 +301,6 @@ static void abuso(void) {
     free(pdf);
     free(orden);
     free(radio);
-    free(cat);
     free(nombre);
     free(grupos);
 }

@@ -12,7 +12,7 @@ enum { HOJAS = 256, PIEZAS = 1024 };
 @interface KVPapel : CALayer { @public int pagina; BOOL usada; } @end
 @implementation KVPapel @end
 
-static CGColorRef gris(double v, double a) { return (CGColorRef)CFAutorelease(CGColorCreateSRGB(v, v, v, a)); }
+static CGColorRef gris(double v) { return [NSColor colorWithSRGBRed:v green:v blue:v alpha:1].CGColor; }
 
 /* Píxeles de pantalla por punto tipográfico: a 100 %, una página mide en pantalla lo mismo que impresa. */
 static double densidad(NSScreen *s, double escala) {
@@ -123,9 +123,7 @@ static double densidad(NSScreen *s, double escala) {
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)d { return d.draggingSourceOperationMask & NSDragOperationCopy; }
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)d {
     NSArray<NSURL *> *v = [self ficheros:d];
-    for (NSURL *u in v)
-        [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:u display:YES
-            completionHandler:^(NSDocument *x, BOOL ya, NSError *e) { if (e) [NSApp presentError:e]; }];
+    for (NSURL *u in v) KVAbrir(u);
     return v.count > 0;
 }
 
@@ -415,14 +413,14 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
 - (KVPapel *)papelNuevo:(int)p {
     KVPapel *c = [KVPapel layer];
     c->pagina = p;
-    if (_tema == KV_OSCURO) c.backgroundColor = gris(24 / 255.0, 1);
-    else if (_tema == KV_SEPIA) c.backgroundColor = (CGColorRef)CFAutorelease(CGColorCreateSRGB(244 / 255.0, 236 / 255.0, 216 / 255.0, 1));
-    else c.backgroundColor = gris(1, 1);
+    if (_tema == KV_OSCURO) c.backgroundColor = gris(24 / 255.0);
+    else if (_tema == KV_SEPIA) c.backgroundColor = [NSColor colorWithSRGBRed:244 / 255.0 green:236 / 255.0 blue:216 / 255.0 alpha:1].CGColor;
+    else c.backgroundColor = gris(1);
     if (!_presentacion) {
         c.shadowOpacity = _tema == KV_OSCURO ? .6f : .16f;
         c.shadowRadius = 5;
         c.shadowOffset = CGSizeMake(0, 1.5);
-        c.shadowColor = gris(0, 1);
+        c.shadowColor = gris(0);
     }
     [_capaPapel addSublayer:c];
     return c;

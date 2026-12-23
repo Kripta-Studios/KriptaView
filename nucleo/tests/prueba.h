@@ -4,6 +4,7 @@
 #define PRUEBA_H
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,28 +34,86 @@ static int fallos;
         }                                                                    \
     } while (0)
 
+/* Escribe al final de `b`, donde caben `cap` bytes y ya hay `*n`. */
+__attribute__((format(printf, 4, 5))) static inline void pon(char *b, size_t cap, size_t *n, const char *f, ...) {
+    va_list v;
+    va_start(v, f);
+    int k = vsnprintf(b + *n, cap - *n, f, v);
+    va_end(v);
+    if (k < 0 || (size_t)k >= cap - *n) abort();
+    *n += (size_t)k;
+}
+
+typedef struct trozo { const uint8_t *s; size_t n; } trozo;
+
 /* PDF con obj[0] como objeto 1 (el catálogo), obj[1] como 2... y `mas` en el tráiler. Se libera con free(). */
-static inline uint8_t *pdf_con(const char *const *obj, int n, const char *mas, size_t *largo) {
+static inline uint8_t *pdf_trozos(const trozo *obj, int n, const char *mas, size_t *largo) {
     size_t cap = 256 + strlen(mas) + (size_t)n * 64, m = 0;
-    for (int i = 0; i < n; i++) cap += strlen(obj[i]);
+    for (int i = 0; i < n; i++) cap += obj[i].n;
     char *b = malloc(cap);
     size_t *off = malloc((size_t)n * sizeof(*off));
     if (!b || !off) abort();
-    m += (size_t)snprintf(b + m, cap - m, "%%PDF-1.7\n");
+    pon(b, cap, &m, "%%PDF-1.7\n");
     for (int i = 0; i < n; i++) {
         off[i] = m;
-        m += (size_t)snprintf(b + m, cap - m, "%d 0 obj\n%s\nendobj\n", i + 1, obj[i]);
+        pon(b, cap, &m, "%d 0 obj\n", i + 1);
+        memcpy(b + m, obj[i].s, obj[i].n);
+        m += obj[i].n;
+        pon(b, cap, &m, "\nendobj\n");
     }
     size_t xref = m;
-    m += (size_t)snprintf(b + m, cap - m, "xref\n0 %d\n0000000000 65535 f \n", n + 1);
-    for (int i = 0; i < n; i++) m += (size_t)snprintf(b + m, cap - m, "%010zu 00000 n \n", off[i]);
-    m += (size_t)snprintf(b + m, cap - m, "trailer\n<< /Size %d /Root 1 0 R %s >>\nstartxref\n%zu\n%%%%EOF\n", n + 1, mas, xref);
+    pon(b, cap, &m, "xref\n0 %d\n0000000000 65535 f \n", n + 1);
+    for (int i = 0; i < n; i++) pon(b, cap, &m, "%010zu 00000 n \n", off[i]);
+    pon(b, cap, &m, "trailer\n<< /Size %d /Root 1 0 R %s >>\nstartxref\n%zu\n%%%%EOF\n", n + 1, mas, xref);
     free(off);
     *largo = m;
     return (uint8_t *)b;
 }
 
+static inline uint8_t *pdf_con(const char *const *obj, int n, const char *mas, size_t *largo) {
+    trozo *t = malloc((size_t)n * sizeof(*t));
+    if (!t) abort();
+    for (int i = 0; i < n; i++) t[i] = (trozo){(const uint8_t *)obj[i], strlen(obj[i])};
+    uint8_t *b = pdf_trozos(t, n, mas, largo);
+    free(t);
+    return b;
+}
+
 static inline uint8_t *pdf_de(const char *const *obj, int n, size_t *largo) { return pdf_con(obj, n, "", largo); }
+
+/* Un fichero entero, desde el principio y con un 0 detrás. free(). */
+static inline uint8_t *leer_de(FILE *f, size_t *n) {
+    if (!f || fseek(f, 0, SEEK_END) != 0) abort();
+    long l = ftell(f);
+    uint8_t *b = l >= 0 ? malloc((size_t)l + 1) : NULL;
+    if (!b || fseek(f, 0, SEEK_SET) != 0) abort();
+    *n = fread(b, 1, (size_t)l, f);
+    b[*n] = 0;
+    return b;
+}
+
+static inline uint8_t *leer_fichero(const char *ruta, size_t *n) {
+    FILE *f = fopen(ruta, "rb");
+    uint8_t *b = leer_de(f, n);
+    fclose(f);
+    return b;
+}
+
+static inline int veces(const uint8_t *b, size_t n, const char *que) {
+    size_t k = strlen(que);
+    int v = 0;
+    for (size_t i = 0; i + k <= n; i++) v += memcmp(b + i, que, k) == 0;
+    return v;
+}
+
+/* ¿Empieza por estos bytes? Lo que se guarda va detrás del original. */
+static inline bool empieza_por(const char *ruta, const uint8_t *b, size_t n) {
+    size_t m;
+    uint8_t *p = leer_fichero(ruta, &m);
+    bool si = m >= n && memcmp(p, b, n) == 0;
+    free(p);
+    return si;
+}
 
 /* El mismo documento con un flujo XRef sin comprimir en vez de la tabla. */
 static inline uint8_t *pdf_flujo(const char *const *obj, int n, size_t *largo) {

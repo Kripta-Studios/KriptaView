@@ -52,6 +52,8 @@ struct kv_doc {
     bool bt_fallo;
     pthread_mutex_t mu_bt;
     atomic_int esperan;        /* hilos esperando mu_bt */
+    pthread_mutex_t mu_turno;
+    pthread_cond_t cv_turno;   /* ya no espera ninguno */
 
     int n;                     /* páginas */
     float *tam;                /* 2 * n: ancho y alto en puntos; valen las n_tam primeras */
@@ -74,7 +76,15 @@ struct kv_doc {
 
 bool kv_archivo_intacto(const kv_doc *d);
 
+/* El valor de una cifra hexadecimal; -1 si no lo es. */
+static inline int kv_hexa(int c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
 /* Documento de lectura con su cerrojo tomado (NULL, y sin cerrojo, si no se puede abrir). */
+/* Los cerrojos no guardan turno: quien lo suelta y lo vuelve a pedir al momento se lo suele quedar. Un hilo de fondo deja
+ * pasar antes con esto a quien espera para leer. Sin nadie esperando, vuelve al momento. */
+void kv_ceder(kv_doc *d);
 bp_doc *kv_lectura_tomar(kv_doc *d);
 void kv_lectura_dejar(kv_doc *d);
 
@@ -107,7 +117,7 @@ void kv_caja_visible(const bp_page_resolved *p, double caja[4]);
 bp_mat kv_matriz_pagina(const bp_page_resolved *p);
 
 /* Cuántas páginas, desde la primera, tienen ya su tamaño real. kv_vista la mira para rehacer la disposición. */
-int kv_doc_tam_sabidos(const kv_doc *d);
+int kv_doc_tam_sabidos(kv_doc *d);
 
 void kv_textos_liberar(kv_doc *d);
 void kv_textos_recortar(kv_doc *d);

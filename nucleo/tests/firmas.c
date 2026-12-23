@@ -79,12 +79,7 @@ static void casos(const char *dir) {
 static uint8_t *leer(const char *dir, const char *f, size_t *n) {
     char ruta[1024];
     snprintf(ruta, sizeof(ruta), "%s/%s.pdf", dir, f);
-    FILE *x = fopen(ruta, "rb");
-    if (!x) abort();
-    uint8_t *b = malloc(1 << 20);
-    *n = fread(b, 1, 1 << 20, x);
-    fclose(x);
-    return b;
+    return leer_fichero(ruta, n);
 }
 
 static void datos(const char *dir) {

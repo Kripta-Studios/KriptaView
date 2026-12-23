@@ -143,15 +143,22 @@ static BOOL conTeclado(NSView *v) { return v.window.firstResponder == v && (v.wi
 }
 @end
 
+/* Con el tabulador, al campo siguiente o al anterior; NO si es otra tecla. */
+static BOOL tabula(KVCampo *c, NSEvent *e) {
+    unichar u = KVTecla(e);
+    if (!c || (u != NSTabCharacter && u != NSBackTabCharacter)) return NO;
+    [c->de tabular:u == NSTabCharacter ? 1 : -1 desde:c];
+    return YES;
+}
+
 @interface KVBotonCampo : NSButton { @public __weak KVCampo *campo; } @end
 @implementation KVBotonCampo
 - (BOOL)acceptsFirstResponder { return YES; } /* también sin el acceso total por teclado del sistema */
 - (BOOL)becomeFirstResponder { self.needsDisplay = YES; if (campo) [campo->de conFoco:campo]; return [super becomeFirstResponder]; }
 - (BOOL)resignFirstResponder { self.needsDisplay = YES; return [super resignFirstResponder]; }
 - (void)keyDown:(NSEvent *)e {
-    unichar u = e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
-    if (u == NSTabCharacter || u == NSBackTabCharacter) [campo->de tabular:u == NSTabCharacter ? 1 : -1 desde:campo];
-    else if (u == ' ') [self performClick:nil];
+    if (tabula(campo, e)) return;
+    if (KVTecla(e) == ' ') [self performClick:nil];
     else [self.nextResponder keyDown:e];
 }
 - (void)drawRect:(NSRect)sucio {
@@ -191,9 +198,9 @@ static BOOL conTeclado(NSView *v) { return v.window.firstResponder == v && (v.wi
 - (BOOL)becomeFirstResponder { self.needsDisplay = YES; if (campo) [campo->de conFoco:campo]; return [super becomeFirstResponder]; }
 - (BOOL)resignFirstResponder { self.needsDisplay = YES; return [super resignFirstResponder]; }
 - (void)keyDown:(NSEvent *)e {
-    unichar u = e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
-    if (u == NSTabCharacter || u == NSBackTabCharacter) [campo->de tabular:u == NSTabCharacter ? 1 : -1 desde:campo];
-    else if (u == ' ' || u == NSDownArrowFunctionKey || u == NSUpArrowFunctionKey) [self performClick:nil];
+    if (tabula(campo, e)) return;
+    unichar u = KVTecla(e);
+    if (u == ' ' || u == NSDownArrowFunctionKey || u == NSUpArrowFunctionKey) [self performClick:nil];
     else [self.nextResponder keyDown:e];
 }
 - (void)drawRect:(NSRect)sucio {
@@ -234,9 +241,7 @@ static BOOL conTeclado(NSView *v) { return v.window.firstResponder == v && (v.wi
 @implementation KVTablaCampo
 - (BOOL)becomeFirstResponder { if (campo) [campo->de conFoco:campo]; return [super becomeFirstResponder]; }
 - (void)keyDown:(NSEvent *)e {
-    unichar u = e.charactersIgnoringModifiers.length ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
-    if (u == NSTabCharacter || u == NSBackTabCharacter) [campo->de tabular:u == NSTabCharacter ? 1 : -1 desde:campo];
-    else [super keyDown:e];
+    if (!tabula(campo, e)) [super keyDown:e];
 }
 @end
 

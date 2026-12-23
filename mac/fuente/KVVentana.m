@@ -150,7 +150,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(divisorMovido:) name:NSSplitViewDidResizeSubviewsNotification object:_partes.splitView];
     __weak KVVentana *yo = self;
     _lateral.alElegir = ^{ [yo anchoLateral]; };
-    _lateral.alQuitar = ^(int p) { [yo marcador:p]; };
+    _lateral.alQuitar = ^(int pagina) { [yo marcador:pagina]; };
     _lateral.marcadores = _doc.marcadores;
     [self anchoLateral];
     if (!KVSinGuardar() && [NSUserDefaults.standardUserDefaults boolForKey:@"lateral"]) _parteLateral.collapsed = NO;
@@ -421,7 +421,7 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 - (void)visor:(KVVisor *)v buscar:(NSString *)s { (void)v; [[self buscadorNuevo] abrir:s]; }
 
 - (BOOL)visor:(KVVisor *)v tecla:(NSEvent *)e {
-    unichar c = e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
+    unichar c = KVTecla(e);
     if (_presentando) {
         if (c == 27) { [self alternarPresentacion]; return YES; }
         if (c == ' ' || c == NSDownArrowFunctionKey || c == NSPageDownFunctionKey || c == 13) { [v pasarPagina:e.modifierFlags & NSEventModifierFlagShift ? -1 : 1]; return YES; }

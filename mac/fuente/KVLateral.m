@@ -62,7 +62,7 @@
 @interface KVTablaMarcas : NSTableView @end
 @implementation KVTablaMarcas
 - (void)keyDown:(NSEvent *)e {
-    unichar c = e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
+    unichar c = KVTecla(e);
     if ((c == NSDeleteCharacter || c == NSDeleteFunctionKey || c == NSBackspaceCharacter) && self.selectedRow >= 0) [self tryToPerform:@selector(delete:) with:self];
     else [super keyDown:e];
 }

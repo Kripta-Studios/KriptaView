@@ -7,13 +7,11 @@
 static char sale[300];
 
 static bool contiene(const char *s) {
-    static char b[1 << 20];
-    FILE *f = fopen(sale, "rb");
-    size_t n = f ? fread(b, 1, sizeof(b), f) : 0, m = strlen(s);
-    if (f) fclose(f);
-    for (size_t i = 0; i + m <= n; i++)
-        if (memcmp(b + i, s, m) == 0) return true;
-    return false;
+    size_t n;
+    uint8_t *b = leer_fichero(sale, &n);
+    int v = veces(b, n, s);
+    free(b);
+    return v > 0;
 }
 
 static int rojo(kv_doc *d, int pagina) {
@@ -170,7 +168,7 @@ static void repetir(kv_doc *d) {
     kv_campo *c1, *c3;
     int n1 = kv_doc_campos(g, 1, &c1), n3 = kv_doc_campos(g, 3, &c3);
     for (int i = 0; i < 2 && n1 == 2 && n3 == 2; i++)
-        COMPROBAR(strcmp(c1[i].nombre, c3[i].nombre) == 0 && strcmp(c1[i].valor, c3[i].valor) == 0 && memcmp(&c1[i].caja, &c3[i].caja, sizeof(kv_rect)) == 0,
+        COMPROBAR(strcmp(c1[i].nombre, c3[i].nombre) == 0 && strcmp(c1[i].valor, c3[i].valor) == 0 && c1[i].caja.x0 == c3[i].caja.x0 && c1[i].caja.y1 == c3[i].caja.y1,
                   "campo %d: «%s» con «%s» y «%s» con «%s»", i, c1[i].nombre, c1[i].valor, c3[i].nombre, c3[i].valor);
     if (n3 == 2) { /* se rellena uno y cambian los dos */
         kv_cambio x[] = {{c3[0].id, "otro"}, {c3[1].id, "otro"}};

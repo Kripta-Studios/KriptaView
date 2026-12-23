@@ -116,11 +116,7 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     COMPROBAR(e == KV_OK, "rellenar: %d", e);
     kv_doc_cerrar(d);
 
-    FILE *f = fopen(ruta, "rb");
-    uint8_t *copia = malloc(n);
-    COMPROBAR(f && fread(copia, 1, n, f) == n && memcmp(copia, pdf, n) == 0, "el original, intacto");
-    if (f) fclose(f);
-    free(copia);
+    COMPROBAR(empieza_por(ruta, pdf, n), "el original, intacto");
 
     d = kv_doc_abrir(ruta, &e);
     COMPROBAR(d, "reabrir: %d", e);

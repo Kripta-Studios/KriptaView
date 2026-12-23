@@ -10,6 +10,13 @@ option(KV_NATIVO "Compilar solo para la CPU de este equipo" OFF)
 option(KV_PRUEBAS "Compilar las pruebas del núcleo" ${PROJECT_IS_TOP_LEVEL})
 option(KV_MODULOS "Poder cargar motores de otros en módulos" OFF)
 option(KV_APLICACION "Compilar la aplicación de esta plataforma" ON)
+option(KV_ESTRICTO "Los avisos del compilador son errores" ON)
+
+# Los del código de aquí, en las tres plataformas; el del motor lleva los suyos
+set(KV_AVISOS -Wall -Wextra -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wvla -Wundef -Wunused-macros -Wformat=2)
+if(KV_ESTRICTO)
+    list(APPEND KV_AVISOS -Werror)
+endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)

@@ -126,9 +126,6 @@ typedef struct lex {
     size_t n;
 } lex;
 
-static int hexa(int c) {
-    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-}
 static bool blanco(int c) { return c == ' ' || (c >= 9 && c <= 13) || c == 0; }
 static bool delimita(int c) {
     return c == '(' || c == ')' || c == '<' || c == '>' || c == '[' || c == ']' || c == '{' || c == '}' || c == '/' || c == '%';
@@ -152,7 +149,7 @@ static void lex_sig(lex *l) {
         int nd = 0;
         l->s = ++p;
         for (; p < e && *p != '>'; p++) {
-            int h = hexa(*p);
+            int h = kv_hexa(*p);
             if (h < 0) continue;
             l->v = l->v << 4 | (uint32_t)h;
             nd++;
@@ -236,7 +233,7 @@ static int destino(const lex *l, uint32_t *u, int tope) {
     uint32_t v = 0, alto = 0;
     int por = l->nb <= 1 ? 2 : 4; /* <41>: un byte suelto */
     for (size_t i = 0; i < l->n && n < tope; i++) {
-        int h = hexa(l->s[i]);
+        int h = kv_hexa(l->s[i]);
         if (h < 0) continue;
         v = v << 4 | (uint32_t)h;
         if (++nd < por) continue;
@@ -393,7 +390,7 @@ static uint32_t de_nombre(kvf_fuente *f, const char *s, int cod, bool zapf) {
         for (const char *p = s + 3; k < 16; p += 4) {
             uint32_t v = 0;
             int i = 0;
-            for (; i < 4 && hexa((uint8_t)p[i]) >= 0; i++) v = v << 4 | (uint32_t)hexa((uint8_t)p[i]);
+            for (; i < 4 && kv_hexa((uint8_t)p[i]) >= 0; i++) v = v << 4 | (uint32_t)kv_hexa((uint8_t)p[i]);
             if (i < 4) break;
             u[k++] = v;
         }

@@ -39,7 +39,7 @@ typedef struct copia {
     int de, hasta, cap_cola;
     recuadro *r;
     int n_r, cap_r, *r_pagina; /* por página de la copia: el primero de los suyos; NULL si no se repite ninguna */
-    enum { TODO, DEL_CAMPO, DEL_RECUADRO, DIBUJO } solo; /* qué copia la próxima `claves` */
+    enum { ENTERO, DEL_CAMPO, DEL_RECUADRO, DIBUJO } solo; /* qué copia la próxima `claves` */
     bool sin_kids;
     kv_buf formulario;     /* /AcroForm */
     sitio *x;              /* por número nuevo */
@@ -205,7 +205,7 @@ static void claves(copia *c, kv_buf *b, const bp_val *dic, const char *const *si
                              *const de_los_dos[] = {"AA", "DA", "Q", NULL}, *const de_dibujo[] = {"Rect", "AP", "F", NULL};
     int solo = c->solo;
     bool sin_kids = c->sin_kids;
-    c->solo = TODO;
+    c->solo = ENTERO;
     c->sin_kids = false;
     /* una firma solo vale para el fichero que se firmó: queda lo que se ve de ella */
     bool firma = bp_val_is_name(bp_dict_get(dic, "FT"), "Sig");
@@ -266,7 +266,7 @@ static void claves_campo(copia *c, kv_buf *b, int viejo, const bp_val *d, const 
     bool parte = false;
     for (int j = h; j; j = c->r[j - 1].sig) parte |= c->r[j - 1].parte;
     c->sin_kids = h != 0;
-    c->solo = parte ? DEL_CAMPO : TODO;
+    c->solo = parte ? DEL_CAMPO : ENTERO;
     claves(c, b, d, sin);
     if (!h) return;
     const bp_val *kids = kv_de(&c->f->l, &c->f->l.t, d, "Kids");
@@ -449,7 +449,7 @@ static void repetir_anotaciones(copia *c, kv_buf *b, const bp_val *lista, int i,
             un_dibujo(c, &a, an);
         } else {
             kv_buf_f(&a, "<<");
-            c->solo = r && r->parte ? DEL_RECUADRO : TODO;
+            c->solo = r && r->parte ? DEL_RECUADRO : ENTERO;
             claves(c, &a, an, primera ? sin_pagina : sin);
             if (r && r->campo) kv_buf_f(&a, "/Parent %d 0 R", pasar(c, r->campo));
             if (r) kv_buf_f(&a, "/P %d 0 R", 3 + i);
@@ -722,7 +722,7 @@ static int copiar_indice(copia *c) {
 typedef struct nombres { copia *c; kv_buf b; } nombres;
 
 /* ¿Es un destino a una página que queda? */
-static bool destino_vive(copia *c, bp_arena *ar, bp_val *v) {
+static bool destino_vive(copia *c, bp_arena *ar, const bp_val *v) {
     kv_lector *l = &c->f->l;
     v = kv_res(l, ar, v);
     if (kv_es(v, BP_VAL_DICT)) v = kv_de(l, ar, v, "D");
@@ -934,7 +934,7 @@ static void unir_capas(copia *c, kv_buf *b) {
     }
 }
 
-static bool cogido(char *const *v, int n, const char *s) {
+static bool cogido(const char *const *v, int n, const char *s) {
     for (int i = 0; i < n; i++)
         if (strcmp(v[i], s) == 0) return true;
     return false;
@@ -973,8 +973,7 @@ static void otro_campo(copia *c, int num, const bp_val *form, const char *nombre
 static void copiar_formulario(copia *c) {
     static const char *const sin[] = {"Fields", "CO", "XFA", "SigFlags", "NeedAppearances", "DR", NULL}, *const sin_letras[] = {"Font", NULL};
     kv_buf campos = {0}, orden = {0}, resto = {0}, letras = {0}, *b = &c->formulario;
-    char **vistos = NULL;
-    const char **usadas = NULL;
+    const char **vistos = NULL, **usadas = NULL;
     int n = 0, cap = 0, n_letras = 0, cap_letras = 0;
     bool primero = true, dibujar = false;
     for (int k = 0; k < c->n_f && !c->mal; k++) {
@@ -997,7 +996,7 @@ static void copiar_formulario(copia *c) {
                     snprintf(otro, largo, "%s (%d)", t, j);
                 }
                 if (k > 0) otro_campo(c, num, form, otro);
-                char **w = t ? kv_crecer(vistos, n, &cap, sizeof(*w)) : NULL;
+                const char **w = t ? kv_crecer(vistos, n, &cap, sizeof(*w)) : NULL;
                 if (w) {
                     vistos = w;
                     w[n++] = otro ? otro : t;
@@ -1025,7 +1024,7 @@ static void copiar_formulario(copia *c) {
         primero = false;
         for (int i = 0; lt && i < lt->u.dict.len; i++) {
             const char *nombre = lt->u.dict.kvs[i].key;
-            if (cogido((char *const *)usadas, n_letras, nombre)) continue;
+            if (cogido(usadas, n_letras, nombre)) continue;
             const char **w = kv_crecer(usadas, n_letras, &cap_letras, sizeof(*w));
             if (!w) {
                 c->mal = true;
@@ -1054,7 +1053,7 @@ static void copiar_formulario(copia *c) {
     free(campos.s);
     free(resto.s);
     free(letras.s);
-    for (int i = 0; i < n; i++) free(vistos[i]);
+    for (int i = 0; i < n; i++) free((void *)(uintptr_t)vistos[i]);
     free(vistos);
     free(usadas);
 }
@@ -1090,9 +1089,9 @@ static void copiar_catalogo(copia *c, bool etiquetas) {
         if (indice) kv_buf_f(&b, "/Outlines %d 0 R", indice);
         copiar_nombres(c, &b);
         kv_sin_prisa(l);
-        const bp_val *abre = bp_dict_get(l->catalogo, "OpenAction"), *a = kv_res(l, &l->t, (bp_val *)(uintptr_t)abre);
-        bool va = kv_es(a, BP_VAL_DICT) ? !bp_val_is_name(kv_de(l, &l->t, a, "S"), "GoTo") || destino_vive(c, &l->t, (bp_val *)(uintptr_t)a)
-                                        : abre && destino_vive(c, &l->t, (bp_val *)(uintptr_t)abre);
+        const bp_val *abre = bp_dict_get(l->catalogo, "OpenAction"), *a = kv_res(l, &l->t, abre);
+        bool va = kv_es(a, BP_VAL_DICT) ? !bp_val_is_name(kv_de(l, &l->t, a, "S"), "GoTo") || destino_vive(c, &l->t, a)
+                                        : abre && destino_vive(c, &l->t, abre);
         if (va) {
             kv_buf_f(&b, "/OpenAction ");
             valor(c, &b, abre, NULL);

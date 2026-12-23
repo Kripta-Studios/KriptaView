@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#include "kv.h"
+
 #include "kv_unicode_tablas.inc"
 
 #define N_DE(t) ((int)(sizeof(t) / sizeof((t)[0])))

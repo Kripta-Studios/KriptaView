@@ -83,11 +83,6 @@ static const char *estado(kv_lector *l, bp_arena *ar, const bp_val *w) {
     return NULL;
 }
 
-static char *cadena(const bp_val *v, kv_limpieza modo) {
-    if (!kv_es(v, BP_VAL_STR) && !kv_es(v, BP_VAL_NAME)) return NULL;
-    return kv_cadena((const uint8_t *)v->u.str.s, v->u.str.len, modo);
-}
-
 static char *vacia(char *s) { return s ? s : calloc(1, 1); }
 
 /* Opción i de /Opt: lo que se guarda y lo que se lee. */
@@ -103,7 +98,7 @@ static void opcion(kv_lector *l, bp_arena *ar, const bp_val *opt, int i, const b
 static bool mismas(const bp_val *a, const bp_val *b) {
     if (!kv_es(a, BP_VAL_STR) || !kv_es(b, BP_VAL_STR)) return false;
     if (a->u.str.len == b->u.str.len && memcmp(a->u.str.s, b->u.str.s, a->u.str.len) == 0) return true;
-    char *x = cadena(a, KV_CRUDO), *y = cadena(b, KV_CRUDO);
+    char *x = kv_texto_val(a, KV_CRUDO), *y = kv_texto_val(b, KV_CRUDO);
     bool r = x && y && strcmp(x, y) == 0;
     free(x);
     free(y);
@@ -112,7 +107,7 @@ static bool mismas(const bp_val *a, const bp_val *b) {
 
 static char *texto_campo(kv_lector *l, const campo *c) {
     const bp_val *v = heredado(l, &l->t, c, "V");
-    if (!kv_es(v, BP_VAL_STREAM)) return cadena(v, KV_PARRAFO);
+    if (!kv_es(v, BP_VAL_STREAM)) return kv_texto_val(v, KV_PARRAFO);
     size_t n;
     uint8_t *x = kv_flujo(l, &l->t, v, 1 << 20, &n);
     char *s = x ? kv_cadena(x, n, KV_PARRAFO) : NULL;
@@ -126,7 +121,7 @@ static char *guion(kv_lector *l, const campo *c, const char *para) {
         const bp_val *a = kv_de(l, &l->t, kv_de(l, &l->t, c->nivel[i], "AA"), para);
         if (!bp_val_is_name(kv_de(l, &l->t, a, "S"), "JavaScript")) continue;
         const bp_val *js = kv_de(l, &l->t, a, "JS");
-        if (!kv_es(js, BP_VAL_STREAM)) return cadena(js, KV_CRUDO);
+        if (!kv_es(js, BP_VAL_STREAM)) return kv_texto_val(js, KV_CRUDO);
         size_t n;
         uint8_t *x = kv_flujo(l, &l->t, js, 1 << 16, &n);
         char *s = x ? kv_cadena(x, n, KV_CRUDO) : NULL;
@@ -153,12 +148,12 @@ static void leer_opciones(kv_lector *l, const campo *c, kv_campo *r, int *quedan
     for (int i = 0; r->opciones && i < n; i++) {
         const bp_val *g, *t;
         opcion(l, &l->t, opt, i, &g, &t);
-        r->opciones[i] = vacia(cadena(t, KV_LINEA));
+        r->opciones[i] = vacia(kv_texto_val(t, KV_LINEA));
         if (!r->opciones[i]) break;
         r->n_opciones = i + 1;
         if (r->elegida < 0 && (mismas(v, g) || mismas(v, t))) r->elegida = i;
     }
-    r->valor = r->elegida >= 0 ? strdup(r->opciones[r->elegida]) : cadena(v, KV_LINEA);
+    r->valor = r->elegida >= 0 ? strdup(r->opciones[r->elegida]) : kv_texto_val(v, KV_LINEA);
 }
 
 static char *nombre_completo(kv_lector *l, const campo *c) {
@@ -264,7 +259,7 @@ static void aspecto_lista(kv_lector *l, kv_buf *b, const kv_estilo *e, const bp_
     for (int i = desde; i < n && i <= desde + caben && i - desde < 500; i++) {
         const bp_val *g, *t;
         opcion(l, &l->t, opt, i, &g, &t);
-        char *s = vacia(cadena(t, KV_LINEA));
+        char *s = vacia(kv_texto_val(t, KV_LINEA));
         size_t k = 0;
         uint8_t *w = s ? kv_winansi(s, &k, faltan) : NULL;
         if (w) kv_escribir_renglon(b, e, w, k, cuerpo, margen, e->h - e->borde - paso * (i - desde) - cuerpo * 0.9);
@@ -365,7 +360,7 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
         if (boton ? !estado(&l, &l.t, c.nivel[0]) : !kv_es(kv_de(&l, &l.t, kv_de(&l, &l.t, c.nivel[0], "AP"), "N"), BP_VAL_STREAM))
             k->marcas |= KV_CAMPO_SIN_ASPECTO;
         if (!(bp_val_int(kv_de(&l, &l.t, c.nivel[0], "F"), 0) & A_IMPRIME)) k->marcas |= KV_CAMPO_SOLO_PANTALLA;
-        k->rotulo = cadena(heredado(&l, &l.t, &c, "TU"), KV_LINEA);
+        k->rotulo = kv_texto_val(heredado(&l, &l.t, &c, "TU"), KV_LINEA);
         switch (c.tipo) {
         case KV_CAMPO_TEXTO: {
             int64_t m = bp_val_int(heredado(&l, &l.t, &c, "MaxLen"), 0);
@@ -452,9 +447,9 @@ float kv_campo_cuerpo(const kv_campo *c, const char *valor) {
 
 /* ==================== Relleno ==================== */
 
-static char *con_formato(const char *f, int a) {
+static char *con_numero(const char *antes, int n, const char *detras) {
     kv_buf b = {0};
-    kv_buf_f(&b, f, a);
+    kv_buf_f(&b, "%s%d%s", antes, n, detras);
     return kv_buf_fin(&b);
 }
 
@@ -551,7 +546,7 @@ static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
         free(s);
     }
     int num = kv_obra_aspecto_caja(o, &e, &b, true, 0, 1.0);
-    kv_obra_cambiar(o, c->num[0], "AP", con_formato("<</N %d 0 R>>", num), false);
+    kv_obra_cambiar(o, c->num[0], "AP", con_numero("<</N ", num, " 0 R>>"), false);
 }
 
 /* `texto` pasa a ser de aquí. `tal_cual`: es lo que hay que guardar y no lo que ha escrito alguien, en el que «1.234»
@@ -631,7 +626,7 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
         for (int i = 0; kv_es(opt, BP_VAL_ARRAY) && i < opt->u.arr.len && x.elegida < 0; i++) {
             const bp_val *g, *t;
             opcion(l, &l->t, opt, i, &g, &t);
-            char *s = cadena(t, KV_LINEA);
+            char *s = kv_texto_val(t, KV_LINEA);
             if (s && strcmp(s, texto) == 0 && kv_es(g, BP_VAL_STR)) {
                 kv_buf b = {0};
                 kv_esc_valor(&b, g);
@@ -644,7 +639,7 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
             free(texto);
             return false;
         }
-        if (x.elegida >= 0) kv_obra_cambiar(o, dn, "I", con_formato("[%d]", x.elegida), false);
+        if (x.elegida >= 0) kv_obra_cambiar(o, dn, "I", con_numero("[", x.elegida, "]"), false);
         else kv_obra_cambiar(o, dn, "I", NULL, true);
     }
     if (!v) {
@@ -708,7 +703,7 @@ static char *valor_de(kv_obra *o, int num) {
             }
     if (!nuevo) v = kv_de(l, &l->a, kv_dic(kv_objeto(l, &l->a, num)), "V");
     if (kv_es(v, BP_VAL_ARRAY)) v = v->u.arr.len ? kv_res(l, &l->a, v->u.arr.items[0]) : NULL;
-    return bp_val_is_name(v, "Off") ? NULL : cadena(v, KV_LINEA);
+    return bp_val_is_name(v, "Off") ? NULL : kv_texto_val(v, KV_LINEA);
 }
 
 static void cada_valor(void *ctx, const char *nombre, kv_uno *uno, void *acumulado) {

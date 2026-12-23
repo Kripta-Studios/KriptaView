@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVMenus.h"
+#import "KVOrdenes.h"
 
 /* Los recientes se ponen al abrir el submenú. */
 @interface KVRecientes : NSObject <NSMenuDelegate>
+- (void)ayuda:(id)s;
 @end
 @implementation KVRecientes
 - (void)menuNeedsUpdate:(NSMenu *)m {
@@ -19,10 +21,8 @@
     if (m.numberOfItems) [m addItem:NSMenuItem.separatorItem];
     [m addItemWithTitle:L(@"Vaciar menú") action:@selector(clearRecentDocuments:) keyEquivalent:@""];
 }
-- (void)abrir:(NSMenuItem *)i {
-    [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:i.representedObject display:YES
-        completionHandler:^(NSDocument *d, BOOL ya, NSError *e) { if (e) [NSApp presentError:e]; }];
-}
+- (void)abrir:(NSMenuItem *)i { KVAbrir(i.representedObject); }
+- (void)ayuda:(id)s { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/Kripta-Studios/KriptaView"]]; }
 @end
 
 static NSMenu *menu(NSMenu *barra, NSString *t) {
@@ -42,8 +42,6 @@ static void raya(NSMenu *m) { [m addItem:NSMenuItem.separatorItem]; }
 enum : NSUInteger {
     CMD = NSEventModifierFlagCommand, MAY = NSEventModifierFlagShift | CMD, OPC = NSEventModifierFlagOption | CMD, CTL = NSEventModifierFlagControl | CMD
 };
-
-#pragma clang diagnostic ignored "-Wundeclared-selector"
 
 void KVPonerMenus(void) {
     static KVRecientes *recientes;
@@ -147,9 +145,3 @@ void KVPonerMenus(void) {
     NSApp.helpMenu = m;
     NSApp.mainMenu = b;
 }
-
-@interface KVRecientes (Ayuda)
-@end
-@implementation KVRecientes (Ayuda)
-- (void)ayuda:(id)s { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/Kripta-Studios/KriptaView"]]; }
-@end

@@ -150,7 +150,7 @@ enum { PALABRAS = 256 }; /* 8192 bits */
 typedef struct modulo { uint32_t n[PALABRAS], r2[PALABRAS], inv; int k; } modulo;
 
 static kv_bytes sin_ceros(kv_bytes x) {
-    while (x.n > 0 && *x.p == 0) x.p++, x.n--;
+    for (; x.n > 0 && *x.p == 0; x.n--) x.p++;
     return x;
 }
 
@@ -315,7 +315,10 @@ bool kv_rsa_pkcs1(kv_bytes n, kv_bytes e, kv_bytes firma, kv_resumen r, const ui
         memcpy(p, r == KV_SHA1 ? sha1 : sha2, no);
         p += no;
         if (r != KV_SHA1) p[-1] = r == KV_SHA256 ? 1 : r == KV_SHA384 ? 2 : 3;
-        if (nulo) *p++ = 5, *p++ = 0;
+        if (nulo) {
+            *p++ = 5;
+            *p++ = 0;
+        }
         *p++ = 4;
         *p++ = (uint8_t)nh;
         memcpy(p, h, nh);

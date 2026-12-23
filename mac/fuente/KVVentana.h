@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVOrdenes.h"
 #import "KVVisor.h"
 
 @class KVDocumento, KVBuscador, KVLateral;
 
 /* La ventana de un documento: barra, panel lateral, búsqueda, indicadores y órdenes de menú. */
-@interface KVVentana : NSWindowController <NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, KVVisorDelegado>
+@interface KVVentana : NSWindowController <NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation, KVVisorDelegado, KVOrdenesVentana>
 @property (nonatomic, readonly) KVVisor *visor;
 @property (nonatomic, readonly) KVBuscador *buscador;
 @property (nonatomic, readonly) KVLateral *lateral;

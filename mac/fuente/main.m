@@ -65,9 +65,7 @@ void KVPrimerFotogramaListo(void) {
 
 /* Por el camino de siempre, AppKit carga otro marco para abrir varios documentos a la vez con su animación. */
 - (void)application:(NSApplication *)a openFiles:(NSArray<NSString *> *)v {
-    for (NSString *f in v)
-        [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:[NSURL fileURLWithPath:f] display:YES
-            completionHandler:^(NSDocument *d, BOOL ya, NSError *e) { if (e) [NSApp presentError:e]; }];
+    for (NSString *f in v) KVAbrir([NSURL fileURLWithPath:f]);
     [a replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
 }
 
@@ -86,7 +84,7 @@ void KVPrimerFotogramaListo(void) {
 
 @end
 
-int main(int argc, char **argv) {
+int main(void) {
     @autoreleasepool {
         KVMarca("main");
         static KVAplicacion *delegado;

@@ -651,48 +651,42 @@ bool kv_es_original(const kv_doc *d, int fd) {
     return d->fd >= 0 && fstat(fd, &st) == 0 && st.st_dev == d->dispositivo && st.st_ino == d->inodo;
 }
 
-/* A un temporal al lado y luego a su sitio, para no dejar nunca un fichero a medias. */
-static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, size_t largo, const kv_buf *b) {
-    size_t k = strlen(ruta);
-    char *tmp = malloc(k + 8);
-    if (!tmp) return false;
-    memcpy(tmp, ruta, k);
-    memcpy(tmp + k, ".XXXXXX", 8);
-    struct stat de; /* si ya había uno en ese sitio, el nuevo conserva sus permisos */
-    mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
-    int fd = mkstemp(tmp), clon = -1;
-#if defined(__APPLE__)
-    if (!datos && fd >= 0 && unlink(tmp) == 0 && (clon = clonar(d, tmp, largo)) < 0) {
-        close(fd);
-        fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    }
-    if (clon >= 0) {
-        close(fd);
-        fd = clon;
-    }
-#endif
-    bool bien = fd >= 0 && (clon >= 0 || escribir_base(d, fd, datos, largo)) && (datos || kv_archivo_intacto(d)) &&
-                kv_escribir_todo(fd, (const uint8_t *)b->s, b->n) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
-    if (fd >= 0) {
-        bien &= close(fd) == 0;
-        bien = bien && rename(tmp, ruta) == 0;
-        if (!bien) unlink(tmp);
-    }
-    free(tmp);
-    return bien;
+/* Los datos del documento tal cual y algo detrás. */
+typedef struct entero {
+    const kv_doc *d;
+    const uint8_t *datos; /* NULL: los del fichero */
+    size_t n;
+    const kv_buf *extra;
+    bool puestos;         /* los datos ya están */
+} entero;
+
+static bool escribir_entero(void *ctx, int fd) {
+    const entero *e = ctx;
+    return (e->puestos || escribir_base(e->d, fd, e->datos, e->n)) && (e->datos || kv_archivo_intacto(e->d)) &&
+           kv_escribir_todo(fd, (const uint8_t *)e->extra->s, e->extra->n);
 }
 
-kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx) {
-    if (!ruta) return kv_es_original(d, fd) ? KV_E_ARGUMENTO : fn(ctx, fd) && (d->fd < 0 || kv_archivo_intacto(d)) ? KV_OK : KV_E_FICHERO;
+/* A un temporal al lado y luego a su sitio, para no dejar nunca un fichero a medias. Con `e`, los datos se clonan si se puede. */
+static kv_err por_temporal(const char *ruta, entero *e, bool (*fn)(void *ctx, int fd), void *ctx) {
     size_t k = strlen(ruta);
     char *tmp = malloc(k + 8);
     if (!tmp) return KV_E_MEMORIA;
     memcpy(tmp, ruta, k);
     memcpy(tmp + k, ".XXXXXX", 8);
-    struct stat de;
+    struct stat de; /* si ya había uno en ese sitio, el nuevo conserva sus permisos */
     mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
-    fd = mkstemp(tmp);
-    bool bien = fd >= 0 && fn(ctx, fd) && (d->fd < 0 || kv_archivo_intacto(d)) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
+    int fd = mkstemp(tmp);
+#if defined(__APPLE__)
+    if (e && !e->datos && fd >= 0 && unlink(tmp) == 0) {
+        close(fd);
+        fd = clonar(e->d, tmp, e->n);
+        e->puestos = fd >= 0;
+        if (fd < 0) fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    }
+#else
+    (void)e;
+#endif
+    bool bien = fd >= 0 && fn(ctx, fd) && fchmod(fd, modo) == 0 && fsync(fd) == 0;
     if (fd >= 0) {
         bien &= close(fd) == 0;
         bien = bien && rename(tmp, ruta) == 0;
@@ -702,16 +696,33 @@ kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(vo
     return bien ? KV_OK : KV_E_FICHERO;
 }
 
+typedef struct vigilado {
+    const kv_doc *d;
+    bool (*fn)(void *ctx, int fd);
+    void *ctx;
+} vigilado;
+
+static bool escribir_vigilado(void *ctx, int fd) {
+    const vigilado *v = ctx;
+    return v->fn(v->ctx, fd) && (v->d->fd < 0 || kv_archivo_intacto(v->d));
+}
+
+kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx) {
+    vigilado v = {d, fn, ctx};
+    if (ruta) return por_temporal(ruta, NULL, escribir_vigilado, &v);
+    if (kv_es_original(d, fd)) return KV_E_ARGUMENTO;
+    return escribir_vigilado(&v, fd) ? KV_OK : KV_E_FICHERO;
+}
+
 /* `original`: el fichero que se abrió y no la versión que lee el motor. */
 static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd, const kv_buf *extra) {
     const uint8_t *datos = original ? d->sellado : d->proyectado ? NULL : d->datos;
     size_t n = original || !datos ? d->n_archivo : d->n_datos;
     if (!datos && !kv_archivo_intacto(d)) return KV_E_FICHERO;
-    if (ruta) return sustituir(d, ruta, datos, n, extra) ? KV_OK : KV_E_FICHERO;
+    entero e = {d, datos, n, extra, false};
+    if (ruta) return por_temporal(ruta, &e, escribir_entero, &e);
     if (kv_es_original(d, fd)) return KV_E_ARGUMENTO;
-    if (!escribir_base(d, fd, datos, n) || (!datos && !kv_archivo_intacto(d)) ||
-        !kv_escribir_todo(fd, (const uint8_t *)extra->s, extra->n)) return KV_E_FICHERO;
-    return KV_OK;
+    return escribir_entero(&e, fd) ? KV_OK : KV_E_FICHERO;
 }
 
 kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd) {

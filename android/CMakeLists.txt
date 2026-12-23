@@ -23,7 +23,7 @@ set_target_properties(kriptaview_jni PROPERTIES
     C_EXTENSIONS OFF
     C_VISIBILITY_PRESET hidden
 )
-target_compile_options(kriptaview_jni PRIVATE -Wall -Wextra)
+target_compile_options(kriptaview_jni PRIVATE ${KV_AVISOS})
 target_link_libraries(kriptaview_jni PRIVATE kriptaview)
 
 if(ANDROID)

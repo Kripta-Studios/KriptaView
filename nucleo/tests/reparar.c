@@ -2,18 +2,6 @@
 /* Un PDF con la tabla de referencias estropeada se abre igual y se ve igual que el sano. */
 #include "prueba.h"
 
-static uint8_t *leer(const char *ruta, size_t *n) {
-    FILE *f = fopen(ruta, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    long l = ftell(f);
-    rewind(f);
-    uint8_t *b = malloc((size_t)l + 64);
-    *n = b ? fread(b, 1, (size_t)l, f) : 0;
-    fclose(f);
-    return b;
-}
-
 enum { LADO = 200 };
 
 static bool iguales(kv_doc *a, kv_doc *b, int pagina) {
@@ -68,18 +56,15 @@ static void comprobar_copia(kv_doc *d, const uint8_t *b, size_t n) {
     FILE *f = tmpfile(), *g = tmpfile();
     if (!f || !g) abort();
     COMPROBAR(kv_doc_copiar(d, NULL, fileno(f)) == KV_OK, "copiar tras reparar");
-    if (fseek(f, 0, SEEK_END)) abort();
-    size_t m = (size_t)ftell(f);
-    rewind(f);
-    uint8_t *p = malloc(m), *q = malloc(m);
-    if (!p || !q || fread(p, 1, m, f) != m) abort();
+    size_t m, k;
+    uint8_t *p = leer_de(f, &m);
     COMPROBAR(m > n && !memcmp(p, b, n), "faltan el original o la tabla reparada");
     kv_err e;
     kv_doc *otra = kv_doc_abrir_memoria(p, m, &e);
     COMPROBAR(otra && iguales(d, otra, 0), "reabrir la reparada: %d", e);
     COMPROBAR(kv_doc_copiar(otra, NULL, fileno(g)) == KV_OK, "volver a copiar");
-    rewind(g);
-    COMPROBAR(fread(q, 1, m, g) == m && getc(g) == EOF && !memcmp(p, q, m), "la copia reparada cambió");
+    uint8_t *q = leer_de(g, &k);
+    COMPROBAR(k == m && !memcmp(p, q, m), "la copia reparada cambió");
     kv_doc_cerrar(otra);
     free(p);
     free(q);
@@ -90,9 +75,8 @@ static void comprobar_copia(kv_doc *d, const uint8_t *b, size_t n) {
 int main(int argc, char **argv) {
     size_t n;
     for (int k = 1; k < argc; k++) {
-        uint8_t *b = leer(argv[k], &n);
-        COMPROBAR(b, "no se lee %s", argv[k]);
-        if (b) probar(argv[k], b, n);
+        uint8_t *b = leer_fichero(argv[k], &n);
+        probar(argv[k], b, n);
         free(b);
     }
     static const char *const obj[] = {

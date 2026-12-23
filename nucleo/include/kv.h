@@ -420,8 +420,8 @@ enum {
 typedef struct kv_car { uint32_t u; uint32_t marcas; kv_cuad caja; } kv_car;
 
 const kv_texto *kv_doc_texto(kv_doc *d, int pagina);      /* bloquea; nunca NULL salvo sin memoria */
-const kv_texto *kv_doc_texto_si_esta(kv_doc *d, int pagina); /* no bloquea; NULL si no está ya sacado */
 void kv_texto_soltar(const kv_texto *t);
+bool kv_uni_es_rtl(uint32_t u);                           /* de una escritura de derecha a izquierda: hebreo, árabe... */
 int kv_texto_n(const kv_texto *t);
 const kv_car *kv_texto_cars(const kv_texto *t);
 /* Posición de cursor (0..n) más cercana al punto; -1 si queda a más de `margen` puntos de cualquier texto

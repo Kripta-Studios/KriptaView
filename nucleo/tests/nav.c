@@ -291,9 +291,12 @@ static double segundos(void) {
     return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 
-static const char *formato(char **s, const char *f, int a, int b, int c) {
+__attribute__((format(printf, 2, 3))) static const char *formato(char **s, const char *f, ...) {
+    va_list v;
     *s = malloc(400);
-    snprintf(*s, 400, f, a, b, c);
+    va_start(v, f);
+    vsnprintf(*s, 400, f, v);
+    va_end(v);
     return *s;
 }
 
@@ -312,7 +315,7 @@ static void grande(void) {
     obj[0] = "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests 3 0 R >> >>";
     obj[1] = kids;
     obj[2] = nombres;
-    obj[3] = formato(&mios[3], "<< /First %d 0 R >>", 5 + P, 0, 0);
+    obj[3] = formato(&mios[3], "<< /First %d 0 R >>", 5 + P);
     for (int i = 0; i < P; i++) obj[4 + i] = "<< /Type /Page /Parent 2 0 R >>";
     for (int i = 0; i < N; i++)
         obj[4 + P + i] = formato(&mios[4 + P + i], i % 2 ? "<< /Title (t%d) /Dest (n%05d) /Next %d 0 R >>"
@@ -340,10 +343,12 @@ static void grande(void) {
 static void anotaciones_en_libro(void) {
     enum { P = 8192, PRIMERA = 10 };
     const char **obj = malloc((P + PRIMERA - 1) * sizeof(*obj));
-    char *kids = malloc(P * 12 + 160);
-    size_t k = (size_t)sprintf(kids, "<< /Type /Pages /MediaBox [0 0 300 500] /Rotate 90 /Count %d /Kids [", P);
+    enum { CABE = P * 12 + 160 };
+    char *kids = malloc(CABE);
+    size_t k = 0;
+    pon(kids, CABE, &k, "<< /Type /Pages /MediaBox [0 0 300 500] /Rotate 90 /Count %d /Kids [", P);
     for (int i = 0; i < P; i++) {
-        k += (size_t)sprintf(kids + k, "%d 0 R ", PRIMERA + i);
+        pon(kids, CABE, &k, "%d 0 R ", PRIMERA + i);
         obj[PRIMERA - 1 + i] = "<< /Type /Page /Parent 2 0 R >>";
     }
     strcpy(kids + k, "] >>");

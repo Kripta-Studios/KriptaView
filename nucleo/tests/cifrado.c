@@ -6,25 +6,19 @@
 #include "prueba.h"
 
 static bool misma_copia(kv_doc *d, const char *ruta) {
-    FILE *a = fopen(ruta, "rb"), *b = tmpfile();
-    if (!a || !b) abort();
-    bool igual = kv_doc_copiar(d, NULL, fileno(b)) == KV_OK;
-    rewind(b);
-    int c;
-    while (igual && (c = getc(a)) != EOF) igual = c == getc(b);
-    igual = igual && getc(b) == EOF && !ferror(a) && !ferror(b);
-    fclose(a);
-    fclose(b);
+    FILE *f = tmpfile();
+    size_t n, m;
+    bool igual = f && kv_doc_copiar(d, NULL, fileno(f)) == KV_OK;
+    uint8_t *a = leer_fichero(ruta, &n), *b = leer_de(f, &m);
+    igual = igual && n == m && memcmp(a, b, n) == 0;
+    free(a);
+    free(b);
+    fclose(f);
     return igual;
 }
 
 /* Cambios en un documento cifrado: quien no tenga la contraseña no los ve, y quien la tenga ve lo de antes y lo nuevo. */
-static bool contiene(const uint8_t *p, size_t n, const char *s) {
-    size_t m = strlen(s);
-    for (size_t i = 0; i + m <= n; i++)
-        if (memcmp(p + i, s, m) == 0) return true;
-    return false;
-}
+static bool contiene(const uint8_t *p, size_t n, const char *s) { return veces(p, n, s) > 0; }
 
 /* Una copia de sus páginas pide las mismas contraseñas, y dentro no se ve nada. */
 static void copiar_paginas(const char *ruta, const char *nombre, const char *clave) {
@@ -48,11 +42,10 @@ static void copiar_paginas(const char *ruta, const char *nombre, const char *cla
         kv_doc_cerrar(g);
     }
     if (*clave) COMPROBAR(!kv_doc_abrir(sale, &e) && e == KV_E_CONTRASENA, "%s: la copia no pide la contraseña", nombre);
-    static uint8_t p[65536];
-    FILE *f = fopen(sale, "rb");
-    size_t largo = f ? fread(p, 1, sizeof(p), f) : 0;
-    if (f) fclose(f);
+    size_t largo;
+    uint8_t *p = leer_fichero(sale, &largo);
     COMPROBAR(largo > 300 && !contiene(p, largo, " rg") && !contiene(p, largo, "/MediaBox"), "%s: la copia deja algo a la vista", nombre);
+    free(p);
     if (!getenv("KV_PRUEBA_GUARDA")) remove(sale);
 }
 
@@ -88,12 +81,11 @@ static void cambiar(const char *ruta, const char *nombre, const char *clave, con
         kv_doc_cerrar(d);
         if (e != KV_OK) return;
     }
-    static uint8_t p[65536];
-    FILE *f = fopen(sale[1], "rb");
-    size_t largo = f ? fread(p, 1, sizeof(p), f) : 0;
-    if (f) fclose(f);
-    COMPROBAR(largo > 1000 && largo < sizeof(p) && !contiene(p, largo, "ZZprimera") && !contiene(p, largo, "5A5A7072696D") && !contiene(p, largo, "ZZotro") &&
+    size_t largo;
+    uint8_t *p = leer_fichero(sale[1], &largo);
+    COMPROBAR(largo > 1000 && !contiene(p, largo, "ZZprimera") && !contiene(p, largo, "5A5A7072696D") && !contiene(p, largo, "ZZotro") &&
               !contiene(p, largo, "5A5A6F74726F"), "%s: lo nuevo queda a la vista", nombre);
+    free(p);
     if (*clave) COMPROBAR(!kv_doc_abrir(sale[1], &e) && e == KV_E_CONTRASENA, "%s: deja de pedir la contraseña", nombre);
     kv_doc *d = kv_doc_abrir_clave(sale[1], -1, clave, &e);
     COMPROBAR(d, "%s, abrir lo guardado: %d", nombre, (int)e);
@@ -125,7 +117,7 @@ static void solo_adjuntos(const char *dir) {
         COMPROBAR(d, "solo los adjuntos, contraseña %d: %d", i, (int)e);
         if (!d) continue;
         const kv_texto *t = kv_doc_texto(d, 0);
-        char *s = kv_texto_utf8(t, 0, kv_texto_n(t)), b[32] = "";
+        char *s = kv_texto_utf8(t, 0, kv_texto_n(t));
         COMPROBAR(strcmp(s, "Hola") == 0, "se lee «%s»", s);
         free(s);
         kv_texto_soltar(t);
@@ -134,9 +126,10 @@ static void solo_adjuntos(const char *dir) {
         COMPROBAR(n == 1 && strcmp(a[0].nombre, "nota.txt") == 0, "%d adjuntos", n);
         FILE *f = tmpfile();
         if (n) e = kv_doc_adjunto_guardar(d, a[0].id, fileno(f), 100, NULL);
-        rewind(f);
-        size_t k = fread(b, 1, sizeof(b) - 1, f);
+        size_t k;
+        char *b = (char *)leer_de(f, &k);
         COMPROBAR(i ? e == KV_OK && strcmp(b, "secreto") == 0 : e == KV_E_CONTRASENA && k == 0, "contraseña %d: %d, «%s»", i, (int)e, b);
+        free(b);
         fclose(f);
         kv_adjuntos_liberar(a, n);
         COMPROBAR(misma_copia(d, ruta), "la copia no conserva el original");

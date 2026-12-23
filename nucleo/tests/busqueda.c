@@ -230,26 +230,26 @@ int main(void) {
 
     /* la segunda búsqueda sale de la copia compacta, y la tercera, otra vez del PDF: lo mismo que página a página */
     static const char *const varias[] = {"a", "n", "página 3", "información", "ex-alumno", "zzz"};
-    for (int k = 0; k < 6 * 4; k += SALTO) {
-        unsigned op = (unsigned)(k / 6 * 2);
+    for (int j = 0; j < 6 * 4; j += SALTO) {
+        unsigned op = (unsigned)(j / 6 * 2);
         static kv_hallazgo uno[4000], todos[4000];
         int suma = 0;
         for (int p = 0; p < PAGINAS; p++) {
             t = kv_doc_texto(d, p);
-            suma += kv_texto_buscar(t, p, varias[k % 6], op, uno + suma, 4000 - suma);
+            suma += kv_texto_buscar(t, p, varias[j % 6], op, uno + suma, 4000 - suma);
             kv_texto_soltar(t);
         }
         for (int vez = 0; vez < 3; vez++) {
             if (vez != 1) kv_doc_soltar_memoria(d);
-            b = kv_busqueda_nueva(d, varias[k % 6], op, k * 17, NULL, NULL);
+            b = kv_busqueda_nueva(d, varias[j % 6], op, j * 17, NULL, NULL);
             for (fin = false; !fin; dormir()) kv_busqueda_estado(b, &total, NULL, &fin);
             m = kv_busqueda_leer(b, 0, todos, 4000);
-            COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "«%s», opciones %u, vez %d: %d y no %d", varias[k % 6], op, vez, m, suma);
+            COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "«%s», opciones %u, vez %d: %d y no %d", varias[j % 6], op, vez, m, suma);
             int leidos = 0;
             for (int p = 0; p < PAGINAS; p++)
                 leidos += kv_busqueda_pagina(b, p, todos + leidos, 4000 - leidos);
             COMPROBAR(leidos == suma && memcmp(uno, todos, (size_t)leidos * sizeof(*uno)) == 0,
-                      "por página: «%s», opciones %u, vez %d: %d y no %d", varias[k % 6], op, vez, leidos, suma);
+                      "por página: «%s», opciones %u, vez %d: %d y no %d", varias[j % 6], op, vez, leidos, suma);
             kv_busqueda_cerrar(b);
         }
     }

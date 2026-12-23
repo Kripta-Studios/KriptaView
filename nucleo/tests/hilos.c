@@ -34,7 +34,7 @@ static void *leer(void *arg) {
         kv_enlace *e;
         int n = kv_doc_enlaces(doc, p, &e);
         kv_enlaces_liberar(e, n);
-        const kv_texto *t = kv_doc_texto(doc, p), *u = kv_doc_texto_si_esta(doc, p);
+        const kv_texto *t = kv_doc_texto(doc, p), *u = kv_doc_texto(doc, p);
         if (u && kv_texto_n(u) != kv_texto_n(t)) atomic_fetch_add(&malas, 1);
         kv_texto_soltar(t);
         kv_texto_soltar(u);

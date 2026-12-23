@@ -61,11 +61,12 @@ void kv_lector_cerrar(kv_lector *l);
 bool kv_paso(kv_lector *l); /* entre elementos: vacía `t`; false si el presupuesto está agotado */
 
 bp_val *kv_objeto(kv_lector *l, bp_arena *ar, int num);
-bp_val *kv_res(kv_lector *l, bp_arena *ar, bp_val *v);                       /* sigue las referencias */
+bp_val *kv_res(kv_lector *l, bp_arena *ar, const bp_val *v);                 /* sigue las referencias */
 bp_val *kv_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k); /* valor ya resuelto; admite flujos */
 /* `n` números finitos de una lista. */
 bool kv_numeros(kv_lector *l, bp_arena *ar, const bp_val *v, int desde, int n, double *r);
 bool kv_rect_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, double r[4]);
+char *kv_texto_val(const bp_val *v, kv_limpieza modo); /* de una cadena o un nombre; si no, NULL */
 char *kv_texto_de(kv_lector *l, bp_arena *ar, const bp_val *dic, const char *k, kv_limpieza modo);
 /* Contenido de un flujo sin filtro o con FlateDecode, hasta `tope` bytes. free(). */
 uint8_t *kv_flujo(kv_lector *l, bp_arena *ar, const bp_val *v, size_t tope, size_t *n);

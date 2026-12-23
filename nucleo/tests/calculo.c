@@ -217,7 +217,7 @@ static void miles(void) {
         "<< /Subtype /Widget /FT /Tx /T (viejo) /Rect [80 10 120 30] /V (1.234)" AF("F", NUM) " >>",
         "<< /Subtype /Widget /FT /Tx /T (doble) /Ff 1 /Rect [120 10 160 30]" AF("C", "event.value = getField\\('total'\\).value * 2 + getField\\('viejo'\\).value") " >>",
     };
-    char ruta[64], b[4096] = "";
+    char ruta[64];
     snprintf(ruta, sizeof(ruta), "/tmp/kv_miles_%d.pdf", (int)getpid());
     size_t n;
     kv_err e;
@@ -246,12 +246,10 @@ static void miles(void) {
     VALOR(campo(v, k, "doble"), "3.702");
     kv_campos_liberar(v, k);
     kv_doc_cerrar(d);
-    FILE *f = fopen(ruta, "rb"); /* en el fichero, con punto: «1.234» en hexadecimal */
-    int veces = 0;
-    if (f && fseek(f, (long)n, SEEK_SET) == 0) b[fread(b, 1, sizeof(b) - 1, f)] = 0;
-    if (f) fclose(f);
-    for (const char *p = b; (p = strstr(p, "/V <312E323334>")); p++) veces++;
-    COMPROBAR(veces == 2, "guardado con punto, %d", veces);
+    size_t largo;
+    uint8_t *b = leer_fichero(ruta, &largo);
+    COMPROBAR(veces(b + n, largo - n, "/V <312E323334>") == 2, "sin guardar con punto"); /* «1.234» */
+    free(b);
     remove(ruta);
     free(pdf);
 }

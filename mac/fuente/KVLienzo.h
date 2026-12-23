@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVOrdenes.h"
 #import "KVVisor.h"
 
 /* Texto, enlaces y notas de una página, sacados en segundo plano. */
@@ -15,7 +16,7 @@
 @class KVFormulario;
 
 /* Lo que se hace encima de las páginas: ratón, teclado, selección, resaltados y accesibilidad. */
-@interface KVLienzo : NSView <NSServicesMenuRequestor, NSMenuItemValidation>
+@interface KVLienzo : NSView <NSServicesMenuRequestor, NSMenuItemValidation, KVOrdenesLienzo>
 - (instancetype)initConVisor:(KVVisor *)v;
 @property (nonatomic, weak, readonly) KVVisor *visor;
 @property (nonatomic, readonly) KVFormulario *formulario;

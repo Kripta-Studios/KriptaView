@@ -14,7 +14,6 @@ int kv_uni_compat(uint32_t u, uint32_t t[4]);               /* ligaduras y forma
 bool kv_uni_es_marca(uint32_t u);                           /* acento u otra marca que se combina */
 bool kv_uni_es_letra(uint32_t u);                           /* letra o cifra */
 bool kv_uni_es_espacio(uint32_t u);
-bool kv_uni_es_rtl(uint32_t u);                             /* hebreo, árabe... */
 bool kv_uni_es_cjk(uint32_t u);                             /* se escribe sin espacios */
 bool kv_uni_es_hangul(uint32_t u);                          /* sílabas */
 bool kv_uni_es_guion(uint32_t u);                           /* de los que parten una palabra */

@@ -5,45 +5,23 @@
 
 #include "prueba.h"
 
-typedef struct trozo { uint8_t *s; size_t n; } trozo;
-
-static trozo texto(const char *s) {
-    trozo t = {malloc(strlen(s)), strlen(s)};
-    memcpy(t.s, s, t.n);
-    return t;
-}
+static trozo texto(const char *s) { return (trozo){(const uint8_t *)strdup(s), strlen(s)}; }
 
 static trozo flujo(const char *dic, const uint8_t *s, size_t n) {
-    trozo t = {malloc(n + strlen(dic) + 100), 0};
-    t.n = (size_t)sprintf((char *)t.s, "<< /Length %zu %s >>\nstream\n", n, dic);
-    memcpy(t.s + t.n, s, n);
-    t.n += n;
-    t.n += (size_t)sprintf((char *)t.s + t.n, "\nendstream");
-    return t;
+    size_t cap = n + strlen(dic) + 100, m = 0;
+    char *b = malloc(cap);
+    pon(b, cap, &m, "<< /Length %zu %s >>\nstream\n", n, dic);
+    memcpy(b + m, s, n);
+    m += n;
+    pon(b, cap, &m, "\nendstream");
+    return (trozo){(uint8_t *)b, m};
 }
 
-/* Como pdf_de, pero con objetos que pueden llevar cualquier byte. Se queda con ellos. */
-static uint8_t *armar(trozo *obj, int n, size_t *largo) {
-    size_t cap = 1024, m = 0;
-    for (int i = 0; i < n; i++) cap += obj[i].n + 64;
-    char *b = malloc(cap);
-    size_t *off = malloc((size_t)n * sizeof(*off));
-    m += (size_t)sprintf(b, "%%PDF-1.7\n");
-    for (int i = 0; i < n; i++) {
-        off[i] = m;
-        m += (size_t)sprintf(b + m, "%d 0 obj\n", i + 1);
-        memcpy(b + m, obj[i].s, obj[i].n);
-        m += obj[i].n;
-        m += (size_t)sprintf(b + m, "\nendobj\n");
-        free(obj[i].s);
-    }
-    size_t xref = m;
-    m += (size_t)sprintf(b + m, "xref\n0 %d\n0000000000 65535 f \n", n + 1);
-    for (int i = 0; i < n; i++) m += (size_t)sprintf(b + m, "%010zu 00000 n \n", off[i]);
-    m += (size_t)sprintf(b + m, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", n + 1, xref);
-    free(off);
-    *largo = m;
-    return (uint8_t *)b;
+/* Como pdf_de, pero se queda con los objetos. */
+static uint8_t *armar(const trozo *obj, int n, size_t *largo) {
+    uint8_t *b = pdf_trozos(obj, n, "", largo);
+    for (int i = 0; i < n; i++) free((void *)(uintptr_t)obj[i].s);
+    return b;
 }
 
 /* zlib con 1 + 258 * veces letras «a», en un bloque de Huffman fijo: unas 160 veces menos. */
@@ -72,11 +50,10 @@ static uint8_t *comprimir(size_t veces, size_t *n) {
 static uint8_t *guardar(kv_doc *d, int id, int64_t tope, kv_err *e, int64_t *n) {
     FILE *f = tmpfile();
     *e = kv_doc_adjunto_guardar(d, id, fileno(f), tope, n);
-    uint8_t *b = malloc((size_t)*n + 1);
-    rewind(f);
-    COMPROBAR(fread(b, 1, (size_t)*n + 1, f) == (size_t)*n, "lo escrito no es lo que dice");
+    size_t k;
+    uint8_t *b = leer_de(f, &k);
+    COMPROBAR(k == (size_t)*n, "lo escrito no es lo que dice");
     fclose(f);
-    b[*n] = 0;
     return b;
 }
 
@@ -188,11 +165,12 @@ static void nombres(void) {
 
 /* Un árbol que repite cien mil veces el mismo adjunto, con una descripción enorme. */
 static void abuso(void) {
-    enum { N = 100000, DESC = 5000 };
-    char *hoja = malloc(N * 12 + 64), *esp = malloc(DESC + 64);
-    size_t k = (size_t)sprintf(hoja, "<< /Names [");
-    for (int i = 0; i < N; i++) k += (size_t)sprintf(hoja + k, "() 5 0 R ");
-    sprintf(hoja + k, "] >>");
+    enum { N = 100000, DESC = 5000, CABE = N * 12 + 64 };
+    char *hoja = malloc(CABE), *esp = malloc(DESC + 64);
+    size_t k = 0;
+    pon(hoja, CABE, &k, "<< /Names [");
+    for (int i = 0; i < N; i++) pon(hoja, CABE, &k, "() 5 0 R ");
+    pon(hoja, CABE, &k, "] >>");
     memset(esp, 'd', DESC);
     memcpy(esp, "<< /EF << /F 6 0 R >> /Desc (", 29);
     strcpy(esp + DESC, ") >>");

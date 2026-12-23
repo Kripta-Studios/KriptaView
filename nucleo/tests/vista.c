@@ -8,23 +8,29 @@ enum { N = 2000 };
 
 static bool cerca(double a, double b, double tol) { return fabs(a - b) <= tol; }
 
+/* `n` páginas de 600x800, y de 900x500 las que toquen: la `una`, o de cada `una` la última si `muchas`. */
+static kv_doc *con_laminas(int n, int una, bool muchas, uint8_t **pdf) {
+    enum { MAX = 42 };
+    const char *obj[MAX];
+    char kids[1024];
+    size_t k = (size_t)snprintf(kids, sizeof(kids), "<< /Type /Pages /Count %d /Kids [", n), largo;
+    for (int i = 0; i < n; i++) k += (size_t)snprintf(kids + k, sizeof(kids) - k, "%d 0 R ", i + 3);
+    snprintf(kids + k, sizeof(kids) - k, "] >>");
+    obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+    obj[1] = kids;
+    for (int i = 0; i < n; i++)
+        obj[i + 2] = (muchas ? i % una == una - 1 : i == una) ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 500] >>"
+                                                              : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>";
+    *pdf = pdf_de(obj, n + 2, &largo);
+    return kv_doc_abrir_memoria(*pdf, largo, NULL);
+}
+
 /* Una lámina ancha entre cuarenta páginas no cambia el zoom de las demás, y solo con ella a la vista hay adónde ir en
  * horizontal. */
 static void lamina(void) {
     enum { M = 40, L = 20 };
-    const char *obj[M + 2];
-    char kids[1024];
-    size_t k = (size_t)snprintf(kids, sizeof(kids), "<< /Type /Pages /Count %d /Kids [", M), n;
-    for (int i = 0; i < M; i++) k += (size_t)snprintf(kids + k, sizeof(kids) - k, "%d 0 R ", i + 3);
-    snprintf(kids + k, sizeof(kids) - k, "] >>");
-    obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
-    obj[1] = kids;
-    for (int i = 0; i < M; i++)
-        obj[i + 2] = i == L ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 500] >>"
-                            : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>";
-    uint8_t *pdf = pdf_de(obj, M + 2, &n);
-    kv_err e;
-    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    uint8_t *pdf;
+    kv_doc *d = con_laminas(M, L, false, &pdf);
     kv_vista *v = kv_vista_nueva(d);
     kv_hoja h[8];
     double rx, x0, x1;
@@ -166,19 +172,8 @@ static void margenes_en(kv_doc *d, kv_modo modo, int columnas, int giro, kv_ajus
 
 static void margenes(void) {
     enum { M = 30 };
-    const char *obj[M + 2];
-    char kids[1024];
-    size_t k = (size_t)snprintf(kids, sizeof(kids), "<< /Type /Pages /Count %d /Kids [", M), n;
-    for (int i = 0; i < M; i++) k += (size_t)snprintf(kids + k, sizeof(kids) - k, "%d 0 R ", i + 3);
-    snprintf(kids + k, sizeof(kids) - k, "] >>");
-    obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
-    obj[1] = kids;
-    for (int i = 0; i < M; i++)
-        obj[i + 2] = i % 5 == 4 ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 500] >>"
-                                : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] >>";
-    uint8_t *pdf = pdf_de(obj, M + 2, &n);
-    kv_err e;
-    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    uint8_t *pdf;
+    kv_doc *d = con_laminas(M, 5, true, &pdf);
     kv_vista *v = kv_vista_nueva(d);
     kv_vista_ventana(v, 700, 500, 1.0f);
     double alto = 0.0, y, y2, z;
@@ -241,8 +236,9 @@ static void margenes(void) {
     /* más corto que la ventana: centrado, sin márgenes y sin poder moverse; si deja de caber, bajo el margen */
     const char *uno[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
                          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] >>"};
+    size_t n;
     pdf = pdf_de(uno, 3, &n);
-    d = kv_doc_abrir_memoria(pdf, n, &e);
+    d = kv_doc_abrir_memoria(pdf, n, NULL);
     for (int m = 0; m < 2; m++) {
         double r;
         v = kv_vista_nueva(d);

@@ -36,14 +36,16 @@ set_target_properties(kriptaview PROPERTIES
 )
 target_include_directories(kriptaview
     PUBLIC include
-    PRIVATE src "${KV_MOTOR_DIR}/src" "${KV_MOTOR_DIR}/third_party"
+    PRIVATE src
 )
+# las cabeceras internas del motor no se compilan con nuestros avisos
+target_include_directories(kriptaview SYSTEM PRIVATE "${KV_MOTOR_DIR}/src" "${KV_MOTOR_DIR}/third_party")
 if(APPLE)
     target_compile_definitions(kriptaview PRIVATE _DARWIN_C_SOURCE)
 else()
     target_compile_definitions(kriptaview PRIVATE _GNU_SOURCE)
 endif()
-target_compile_options(kriptaview PRIVATE -Wall -Wextra)
+target_compile_options(kriptaview PRIVATE ${KV_AVISOS})
 find_package(ZLIB REQUIRED) # la misma que usa el motor
 target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine PRIVATE ZLIB::ZLIB)
 

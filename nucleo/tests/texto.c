@@ -62,9 +62,6 @@ static void espera_(int linea, const hoja *h, const char *texto) {
 }
 #define ESPERA(texto, ...) espera_(__LINE__, &(hoja){__VA_ARGS__}, texto)
 
-#define FLUJO(cabeza, cuerpo) "<< " cabeza " /Length " LARGO(cuerpo) " >>\nstream\n" cuerpo "\nendstream"
-#define LARGO(s) "4000" /* el motor corrige una /Length que no cuadra buscando endstream */
-
 static void unicode(void) {
     ESPERA("Año \xe2\x80\x9cpingüino\xe2\x80\x9d", .contenido = "BT /F1 12 Tf 50 700 Td (A\\361o \\223ping\\374ino\\224) Tj ET");
     ESPERA("fin y office", .contenido = "BT /F2 12 Tf 50 700 Td (\\001n y o\\002ce) Tj ET",
@@ -353,11 +350,13 @@ static void seleccion(void) {
     const kv_texto *u = kv_doc_texto(d, 7);
     COMPROBAR(u && kv_texto_n(u) == 0, "página que no existe");
     kv_texto_soltar(u);
-    u = kv_doc_texto_si_esta(d, 0);
+    u = kv_doc_texto(d, 0);
     COMPROBAR(u == t, "en la caché");
     kv_texto_soltar(u);
     kv_doc_soltar_memoria(d);
-    COMPROBAR(!kv_doc_texto_si_esta(d, 0), "fuera de la caché");
+    u = kv_doc_texto(d, 0);
+    COMPROBAR(u != t, "fuera de la caché");
+    kv_texto_soltar(u);
     cerrar(d, t);
 }
 

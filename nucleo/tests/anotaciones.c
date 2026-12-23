@@ -133,17 +133,14 @@ static void renglones(const uint8_t *pdf, size_t n) {
         kv_notas_liberar(w, k);
         kv_doc_cerrar(d);
 
-        FILE *f = fopen(ruta, "rb");
-        char *b = calloc(1, n + 65536);
-        if (!f || !b) abort();
-        size_t m = fread(b, 1, n + 65535, f);
-        fclose(f);
+        size_t m;
+        char *b = (char *)leer_fichero(ruta, &m);
         int hay = 0;
         double u = 0.0; /* escala de la página, por el cuerpo de la letra */
         for (char *p = b + n; p < b + m; p++) {
             double z, x, y;
             char s[256] = "";
-            if (memcmp(p, "/KvF ", 5) == 0 && sscanf(p, "/KvF %lf Tf", &z) == 1) u = (v[i].cuerpo > 0 ? (double)v[i].cuerpo : 12.0) / z;
+            if (strncmp(p, "/KvF ", 5) == 0 && sscanf(p, "/KvF %lf Tf", &z) == 1) u = (v[i].cuerpo > 0 ? (double)v[i].cuerpo : 12.0) / z;
             int t = 0;
             if (sscanf(p, "1 0 0 1 %lf %lf Tm <%n%255[0-9A-Fa-f]", &x, &y, &t, s) < 2 || t == 0) continue;
             if (++hay > l->n) break;
@@ -220,11 +217,7 @@ static void crear(const uint8_t *pdf, size_t n) {
     d = guardar_y_abrir(d, &c, ruta);
     if (!d) return;
 
-    FILE *f = fopen(ruta, "rb");
-    uint8_t *copia = malloc(n);
-    COMPROBAR(f && fread(copia, 1, n, f) == n && memcmp(copia, pdf, n) == 0, "el original, intacto");
-    if (f) fclose(f);
-    free(copia);
+    COMPROBAR(empieza_por(ruta, pdf, n), "el original, intacto");
 
     kv_nota *w;
     int k = kv_doc_notas(d, 0, &w);
@@ -408,14 +401,11 @@ static size_t hacer_jpeg(uint8_t *s, bool exif) {
     return n + 5;
 }
 
-static int veces(const char *r, size_t desde, const char *que) {
-    FILE *f = fopen(r, "rb");
-    static char b[1 << 18];
-    if (!f) abort();
-    size_t n = fread(b, 1, sizeof(b), f), k = strlen(que);
-    int v = 0;
-    fclose(f);
-    for (size_t i = desde; i + k <= n; i++) v += memcmp(b + i, que, k) == 0;
+static int veces_desde(const char *r, size_t desde, const char *que) {
+    size_t n;
+    uint8_t *b = leer_fichero(r, &n);
+    int v = desde < n ? veces(b + desde, n - desde, que) : 0;
+    free(b);
     return v;
 }
 
@@ -480,8 +470,8 @@ static void sellos(const uint8_t *pdf, size_t n) {
         }
         d = guardar_y_abrir(d, &(kv_edicion){.nuevas = v, .n_nuevas = 4, .ids = id}, p & 1 ? ruta2 : ruta);
         const char *r = p & 1 ? ruta2 : ruta;
-        COMPROBAR(veces(r, 0, "/DCTDecode") == 2 * (p + 1) && veces(r, 0, "/SMask") == p + 1, "cada imagen, una vez");
-        COMPROBAR(!veces(r, 0, "LUGAR") && !veces(r, 0, "VIDEO"), "lo escondido no pasa");
+        COMPROBAR(veces_desde(r, 0, "/DCTDecode") == 2 * (p + 1) && veces_desde(r, 0, "/SMask") == p + 1, "cada imagen, una vez");
+        COMPROBAR(!veces_desde(r, 0, "LUGAR") && !veces_desde(r, 0, "VIDEO"), "lo escondido no pasa");
         COMPROBAR(caja_es(d, p, id[0], 150, 100, 166, 132) && caja_es(d, p, id[2], 150, 200, 190, 220), "cajas en la %d", p);
         pintar(d, p);
         COMPROBAR(parecido(pixel(158, 108), ROJO) && parecido(pixel(158, 124), AZUL), "girada en la %d: %06x %06x", p, pixel(158, 108), pixel(158, 124));
@@ -549,7 +539,7 @@ static void sellos(const uint8_t *pdf, size_t n) {
     const kv_rect a = {80, 200, 90, 210};
     const kv_nota_cambio c = {0, 15, false, -1, NULL, &a};
     d = guardar_y_abrir(kv_doc_abrir_memoria(pdf, n, &e), &(kv_edicion){.notas = &c, .n_notas = 1}, ruta);
-    COMPROBAR(caja_es(d, 0, 15, 80, 200, 180, 240) && veces(ruta, n, "/CL [82 62 110 80 120 80 ]") == 1, "el de la flecha");
+    COMPROBAR(caja_es(d, 0, 15, 80, 200, 180, 240) && veces_desde(ruta, n, "/CL [82 62 110 80 120 80 ]") == 1, "el de la flecha");
     kv_doc_cerrar(d);
 }
 
@@ -557,7 +547,7 @@ static void sellos(const uint8_t *pdf, size_t n) {
 static void danado(const uint8_t *pdf, size_t n) {
     for (int sin_cabecera = 0; sin_cabecera < 2; sin_cabecera++) {
         size_t desde = sin_cabecera ? 9 : 0, m = n - desde;
-        uint8_t *mal = malloc(m), *copia = malloc(m + 9);
+        uint8_t *mal = malloc(m);
         memcpy(mal, pdf + desde, m);
         for (size_t i = m - 9; i > m - 40; i--)
             if (memcmp(mal + i, "startxref", 9) == 0) memset(mal + i + 10, '9', 2);
@@ -578,10 +568,9 @@ static void danado(const uint8_t *pdf, size_t n) {
         COMPROBAR(bien == 2 && kv_doc_paginas(d) == 3, "en el dañado, %d", bien);
         if (d) kv_notas_liberar(w, k);
         kv_doc_cerrar(d);
-        f = fopen(ruta, "rb");
-        size_t antes = sin_cabecera ? 9 : 0;
-        COMPROBAR(f && fread(copia, 1, m + antes, f) == m + antes && memcmp(copia + antes, mal, m) == 0, "el original, dentro");
-        if (f) fclose(f);
+        size_t antes = sin_cabecera ? 9 : 0, k2;
+        uint8_t *copia = leer_fichero(ruta, &k2);
+        COMPROBAR(k2 >= m + antes && memcmp(copia + antes, mal, m) == 0, "el original, dentro");
         free(copia);
         free(mal);
     }

@@ -689,7 +689,7 @@ int kv_vista_fotograma(kv_vista *v, double margen, double velocidad, kv_hoja *h,
 }
 
 bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, float *py) {
-    kv_hoja h[2], *m = NULL;
+    kv_hoja h[2], *m = h;
     int f = v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y - v->apartado + y);
     int n = hojas_de_fila(v, f, h);
     double mejor = INFINITY;

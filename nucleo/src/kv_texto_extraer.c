@@ -125,8 +125,8 @@ static double num(const operando *o, int n, int i) {
     return i >= 0 && i < n && o[i].tipo == '0' ? leer_numero(o[i].s, o[i].s + o[i].n) : 0;
 }
 
-static int hexa(int c) {
-    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+static bp_mat matriz(const operando *o, int n) {
+    return (bp_mat){num(o, n, 0), num(o, n, 1), num(o, n, 2), num(o, n, 3), num(o, n, 4), num(o, n, 5)};
 }
 
 /* Nombre con sus #xx deshechos; false si no cabe. */
@@ -134,8 +134,8 @@ static bool nombre_pdf(const uint8_t *s, size_t n, char *t, size_t cap) {
     size_t k = 0;
     for (size_t i = 0; i < n; i++) {
         int c = s[i];
-        if (c == '#' && i + 2 < n && hexa(s[i + 1]) >= 0 && hexa(s[i + 2]) >= 0) {
-            c = hexa(s[i + 1]) << 4 | hexa(s[i + 2]);
+        if (c == '#' && i + 2 < n && kv_hexa(s[i + 1]) >= 0 && kv_hexa(s[i + 2]) >= 0) {
+            c = kv_hexa(s[i + 1]) << 4 | kv_hexa(s[i + 2]);
             i += 2;
         }
         if (k + 1 >= cap) return false;
@@ -163,7 +163,7 @@ static const uint8_t *leer_cadena(char tipo, const uint8_t *s, size_t n, uint8_t
     if (tipo == '<') {
         int alto = -1;
         for (size_t i = 0; i < n; i++) {
-            int c = s[i], h = hexa(c);
+            int c = s[i], h = kv_hexa(c);
             if (h < 0) continue;
             if (alto < 0) alto = h;
             else { *q++ = (uint8_t)(alto << 4 | h); alto = -1; }
@@ -214,7 +214,7 @@ static const bp_val *resuelto(ejecucion *e, const bp_val *v) {
     void *o = NULL;
     uint64_t k = (uint64_t)(uint32_t)v->u.ref.num + 1;
     if (kvm_mapa_buscar(&e->objetos, k, &o)) return o;
-    o = bp_resolve(e->b, e->a, (bp_val *)v);
+    o = bp_resolve(e->b, e->a, (bp_val *)(uintptr_t)v);
     e->trabajo -= 1024;
     (void)kvm_mapa_poner(&e->objetos, k, o);
     return o;
@@ -223,7 +223,7 @@ static const bp_val *resuelto(ejecucion *e, const bp_val *v) {
 static kvf_fuente *fuente_nueva(ejecucion *e, const bp_val *crudo, const recursos *r, const char *nombre) {
     bp_arena t; /* un /W grande no tiene por qué durar lo que la página */
     bp_arena_init(&t, 32 << 10);
-    const bp_val *fd = bp_resolve(e->b, &t, (bp_val *)crudo);
+    const bp_val *fd = bp_resolve(e->b, &t, (bp_val *)(uintptr_t)crudo);
     kvf_fuente *f = kvf_cargar(e->b, &t, fd, r ? r->dic : NULL, nombre);
     bp_arena_free(&t);
     e->trabajo -= (1 << 14) + (f ? (int64_t)f->coste : 0);
@@ -260,6 +260,11 @@ static kvf_fuente *fuente_de(ejecucion *e, const recursos *r, const bp_val *crud
 /* ==================== Texto ==================== */
 
 typedef struct texto { bp_mat tm, tlm; } texto;
+
+static void correr(bp_mat *m, double x, double y) {
+    m->e += x * m->a + y * m->c;
+    m->f += x * m->b + y * m->d;
+}
 
 static void mostrar(ejecucion *e, const estado *g, texto *t, const uint8_t *s, size_t n) {
     kvf_fuente *f = g->f;
@@ -339,22 +344,17 @@ static void mostrar(ejecucion *e, const estado *g, texto *t, const uint8_t *s, s
             break;
         }
     }
-    if (!(fabs(tx) < 1e12)) tx = 0;
-    if (!(fabs(ty) < 1e12)) ty = 0;
-    t->tm.e += tx * t->tm.a + ty * t->tm.c;
-    t->tm.f += tx * t->tm.b + ty * t->tm.d;
+    correr(&t->tm, fabs(tx) < 1e12 ? tx : 0, fabs(ty) < 1e12 ? ty : 0);
 }
 
 static void avanzar(const estado *g, texto *t, double milesimas) {
     double d = -milesimas / 1000 * g->tam;
-    double tx = g->f && g->f->vertical ? 0 : d * g->th, ty = g->f && g->f->vertical ? d : 0;
-    t->tm.e += tx * t->tm.a + ty * t->tm.c;
-    t->tm.f += tx * t->tm.b + ty * t->tm.d;
+    bool vertical = g->f && g->f->vertical;
+    correr(&t->tm, vertical ? 0 : d * g->th, vertical ? d : 0);
 }
 
 static void mover(texto *t, double x, double y) {
-    t->tlm.e += x * t->tlm.a + y * t->tlm.c;
-    t->tlm.f += x * t->tlm.b + y * t->tlm.d;
+    correr(&t->tlm, x, y);
     t->tm = t->tlm;
 }
 
@@ -545,7 +545,7 @@ static void hacer(ejecucion *e, recursos *r, const estado *g, const uint8_t *s, 
         f = bp_arena_alloc(e->a, sizeof(*f));
         if (!f) return;
         memset(f, 0, sizeof(*f));
-        f->stm = bp_resolve(e->b, e->a, (bp_val *)ref);
+        f->stm = bp_resolve(e->b, e->a, (bp_val *)(uintptr_t)ref);
         e->trabajo -= 4096;
         if (!f->stm || f->stm->type != BP_VAL_STREAM ||
             !bp_val_is_name(bp_dict_get_resolved(e->b, e->a, f->stm->u.stream.dict, "Subtype"), "Form")) {
@@ -667,9 +667,8 @@ static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uin
             else if (np > 0) g = pila[--np];
             break;
         case OP2('c', 'm'): {
-            bp_mat m = {num(o, no, 0), num(o, no, 1), num(o, no, 2), num(o, no, 3), num(o, no, 4), num(o, no, 5)};
             if (no < 6) break;
-            m = bp_mat_mul(m, g.ctm);
+            bp_mat m = bp_mat_mul(matriz(o, no), g.ctm);
             if (bp_mat_razonable(m, 1e15)) g.ctm = m;
             break;
         }
@@ -699,11 +698,9 @@ static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uin
             g.tl = -num(o, no, 1);
             mover(&t, num(o, no, 0), num(o, no, 1));
             break;
-        case OP2('T', 'm'): {
-            bp_mat m = {num(o, no, 0), num(o, no, 1), num(o, no, 2), num(o, no, 3), num(o, no, 4), num(o, no, 5)};
-            if (no >= 6) t.tm = t.tlm = m;
+        case OP2('T', 'm'):
+            if (no >= 6) t.tm = t.tlm = matriz(o, no);
             break;
-        }
         case OP2('T', '*'): mover(&t, 0, -g.tl); break;
         case OP2('T', 'c'): g.tc = num(o, no, 0); break;
         case OP2('T', 'w'): g.tw = num(o, no, 0); break;
