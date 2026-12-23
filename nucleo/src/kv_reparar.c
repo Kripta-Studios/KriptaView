@@ -10,8 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "kv_interno.h"
-#include "kv_nav_interno.h"
+#include "kv_escribir.h"
 
 enum { MAX_NUM = 8388607 }; /* el mayor número de objeto que admite la norma */
 
@@ -324,12 +323,10 @@ static bool reparar(reparo *r) {
         if (r->cifra) { /* hay que descifrarlos */
             bp_close(d);
             d = escribir(r, 0, true) ? abrir(r) : NULL;
-#if defined(KV_MOTOR_CIFRA)
             if (d && d->cifra_tr && !d->cifra) { /* falta la contraseña: se queda así */
                 bp_close(d);
                 return true;
             }
-#endif
         }
         bien = d && abrir_flujos(r, d);
         /* /Root e /Info pueden estar dentro de ellos: ahora ya se encuentran */
@@ -359,6 +356,49 @@ bool kv_reparar(const uint8_t *datos, size_t n, uint8_t **salida, size_t *n_sali
     *salida = (uint8_t *)r.b.s;
     *n_salida = r.b.n;
     return true;
+}
+
+bp_doc *kv_abrir_tapado(const uint8_t *datos, size_t n, uint8_t **copia, size_t *n_copia) {
+    bp_doc *d = NULL;
+    bp_arena a;
+    bp_arena_init(&a, 4096);
+    bool flujo;
+    int64_t prev = kv_ultimo_xref(datos, n, &a), m;
+    const bp_val *tr = kv_trailer(datos, n, &a, prev, &flujo), *raiz = bp_dict_get(tr, "Root"), *v;
+    kv_buf b = {0};
+    if (kv_es(raiz, BP_VAL_REF) && bp_dict_get(tr, "Encrypt") && (m = bp_val_int(bp_dict_get(tr, "Size"), 0)) > 0 && m <= MAX_NUM) {
+        kv_buf_mas(&b, datos, n);
+        size_t falso = b.n + 1;
+        kv_buf_f(&b, "\n%d 0 obj\n<</Type/Catalog/KvFalso true/Pages %d 0 R>>\nendobj\n", (int)m, (int)m + 1);
+        size_t paginas = b.n;
+        kv_buf_f(&b, "%d 0 obj\n<</Type/Pages/Kids[]/Count 1>>\nendobj\n", (int)m + 1);
+        size_t pos = b.n;
+        kv_buf_f(&b, "xref\n%d 2\n%010zu 00000 n \n%010zu 00000 n \ntrailer\n<</Size %d/Root %d 0 R/Prev %lld/KvRoot ", (int)m, falso,
+                 paginas, (int)m + 2, (int)m, (long long)prev);
+        kv_esc_valor(&b, raiz);
+        static const char *const heredar[] = {"Info", "ID", "Encrypt"};
+        for (int i = 0; i < 3; i++) {
+            if (!(v = bp_dict_get(tr, heredar[i]))) continue;
+            kv_esc_nombre(&b, heredar[i]);
+            kv_buf_car(&b, ' ');
+            kv_esc_valor(&b, v);
+        }
+        kv_buf_f(&b, ">>\nstartxref\n%zu\n%%%%EOF\n", pos);
+        char error[128] = "";
+        if (!b.mal) d = bp_open_memory((const uint8_t *)b.s, b.n, error, sizeof(error));
+        if (d && (error[0] || !d->cifra_tr || kv_tabla_corrida(d))) {
+            bp_close(d);
+            d = NULL;
+        }
+    }
+    bp_arena_free(&a);
+    if (d) {
+        *copia = (uint8_t *)b.s;
+        *n_copia = b.n;
+    } else {
+        free(b.s);
+    }
+    return d;
 }
 
 /* Una tabla que empieza a contar donde no debe («1 7» por «0 7») abre sin errores, pero cada número lleva a otro objeto y

@@ -187,7 +187,7 @@ static void rotos(void) {
     free(pdf);
 }
 
-int main(int argc, char **argv) {
+int main(void) {
     const char *tmp = getenv("KV_PRUEBA_GUARDA");
     snprintf(ruta, sizeof(ruta), "%s/kv_form_%d.pdf", tmp ? tmp : "/tmp", (int)getpid());
     snprintf(ruta2, sizeof(ruta2), "%s/kv_form_%d_b.pdf", tmp ? tmp : "/tmp", (int)getpid());
@@ -201,13 +201,5 @@ int main(int argc, char **argv) {
     ciclo(pdf, n);
     free(pdf);
     rotos();
-    if (argc > 1) { /* carpeta de documentos cifrados */
-        char c[1024];
-        kv_err e;
-        snprintf(c, sizeof(c), "%s/aes_128.pdf", argv[1]);
-        kv_doc *d = kv_doc_abrir_clave(c, -1, "clavé", &e); /* NULL con un motor sin cifrado */
-        if (d) COMPROBAR(kv_doc_guardable(d) == KV_E_CONTRASENA && kv_doc_rellenar(d, NULL, 0, ruta, -1) == KV_E_CONTRASENA, "un cifrado no se reescribe en claro");
-        kv_doc_cerrar(d);
-    }
     return fallos != 0;
 }

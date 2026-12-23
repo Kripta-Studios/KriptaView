@@ -45,6 +45,9 @@ kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /*
 kv_doc *kv_doc_abrir_fd(int fd, kv_err *err);                                 /* bloquea */
 /* Con la contraseña, de usuario o de propietario, tras un KV_E_CONTRASENA. Si `ruta` es NULL, desde `fd`. */
 kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err); /* bloquea */
+/* Un fichero que viene de `de`, guardado desde él o cambiado en el disco, sin volver a pedir la contraseña: si va cifrado,
+ * entra con la clave de `de`, y si no vale, KV_E_CONTRASENA. `ruta` y `fd`, como en kv_doc_abrir_clave. */
+kv_doc *kv_doc_abrir_como(const kv_doc *de, const char *ruta, int fd, kv_err *err); /* bloquea */
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 int kv_doc_paginas(const kv_doc *d);
@@ -287,15 +290,17 @@ kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd);
  *   KV_E_ARGUMENTO   alguno no vale: campo de solo lectura o de contraseña, opción que no existe, texto demasiado largo,
  *                    anotación que no está o no se puede cambiar, medidas imposibles
  *   KV_E_LETRA       una anotación de texto tiene caracteres que no se podrían dibujar (solo hay letra latina occidental)
- *   KV_E_CONTRASENA  va cifrado: no se reescriben
+ *   KV_E_CONTRASENA  va cifrado de una forma que no conocemos
  *   KV_E_FORMATO     el documento o el formulario están dañados
  * No ejecuta el JavaScript del formulario, y una firma anterior deja de cubrir el documento entero. Para seguir, se
- * vuelve a abrir el fichero y se le da a la vista con kv_vista_cambiar_doc. Bloquea. */
+ * vuelve a abrir el fichero y se le da a la vista con kv_vista_cambiar_doc. Bloquea.
+ * Uno cifrado sigue igual de cifrado, con las mismas contraseñas: si hizo falta una para abrirlo, también para volver a
+ * abrirlo, salvo con kv_doc_abrir_como. Los permisos que pida el documento (/P: no imprimir, no cambiar) no se hacen cumplir. */
 kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd);
 /* Lo mismo, solo con campos. */
 kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd);
 /* ¿Se le pueden guardar cambios a este documento? KV_OK, KV_E_CONTRASENA o KV_E_FORMATO, como kv_doc_guardar. No lee
- * más que el final del fichero, pero bloquea. */
+ * más que el final del fichero y, si va cifrado, su tabla de referencias, pero bloquea. */
 kv_err kv_doc_guardable(kv_doc *d);
 
 /* ==================== Texto (kv_texto.c) ==================== */

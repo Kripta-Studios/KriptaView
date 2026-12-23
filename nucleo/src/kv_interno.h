@@ -12,12 +12,13 @@
 #include "bp_internal.h"
 #include "kv.h"
 
-/* Desde The Fellowship of the Ring, el motor abre documentos cifrados con la contraseña vacía. */
-#if defined(__has_include)
-#if __has_include("kripta_cifrado.inc")
-#define KV_MOTOR_CIFRA 1
-#endif
-#endif
+/* Clave de un documento cifrado y los métodos de sus flujos, cadenas y adjuntos. kv_cifrado.c */
+typedef struct kv_llave {
+    uint8_t k[32];
+    int n, v, r;
+    int flujo, cadena, adjunto;
+    bool metadatos;
+} kv_llave;
 
 /* Un kv_doc abre el fichero en el motor hasta tres veces: `bp[0]` y `bp[1]` solo dibujan y `bt` lee texto, enlaces e
  * índice. Los topes por página del motor son del documento, no de la llamada, así que mezclarlos en uno haría que sacar
@@ -37,7 +38,9 @@ struct kv_doc {
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
     bool a_su_manera;          /* el motor ha tenido que rehacer la tabla: se puede leer, no editar */
     bool adjuntos_cifrados;    /* se abrió sin contraseña y ellos la piden */
-    bool conservar_cifrado;    /* el motor tiene otra versión (reparada o en claro): nunca copiarla ni editarla */
+    bool conservar_cifrado;    /* el motor tiene otra versión (reparada o en claro): nunca copiarla */
+    bool en_claro;             /* `datos` es la versión descifrada con `llave` */
+    kv_llave llave;
 
     bp_doc *bp[2];
     bool ocupado[2];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */
@@ -80,8 +83,17 @@ int kv_dibujo_tomar(kv_doc *d, bool primera);
 void kv_dibujo_dejar(kv_doc *d, int i);
 
 /* Documento cifrado que el motor no ha podido abrir: lo escribe en claro en *datos (free). false si la contraseña no
- * vale. kv_cifrado.c */
-bool kv_descifrar(bp_doc *b, const char *contrasena, uint8_t **datos, size_t *n);
+ * vale. Sin contraseña (NULL) vale la llave de otro (`de`) si es la misma, y sin ninguna, solo si basta para leer el
+ * documento: los adjuntos quedan como estaban. kv_cifrado.c */
+bool kv_descifrar(bp_doc *b, const char *contrasena, const kv_llave *de, uint8_t **datos, size_t *n, kv_llave *llave);
+bool kv_sacar_llave(bp_doc *b, const char *contrasena, kv_llave *llave);
+/* /Encrypt como está en el tráiler, y la primera mitad de /ID, de la que sale la clave (NULL si no hay). */
+const bp_val *kv_cifrado_de(bp_doc *b, bp_arena *a, const bp_val **id);
+
+/* Un fichero sano, pero cifrado de modo que sin la contraseña no se ve ni el árbol de páginas: el motor no lo abre. Lo
+ * abre desde *copia (free, después de cerrar), que lleva detrás de los `n` bytes un catálogo de mentira y conserva la
+ * tabla de referencias. NULL si no es eso lo que le pasa. kv_reparar.c */
+bp_doc *kv_abrir_tapado(const uint8_t *datos, size_t n, uint8_t **copia, size_t *n_copia);
 
 /* Copia del fichero con la tabla de referencias rehecha detrás, en *salida (free). false si no se reconoce un PDF.
  * kv_reparar.c */

@@ -16,6 +16,9 @@ void kv_esc_texto(kv_buf *b, const char *s); /* UTF-8 a cadena de texto de PDF *
 /* `f` con cada # cambiado por el double que toque, con tres decimales. */
 void kv_dibujar(kv_buf *b, const char *f, ...);
 
+/* Un objeto escrito por kv_escribir.c (un valor, o un diccionario y su flujo), ya cifrado, detrás de *b. kv_cifrado.c */
+bool kv_cifrar_objeto(const kv_llave *c, const char *s, size_t n, int num, int gen, kv_buf *b);
+
 /* ==================== Letra ==================== */
 
 /* Letra y color de /DA, y lo que hace falta saber de la caja. El aspecto se escribe siempre con números propios: nada de
@@ -64,6 +67,7 @@ typedef struct kv_obj {
 
 typedef struct kv_obra {
     kv_lector *l;
+    const bp_doc *b; /* el fichero al que se añade: el de `l`, o el cifrado si `l` lee una copia en claro */
     const bp_val *acro;
     kv_obj *v;
     int n, cap;
@@ -81,7 +85,8 @@ void kv_obra_cambiar(kv_obra *o, int num, const char *k, char *txt, bool quitar)
 int kv_obra_aspecto(kv_obra *o, kv_buf *claves, kv_buf *dibujo);
 /* El de una caja de w por h con su giro. `letra`: usa /KvF; `alfa`: si no es 1, lo pone en /G. */
 int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool letra, double alfa);
-int kv_generacion(kv_lector *l, int num);
+/* Generación con que está escrito un objeto suelto; 0 si va en un object stream. */
+int kv_generacion(const bp_doc *b, int num);
 
 /* Texto que llega de la aplicación: UTF-8 válido, saltos como \n (o espacios si no se admiten) y sin más controles. */
 char *kv_texto_limpio(const char *s, bool saltos);

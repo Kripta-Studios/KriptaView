@@ -131,7 +131,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     if (e == KV_OK) return YES;
     NSString *por = e == KV_E_FICHERO ? L(@"No se puede escribir en ese sitio.")
                   : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente.")
-                  : e == KV_E_CONTRASENA ? L(@"Está protegido, y al guardarlo perdería la protección.")
+                  : e == KV_E_CONTRASENA ? L(@"Está protegido de una forma que no se sabe escribir.")
                   : L(@"El formulario está dañado o no admite uno de los valores.");
     if (err) *err = [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:L(@"No se ha podido guardar «%@»."), self.displayName],
@@ -176,9 +176,10 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     if (!_fichero) return;
     _recargando = YES;
     NSURL *u = self.fileURL;
+    KVFichero *antes = _fichero; /* si está protegido, su contraseña sigue valiendo */
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         kv_err e;
-        KVFichero *f = [KVFichero abrir:u clave:NULL error:&e];
+        KVFichero *f = [KVFichero abrir:u como:antes error:&e];
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_recargando = NO;
             if (!self->_vigia) return; /* cerrado entre tanto */
@@ -259,7 +260,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSURL *u = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".pdf"]];
-        KVFichero *copia = [f guardar:v en:u] == KV_OK ? [KVFichero abrir:u clave:NULL error:NULL] : nil;
+        KVFichero *copia = [f guardar:v en:u] == KV_OK ? [KVFichero abrir:u como:f error:NULL] : nil;
         [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!copia) {

@@ -76,9 +76,10 @@ static inline const bp_val *kv_dic(const bp_val *v) {
 }
 static inline bool kv_es(const bp_val *v, bp_val_type tipo) { return v && v->type == tipo; }
 
-/* Posición de la última tabla XRef, y el diccionario del tráiler de la que está en `pos` (`flujo`: es un flujo XRef). */
-int64_t kv_ultimo_xref(kv_lector *l);
-const bp_val *kv_trailer(kv_lector *l, bp_arena *ar, int64_t pos, bool *flujo);
+/* En los bytes de un PDF: posición de la última tabla XRef, y el diccionario del tráiler de la que está en `pos` (`flujo`:
+ * es un flujo XRef). */
+int64_t kv_ultimo_xref(const uint8_t *d, size_t n, bp_arena *ar);
+const bp_val *kv_trailer(const uint8_t *d, size_t n, bp_arena *ar, int64_t pos, bool *flujo);
 
 /* La página `i` y lo que hereda (sin /Resources). false si no está en el árbol. */
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p);

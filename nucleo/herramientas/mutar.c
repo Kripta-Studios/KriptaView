@@ -29,7 +29,7 @@ static void adjuntos(kv_doc *d, int pagina) {
 }
 
 /* Cambia algo en la página, lo guarda en `ruta` y vuelve a abrirlo: lo guardado tiene que abrirse. */
-static bool guardar(kv_doc *d, int pagina, const char *ruta) {
+static bool guardar(kv_doc *d, int pagina, const char *ruta, const char *clave) {
     kv_nota *no;
     kv_campo *ca;
     int notas = kv_doc_notas(d, pagina, &no), campos = kv_doc_campos(d, pagina, &ca);
@@ -55,7 +55,7 @@ static bool guardar(kv_doc *d, int pagina, const char *ruta) {
     kv_notas_liberar(no, notas);
     kv_campos_liberar(ca, campos);
     if (r != KV_OK) return true;
-    kv_doc *otro = kv_doc_abrir(ruta, NULL);
+    kv_doc *otro = kv_doc_abrir_clave(ruta, -1, clave, NULL);
     bool bien = otro && kv_doc_paginas(otro) == kv_doc_paginas(d);
     if (otro) kv_doc_cerrar(otro);
     return bien;
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
             kv_notas_liberar(no, k);
             free(kv_doc_etiqueta(d, i));
             adjuntos(d, i);
-            if (azar(3) == 0 && !guardar(d, i, copia)) {
+            if (azar(3) == 0 && !guardar(d, i, copia, argv[3])) {
                 printf("semilla %s: lo guardado no se abre, caso %lu, página %d\n", argv[1], casos, i);
                 return 1; /* quedan los dos ficheros */
             }

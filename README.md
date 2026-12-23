@@ -14,7 +14,7 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 
 ## Qué hace ya
 
-Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · claro, sepia y oscuro · PDF con contraseña · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
+Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · claro, sepia y oscuro · PDF con contraseña, que siguen protegidos al guardar cambios · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
 
 En Android y Linux se puede resaltar, subrayar, tachar, comentar, escribir y dibujar a mano, con deshacer y rehacer. Las anotaciones se guardan en el propio PDF, sin tocar lo que ya había, y se ven en cualquier otro lector. También se encienden y apagan capas y se sacan los ficheros adjuntos.
 

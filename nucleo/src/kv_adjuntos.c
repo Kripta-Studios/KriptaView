@@ -76,18 +76,6 @@ static char *tipo_limpio(char *s) {
 
 typedef struct lista { kv_adjunto *v; int n, cap; } lista;
 
-/* Las versiones anteriores del motor abren los cifrados sin descifrarlos: lo que saldría no vale. */
-static bool ilegible(kv_lector *l) {
-#if defined(KV_MOTOR_CIFRA)
-    (void)l;
-    return false;
-#else
-    bool flujo;
-    const bp_val *tr = kv_trailer(l, &l->t, kv_ultimo_xref(l), &flujo);
-    return tr && bp_dict_get(tr, "Encrypt") != NULL;
-#endif
-}
-
 /* Añade el fichero de una especificación (/Type /Filespec) si va dentro del PDF; en l->t. */
 static bool anadir(kv_lector *l, lista *a, const bp_val *esp, const bp_val *clave) {
     static const char *const formas[] = {"UF", "F", "Unix", "Mac", "DOS"};
@@ -135,9 +123,7 @@ int kv_doc_adjuntos(kv_doc *d, int pagina, kv_adjunto **sale) {
     if (!kv_lector_abrir(&l, d)) return 0;
     lista a = {0};
     bp_page_resolved p;
-    if (ilegible(&l)) {
-        /* nada */
-    } else if (pagina < 0) {
+    if (pagina < 0) {
         const bp_val *raiz = kv_de(&l, &l.a, kv_de(&l, &l.a, l.catalogo, "Names"), "EmbeddedFiles");
         if (kv_dic(raiz)) kv_arbol(&l, raiz, "Names", hoja, &a);
     } else {
@@ -212,7 +198,7 @@ kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *
     if (d->adjuntos_cifrados) return KV_E_CONTRASENA;
     if (!kv_lector_abrir(&l, d)) return KV_E_MEMORIA;
     salida s = {.fd = fd, .tope = tope};
-    const bp_val *v = ilegible(&l) ? NULL : kv_objeto(&l, &l.t, id);
+    const bp_val *v = kv_objeto(&l, &l.t, id);
     /* Los datos y el descriptor del documento de lectura no cambian hasta cerrarlo, así que se lee sin su cerrojo: guardar
      * uno grande no para el texto ni los enlaces. */
     const bp_doc *b = l.b;

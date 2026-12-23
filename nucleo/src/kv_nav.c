@@ -184,9 +184,7 @@ bool kv_lector_abrir(kv_lector *l, kv_doc *d) {
         }
         __atomic_store_n(&d->nav, n, __ATOMIC_RELEASE); /* kv_doc_etiqueta lo mira sin cerrojo */
     }
-#if defined(KV_MOTOR_CIFRA)
     bp_dec_pagina(l->b); /* el tope de descompresión del motor es por página y aquí nadie empieza ninguna */
-#endif
     l->d = d;
     l->nav = d->nav;
     l->limite = ahora_ms() + TOPE_MS;
@@ -387,48 +385,46 @@ bool kv_caja(const bp_page_resolved *p, const double r[4], kv_rect *c) {
 
 /* ==================== Metadatos ==================== */
 
-static bool empieza_en(const bp_doc *b, size_t p, const char *que) {
-    size_t n = strlen(que);
-    return p <= b->data_len && b->data_len - p >= n && memcmp(b->data + p, que, n) == 0;
+static bool empieza_en(const uint8_t *d, size_t n, size_t p, const char *que) {
+    size_t m = strlen(que);
+    return p <= n && n - p >= m && memcmp(d + p, que, m) == 0;
 }
 
-int64_t kv_ultimo_xref(kv_lector *l) {
-    const bp_doc *b = l->b;
-    size_t largo = b->data_len, suelo = largo > 16384 ? largo - 16384 : 0, p = largo;
-    while (p > suelo && !empieza_en(b, p, "startxref")) p--;
-    if (!empieza_en(b, p, "startxref")) return -1;
+int64_t kv_ultimo_xref(const uint8_t *d, size_t n, bp_arena *ar) {
+    size_t suelo = n > 16384 ? n - 16384 : 0, p = n;
+    while (p > suelo && !empieza_en(d, n, p, "startxref")) p--;
+    if (!empieza_en(d, n, p, "startxref")) return -1;
     p += 9;
-    return bp_val_int(bp_parse_obj_at(l->b, &l->t, b->data, largo, &p), -1);
+    return bp_val_int(bp_parse_obj_at(NULL, ar, d, n, &p), -1);
 }
 
-const bp_val *kv_trailer(kv_lector *l, bp_arena *ar, int64_t pos, bool *flujo) {
-    const bp_doc *b = l->b;
-    size_t largo = b->data_len, p = (size_t)pos;
-    if (pos < 0 || (uint64_t)pos >= largo) return NULL;
-    while (p < largo && b->data[p] <= ' ') p++;
-    *flujo = !empieza_en(b, p, "xref");
+const bp_val *kv_trailer(const uint8_t *d, size_t n, bp_arena *ar, int64_t pos, bool *flujo) {
+    size_t p = (size_t)pos;
+    if (pos < 0 || (uint64_t)pos >= n) return NULL;
+    while (p < n && d[p] <= ' ') p++;
+    *flujo = !empieza_en(d, n, p, "xref");
     if (!*flujo) {
-        const uint8_t *t = memmem(b->data + p, largo - p, "trailer", 7);
+        const uint8_t *t = memmem(d + p, n - p, "trailer", 7);
         if (!t) return NULL;
-        p = (size_t)(t - b->data) + 7;
+        p = (size_t)(t - d) + 7;
     } else {
-        if (!kv_es(bp_parse_obj_at(l->b, ar, b->data, largo, &p), BP_VAL_INT) ||
-            !kv_es(bp_parse_obj_at(l->b, ar, b->data, largo, &p), BP_VAL_INT))
+        if (!kv_es(bp_parse_obj_at(NULL, ar, d, n, &p), BP_VAL_INT) || !kv_es(bp_parse_obj_at(NULL, ar, d, n, &p), BP_VAL_INT))
             return NULL;
-        while (p < largo && b->data[p] <= ' ') p++;
-        if (!empieza_en(b, p, "obj")) return NULL;
+        while (p < n && d[p] <= ' ') p++;
+        if (!empieza_en(d, n, p, "obj")) return NULL;
         p += 3;
     }
-    return kv_dic(bp_parse_obj_at(l->b, ar, b->data, largo, &p));
+    return kv_dic(bp_parse_obj_at(NULL, ar, d, n, &p));
 }
 
 /* El motor no guarda el tráiler: se repasa la cadena de tablas XRef, de la más nueva a la más vieja. */
 static int buscar_info(kv_lector *l) {
-    int64_t pos = kv_ultimo_xref(l);
+    const bp_doc *b = l->b;
+    int64_t pos = kv_ultimo_xref(b->data, b->data_len, &l->t);
     for (int i = 0; i < 128; i++) {
         bool flujo;
         vaciar(&l->t);
-        const bp_val *dic = kv_trailer(l, &l->t, pos, &flujo), *info = bp_dict_get(dic, "Info");
+        const bp_val *dic = kv_trailer(b->data, b->data_len, &l->t, pos, &flujo), *info = bp_dict_get(dic, "Info");
         if (!dic) return 0;
         if (kv_es(info, BP_VAL_REF)) return info->u.ref.num;
         pos = bp_val_int(bp_dict_get(dic, "Prev"), -1);

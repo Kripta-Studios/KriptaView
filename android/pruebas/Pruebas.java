@@ -1033,7 +1033,10 @@ final class Pruebas {
         comprobar(new Edicion(q, new Anotaciones()).escribir(n.s, f.getPath()) == Nucleo.E_ARGUMENTO && java.util.Arrays.equals(antes, Files.readAllBytes(f.toPath())), "si algo no vale, no se escribe nada");
         cerrar(n, m2);
         d = abrir(new File(raiz, "nucleo/tests/datos/aes_256.pdf"), "clavé", m);
-        comprobar(!d.guardable, "cifrado: no se puede");
+        comprobar(!d.guardable, "abierto con contraseña: no se puede");
+        cerrar(d, m);
+        d = abrir(new File(raiz, "nucleo/tests/datos/vacia_rc4_128.pdf"), null, m);
+        comprobar(d.guardable, "cifrado que se abre sin contraseña: sí");
         cerrar(d, m);
     }
 

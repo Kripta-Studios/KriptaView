@@ -98,12 +98,7 @@ static void *hilo_tamanos(void *arg) {
 
 /* El motor no distingue «falta la contraseña» de otros errores. */
 static bool pide_contrasena(const bp_doc *b) {
-#if defined(KV_MOTOR_CIFRA)
     return b->cifra_tr != 0 && b->cifra == NULL;
-#else
-    (void)b;
-    return false;
-#endif
 }
 
 static void soltar_datos(kv_doc *d) {
@@ -177,21 +172,22 @@ static void reparar_si_falta(kv_doc *d) {
         if (m == MAP_FAILED) return;
         datos = m;
     }
-    uint8_t *r;
+    uint8_t *r = NULL;
     size_t n_r;
-    if (kv_reparar(datos, n, &r, &n_r)) {
-        bp_doc *b = bp_open_memory(r, n_r, NULL, 0);
+    bp_doc *b = kv_abrir_tapado(datos, n, &r, &n_r);
+    bool sano = b != NULL;
+    if (sano || kv_reparar(datos, n, &r, &n_r)) {
+        if (!sano) b = bp_open_memory(r, n_r, NULL, 0);
         if (sirve(b)) {
             if (d->bp[0]) bp_close(d->bp[0]);
             d->bp[0] = b;
-#if defined(KV_MOTOR_CIFRA)
             if (b->cifra_tr) conservar_sellado(d);
-#endif
             soltar_datos(d);
             if (!d->datos) munmap((void *)(uintptr_t)datos, n);
             d->datos = r;
             d->n_datos = n_r;
-            d->copiado = d->reparado = true;
+            d->copiado = true;
+            d->reparado = !sano;
             d->a_su_manera = false;
             return;
         }
@@ -202,19 +198,19 @@ static void reparar_si_falta(kv_doc *d) {
 }
 
 /* `d->bp[0]` ya está abierto. */
-static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
+static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, kv_err *err) {
     if (pide_contrasena(d->bp[0])) {
         uint8_t *claro;
         size_t n;
-        if (!kv_descifrar(d->bp[0], contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
-        d->adjuntos_cifrados = !contrasena;
+        if (!kv_descifrar(d->bp[0], contrasena, de, &claro, &n, &d->llave)) return fallo(d, err, KV_E_CONTRASENA);
+        d->adjuntos_cifrados = d->llave.n == 0;
         bp_close(d->bp[0]);
         d->bp[0] = NULL;
         conservar_sellado(d);
         soltar_datos(d);
         d->datos = claro;
         d->n_datos = n;
-        d->copiado = true;
+        d->copiado = d->en_claro = true;
         d->bp[0] = abrir_motor(d);
         reparar_si_falta(d);
         if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
@@ -301,7 +297,7 @@ bool kv_archivo_intacto(const kv_doc *d) {
 }
 
 /* `fd` pasa a ser del documento. */
-static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
+static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) {
         close(fd);
@@ -331,14 +327,22 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, kv_err *err) {
     }
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
-    return preparar(d, contrasena, err);
+    return preparar(d, contrasena, de, err);
 }
 
-kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err) {
+static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_llave *de, kv_err *err) {
     if (!ruta && fd < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
     int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
-    return abrir_descriptor(mio, contrasena, err);
+    return abrir_descriptor(mio, contrasena, de, err);
+}
+
+kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err) {
+    return abrir(ruta, fd, contrasena, NULL, err);
+}
+
+kv_doc *kv_doc_abrir_como(const kv_doc *de, const char *ruta, int fd, kv_err *err) {
+    return abrir(ruta, fd, NULL, de && de->en_claro && de->llave.n ? &de->llave : NULL, err);
 }
 
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) { return kv_doc_abrir_clave(ruta, -1, NULL, err); }
@@ -354,7 +358,7 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     d->bp[0] = abrir_motor(d);
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
-    return preparar(d, NULL, err);
+    return preparar(d, NULL, NULL, err);
 }
 
 void kv_doc_cerrar(kv_doc *d) {
@@ -525,7 +529,6 @@ static void girar(const uint32_t *o, int ow, int oh, int giro, uint8_t *px, size
 static void medidas_motor(bp_doc *b, int pagina, int W, int H, double *w, double *h) {
     *w = W;
     *h = H;
-#if defined(KV_MOTOR_CIFRA) /* las versiones anteriores estiran hasta el tamaño entero */
     bp_page_box c;
     if (bp_page_info(b, pagina, &c) != 0) return;
     double a = fabs(c.x1 - c.x0), l = fabs(c.y1 - c.y0);
@@ -534,10 +537,6 @@ static void medidas_motor(bp_doc *b, int pagina, int W, int H, double *w, double
     double *menor = pw >= ph ? h : w;
     double justo = pw >= ph ? W * ph / pw : H * pw / ph;
     if (fabs(justo - *menor) < 1.0) *menor = justo;
-#else
-    (void)b;
-    (void)pagina;
-#endif
 }
 
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {

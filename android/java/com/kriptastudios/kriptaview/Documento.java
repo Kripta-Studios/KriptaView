@@ -55,11 +55,11 @@ final class Documento {
     };
     private final Texturas texturas;
 
-    private Documento(long s, Texturas texturas) {
+    private Documento(long s, boolean conClave, Texturas texturas) {
         this.s = s;
         this.texturas = texturas;
         paginas = Nucleo.paginas(s);
-        guardable = Nucleo.guardable(s) == Nucleo.OK;
+        guardable = !conClave && Nucleo.guardable(s) == Nucleo.OK; // lo guardado se vuelve a abrir sin preguntar
     }
 
     /** De `n` cosas seguidas, la primera de las `tope` que se atienden para que `actual` quede en medio. */
@@ -72,7 +72,7 @@ final class Documento {
         int[] error = new int[1];
         long s = Nucleo.abrir(descriptor, clave, error);
         if (s == 0) throw new NoSeAbre(error[0]);
-        Documento d = new Documento(s, texturas);
+        Documento d = new Documento(s, clave != null, texturas);
         if (!Nucleo.visor(s, d.escucha, d.tabla, tope)) {
             d.cerrar();
             throw new NoSeAbre(Nucleo.E_MEMORIA);

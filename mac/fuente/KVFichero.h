@@ -17,12 +17,14 @@
 @property (nonatomic, readonly) int paginas;
 /* Etiqueta de la página («iv», «A-3»); nil si no tiene o si aún no se han leído. No bloquea. */
 - (NSString *)etiqueta:(int)pagina;
-/* ¿Se puede escribir una copia con cambios? No, si va cifrado. Bloquea la primera vez. */
+/* ¿Se puede escribir una copia con cambios? No, si va cifrado de una forma que no conocemos o está dañado. Bloquea la primera vez. */
 - (BOOL)rellenable;
 /* Escribe en `url` el documento con los cambios: el único sitio desde el que se guarda. Bloquea. */
 - (kv_err)guardar:(NSArray<KVCambio *> *)cambios en:(NSURL *)url;
 /* Bloquea. `clave` puede ser NULL; no se guarda. */
 + (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err;
+/* Lo guardado desde `de`, o el mismo fichero cambiado, sin volver a pedir la contraseña. */
++ (instancetype)abrir:(NSURL *)url como:(KVFichero *)de error:(kv_err *)err;
 @end
 
 /* Avisa, en el hilo principal, cuando el fichero ha cambiado y parece terminado de escribir. */

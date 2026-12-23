@@ -86,9 +86,7 @@ uint8_t *kvm_leer_flujo(bp_doc *b, bp_arena *a, const bp_val *stm, size_t tope, 
     bool flate = es_flate(fil) && !pred;
     /* De una vez, lo que no puede inflarse demasiado: es varias veces más rápido que a trozos. */
     if (flate ? len <= (64u << 10) : len <= (2u << 20)) {
-#if defined(KV_MOTOR_CIFRA)
         bp_dec_pagina(b);
-#endif
         if ((d = bp_decode_stream(b, a, stm, n)) != NULL) {
             if (*n > tope) *n = tope;
             return d;

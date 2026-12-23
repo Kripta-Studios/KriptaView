@@ -136,7 +136,7 @@
 "Rehacer" = "Redo";
 "Rellenar" = "Fill In";
 "No se puede escribir en ese sitio." = "That location can’t be written to.";
-"Está protegido, y al guardarlo perdería la protección." = "It is protected, and saving it would remove the protection.";
+"Está protegido de una forma que no se sabe escribir." = "It is protected in a way that cannot be written.";
 "El formulario está dañado o no admite uno de los valores." = "The form is damaged or doesn’t accept one of the values.";
 "No se ha podido guardar «%@»." = "“%@” couldn’t be saved.";
 "El fichero ha cambiado en el disco" = "The file has changed on disk";

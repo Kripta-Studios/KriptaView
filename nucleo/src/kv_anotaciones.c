@@ -587,7 +587,7 @@ static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
     kv_buf_f(&b, "<</Type/Annot/Subtype/%s/F 4/Rect", SUBTIPOS[q->clase]);
     esc_rect(&b, a.rect);
     kv_buf_f(&b, "/P %d %d R/AP<</N %d 0 R>>/M(%s)/CreationDate(%s)", h->p.page_obj_num,
-             kv_generacion(o->l, h->p.page_obj_num), ap, t->fecha, t->fecha);
+             kv_generacion(o->b, h->p.page_obj_num), ap, t->fecha, t->fecha);
     t->sello = (t->sello ^ (uint64_t)o->sig) * 1099511628211u;
     kv_buf_f(&b, "/NM(kv-%016llx-%d)", (unsigned long long)t->sello, o->sig);
     if (a.alfa < 1.0) kv_dibujar(&b, "/CA #", a.alfa);

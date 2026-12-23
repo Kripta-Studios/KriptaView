@@ -37,16 +37,16 @@ void kv_esc_hex(kv_buf *b, const void *datos, size_t n) {
 /* Números y dibujo sin printf("%f"): con el idioma del proceso puesto en español pondría comas. */
 void kv_esc_num(kv_buf *b, double x) {
     if (!isfinite(x)) x = 0.0;
-    if (fabs(x) >= 1e12) {
+    if (fabs(x) >= 1e9) {
         kv_buf_f(b, "%.0f", x);
         return;
     }
-    long long m = llround(fabs(x) * 1e6);
+    long long m = llround(fabs(x) * 1e9);
     if (x < 0.0 && m > 0) kv_buf_car(b, '-');
-    kv_buf_f(b, "%lld", m / 1000000);
-    if (m % 1000000 == 0) return;
-    char s[8];
-    int n = snprintf(s, sizeof(s), "%06d", (int)(m % 1000000));
+    kv_buf_f(b, "%lld", m / 1000000000);
+    if (m % 1000000000 == 0) return;
+    char s[12];
+    int n = snprintf(s, sizeof(s), "%09d", (int)(m % 1000000000));
     while (s[n - 1] == '0') n--;
     kv_buf_car(b, '.');
     kv_buf_mas(b, s, (size_t)n);
@@ -371,52 +371,73 @@ int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool le
 
 static int cmp_objeto(const void *a, const void *b) { return ((const kv_obj *)a)->num - ((const kv_obj *)b)->num; }
 
-/* Generación con que está escrito un objeto suelto; 0 si va en un object stream. */
-int kv_generacion(kv_lector *l, int num) {
-    const bp_doc *b = l->b;
+int kv_generacion(const bp_doc *b, int num) {
     size_t p = 0;
     if (num <= 0 || num >= b->xref_cap) return 0;
     if (b->xref32) p = b->xref32[num] < 0x80000000u ? b->xref32[num] : 0;
     else if (BP_XREF_TYPE(b->xref[num]) == 1) p = (size_t)BP_XREF_HIGH(b->xref[num]);
     if (p == 0 || p >= b->data_len) return 0;
-    (void)bp_parse_obj_at(l->b, &l->t, b->data, b->data_len, &p);
-    int64_t g = bp_val_int(bp_parse_obj_at(l->b, &l->t, b->data, b->data_len, &p), 0);
+    bp_arena a;
+    bp_arena_init(&a, 256);
+    (void)bp_parse_obj_at(NULL, &a, b->data, b->data_len, &p);
+    int64_t g = bp_val_int(bp_parse_obj_at(NULL, &a, b->data, b->data_len, &p), 0);
+    bp_arena_free(&a);
     return g > 0 && g < 65536 ? (int)g : 0;
 }
 
+/* Lo que hace falta para añadir una actualización: la última tabla XRef, su tráiler y, si va cifrado, la clave. */
+typedef struct final {
+    bp_doc *b;            /* el fichero al que se añade; `otro` si hubo que abrirlo aparte */
+    bp_doc *otro;
+    size_t n;             /* sus bytes */
+    uint8_t *copia;       /* de kv_abrir_tapado */
+    void *mapa;
+    const bp_val *tr, *cifrado, *id;
+    kv_llave llave;
+    int64_t prev;
+    bool flujo;
+    int libre;
+} final;
+
 /* La actualización entera: objetos, tabla XRef (del mismo tipo que la última del fichero) y tráiler. */
-static void componer(kv_obra *o, const bp_val *tr, int64_t prev, bool flujo, kv_buf *b) {
+static void componer(kv_obra *o, const final *f, kv_buf *b) {
     static const char *const heredar[] = {"Root", "Info"};
-    size_t base = o->l->b->data_len;
+    size_t base = f->n;
+    kv_buf objeto = {0}, *w = f->cifrado ? &objeto : b;
     kv_buf_car(b, '\n');
     qsort(o->v, (size_t)o->n, sizeof(kv_obj), cmp_objeto);
     for (int i = 0; i < o->n; i++) {
         kv_obj *x = &o->v[i];
-        if (!x->nuevo) x->gen = kv_generacion(o->l, x->num);
+        if (!x->nuevo) x->gen = kv_generacion(o->b, x->num);
         x->pos = base + b->n;
         kv_buf_f(b, "%d %d obj\n", x->num, x->gen);
         if (x->nuevo) {
-            kv_buf_mas(b, x->nuevo, strlen(x->nuevo));
+            kv_buf_mas(w, x->nuevo, strlen(x->nuevo));
         } else {
-            kv_buf_f(b, "<<");
+            kv_buf_f(w, "<<");
             for (int k = 0; k < x->dic->u.dict.len; k++) {
                 const char *nombre = x->dic->u.dict.kvs[k].key;
                 bool cambia = false;
                 for (int j = 0; j < x->n; j++) cambia |= strcmp(x->c[j].k, nombre) == 0;
                 if (cambia) continue;
-                kv_esc_nombre(b, nombre);
-                kv_buf_car(b, ' ');
-                kv_esc_valor(b, x->dic->u.dict.kvs[k].val);
+                kv_esc_nombre(w, nombre);
+                kv_buf_car(w, ' ');
+                kv_esc_valor(w, x->dic->u.dict.kvs[k].val);
             }
             for (int j = 0; j < x->n; j++)
-                if (x->c[j].txt) kv_buf_f(b, "/%s %s", x->c[j].k, x->c[j].txt);
-            kv_buf_f(b, ">>");
+                if (x->c[j].txt) kv_buf_f(w, "/%s %s", x->c[j].k, x->c[j].txt);
+            kv_buf_f(w, ">>");
+        }
+        if (f->cifrado) {
+            if (objeto.mal || !kv_cifrar_objeto(&f->llave, objeto.s, objeto.n, x->num, x->gen, b)) b->mal = true;
+            objeto.n = 0;
         }
         kv_buf_f(b, "\nendobj\n");
     }
+    free(objeto.s);
     size_t xref = base + b->n;
-    int total = o->sig + (flujo ? 1 : 0), ancho = xref <= UINT32_MAX ? 4 : 8; /* de las posiciones, en bytes */
-    if (flujo) {
+    int total = o->sig + (f->flujo ? 1 : 0), ancho = xref <= UINT32_MAX ? 4 : 8; /* de las posiciones, en bytes */
+    if (f->flujo) {
         kv_buf_f(b, "%d 0 obj\n<</Type/XRef/W[1 %d 2]/Length %d/Index[", o->sig, ancho, (o->n + 1) * (3 + ancho));
         for (int i = 0; i < o->n; i++) kv_buf_f(b, "%d 1 ", o->v[i].num);
         kv_buf_f(b, "%d 1]", o->sig);
@@ -425,24 +446,27 @@ static void componer(kv_obra *o, const bp_val *tr, int64_t prev, bool flujo, kv_
         for (int i = 0; i < o->n; i++) kv_buf_f(b, "%d 1\n%010zu %05d n \n", o->v[i].num, o->v[i].pos, o->v[i].gen);
         kv_buf_f(b, "trailer\n<<");
     }
-    kv_buf_f(b, "/Size %d/Prev %lld", total, (long long)prev);
+    kv_buf_f(b, "/Size %d/Prev %lld", total, (long long)f->prev);
     for (size_t i = 0; i < sizeof(heredar) / sizeof(*heredar); i++) {
-        const bp_val *v = bp_dict_get(tr, heredar[i]);
+        const bp_val *v = bp_dict_get(f->tr, heredar[i]);
         if (!v) continue;
         kv_buf_f(b, "/%s ", heredar[i]);
         kv_esc_valor(b, v);
     }
-    const bp_val *id = kv_res(o->l, &o->l->a, bp_dict_get(tr, "ID"));
-    if (kv_es(id, BP_VAL_ARRAY) && id->u.arr.len == 2) {
+    if (f->cifrado) {
+        kv_buf_f(b, "/Encrypt ");
+        kv_esc_valor(b, f->cifrado);
+    }
+    if (f->id) {
         /* el primero identifica el documento; el segundo, esta versión */
         uint64_t h[2] = {14695981039346656037u, 1099511628211u};
         for (size_t i = 0; i < b->n; i++) h[i & 1] = (h[i & 1] ^ (uint8_t)b->s[i]) * 1099511628211u;
         kv_buf_f(b, "/ID[");
-        kv_esc_valor(b, kv_res(o->l, &o->l->a, id->u.arr.items[0]));
+        kv_esc_valor(b, f->id);
         kv_buf_f(b, "<%016llX%016llX>]", (unsigned long long)h[0], (unsigned long long)h[1]);
     }
     kv_buf_f(b, ">>\n");
-    if (flujo) {
+    if (f->flujo) {
         kv_buf_f(b, "stream\n");
         for (int i = 0; i <= o->n; i++) {
             uint64_t pos = i < o->n ? o->v[i].pos : xref;
@@ -487,22 +511,57 @@ static void liberar_obra(kv_obra *o) {
     free(o->v);
 }
 
-/* Lo que hace falta para añadir una actualización: la última tabla XRef y su tráiler. */
-typedef struct final { const bp_val *tr; int64_t prev; bool flujo; int libre; } final;
+/* Lo que lee el motor es una copia en claro, pero se añade al fichero cifrado, con sus posiciones y generaciones. */
+static bool abrir_cifrado(const kv_doc *d, final *f) {
+    const uint8_t *m = d->sellado;
+    size_t n;
+    f->n = d->n_archivo;
+    if (!m) {
+        if (!kv_archivo_intacto(d)) return false;
+        void *p = mmap(NULL, f->n, PROT_READ, MAP_PRIVATE, d->fd, 0);
+        if (p == MAP_FAILED) return false;
+        m = f->mapa = p;
+    }
+    char error[128] = "";
+    f->llave = d->llave;
+    f->otro = bp_open_memory(m, f->n, error, sizeof(error));
+    if (f->otro && error[0]) {
+        bp_close(f->otro);
+        f->otro = NULL;
+    }
+    if (!f->otro) f->otro = kv_abrir_tapado(m, f->n, &f->copia, &n);
+    f->b = f->otro;
+    return f->b != NULL;
+}
+
+static void cerrar_final(final *f) {
+    if (f->otro) bp_close(f->otro);
+    if (f->mapa) munmap(f->mapa, f->n);
+    free(f->copia);
+}
 
 static kv_err leer_final(kv_lector *l, final *f) {
-    /* Lo que lee el motor es una copia en claro: escribirla quitaría la protección sin avisar. De uno reparado
-     * (kv_reparar.c) se guarda la copia con su tabla nueva, que es lo que lo arregla. */
-    if (l->d->conservar_cifrado) return KV_E_CONTRASENA;
-#if defined(KV_MOTOR_CIFRA)
-    if (l->b->cifra_tr != 0) return KV_E_CONTRASENA;
-#endif
-    if (l->d->a_su_manera) return KV_E_FORMATO;
-    f->prev = kv_ultimo_xref(l);
-    f->tr = kv_trailer(l, &l->a, f->prev, &f->flujo);
+    const kv_doc *d = l->d;
+    /* De uno reparado (kv_reparar.c) se guarda la copia con su tabla nueva, que es lo que lo arregla; de la que está en
+     * claro no: escribirla quitaría la protección. */
+    if (d->a_su_manera || (d->en_claro && d->reparado)) return KV_E_FORMATO;
+    f->b = l->b;
+    f->n = l->b->data_len;
+    if (d->en_claro && !abrir_cifrado(d, f)) return KV_E_FORMATO;
+    const uint8_t *datos = f->b->data;
+    f->prev = kv_ultimo_xref(datos, f->n, &l->t);
+    f->tr = kv_trailer(datos, f->n, &l->a, f->prev, &f->flujo);
     if (!f->tr || !kv_es(bp_dict_get(f->tr, "Root"), BP_VAL_REF)) return KV_E_FORMATO;
-    if (bp_dict_get(f->tr, "Encrypt")) return KV_E_CONTRASENA;
-    f->libre = primer_libre(l->b, f->tr);
+    if (f->b->cifra_tr) {
+        if (!d->en_claro && !kv_sacar_llave(f->b, "", &f->llave)) return KV_E_CONTRASENA;
+        if (!(f->cifrado = kv_cifrado_de(f->b, &l->a, &f->id))) return KV_E_CONTRASENA;
+    } else {
+        if (bp_dict_get(f->tr, "Encrypt")) return KV_E_CONTRASENA;
+        const bp_val *id = kv_res(l, &l->a, bp_dict_get(f->tr, "ID"));
+        id = kv_es(id, BP_VAL_ARRAY) && id->u.arr.len == 2 ? kv_res(l, &l->a, id->u.arr.items[0]) : NULL;
+        f->id = kv_es(id, BP_VAL_STR) ? id : NULL;
+    }
+    f->libre = primer_libre(f->b, f->tr);
     return f->libre ? KV_OK : KV_E_FORMATO;
 }
 
@@ -512,6 +571,7 @@ kv_err kv_doc_guardable(kv_doc *d) {
     if (!d) return KV_E_ARGUMENTO;
     if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
     kv_err err = leer_final(&l, &f);
+    cerrar_final(&f);
     kv_lector_cerrar(&l);
     return err;
 }
@@ -582,10 +642,10 @@ static bool sustituir(const kv_doc *d, const char *ruta, const uint8_t *datos, s
     return bien;
 }
 
-static kv_err escribir(const kv_doc *d, const char *ruta, int fd, const kv_buf *extra) {
-    /* No tomar nunca los datos de lectura si la contraseña dio lugar a una copia en claro. */
-    const uint8_t *datos = d->conservar_cifrado ? d->sellado : d->proyectado ? NULL : d->datos;
-    size_t n = d->conservar_cifrado || !datos ? d->n_archivo : d->n_datos;
+/* `original`: el fichero que se abrió y no la versión que lee el motor. */
+static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd, const kv_buf *extra) {
+    const uint8_t *datos = original ? d->sellado : d->proyectado ? NULL : d->datos;
+    size_t n = original || !datos ? d->n_archivo : d->n_datos;
     if (!datos && !kv_archivo_intacto(d)) return KV_E_FICHERO;
     if (ruta) return sustituir(d, ruta, datos, n, extra) ? KV_OK : KV_E_FICHERO;
     if (es_original(d, fd)) return KV_E_ARGUMENTO;
@@ -596,7 +656,7 @@ static kv_err escribir(const kv_doc *d, const char *ruta, int fd, const kv_buf *
 
 kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd) {
     if (!d || (!ruta && fd < 0)) return KV_E_ARGUMENTO;
-    return escribir(d, ruta, fd, &(kv_buf){0});
+    return escribir(d, d->conservar_cifrado, ruta, fd, &(kv_buf){0});
 }
 
 kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
@@ -611,21 +671,22 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
     final f = {0};
     kv_err err = leer_final(&l, &f);
     if (err == KV_OK) {
-        kv_obra o = {.l = &l, .sig = f.libre};
+        kv_obra o = {.l = &l, .b = f.b, .sig = f.libre};
         o.acro = kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm"));
         err = kv_rellenar(&o, c->campos, c->n_campos);
         if (err == KV_OK) err = kv_anotar(&o, c);
         /* agotado el presupuesto o sin memoria, lo que parecía un cambio imposible puede ser solo algo sin leer */
         if (o.raro || l.agotado) err = KV_E_FORMATO;
         else if (o.mal) err = KV_E_MEMORIA;
-        if (err == KV_OK && o.n > 0) componer(&o, f.tr, f.prev, f.flujo, &b);
+        if (err == KV_OK && o.n > 0) componer(&o, &f, &b);
         if (err == KV_OK && b.mal) err = KV_E_MEMORIA;
         liberar_obra(&o);
     }
+    cerrar_final(&f);
     kv_lector_cerrar(&l);
 
     /* Los datos del documento viven hasta que se cierre: escribirlos no necesita el cerrojo. */
-    if (err == KV_OK) err = escribir(d, ruta, fd, &b);
+    if (err == KV_OK) err = escribir(d, d->en_claro, ruta, fd, &b);
     free(b.s);
     return err;
 }

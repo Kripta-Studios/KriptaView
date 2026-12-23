@@ -61,13 +61,16 @@ static void protegerDeTruncados(const char *ruta) {
 
 - (NSString *)etiqueta:(int)p { return atomic_load(&_etiquetas) ? KVTexto(kv_doc_etiqueta(_doc, p)) : nil; }
 
-+ (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err {
++ (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err { return [self abrir:url clave:clave como:nil error:err]; }
++ (instancetype)abrir:(NSURL *)url como:(KVFichero *)de error:(kv_err *)err { return [self abrir:url clave:NULL como:de error:err]; }
+
++ (instancetype)abrir:(NSURL *)url clave:(const char *)clave como:(KVFichero *)de error:(kv_err *)err {
     kv_err e = KV_E_FICHERO;
     kv_doc *d = NULL;
     const char *ruta = url.isFileURL ? url.fileSystemRepresentation : NULL;
     if (ruta) {
         protegerDeTruncados(ruta);
-        d = clave ? kv_doc_abrir_clave(ruta, -1, clave, &e) : kv_doc_abrir(ruta, &e);
+        d = clave ? kv_doc_abrir_clave(ruta, -1, clave, &e) : kv_doc_abrir_como(de.doc, ruta, -1, &e);
     }
     if (err) *err = e;
     if (!d) return nil;
