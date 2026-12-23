@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Apertura y cierre se hacen en el pool de GLib. La interfaz nunca espera a
- * que termine el motor, ni siquiera al sustituir un documento por otro. */
+/* El hilo de GTK nunca espera al motor, tampoco al sustituir un documento. */
 #include "lector.h"
 #include <string.h>
 
@@ -16,6 +15,8 @@ typedef struct encargo {
     trabajo_fn ejecutar;
     fin_fn fin;
     GDestroyNotify limpiar;
+    GApplication *retenida;
+    guint espera;
 } encargo;
 
 void dejar_ventana(ventana *v) {
@@ -33,24 +34,63 @@ static void en_interfaz(GObject *origen, GAsyncResult *r, gpointer datos) {
     (void)origen; (void)r;
     encargo *e = datos;
     ventana *v = e->v;
+    if (e->espera) g_source_remove(e->espera);
     if (e->fin && v && v->marco && (!e->d || e->d == v->doc)) e->fin(v, e->d, e->datos);
     if (e->limpiar) e->limpiar(e->datos);
     dejar_documento(e->d);
     dejar_ventana(v);
+    if (e->retenida) g_application_release(e->retenida);
     g_free(e);
-    g_application_release(g_application_get_default());
+}
+
+static GTask *preparar(encargo datos) {
+    encargo *e = g_new(encargo, 1);
+    *e = datos;
+    if (e->v) e->v->refs++;
+    if (e->d) e->d->refs++;
+    e->retenida = g_application_get_default();
+    g_application_hold(e->retenida);
+    GTask *t = g_task_new(NULL, NULL, en_interfaz, e);
+    g_task_set_task_data(t, e, NULL);
+    return t;
 }
 
 void tarea(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar) {
-    encargo *e = g_new(encargo, 1);
-    *e = (encargo){ v, d, datos, ejecutar, fin, limpiar };
-    if (v) v->refs++;
-    if (d) d->refs++;
-    g_application_hold(g_application_get_default());
-    GTask *t = g_task_new(NULL, NULL, en_interfaz, e);
-    g_task_set_task_data(t, e, NULL);
+    GTask *t = preparar((encargo){.v=v, .d=d, .datos=datos, .ejecutar=ejecutar, .fin=fin, .limpiar=limpiar});
     g_task_run_in_thread(t, en_fondo);
     g_object_unref(t);
+}
+
+/* Una llamada de dibujo no se puede interrumpir. Si sigue en marcha al
+ * salir, dejar que termine mientras haya usuarios de la aplicación, sin
+ * retener el proceso después de la última ventana y la última escritura.
+ * Tanto el plazo como la devolución del encargo se atienden en GTK. */
+static gboolean permitir_salida(gpointer datos) {
+    encargo *e = datos;
+    e->espera = 0;
+    g_application_release(e->retenida);
+    e->retenida = NULL;
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer esperar_dibujo(gpointer datos) {
+    GTask *t = datos;
+    en_fondo(t, NULL, g_task_get_task_data(t), NULL);
+    g_object_unref(t);
+    return NULL;
+}
+
+void retirar_teselas(documento *d, gpointer datos, trabajo_fn ejecutar) {
+    GTask *t = preparar((encargo){.d=d, .datos=datos, .ejecutar=ejecutar});
+    encargo *e = g_task_get_task_data(t);
+    e->espera = g_timeout_add(200, permitir_salida, e);
+    /* Las esperas largas no deben ocupar los hilos que abren otros PDF. */
+    GThread *h = g_thread_try_new("kv-retirar", esperar_dibujo, t, NULL);
+    if (h) g_thread_unref(h);
+    else {
+        g_task_run_in_thread(t, en_fondo);
+        g_object_unref(t);
+    }
 }
 
 static void dejar_aviso(gpointer datos) {
@@ -97,7 +137,7 @@ static void destruir(documento *ignorado, gpointer datos) {
 }
 
 void dejar_documento(documento *d) {
-    if (d && --d->refs == 0) tarea(NULL, NULL, d, destruir, NULL, NULL);
+    if (d && --d->refs == 0) retirar_teselas(NULL, d, destruir);
 }
 
 void desconectar(ventana *v) {

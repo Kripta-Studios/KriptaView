@@ -22,10 +22,12 @@ set_target_properties(kv_linux kriptaview_gtk PROPERTIES C_STANDARD 11 C_STANDAR
 target_link_libraries(kriptaview_gtk PRIVATE kv_linux)
 
 if(KV_PRUEBAS)
-    add_executable(kv_prueba_gtk pruebas.c)
+    add_executable(kv_prueba_gtk pruebas.c prueba_salida.c)
     set_target_properties(kv_prueba_gtk PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(kv_prueba_gtk PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)
+    add_test(NAME gtk_salida COMMAND kv_prueba_gtk --salida)
+    set_tests_properties(gtk_salida PROPERTIES TIMEOUT 20 ENVIRONMENT "G_DEBUG=fatal-criticals")
     add_test(NAME gtk COMMAND kv_prueba_gtk)
     set_tests_properties(gtk PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
