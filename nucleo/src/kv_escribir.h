@@ -77,6 +77,7 @@ typedef struct kv_obra {
     bool raro;      /* el documento no cuadra: mejor no escribir nada */
 } kv_obra;
 
+void kv_obra_liberar(kv_obra *o);
 /* Objeto nuevo con el contenido de `b`, que se libera. Devuelve su número. */
 int kv_obra_nuevo(kv_obra *o, kv_buf *b);
 /* Cambia una clave de un objeto que ya existe; se queda con `txt`. `k` no se copia. */

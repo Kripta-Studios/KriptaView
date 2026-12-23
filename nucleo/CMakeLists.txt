@@ -11,6 +11,7 @@ add_library(kriptaview STATIC
     src/kv_cifrado.c
     src/kv_doc.c
     src/kv_escribir.c
+    src/kv_calculo.c
     src/kv_formularios.c
     src/kv_nav.c
     src/kv_reparar.c

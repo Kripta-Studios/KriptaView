@@ -2,7 +2,8 @@
 /* Formularios (AcroForm): los campos de cada página y su relleno.
  *
  * Rellenar es poner el valor en el campo y rehacer el aspecto de sus widgets; lo escribe kv_escribir.c. No se ejecuta el
- * JavaScript del formulario: ni validaciones ni cálculos. */
+ * JavaScript del formulario, pero se entienden los formatos y cálculos corrientes (kv_calculo.c). */
+#include "kv_calculo.h"
 #include "kv_escribir.h"
 
 enum { /* /Ff */
@@ -116,6 +117,29 @@ static char *texto_campo(kv_lector *l, const campo *c) {
     char *s = x ? kv_cadena(x, n, KV_PARRAFO) : NULL;
     free(x);
     return s;
+}
+
+/* JavaScript del campo para dar formato («F») o calcular («C»). free(). */
+static char *guion(kv_lector *l, const campo *c, const char *para) {
+    for (int i = 0; i <= c->dueno && i < c->n; i++) {
+        const bp_val *a = kv_de(l, &l->t, kv_de(l, &l->t, c->nivel[i], "AA"), para);
+        if (!bp_val_is_name(kv_de(l, &l->t, a, "S"), "JavaScript")) continue;
+        const bp_val *js = kv_de(l, &l->t, a, "JS");
+        if (!kv_es(js, BP_VAL_STREAM)) return cadena(js, KV_CRUDO);
+        size_t n;
+        uint8_t *x = kv_flujo(l, &l->t, js, 1 << 16, &n);
+        char *s = x ? kv_cadena(x, n, KV_CRUDO) : NULL;
+        free(x);
+        return s;
+    }
+    return NULL;
+}
+
+/* Lo que se verá en el campo con ese valor guardado. */
+static char *visto(const char *formato, const char *guardado, bool *rojo) {
+    if (formato) return kv_formato_ver(formato, guardado, rojo);
+    if (rojo) *rojo = false;
+    return strdup(guardado);
 }
 
 static void leer_opciones(kv_lector *l, const campo *c, kv_campo *r, int *quedan) {
@@ -294,7 +318,9 @@ static void leer_letra(kv_lector *l, const bp_page_resolved *p, const campo *c, 
     if (!(k->marcas & KV_CAMPO_AUTOMATICO)) return;
     size_t n;
     int faltan = 0;
-    uint8_t *s = kv_winansi(k->valor ? k->valor : "", &n, &faltan);
+    char *t = visto(k->formato, k->valor ? k->valor : "", NULL);
+    uint8_t *s = t ? kv_winansi(t, &n, &faltan) : NULL;
+    free(t);
     kv_renglon *v = NULL;
     int nada = 0;
     if (s) k->cuerpo = (float)(cuerpo_para(&e, s, n, lineas, (k->marcas & KV_CAMPO_CASILLAS) != 0, &v, &nada) * u);
@@ -341,6 +367,15 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
             k->largo = m > 0 && m < INT32_MAX ? (int)m : 0;
             k->marcas |= (c.ff & F_LINEAS ? KV_CAMPO_VARIAS_LINEAS : 0u) | (c.ff & F_CONTRASENA ? KV_CAMPO_CONTRASENA : 0u);
             k->valor = texto_campo(&l, &c);
+            k->formato = guion(&l, &c, "F");
+            if (k->formato && !kv_formato_conocido(k->formato)) {
+                free(k->formato);
+                k->formato = NULL;
+            }
+            char *cuenta = guion(&l, &c, "C"), *vale = kv_calcular(cuenta, NULL, NULL);
+            if (cuenta) k->marcas |= vale ? KV_CAMPO_CALCULADO : KV_CAMPO_SIN_CALCULAR;
+            free(cuenta);
+            free(vale);
             break;
         }
         case KV_CAMPO_DESPLEGABLE:
@@ -375,8 +410,15 @@ void kv_campos_liberar(kv_campo *lista, int n) {
         free(lista[i].nombre);
         free(lista[i].rotulo);
         free(lista[i].valor);
+        free(lista[i].formato);
     }
     free(lista);
+}
+
+char *kv_campo_visto(const kv_campo *c, const char *valor) {
+    char *g = kv_formato_guardar(c->formato, valor), *r = g ? visto(c->formato, g, NULL) : NULL;
+    free(g);
+    return r;
 }
 
 float kv_campo_cuerpo(const kv_campo *c, const char *valor) {
@@ -412,7 +454,12 @@ static char *como_nombre(const char *s) {
 }
 
 /* Lo que se está rellenando: la obra y los padres ya leídos. */
-typedef struct relleno { kv_obra *o; padres pd; } relleno;
+typedef struct relleno {
+    kv_obra *o;
+    padres pd;
+    int *tocados;                  /* campos cambiados por quien rellena: su valor manda sobre el calculado */
+    int n_tocados, cap_tocados;
+} relleno;
 
 /* Los widgets del campo: él mismo o sus /Kids. Llama a `fn` con cada uno. */
 typedef void (*por_widget)(kv_obra *o, const campo *c, void *ctx);
@@ -468,13 +515,18 @@ static void marcar_widget(kv_obra *o, const campo *c, void *ctx) {
     kv_obra_cambiar(o, c->num[0], "AS", como_nombre(si ? nombre : "Off"), false);
 }
 
-typedef struct escrito { const char *texto; int elegida; } escrito;
+typedef struct escrito { const char *texto; int elegida; bool rojo; } escrito;
 
 static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
     const escrito *x = ctx;
     kv_lector *l = o->l;
     kv_estilo e;
     if (!leer_estilo(l, c, o->acro, &e)) return; /* sin caja no hay nada que ver */
+    if (x->rojo) {
+        e.n_color = 3;
+        e.color[0] = 1.0;
+        e.color[1] = e.color[2] = 0.0;
+    }
     kv_buf b = {0};
     kv_fondo(&b, &e, false);
     const bp_val *opt = c->tipo == KV_CAMPO_LISTA ? heredado(l, &l->t, c, "Opt") : NULL;
@@ -491,6 +543,29 @@ static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
     kv_obra_cambiar(o, c->num[0], "AP", con_formato("<</N %d 0 R>>", num), false);
 }
 
+/* `texto` pasa a ser de aquí. */
+static void escribir_texto(relleno *f, const campo *c, char *texto) {
+    kv_obra *o = f->o;
+    char *formato = c->tipo == KV_CAMPO_TEXTO ? guion(o->l, c, "F") : NULL;
+    char *guardado = kv_formato_guardar(formato, texto);
+    escrito x = {.elegida = -1};
+    char *ve = guardado ? visto(formato, guardado, &x.rojo) : NULL;
+    kv_buf b = {0};
+    if (ve) {
+        kv_esc_texto(&b, guardado);
+        kv_obra_cambiar(o, c->num[c->dueno], "V", kv_buf_fin(&b), false);
+        kv_obra_cambiar(o, c->num[c->dueno], "RV", NULL, true); /* el texto con formato ya no vale */
+        x.texto = ve;
+        widgets(f, c, escribir_widget, &x);
+    } else {
+        o->mal = true;
+    }
+    free(ve);
+    free(guardado);
+    free(formato);
+    free(texto);
+}
+
 static bool aplicar(relleno *f, const kv_cambio *q) {
     kv_obra *o = f->o;
     kv_lector *l = o->l;
@@ -503,6 +578,13 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
     if (q->id <= 0 || q->id >= l->b->xref_cap || !leer_campo(l, &f->pd, &ref, &c)) return false;
     int dn = c.num[c.dueno];
     if (dn <= 0 || c.ff & F_LECTURA) return false;
+    int *nt = kv_crecer(f->tocados, f->n_tocados, &f->cap_tocados, sizeof(int));
+    if (!nt) {
+        o->mal = true;
+        return true;
+    }
+    f->tocados = nt;
+    nt[f->n_tocados++] = dn;
 
     if (c.tipo == KV_CAMPO_CASILLA || c.tipo == KV_CAMPO_RADIO) {
         marca m = {.id = q->id, .marcar = q->valor && *q->valor, .unison = c.tipo == KV_CAMPO_CASILLA || c.ff & F_UNISON};
@@ -530,6 +612,8 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
             free(texto);
             return false;
         }
+        escribir_texto(f, &c, texto);
+        return true;
     } else {
         const bp_val *opt = heredado(l, &l->t, &c, "Opt");
         for (int i = 0; kv_es(opt, BP_VAL_ARRAY) && i < opt->u.arr.len && x.elegida < 0; i++) {
@@ -562,6 +646,129 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
     widgets(f, &c, escribir_widget, &x);
     free(texto);
     return true;
+}
+
+/* ==================== Cálculos ==================== */
+
+/* Los campos del formulario por su nombre completo. Los de un grupo («casa» de «casa.calle») no son hojas. */
+typedef struct nombrado { char *nombre; int num; bool hoja; } nombrado;
+typedef struct indice { nombrado *v; int n, cap, vistos; kv_obra *o; } indice;
+
+static void nombrar(indice *x, const bp_val *ref, const char *de, int hondo) {
+    kv_lector *l = x->o->l;
+    if (!kv_es(ref, BP_VAL_REF) || hondo >= NIVELES || ++x->vistos > TOPE_CAMPOS) return;
+    const bp_val *dic = kv_dic(kv_objeto(l, &l->a, ref->u.ref.num));
+    char *t = kv_texto_de(l, &l->a, dic, "T", KV_LINEA);
+    nombrado *v = t ? kv_crecer(x->v, x->n, &x->cap, sizeof(*v)) : NULL;
+    if (v) {
+        kv_buf b = {0};
+        kv_buf_f(&b, "%s%s%s", de, *de ? "." : "", t);
+        char *nombre = kv_buf_fin(&b);
+        x->v = v;
+        if (nombre) {
+            int yo = x->n++;
+            v[yo] = (nombrado){nombre, ref->u.ref.num, true};
+            const bp_val *kids = kv_de(l, &l->a, dic, "Kids");
+            for (int i = 0; kv_es(kids, BP_VAL_ARRAY) && i < kids->u.arr.len; i++) nombrar(x, kids->u.arr.items[i], nombre, hondo + 1);
+            x->v[yo].hoja = x->n == yo + 1; /* los /Kids sin nombre son sus widgets */
+        }
+    }
+    free(t);
+}
+
+static int cmp_nombre(const void *a, const void *b) {
+    int r = strcmp(((const nombrado *)a)->nombre, ((const nombrado *)b)->nombre);
+    return r ? r : ((const nombrado *)a)->num - ((const nombrado *)b)->num;
+}
+
+/* El valor de un campo tal como va a quedar: el de la obra o el que tenía. NULL si está vacío. free(). */
+static char *valor_de(kv_obra *o, int num) {
+    kv_lector *l = o->l;
+    const bp_val *v = NULL;
+    bool nuevo = false;
+    for (int i = 0; i < o->n; i++)
+        for (int k = 0; o->v[i].num == num && k < o->v[i].n; k++)
+            if (strcmp(o->v[i].c[k].k, "V") == 0) {
+                size_t p = 0;
+                const char *t = o->v[i].c[k].txt;
+                nuevo = true;
+                if (t) v = bp_parse_obj_at(NULL, &l->a, (const uint8_t *)t, strlen(t), &p);
+            }
+    if (!nuevo) v = kv_de(l, &l->a, kv_dic(kv_objeto(l, &l->a, num)), "V");
+    if (kv_es(v, BP_VAL_ARRAY)) v = v->u.arr.len ? kv_res(l, &l->a, v->u.arr.items[0]) : NULL;
+    return bp_val_is_name(v, "Off") ? NULL : cadena(v, KV_LINEA);
+}
+
+static void cada_valor(void *ctx, const char *nombre, kv_uno *uno, void *acumulado) {
+    const indice *x = ctx;
+    size_t m = strlen(nombre);
+    int a = 0, b = x->n;
+    while (a < b) {
+        int c = a + (b - a) / 2;
+        if (strcmp(x->v[c].nombre, nombre) < 0) a = c + 1;
+        else b = c;
+    }
+    bool justo = a < x->n && x->v[a].hoja && strcmp(x->v[a].nombre, nombre) == 0;
+    for (; a < x->n && strncmp(x->v[a].nombre, nombre, m) == 0; a++) {
+        if (!x->v[a].hoja || (!justo && x->v[a].nombre[m] != '.')) continue; /* un grupo vale por sus campos */
+        char *s = valor_de(x->o, x->v[a].num);
+        uno(acumulado, s);
+        free(s);
+        if (justo) break;
+    }
+}
+
+/* El campo cuyo diccionario es `num`, por su primer widget. */
+static bool campo_de(relleno *f, int num, campo *c) {
+    kv_lector *l = f->o->l;
+    for (int i = 0; i < NIVELES; i++) {
+        const bp_val *kids = kv_de(l, &l->t, kv_dic(kv_objeto(l, &l->t, num)), "Kids");
+        if (!kv_es(kids, BP_VAL_ARRAY) || kids->u.arr.len == 0) break;
+        if (!kv_es(kids->u.arr.items[0], BP_VAL_REF)) return false;
+        num = kids->u.arr.items[0]->u.ref.num;
+    }
+    bp_val ref;
+    memset(&ref, 0, sizeof(ref));
+    ref.type = BP_VAL_REF;
+    ref.u.ref.num = num;
+    return num > 0 && num < l->b->xref_cap && leer_campo(l, &f->pd, &ref, c) && c->num[c->dueno] > 0;
+}
+
+/* Tras rellenar, los totales y demás campos calculados, en el orden que dice /CO: cada uno ve los anteriores. */
+static void calcular(relleno *f, kv_calculado **lista, int *n) {
+    kv_obra *o = f->o;
+    kv_lector *l = o->l;
+    const bp_val *co = kv_de(l, &l->a, o->acro, "CO"), *raices = kv_de(l, &l->a, o->acro, "Fields");
+    if (!kv_es(co, BP_VAL_ARRAY) || co->u.arr.len == 0 || !kv_es(raices, BP_VAL_ARRAY)) return;
+    indice x = {.o = o};
+    for (int i = 0; i < raices->u.arr.len; i++) nombrar(&x, raices->u.arr.items[i], "", 0);
+    if (x.n) qsort(x.v, (size_t)x.n, sizeof(*x.v), cmp_nombre);
+    int cap = 0;
+    for (int i = 0; i < co->u.arr.len && i < TOPE_CAMPOS && !o->mal && kv_paso(l); i++) {
+        campo c;
+        if (!kv_es(co->u.arr.items[i], BP_VAL_REF) || !campo_de(f, co->u.arr.items[i]->u.ref.num, &c) || c.tipo != KV_CAMPO_TEXTO)
+            continue;
+        int dn = c.num[c.dueno];
+        bool suyo = false;
+        for (int k = 0; k < f->n_tocados; k++) suyo |= f->tocados[k] == dn;
+        char *js = suyo ? NULL : guion(l, &c, "C"), *v = js ? kv_calcular(js, cada_valor, &x) : NULL, *antes = valor_de(o, dn);
+        if (v && !l->agotado && strcmp(v, antes ? antes : "") != 0) {
+            kv_calculado *w = lista ? kv_crecer(*lista, *n, &cap, sizeof(**lista)) : NULL;
+            if (w) {
+                *lista = w;
+                w[*n] = (kv_calculado){nombre_completo(l, &c), strdup(v)};
+                if (w[*n].nombre && w[*n].valor) ++*n;
+                else o->mal = true;
+            }
+            escribir_texto(f, &c, v);
+            v = NULL;
+        }
+        free(antes);
+        free(js);
+        free(v);
+    }
+    for (int i = 0; i < x.n; i++) free(x.v[i].nombre);
+    free(x.v);
 }
 
 /* Quita /XFA (Acrobat la prefiere a los campos y enseñaría lo de antes) y, si a los aspectos les faltan letras, pide a
@@ -599,8 +806,40 @@ kv_err kv_rellenar(kv_obra *o, const kv_cambio *v, int n) {
     f->o = o;
     bool vale = true;
     for (int i = 0; i < n && vale && !o->mal; i++) vale = aplicar(f, &v[i]);
+    if (vale) calcular(f, NULL, NULL);
+    free(f->tocados);
     free(f);
     if (!vale) return KV_E_ARGUMENTO;
     if (o->n > 0) retocar_acroform(o);
     return KV_OK;
+}
+
+int kv_doc_calcular(kv_doc *d, const kv_cambio *campos, int n, kv_calculado **lista) {
+    if (!lista) return 0;
+    *lista = NULL;
+    kv_lector l;
+    relleno *f = campos && n > 0 ? calloc(1, sizeof(*f)) : NULL;
+    int k = 0;
+    if (f && kv_lector_abrir(&l, d)) {
+        kv_obra o = {.l = &l, .b = l.b, .sig = l.b->xref_cap}; /* solo para ver cómo quedaría */
+        o.acro = kv_dic(kv_de(&l, &l.a, l.catalogo, "AcroForm"));
+        f->o = &o;
+        if (kv_es(kv_de(&l, &l.a, o.acro, "CO"), BP_VAL_ARRAY)) {
+            for (int i = 0; i < n && !o.mal; i++) (void)aplicar(f, &campos[i]);
+            calcular(f, lista, &k);
+        }
+        kv_obra_liberar(&o);
+        kv_lector_cerrar(&l);
+        free(f->tocados);
+    }
+    free(f);
+    return k;
+}
+
+void kv_calculados_liberar(kv_calculado *lista, int n) {
+    for (int i = 0; lista && i < n; i++) {
+        free(lista[i].nombre);
+        free(lista[i].valor);
+    }
+    free(lista);
 }

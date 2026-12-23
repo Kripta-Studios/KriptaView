@@ -37,16 +37,17 @@ void kv_esc_hex(kv_buf *b, const void *datos, size_t n) {
 /* Números y dibujo sin printf("%f"): con el idioma del proceso puesto en español pondría comas. */
 void kv_esc_num(kv_buf *b, double x) {
     if (!isfinite(x)) x = 0.0;
-    if (fabs(x) >= 1e9) {
+    if (fabs(x) >= 1e15) {
         kv_buf_f(b, "%.0f", x);
         return;
     }
-    long long m = llround(fabs(x) * 1e9);
+    int dec = fabs(x) < 1e9 ? 9 : 3;
+    long long uno = dec == 9 ? 1000000000 : 1000, m = llround(fabs(x) * (double)uno);
     if (x < 0.0 && m > 0) kv_buf_car(b, '-');
-    kv_buf_f(b, "%lld", m / 1000000000);
-    if (m % 1000000000 == 0) return;
+    kv_buf_f(b, "%lld", m / uno);
+    if (m % uno == 0) return;
     char s[12];
-    int n = snprintf(s, sizeof(s), "%09d", (int)(m % 1000000000));
+    int n = snprintf(s, sizeof(s), "%0*d", dec, (int)(m % uno));
     while (s[n - 1] == '0') n--;
     kv_buf_car(b, '.');
     kv_buf_mas(b, s, (size_t)n);
@@ -503,7 +504,7 @@ static int primer_libre(const bp_doc *b, const bp_val *tr) {
     return n > 0 && n <= INT32_MAX / 2 ? (int)n : 0;
 }
 
-static void liberar_obra(kv_obra *o) {
+void kv_obra_liberar(kv_obra *o) {
     for (int i = 0; i < o->n; i++) {
         for (int k = 0; k < o->v[i].n; k++) free(o->v[i].c[k].txt);
         free(o->v[i].nuevo);
@@ -680,7 +681,7 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
         else if (o.mal) err = KV_E_MEMORIA;
         if (err == KV_OK && o.n > 0) componer(&o, &f, &b);
         if (err == KV_OK && b.mal) err = KV_E_MEMORIA;
-        liberar_obra(&o);
+        kv_obra_liberar(&o);
     }
     cerrar_final(&f);
     kv_lector_cerrar(&l);

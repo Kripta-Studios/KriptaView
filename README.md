@@ -18,7 +18,7 @@ Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsc
 
 En Android y Linux se puede resaltar, subrayar, tachar, comentar, escribir y dibujar a mano, con deshacer y rehacer. Las anotaciones se guardan en el propio PDF, sin tocar lo que ya había, y se ven en cualquier otro lector. También se encienden y apagan capas y se sacan los ficheros adjuntos.
 
-Los formularios se rellenan y se guardan en las tres plataformas. Abre también PDF con la tabla de referencias dañada. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
+Los formularios se rellenan y se guardan en las tres plataformas. Los importes, porcentajes y fechas toman el formato que pide cada campo, y los totales se calculan solos con las funciones habituales de Acrobat, sin ejecutar JavaScript. Abre también PDF con la tabla de referencias dañada. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
 
 ## Compilar
 

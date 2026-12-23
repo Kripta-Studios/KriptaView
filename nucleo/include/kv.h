@@ -199,7 +199,9 @@ enum {
     KV_CAMPO_EDITABLE = 16,    /* desplegable en el que también se puede escribir */
     KV_CAMPO_VARIOS = 32,      /* lista con varias elegidas; aquí solo se da y se cambia la primera */
     KV_CAMPO_CASILLAS = 64,    /* texto con un carácter en cada una de sus `largo` casillas iguales */
-    KV_CAMPO_AUTOMATICO = 128  /* el tamaño de la letra depende del texto: kv_campo_cuerpo */
+    KV_CAMPO_AUTOMATICO = 128, /* el tamaño de la letra depende del texto: kv_campo_cuerpo */
+    KV_CAMPO_CALCULADO = 256,  /* su valor sale de otros: kv_doc_calcular */
+    KV_CAMPO_SIN_CALCULAR = 512 /* también, pero con un JavaScript que no entendemos: se quedará como esté */
 };
 
 typedef struct kv_campo {
@@ -221,10 +223,14 @@ typedef struct kv_campo {
     int giro;                  /* 0, 90, 180 o 270: cómo se ve girado el texto, en sentido horario; casi siempre 0 */
     float borde;               /* grosor del marco; el texto deja a los lados el doble, y al menos 2 */
     float unidad;              /* el /UserUnit de la página */
+    char *formato;             /* cómo se enseña su valor, para kv_campo_visto; NULL si tal cual */
 } kv_campo;
 int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista); /* bloquea; los visibles */
 void kv_campos_liberar(kv_campo *lista, int n);
-/* El tamaño que tendría la letra con otro valor. No toca el documento. */
+/* Cómo se verá otro valor del campo una vez guardado: «1234,5» puede salir «1.234,50 €». En `valor` queda «1234.5», que
+ * es lo que hay que enseñar para editarlo. free(). No toca el documento. */
+char *kv_campo_visto(const kv_campo *c, const char *valor);
+/* El tamaño que tendría la letra con otro valor, tal como se vea (kv_campo_visto). No toca el documento. */
 float kv_campo_cuerpo(const kv_campo *c, const char *valor);
 
 /* ==================== Guardar cambios (kv_escribir.c) ==================== */
@@ -232,6 +238,13 @@ float kv_campo_cuerpo(const kv_campo *c, const char *valor);
 /* Un campo relleno. Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es
  * editable). Casilla y radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
 typedef struct kv_cambio { int id; const char *valor; } kv_cambio;
+
+/* Los totales y demás campos calculados que cambian con esos cambios, aún sin guardar, y su valor nuevo. Se entienden las
+ * funciones de Acrobat (AFSimple_Calculate y la notación simplificada) y las cuentas sencillas entre campos; no se ejecuta
+ * JavaScript. kv_doc_guardar los calcula y escribe él: no hay que dárselos, y si se le da uno a mano, vale ese. Bloquea. */
+typedef struct kv_calculado { char *nombre, *valor; } kv_calculado;
+int kv_doc_calcular(kv_doc *d, const kv_cambio *campos, int n, kv_calculado **lista);
+void kv_calculados_liberar(kv_calculado *lista, int n);
 
 /* Una anotación nueva. Coordenadas, tamaños y grosores, en puntos de la página como se ve (los de todo kv.h). Lo que no
  * use su clase se deja a 0. */
@@ -292,7 +305,7 @@ kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd);
  *   KV_E_LETRA       una anotación de texto tiene caracteres que no se podrían dibujar (solo hay letra latina occidental)
  *   KV_E_CONTRASENA  va cifrado de una forma que no conocemos
  *   KV_E_FORMATO     el documento o el formulario están dañados
- * No ejecuta el JavaScript del formulario, y una firma anterior deja de cubrir el documento entero. Para seguir, se
+ * No ejecuta el JavaScript del formulario, aunque sí hace los cálculos de kv_doc_calcular, y una firma anterior deja de cubrir el documento entero. Para seguir, se
  * vuelve a abrir el fichero y se le da a la vista con kv_vista_cambiar_doc. Bloquea.
  * Uno cifrado sigue igual de cifrado, con las mismas contraseñas: si hizo falta una para abrirlo, también para volver a
  * abrirlo, salvo con kv_doc_abrir_como. Los permisos que pida el documento (/P: no imprimir, no cambiar) no se hacen cumplir. */
