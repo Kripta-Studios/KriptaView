@@ -217,8 +217,22 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_p
     return e;
 }
 
+/* Una corrección de la hora del sistema no debe alargar el frenado ni la
+ * espera del segundo hilo. En macOS la espera monótona es relativa. */
+static bool iniciar_condicion(pthread_cond_t *cond) {
+#ifdef __APPLE__
+    return pthread_cond_init(cond, NULL) == 0;
+#else
+    pthread_condattr_t a;
+    if (pthread_condattr_init(&a)) return false;
+    bool bien = !pthread_condattr_setclock(&a, CLOCK_MONOTONIC) && !pthread_cond_init(cond, &a);
+    pthread_condattr_destroy(&a);
+    return bien;
+#endif
+}
+
 static bool plazo(struct timespec *fin, long ms) {
-    if (clock_gettime(CLOCK_REALTIME, fin)) return false;
+    if (clock_gettime(CLOCK_MONOTONIC, fin)) return false;
     fin->tv_nsec += ms * 1000000L;
     if (fin->tv_nsec >= 1000000000L) {
         fin->tv_nsec -= 1000000000L;
@@ -227,10 +241,21 @@ static bool plazo(struct timespec *fin, long ms) {
     return true;
 }
 
-static bool pendiente(const struct timespec *fin) {
+/* Copiar el límite antes de soltar el cerrojo. Otro hilo puede cambiarlo
+ * mientras esperamos. Tras cada despertar se vuelve a examinar la cola. */
+static bool esperar_hasta(kv_teselas *t, struct timespec fin) {
     struct timespec ahora;
-    if (clock_gettime(CLOCK_REALTIME, &ahora)) return false;
-    return ahora.tv_sec < fin->tv_sec || (ahora.tv_sec == fin->tv_sec && ahora.tv_nsec < fin->tv_nsec);
+    if (clock_gettime(CLOCK_MONOTONIC, &ahora)) return false;
+    if (ahora.tv_sec > fin.tv_sec || (ahora.tv_sec == fin.tv_sec && ahora.tv_nsec >= fin.tv_nsec)) return false;
+#ifdef __APPLE__
+    fin.tv_sec -= ahora.tv_sec;
+    fin.tv_nsec -= ahora.tv_nsec;
+    if (fin.tv_nsec < 0) { fin.tv_sec--; fin.tv_nsec += 1000000000L; }
+    pthread_cond_timedwait_relative_np(&t->trabajo, &t->mu, &fin);
+#else
+    pthread_cond_timedwait(&t->trabajo, &t->mu, &fin);
+#endif
+    return true;
 }
 
 /* La última rueda o el último toque no siempre traen velocidad cero. La
@@ -273,17 +298,9 @@ static void *trabajar(void *ctx) {
          * No duplicar ese coste trabajando en otra zona de la misma página.
          * Al despertar se vuelven a comprobar tanto la cola como el plazo. */
         bool en_paralelo = otro->pagina >= 0;
-        if (en_paralelo && pendiente(&otro->limite)) {
-            struct timespec fin = otro->limite;
-            pthread_cond_timedwait(&t->trabajo, &t->mu, &fin);
-            continue;
-        }
+        if (en_paralelo && esperar_hasta(t, otro->limite)) continue;
         if (t->aplazar && candidato->clase != BORRADOR) {
-            if (pendiente(&t->reanudar)) {
-                struct timespec fin = t->reanudar;
-                pthread_cond_timedwait(&t->trabajo, &t->mu, &fin);
-                continue;
-            }
+            if (esperar_hasta(t, t->reanudar)) continue;
             t->aplazar = false;
         }
         pedido p = *candidato;
@@ -327,7 +344,7 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     t->hilos = n < 2 ? 1 : n > 8 ? 8 : (int)n;
     if (pthread_mutex_init(&t->mu, NULL)) goto error;
-    if (pthread_cond_init(&t->trabajo, NULL)) goto error_mu;
+    if (!iniciar_condicion(&t->trabajo)) goto error_mu;
     for (int i = 0; i < 2; i++) {
         t->equipo[i].t = t;
         t->equipo[i].pagina = -1;
