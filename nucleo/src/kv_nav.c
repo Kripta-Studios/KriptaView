@@ -338,6 +338,22 @@ bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
     return true;
 }
 
+/* /Annots pertenece a la página y nunca se hereda. Si el motor ya tiene el índice,
+ * podemos leerla sin recorrer los padres en busca de cajas, giro y recursos. */
+const bp_val *kv_anotaciones_pagina(kv_lector *l, int i, bp_page_resolved *p) {
+    preparar_paginas(l);
+    struct kv_nav *v = l->nav;
+    if (i < 0 || i >= v->n_paginas) return NULL;
+    if (v->del_motor) {
+        const bp_val *dic = kv_dic(kv_objeto(l, &l->a, l->b->tree_idx.page_objs[i]));
+        if (dic) {
+            *p = (bp_page_resolved){0};
+            return kv_de(l, &l->a, dic, "Annots");
+        }
+    }
+    return kv_pagina(l, &l->a, i, p) ? kv_de(l, &l->a, p->page_dict, "Annots") : NULL;
+}
+
 void kv_tamano(const bp_page_resolved *p, double *w, double *h) {
     double c[4], u = p->user_unit > 0.0 && p->user_unit < 1e6 ? p->user_unit : 1.0;
     kv_caja_visible(p, c);
@@ -894,7 +910,7 @@ int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista) {
     kv_enlace *v = NULL;
     int n = 0, cap = 0;
     bp_page_resolved p;
-    const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
+    const bp_val *ans = kv_anotaciones_pagina(&l, pagina, &p);
     int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
     for (int i = 0; i < total && n < TOPE_ANOTACIONES && kv_paso(&l); i++) {
         const bp_val *an = kv_dic(kv_res(&l, &l.t, ans->u.arr.items[i])), *tipo = kv_de(&l, &l.t, an, "Subtype");
@@ -903,6 +919,7 @@ int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista) {
             !(bp_val_is_name(tipo, "Widget") && bp_dict_get(an, "A") && es_boton(&l, &l.t, an)))
             continue;
         if (!kv_rect_de(&l, &l.t, an, "Rect", r) || !kv_anotacion_visible(&l, &l.t, an)) continue;
+        if (!kv_geometria_anotaciones(&l, pagina, &p)) break;
         kv_destino dst;
         char *uri;
         if (!leer_accion(&l, &l.t, an, pagina, &dst, &uri)) continue;

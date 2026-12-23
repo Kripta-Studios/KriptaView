@@ -334,6 +334,57 @@ static void grande(void) {
     free(nombres);
 }
 
+/* La lista es indirecta. Solo la última página contiene elementos y tiene
+ * que heredar el tamaño y el giro para situar cada uno de ellos. */
+static void anotaciones_en_libro(void) {
+    enum { P = 8192, PRIMERA = 10 };
+    const char **obj = malloc((P + PRIMERA - 1) * sizeof(*obj));
+    char *kids = malloc(P * 12 + 160);
+    size_t k = (size_t)sprintf(kids, "<< /Type /Pages /MediaBox [0 0 300 500] /Rotate 90 /Count %d /Kids [", P);
+    for (int i = 0; i < P; i++) {
+        k += (size_t)sprintf(kids + k, "%d 0 R ", PRIMERA + i);
+        obj[PRIMERA - 1 + i] = "<< /Type /Page /Parent 2 0 R >>";
+    }
+    strcpy(kids + k, "] >>");
+    obj[0] = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>";
+    obj[1] = kids;
+    obj[2] = "[4 0 R 5 0 R 6 0 R 7 0 R 8 0 R]";
+    obj[3] = "<< /Subtype /Link /Rect [20 110 40 130] /Dest [10 0 R /Fit] >>";
+    obj[4] = "<< /Subtype /Text /Rect [32 180 56 204] /Contents (Una) >>";
+    obj[5] = "<< /Subtype /Widget /FT /Tx /Rect [95 130 220 145] /T (Poblacion) /V (Oviedo) >>";
+    obj[6] = "<< /Subtype /FileAttachment /Rect [40 240 60 260] /FS << /F (fin.txt) /EF << /F 9 0 R >> >> >>";
+    obj[7] = "<< /Subtype /Text /Rect [64 300 84 320] /Contents (Dos) >>";
+    obj[8] = "<< /Type /EmbeddedFile /Length 3 >>\nstream\nfin\nendstream";
+    obj[PRIMERA - 1] = "<< /Type /Page /Parent 2 0 R /Annots [] >>";
+    obj[PRIMERA - 1 + P - 1] = "<< /Type /Page /Parent 2 0 R /Annots 3 0 R >>";
+    kv_doc *d = abrir(obj, P + PRIMERA - 1, "");
+    free(kids);
+    free(obj);
+    for (int i = 0; i < 2; i++) {
+        kv_enlace *v;
+        int n = kv_doc_enlaces(d, i, &v);
+        COMPROBAR(n == 0 && !v, "página sin enlaces");
+        kv_enlaces_liberar(v, n);
+    }
+    kv_adjunto *a;
+    int n = kv_doc_adjuntos(d, P - 1, &a);
+    COMPROBAR(n == 1 && igual(a->nombre, "fin.txt") && cerca(a->caja.x0, 240) && cerca(a->caja.y0, 40), "adjunto girado");
+    kv_adjuntos_liberar(a, n);
+    kv_nota *o;
+    n = kv_doc_notas(d, P - 1, &o);
+    COMPROBAR(n == 2 && cerca(o[0].caja.x0, 180) && cerca(o[1].caja.x0, 300), "dos notas con el mismo giro");
+    kv_notas_liberar(o, n);
+    kv_campo *c;
+    n = kv_doc_campos(d, P - 1, &c);
+    COMPROBAR(n == 1 && igual(c->valor, "Oviedo") && cerca(c->caja.x0, 130) && cerca(c->caja.y0, 95), "campo girado");
+    kv_campos_liberar(c, n);
+    kv_enlace *v;
+    n = kv_doc_enlaces(d, P - 1, &v);
+    COMPROBAR(n == 1 && v->destino.pagina == 0 && cerca(v->caja.x0, 110) && cerca(v->caja.y0, 20), "enlace girado");
+    kv_enlaces_liberar(v, n);
+    cerrar(d);
+}
+
 static void hostiles(void) {
     /* páginas, nombres y etiquetas que se contienen a sí mismos, /Count enorme, nombres que se llaman entre ellos */
     const char *obj[] = {
@@ -376,6 +427,7 @@ int main(void) {
     enlaces();
     notas();
     grande();
+    anotaciones_en_libro();
     hostiles();
     return fallos != 0;
 }

@@ -940,7 +940,7 @@ int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
     kv_nota *v = NULL;
     int n = 0, cap = 0, puntos = 0;
     bp_page_resolved p;
-    const bp_val *ans = kv_pagina(&l, &l.a, pagina, &p) ? kv_de(&l, &l.a, p.page_dict, "Annots") : NULL;
+    const bp_val *ans = kv_anotaciones_pagina(&l, pagina, &p);
     int total = kv_es(ans, BP_VAL_ARRAY) ? ans->u.arr.len : 0;
     for (int i = 0; i < total && n < TOPE_ANOTACIONES && kv_paso(&l); i++) {
         const bp_val *ref = ans->u.arr.items[i], *an = kv_dic(kv_res(&l, &l.t, ans->u.arr.items[i]));
@@ -954,6 +954,10 @@ int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista) {
         kv_nota_clase clase = clase_de(&l, an);
         char *texto = texto_nota(&l, an);
         if (!texto && clase == KV_NOTA_OTRA) continue;
+        if (!kv_geometria_anotaciones(&l, pagina, &p)) {
+            free(texto);
+            break;
+        }
         kv_nota *w = kv_crecer(v, n, &cap, sizeof(kv_nota));
         if (!w) {
             free(texto);

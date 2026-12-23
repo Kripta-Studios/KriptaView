@@ -82,6 +82,12 @@ const bp_val *kv_trailer(kv_lector *l, bp_arena *ar, int64_t pos, bool *flujo);
 
 /* La página `i` y lo que hereda (sin /Resources). false si no está en el árbol. */
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p);
+/* La lista de /Annots dura toda la consulta. Antes de usar p, completar su geometría
+ * con kv_geometria_anotaciones una vez encontrado un elemento del tipo buscado. */
+const bp_val *kv_anotaciones_pagina(kv_lector *l, int i, bp_page_resolved *p);
+static inline bool kv_geometria_anotaciones(kv_lector *l, int i, bp_page_resolved *p) {
+    return p->page_dict || kv_pagina(l, &l->a, i, p);
+}
 /* Lo que se ve de la página, en los puntos de kv.h: siempre empieza en (0, 0). */
 void kv_tamano(const bp_page_resolved *p, double *w, double *h);
 /* Rectángulo del espacio de usuario a los puntos de kv.h, recortado a la página. false si no queda nada. */
