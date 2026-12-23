@@ -2,6 +2,7 @@
 /* Navegación: metadatos, etiquetas, destinos, índice, enlaces y notas, también en documentos rotos y cíclicos. */
 #include <time.h>
 
+#include "esperar.h"
 #include "prueba.h"
 
 static uint8_t *pdf;

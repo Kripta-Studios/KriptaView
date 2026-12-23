@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esperar.h"
 #include "kv.h"
 
 /* De una serie de vueltas, con los saneadores basta una de cada cinco: van entre 10 y 40 veces más despacio. */

@@ -5,6 +5,7 @@
 #include <stdatomic.h>
 
 #include "kv_motor.h"
+#include "esperar.h"
 #include "prueba.h"
 
 /* Página de 100 x 100: arriba a la izquierda, rojo (capa 5); arriba a la derecha, verde (capa 6, apagada); abajo a la

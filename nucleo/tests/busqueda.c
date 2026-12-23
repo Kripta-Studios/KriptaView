@@ -2,6 +2,7 @@
 /* Búsqueda: en una página (acentos, mayúsculas, ligaduras, saltos de línea) y en todo el documento, en su hilo. */
 #include <stdatomic.h>
 
+#include "esperar.h"
 #include "prueba.h"
 
 enum { PAGINAS = 400 };

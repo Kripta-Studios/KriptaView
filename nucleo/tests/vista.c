@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Vista: disposición, zoom anclado, giro, historial y conversión de coordenadas con páginas de tamaños distintos. */
+#include "esperar.h"
 #include "prueba.h"
 
 enum { N = 2000 };
