@@ -1,0 +1,2 @@
+# Del motor: el índice de un árbol en el que no encuentra ninguna página se pierde en cada intento
+leak:bp_build_page_tree_index

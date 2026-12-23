@@ -8,7 +8,8 @@ function(kv_prueba nombre)
     endif()
     target_link_libraries(kv_prueba_${nombre} PRIVATE kriptaview)
     add_test(NAME ${nombre} COMMAND kv_prueba_${nombre} ${ARGN})
-    set_tests_properties(${nombre} PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(${nombre} PROPERTIES SKIP_RETURN_CODE 77
+        ENVIRONMENT "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/fugas.supp")
 endfunction()
 
 kv_prueba(vista)

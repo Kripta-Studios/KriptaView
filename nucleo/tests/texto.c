@@ -92,7 +92,9 @@ static void unicode(void) {
                  "/CharProcs << /a 7 0 R >> /Encoding << /Differences [97 /a] >> >>",
            .mas = {"<< /Length 20 >>\nstream\n6 0 d0 0 0 6 6 re f \nendstream"});
     /* TeX: el acento suelto encima de la letra */
-    ESPERA("canci\xc3\xb3n", .contenido = "BT /F1 12 Tf 50 700 Td [(canci) -112 (\\264) 445 (on)] TJ ET");
+    ESPERA("canci\xc3\xb3n", .contenido = "BT /F2 12 Tf 50 700 Td [(\\001\\002\\003\\001\\004) -112 (\\005) 445 (\\006\\003)] TJ ET",
+           .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 1 /LastChar 6 /Widths [500 556 556 222 333 556] "
+                 "/Encoding << /Differences [1 /c /a /n /i /acute /o] >> >>");
     ESPERA("a\xef\xbf\xbd", .contenido = "BT /F2 12 Tf 50 700 Td (a\\001) Tj ET",
            .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /X /FirstChar 1 /Widths [500] /Encoding << /Differences [1 /raro] >> >>");
 }
@@ -211,7 +213,9 @@ static bool cerca(float a, float b, float tol) { return fabsf(a - b) <= tol; }
 
 static void cajas(void) {
     /* texto girado 90 grados y página con /Rotate: las cajas siguen a las letras */
-    kv_doc *d = abrir(&(hoja){.contenido = "BT /F1 10 Tf 0 1 -1 0 100 200 Tm (Mi) Tj ET"});
+    kv_doc *d = abrir(&(hoja){.contenido = "BT /F2 10 Tf 0 1 -1 0 100 200 Tm (Mi) Tj ET",
+                              .f2 = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 77 /LastChar 105 /Widths [833 0 0 0 0 0 0 "
+                                    "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 222] >>"});
     const kv_texto *t = kv_doc_texto(d, 0);
     kv_cuad q[4];
     COMPROBAR(kv_texto_cajas(t, 0, 2, q, 4) == 1, "una caja");
