@@ -102,6 +102,7 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
 
 static void cambiar_barra(GtkAdjustment *ajuste, ventana *v) {
     if (v->actualizando || !v->doc) return;
+    v->mostrar_resultado = false;
     if (ajuste == v->y) {
         double y;
         kv_vista_posicion(v->doc->vista, NULL, &y, NULL, NULL);
@@ -114,12 +115,16 @@ static void cambiar_barra(GtkAdjustment *ajuste, ventana *v) {
 static void dimensionar(GtkWidget *w, GtkAllocation *rect, ventana *v) {
     int escala = gtk_widget_get_scale_factor(w);
     int ancho = rect->width * escala, alto = rect->height * escala;
-    if (v->ancho == ancho && v->alto == alto && v->escala == escala) return;
+    double dpi = gdk_screen_get_resolution(gtk_widget_get_screen(w));
+    if (!(dpi > 0. && dpi <= 768.)) dpi = 96.;
+    float densidad = (float)(escala*dpi/72.);
+    if (v->ancho == ancho && v->alto == alto && v->escala == escala && v->densidad == densidad) return;
     v->ancho = ancho;
     v->alto = alto;
     v->escala = escala;
+    v->densidad = densidad;
     if (v->doc) {
-        kv_vista_ventana(v->doc->vista, ancho, alto, escala * (96.f/72.f));
+        kv_vista_ventana(v->doc->vista, ancho, alto, densidad);
         actualizar(v);
     }
 }
@@ -132,7 +137,9 @@ static void cambiar_escala(GtkWidget *w, GParamSpec *propiedad, ventana *v) {
 }
 
 void instalar_lienzo(ventana *v) {
-    GtkWidget *rejilla = gtk_grid_new();
+    /* Al ajustar al ancho, restar la barra vertical puede hacer que una
+     * página antes alta quepa entera. Mantener fijo el tamaño del lienzo. */
+    GtkWidget *superpuesto = gtk_overlay_new();
     v->hoja = gtk_drawing_area_new();
     gtk_widget_set_can_focus(v->hoja, TRUE);
     gtk_widget_set_hexpand(v->hoja, TRUE);
@@ -145,22 +152,40 @@ void instalar_lienzo(ventana *v) {
     v->vertical = gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL, v->y);
     gtk_widget_set_no_show_all(v->horizontal, TRUE);
     gtk_widget_set_no_show_all(v->vertical, TRUE);
-    gtk_grid_attach(GTK_GRID(rejilla), v->hoja, 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(rejilla), v->vertical, 1, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(rejilla), v->horizontal, 0, 1, 1, 1);
-    instalar_panel(v, rejilla);
+    gtk_container_add(GTK_CONTAINER(superpuesto), v->hoja);
+    gtk_widget_set_halign(v->vertical, GTK_ALIGN_END);
+    gtk_widget_set_valign(v->horizontal, GTK_ALIGN_END);
+    gtk_overlay_add_overlay(GTK_OVERLAY(superpuesto), v->vertical);
+    gtk_overlay_add_overlay(GTK_OVERLAY(superpuesto), v->horizontal);
+    instalar_panel(v, superpuesto);
     g_signal_connect(v->x, "value-changed", G_CALLBACK(cambiar_barra), v);
     g_signal_connect(v->y, "value-changed", G_CALLBACK(cambiar_barra), v);
     g_signal_connect(v->hoja, "draw", G_CALLBACK(pintar), v);
     g_signal_connect(v->hoja, "size-allocate", G_CALLBACK(dimensionar), v);
     g_signal_connect(v->hoja, "notify::scale-factor", G_CALLBACK(cambiar_escala), v);
+    g_signal_connect_object(gtk_widget_get_screen(v->hoja), "notify::resolution", G_CALLBACK(gtk_widget_queue_resize),
+                            v->hoja, G_CONNECT_SWAPPED);
 }
 
-static void configurar_barra(GtkWidget *barra, GtkAdjustment *ajuste, double x,
-                            double ancho, int ventana_px, ventana *v) {
+static void configurar_barra(GtkAdjustment *ajuste, double x, double ancho, int ventana_px, ventana *v) {
     gtk_adjustment_configure(ajuste, x, 0, MAX(ancho, ventana_px),
                              40 * v->escala, ventana_px * .9, ventana_px);
-    gtk_widget_set_visible(barra, !v->presentacion && ancho > ventana_px + 1.);
+}
+
+/* La visibilidad puede cambiar al redimensionar. No modificar la jerarquía
+ * durante size-allocate y no añadir trabajo a los cuadros de desplazamiento. */
+static gboolean mostrar_barras(gpointer datos) {
+    ventana *v = datos;
+    v->ajustar_barras = 0;
+    if (!v->doc) return G_SOURCE_REMOVE;
+    bool h = !v->presentacion && gtk_adjustment_get_upper(v->x) > v->ancho + 1.;
+    bool b = !v->presentacion && gtk_adjustment_get_upper(v->y) > v->alto + 1.;
+    gtk_widget_set_visible(v->vertical, b);
+    gtk_widget_set_visible(v->horizontal, h);
+    int esquina = 0;
+    if (h && b) gtk_widget_get_preferred_width(v->vertical, &esquina, NULL);
+    gtk_widget_set_margin_end(v->horizontal, esquina);
+    return G_SOURCE_REMOVE;
 }
 
 void actualizar(ventana *v) {
@@ -169,8 +194,12 @@ void actualizar(ventana *v) {
     documento *d = v->doc;
     double x, y, w, h;
     kv_vista_posicion(d->vista, &x, &y, &w, &h);
-    configurar_barra(v->horizontal, v->x, x, w, v->ancho, v);
-    configurar_barra(v->vertical, v->y, y, h, v->alto, v);
+    configurar_barra(v->x, x, w, v->ancho, v);
+    configurar_barra(v->y, y, h, v->alto, v);
+    if (!v->ajustar_barras &&
+        (gtk_widget_get_visible(v->horizontal) != (!v->presentacion && w > v->ancho+1.) ||
+         gtk_widget_get_visible(v->vertical) != (!v->presentacion && h > v->alto+1.)))
+        v->ajustar_barras = g_idle_add(mostrar_barras, v);
     int pagina = kv_vista_pagina(d->vista);
     char texto[128];
     if (!gtk_widget_has_focus(v->pagina)) {
@@ -206,6 +235,7 @@ void ajustar(ventana *v, kv_ajuste a) {
 
 void ir_a(ventana *v, int pagina) {
     if (!v->doc) return;
+    v->mostrar_resultado = false;
     detener_gestos(v);
     int anterior = kv_vista_pagina(v->doc->vista);
     kv_vista_ir_pagina(v->doc->vista, CLAMP(pagina, 0, v->doc->paginas-1));
@@ -225,6 +255,7 @@ void paso(ventana *v, int n) {
 
 void desplazar(ventana *v, double dx, double dy, bool pasar) {
     if (!v->doc) return;
+    if (dx || dy) v->mostrar_resultado = false;
     documento *d = v->doc;
     double ry = 0;
     kv_vista_desplazar(d->vista, dx, dy, NULL, &ry);
@@ -232,9 +263,11 @@ void desplazar(ventana *v, double dx, double dy, bool pasar) {
         int p = kv_vista_pagina(d->vista);
         paso(v, dy > 0 ? 1 : -1);
         if (dy < 0 && p != kv_vista_pagina(d->vista)) {
-            double x, alto;
-            kv_vista_posicion(d->vista, &x, NULL, NULL, &alto);
-            kv_vista_poner(d->vista, x, alto);
+            /* Desplazar se limita a la fila actual. Poner con el alto del
+             * documento cambiaría a la última fila en vez de a la anterior. */
+            double alto;
+            kv_vista_posicion(d->vista, NULL, NULL, NULL, &alto);
+            kv_vista_desplazar(d->vista, 0, alto, NULL, NULL);
         }
     }
     actualizar(v);

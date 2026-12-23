@@ -14,7 +14,8 @@ typedef struct peticion {
 void soltar_capa(capa *c) {
     if (!c || !g_atomic_int_dec_and_test(&c->refs)) return;
     if (c->texto) kv_texto_soltar(c->texto);
-    if (c->enlaces) kv_enlaces_liberar(c->enlaces, c->n_enlaces);
+    if (c->enlaces) kv_enlaces_liberar(c->enlaces, c->n_pdf);
+    if (c->automaticos) kv_enlaces_liberar(c->automaticos, c->n_enlaces - c->n_pdf);
     if (c->notas) kv_notas_liberar(c->notas, c->n_notas);
     if (c->campos) kv_campos_liberar(c->campos, c->n_campos);
     free(c->etiqueta);
@@ -32,10 +33,17 @@ capa *capa_de(documento *d, int pagina) {
     return NULL;
 }
 
+const kv_enlace *enlace_de(const capa *c, int i) {
+    return i < c->n_pdf ? &c->enlaces[i] : &c->automaticos[i-c->n_pdf];
+}
+
 void extraer_capa(documento *d, capa *c) {
     int p = c->pagina;
     c->texto = kv_doc_texto(d->pdf, p);
-    c->n_enlaces = kv_doc_enlaces(d->pdf, p, &c->enlaces);
+    c->n_pdf = kv_doc_enlaces(d->pdf, p, &c->enlaces);
+    c->n_enlaces = c->n_pdf;
+    if (c->texto)
+        c->n_enlaces += kv_texto_enlaces(c->texto, c->enlaces, c->n_pdf, &c->automaticos);
     c->n_notas = kv_doc_notas(d->pdf, p, &c->notas);
     c->n_campos = kv_doc_campos(d->pdf, p, &c->campos);
     c->etiqueta = kv_doc_etiqueta(d->pdf, p);
@@ -147,7 +155,7 @@ static void notas_y_enlaces(cairo_t *cr, const capa *c, double unidad) {
     cairo_set_line_width(cr, unidad);
     cairo_set_source_rgba(cr, .12, .43, .76, .52);
     for (int i = 0; i < c->n_enlaces; i++) {
-        kv_rect r = c->enlaces[i].caja;
+        kv_rect r = enlace_de(c, i)->caja;
         if (r.y1-r.y0 > 40 || r.x1 <= r.x0) continue;
         cairo_move_to(cr, r.x0, r.y1);
         cairo_line_to(cr, r.x1, r.y1);
@@ -199,8 +207,8 @@ void solicitar_capas(ventana *v, cairo_t *cr, const kv_hoja *h, int n) {
         cairo_clip(cr);
         double z;
         if (matriz(d->vista, p, cr, &z)) {
-            notas_y_enlaces(cr, c, v->escala/z);
-            if (c->n_campos) pintar_campos(cr, c, d->cambios, d->tema, false);
+            if (!v->presentacion) notas_y_enlaces(cr, c, v->escala/z);
+            if (c->n_campos) pintar_campos(cr, c, d->cambios, d->tema, v->presentacion);
             cairo_set_operator(cr, d->tema == KV_OSCURO ? CAIRO_OPERATOR_SCREEN : CAIRO_OPERATOR_MULTIPLY);
             cairo_set_line_width(cr, v->escala/z);
             if (c->texto && d->busqueda) resaltar_busqueda(v, cr, c);
@@ -238,9 +246,23 @@ static punto localizar(ventana *v, double x, double y, bool cerca) {
         if (contiene(u.c->campos[i].caja, u.x, u.y)) { u.campo = u.c->campos+i; return u; }
     for (int i = u.c->n_notas-1; i >= 0; i--)
         if (contiene(u.c->notas[i].caja, u.x, u.y)) { u.nota = u.c->notas+i; return u; }
-    for (int i = u.c->n_enlaces-1; i >= 0; i--)
-        if (contiene(u.c->enlaces[i].caja, u.x, u.y)) { u.enlace = u.c->enlaces+i; return u; }
+    for (int i = u.c->n_enlaces-1; i >= 0; i--) {
+        const kv_enlace *e = enlace_de(u.c, i);
+        if (contiene(e->caja, u.x, u.y)) { u.enlace = e; return u; }
+    }
     return u;
+}
+
+const char *clase_nota(const kv_nota *n) {
+    switch (n->clase) {
+    case KV_NOTA_RESALTADO: return "Resaltado";
+    case KV_NOTA_SUBRAYADO: return "Subrayado";
+    case KV_NOTA_TACHADO: return "Tachado";
+    case KV_NOTA_ICONO: return "Nota";
+    case KV_NOTA_TEXTO: return "Texto";
+    case KV_NOTA_TRAZO: return "Trazo";
+    default: return "Anotación";
+    }
 }
 
 static void nota(ventana *v, const kv_nota *n, double x, double y) {
@@ -248,13 +270,13 @@ static void nota(ventana *v, const kv_nota *n, double x, double y) {
     GtkWidget *caja = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(caja), 14);
     gtk_container_add(GTK_CONTAINER(pop), caja);
-    GtkWidget *nombre = gtk_label_new(n->autor && *n->autor ? n->autor : "Anotación");
+    GtkWidget *nombre = gtk_label_new(n->autor && *n->autor ? n->autor : clase_nota(n));
     gtk_label_set_xalign(GTK_LABEL(nombre), 0);
     gtk_label_set_ellipsize(GTK_LABEL(nombre), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(nombre), 36);
     gtk_style_context_add_class(gtk_widget_get_style_context(nombre), "kv-seccion");
     gtk_container_add(GTK_CONTAINER(caja), nombre);
-    GtkWidget *texto = gtk_label_new(n->texto);
+    GtkWidget *texto = gtk_label_new(n->texto && *n->texto ? n->texto : "Sin comentario");
     gtk_label_set_selectable(GTK_LABEL(texto), TRUE);
     gtk_label_set_xalign(GTK_LABEL(texto), 0);
     gtk_label_set_line_wrap(GTK_LABEL(texto), TRUE);
@@ -439,10 +461,16 @@ bool soltar_texto(ventana *v, GdkEventButton *e) {
     if (!v->pulsado) return false;
     parar_seleccion(v);
     if (hypot(v->pulsado_x-e->x, v->pulsado_y-e->y) > 5) return true;
-    punto u = localizar(v, e->x, e->y, false);
+    abrir_elemento(v, e->x, e->y);
+    return true;
+}
+
+bool abrir_elemento(ventana *v, double x, double y) {
+    punto u = localizar(v, x, y, false);
     if (u.enlace) abrir_destino(v, &u.enlace->destino, u.enlace->uri);
-    else if (u.nota) nota(v, u.nota, e->x, e->y);
+    else if (u.nota) nota(v, u.nota, x, y);
     else if (u.campo) editar_campo(v, u.c, u.campo);
+    else return false;
     return true;
 }
 
