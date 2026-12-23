@@ -163,7 +163,7 @@ Al guardar se incluyen los cambios del formulario y las anotaciones. **Abrir cop
 
 El primer PDF que hayas incorporado y que siga teniendo páginas en la lista aporta las propiedades y la protección de la copia, aunque muevas sus páginas al final. Abre primero el PDF protegido que quieras conservar. Los PDF que añadas después deben estar sin protección. Los campos de distintos PDF que coincidan en nombre se rellenan por separado.
 
-Las firmas digitales pierden su validez. Solo el primer PDF puede conservar su estructura de accesibilidad y necesita todas sus páginas. Al repetir páginas, los campos, los destinos de los enlaces y las etiquetas de accesibilidad se mantienen en la primera copia. En una unión se pierden los formularios XFA. La copia puede incluir adjuntos y recursos compartidos de los PDF con páginas en la lista. Quitar páginas no sirve para ocultar información confidencial.
+Las firmas digitales pierden su validez. Solo el primer PDF puede conservar su estructura de accesibilidad y necesita todas sus páginas. Si repites una página, sus copias comparten los campos del formulario. Al editar uno, cambia en todas. Los enlaces apuntan a la primera copia y solo esta conserva las etiquetas de accesibilidad. En una unión se pierden los formularios XFA. La copia puede incluir adjuntos y recursos compartidos de los PDF con páginas en la lista. Quitar páginas no sirve para ocultar información confidencial.
 
 ### Capas en Linux
 

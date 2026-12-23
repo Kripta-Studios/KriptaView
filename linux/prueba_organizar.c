@@ -29,6 +29,19 @@ static bool preparar(const char *archivo) {
     return bien;
 }
 
+static int comprobar_campos(kv_doc *d, const char *valor) {
+    int id = 0;
+    for (int p = 1; p < 3; p++) {
+        kv_campo *c = NULL;
+        int n = kv_doc_campos(d, p, &c);
+        COMPROBAR(n == 1 && c[0].id && !g_strcmp0(c[0].nombre, "Nota") && !g_strcmp0(c[0].valor, valor),
+                  "campo compartido con valor «%s» en la posición %d", valor, p+1);
+        if (p == 2 && n == 1) id = c[0].id;
+        kv_campos_liberar(c, n);
+    }
+    return id;
+}
+
 static void comprobar_salida(const char *ruta) {
     kv_err error;
     kv_doc *d = kv_doc_abrir(ruta, &error);
@@ -37,14 +50,20 @@ static void comprobar_salida(const char *ruta) {
     float x, y;
     kv_doc_tam(d, 0, &x, &y);
     COMPROBAR(x == 320 && y == 500, "la página horizontal girada ocupa la primera posición");
+    kv_cambio cambio = {comprobar_campos(d, "Editado"), "Desde la segunda copia"};
+    char *revisada = g_strconcat(ruta, ".revisada.pdf", NULL);
+    COMPROBAR(cambio.id && kv_doc_rellenar(d, &cambio, 1, revisada, -1) == KV_OK, "rellenar la repetición");
+    kv_doc *otra = kv_doc_abrir(revisada, &error);
+    COMPROBAR(otra, "reabrir la copia con el segundo cambio (%d)", error);
+    if (otra) {
+        comprobar_campos(otra, cambio.valor);
+        kv_doc_cerrar(otra);
+    }
+    g_remove(revisada);
+    g_free(revisada);
     for (int p = 1; p < 3; p++) {
-        kv_campo *c = NULL;
-        int n = kv_doc_campos(d, p, &c);
-        COMPROBAR(p == 1 ? n == 1 && !g_strcmp0(c[0].valor, "Editado") : !n,
-                  "campo modificado solo en la primera copia, posición %d", p+1);
-        kv_campos_liberar(c, n);
         kv_nota *notas = NULL;
-        n = kv_doc_notas(d, p, &notas);
+        int n = kv_doc_notas(d, p, &notas);
         COMPROBAR(n == 1 && !g_strcmp0(notas[0].texto, "Corregir"), "nota en posición %d", p+1);
         kv_notas_liberar(notas, n);
         kv_enlace *enlaces = NULL;
@@ -97,7 +116,8 @@ static void operaciones(organizador *a) {
     COMPROBAR(a->modelo->n == 3 && a->modelo->hojas[0].pagina == 1 && a->modelo->hojas[0].giro == 90,
               "orden definitivo con la segunda página girada al principio");
     const char *aviso = gtk_label_get_text(GTK_LABEL(a->avisos));
-    COMPROBAR(strstr(aviso, "accesibilidad") && strstr(aviso, "primera copia"), "advertir las pérdidas");
+    COMPROBAR(strstr(aviso, "accesibilidad") && strstr(aviso, "primera copia") &&
+              strstr(aviso, "campos") && strstr(aviso, "a la vez"), "explicar los campos y destinos al repetir");
 }
 
 static GtkWidget *tercera(GtkApplication *app, ventana *principal, ventana *v) {

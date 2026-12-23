@@ -30,21 +30,21 @@ static void advertencias(organizador *a) {
             if (f->destino >= 0) rasgos |= f->rasgos;
         }
     }
-    bool omitidas = !varios && a->primero->paginas > o->n-o->repetidas;
+    bool omitidas = a->primero->paginas > o->n-o->repetidas;
     const char *firma = rasgos & KV_DOC_FIRMADO ? "Las firmas digitales pierden su validez. " : "";
     const char *etiquetas = "";
     if (rasgos & KV_DOC_ETIQUETADO) {
         if (varios) etiquetas = "Solo el primer PDF puede conservar su estructura de accesibilidad y requiere todas sus páginas. ";
         else if (omitidas) etiquetas = "Al quitar páginas se pierde la estructura de accesibilidad. ";
     }
-    const char *repetidas = !o->repetidas ? "" :
-        (!varios && !omitidas && (rasgos & KV_DOC_ETIQUETADO)) ?
-        "Los campos, los destinos de enlaces y la estructura de accesibilidad se mantienen en la primera copia de cada página." :
-        "Los campos y los destinos de los enlaces se mantienen en la primera copia de cada página.";
+    const char *repetidas = o->repetidas ?
+        "Las copias de una página comparten sus campos y se actualizan a la vez. Los enlaces apuntan a la primera copia." : "";
+    const char *estructura = o->repetidas && !varios && !omitidas && (rasgos & KV_DOC_ETIQUETADO) ?
+        " Solo la primera conserva las etiquetas de accesibilidad." : "";
     char *union_pdf = varios ? g_strdup_printf(
         "La copia usa las propiedades y la protección del PDF %d. Los campos con el mismo nombre se separan. "
         "Los formularios XFA no se conservan. ", a->primero->indice+1) : NULL;
-    char *s = g_strconcat(union_pdf ? union_pdf : "", firma, etiquetas, repetidas, NULL);
+    char *s = g_strconcat(union_pdf ? union_pdf : "", firma, etiquetas, repetidas, estructura, NULL);
     g_free(union_pdf);
     g_strchomp(s);
     if (g_strcmp0(s, gtk_label_get_text(GTK_LABEL(a->avisos)))) {
