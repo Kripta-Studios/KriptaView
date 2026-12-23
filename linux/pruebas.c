@@ -719,7 +719,22 @@ static gboolean continuar(gpointer datos) {
         bool tapado = x <= a && a < x+gtk_widget_get_allocated_width(v->buscar) &&
                       y <= b && b < y+gtk_widget_get_allocated_height(v->buscar);
         if (tapado && ++g->espera_barra < 80) break;
-        COMPROBAR(v->actual.pagina == 0 && !tapado, "el resultado debe quedar a la vista");
+        COMPROBAR(v->actual.pagina == 0, "origen %d, resultado en página %d de %d hallazgos",
+                  v->origen_busqueda, v->actual.pagina, v->total_resultados);
+        COMPROBAR(!tapado, "resultado en %.1f,%.1f tapado por la barra en %d,%d de %d×%d, alineación %d",
+                  a, b, x, y, gtk_widget_get_allocated_width(v->buscar), gtk_widget_get_allocated_height(v->buscar),
+                  gtk_widget_get_valign(v->buscar));
+        /* Reabrir arriba cuando la barra sigue asignada abajo y entregar
+         * el resultado antes del siguiente ciclo de distribución de GTK. */
+        kv_hallazgo h = v->actual;
+        cerrar_busqueda(v);
+        gtk_entry_set_text(GTK_ENTRY(v->consulta), "");
+        iniciar_busqueda(v);
+        COMPROBAR(gtk_widget_get_valign(v->buscar) == GTK_ALIGN_START, "la búsqueda se abre arriba");
+        v->actual = h;
+        v->mostrar_resultado = true;
+        mostrar_hallazgo(v, capa_de(d, 0));
+        COMPROBAR(gtk_widget_get_valign(v->buscar) == GTK_ALIGN_END, "resultado inmediato al reabrir la búsqueda");
         cerrar_busqueda(v);
         GtkWidget *menu = gtk_widget_get_ancestor(v->zoom, GTK_TYPE_MENU_BUTTON);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(menu), TRUE);

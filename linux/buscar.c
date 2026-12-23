@@ -44,17 +44,26 @@ void cerrar_busqueda(ventana *v) {
  * encajada), se traslada la barra al otro extremo de la ventana. */
 static void apartar_barra(ventana *v, int pagina, kv_rect r) {
     GtkWidget *b = v->buscar;
-    if (!gtk_widget_get_mapped(b)) return;
+    if (!gtk_widget_get_visible(b)) return;
     kv_vista *a = v->doc->vista;
     double x0, y0, x1, y1;
     kv_vista_a_pantalla(a, pagina, r.x0, r.y0, &x0, &y0);
     kv_vista_a_pantalla(a, pagina, r.x1, r.y1, &x1, &y1);
-    int x, y;
-    if (!gtk_widget_translate_coordinates(b, v->hoja, 0, 0, &x, &y)) return;
-    int z = v->escala, ancho = gtk_widget_get_allocated_width(b), alto = gtk_widget_get_allocated_height(b);
+    /* Al abrir y pulsar Intro en el mismo ciclo, la asignación de GTK
+     * todavía es 1×1 o la del extremo anterior. Calcular la posición que
+     * va a darle GtkOverlay con su alineación y sus márgenes actuales. */
+    GtkRequisition minima, natural;
+    gtk_widget_get_preferred_size(b, &minima, &natural);
+    int z = v->escala, w = v->ancho/z, h = v->alto/z;
+    int inicio = gtk_widget_get_margin_start(b), fin = gtk_widget_get_margin_end(b);
+    int sup = gtk_widget_get_margin_top(b), inf = gtk_widget_get_margin_bottom(b);
+    int ancho = CLAMP(w, minima.width, natural.width)-inicio-fin;
+    int alto = CLAMP(h, minima.height, natural.height)-sup-inf;
+    bool arriba = gtk_widget_get_valign(b) == GTK_ALIGN_START;
+    int x = gtk_widget_get_direction(b) == GTK_TEXT_DIR_RTL ? fin : w-ancho-fin;
+    int y = arriba ? sup : h-alto-inf;
     if (fmax(x0,x1) < x*z || fmin(x0,x1) > (x+ancho)*z ||
         fmax(y0,y1) < y*z || fmin(y0,y1) > (y+alto)*z) return;
-    bool arriba = gtk_widget_get_valign(b) == GTK_ALIGN_START;
     double dy = arriba ? fmin(y0,y1)-(y+alto+8)*z : fmax(y0,y1)-(y-8)*z;
     double resto;
     kv_vista_desplazar(a, 0., dy, NULL, &resto);
