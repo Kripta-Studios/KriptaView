@@ -502,8 +502,9 @@ static void reciente(GtkButton *boton, ventana *v) {
 }
 
 static gint mas_reciente(gconstpointer a, gconstpointer b) {
-    time_t ta = gtk_recent_info_get_modified((GtkRecentInfo *)a);
-    time_t tb = gtk_recent_info_get_modified((GtkRecentInfo *)b);
+    GtkRecentInfo *const *ia = a, *const *ib = b;
+    time_t ta = gtk_recent_info_get_modified(*ia);
+    time_t tb = gtk_recent_info_get_modified(*ib);
     return ta < tb ? 1 : ta > tb ? -1 : 0;
 }
 
@@ -512,11 +513,16 @@ void cargar_recientes(ventana *v) {
     for (GList *p = hijos; p; p = p->next) gtk_widget_destroy(p->data);
     g_list_free(hijos);
     GList *items = gtk_recent_manager_get_items(gtk_recent_manager_get_default());
-    items = g_list_sort(items, mas_reciente);
-    int cantidad = 0;
-    for (GList *it = items; it && cantidad < 5; it = it->next) {
+    GPtrArray *locales = g_ptr_array_new();
+    for (GList *it = items; it; it = it->next) {
         GtkRecentInfo *info = it->data;
-        if (!gtk_recent_info_is_local(info) || !gtk_recent_info_has_application(info, "KriptaView")) continue;
+        if (gtk_recent_info_is_local(info) && gtk_recent_info_has_application(info, "KriptaView"))
+            g_ptr_array_add(locales, info);
+    }
+    g_ptr_array_sort(locales, mas_reciente);
+    int cantidad = 0;
+    for (guint i = 0; i < locales->len && cantidad < 5; i++) {
+        GtkRecentInfo *info = g_ptr_array_index(locales, i);
         char *ruta = g_filename_from_uri(gtk_recent_info_get_uri(info), NULL, NULL);
         if (!ruta) continue;
         if (!cantidad++) {
@@ -537,6 +543,7 @@ void cargar_recientes(ventana *v) {
         gtk_box_pack_start(GTK_BOX(v->recientes), b, FALSE, FALSE, 0);
         g_free(nombre);
     }
+    g_ptr_array_unref(locales);
     g_list_free_full(items, (GDestroyNotify)gtk_recent_info_unref);
     gtk_widget_show_all(v->recientes);
 }

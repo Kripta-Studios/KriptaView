@@ -96,13 +96,17 @@ static void pulsado(GtkButton *b, ventana *v) {
     activar(v, g_object_get_data(G_OBJECT(b), "accion"));
 }
 
+static void asociar_accion(GtkWidget *b, ventana *v, const char *accion) {
+    g_object_set_data_full(G_OBJECT(b), "accion", g_strdup(accion), g_free);
+    g_signal_connect(b, "clicked", G_CALLBACK(pulsado), v);
+}
+
 GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *accion) {
     GtkWidget *b = boton_simbolo(icono);
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     gtk_widget_set_tooltip_text(b, ayuda);
     nombre_accesible(b, ayuda);
-    g_object_set_data(G_OBJECT(b), "accion", (gpointer)accion);
-    g_signal_connect(b, "clicked", G_CALLBACK(pulsado), v);
+    asociar_accion(b, v, accion);
     return b;
 }
 
@@ -235,9 +239,8 @@ static GtkWidget *pagina_menu(ventana *v, const opcion *lista, bool escala) {
         gtk_container_add(GTK_CONTAINER(fila), contenido);
         nombre_accesible(fila, p->texto);
         g_object_set_data(G_OBJECT(fila), "texto", etiqueta);
-        g_object_set_data(G_OBJECT(fila), "accion", (gpointer)p->accion);
+        asociar_accion(fila, v, p->accion);
         g_signal_connect(fila, "map", G_CALLBACK(estado_opcion), v);
-        g_signal_connect(fila, "clicked", G_CALLBACK(pulsado), v);
         gtk_container_add(GTK_CONTAINER(caja), fila);
     }
     gtk_widget_show_all(scroll);
@@ -400,8 +403,7 @@ static void bienvenida(ventana *v) {
     clase(b, "kv-abrir");
     gtk_widget_set_halign(b, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_top(b, 12);
-    g_object_set_data(G_OBJECT(b), "accion", "abrir");
-    g_signal_connect(b, "clicked", G_CALLBACK(pulsado), v);
+    asociar_accion(b, v, "abrir");
     gtk_container_add(GTK_CONTAINER(inicio), b);
     v->recientes = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_widget_set_margin_top(v->recientes, 12);

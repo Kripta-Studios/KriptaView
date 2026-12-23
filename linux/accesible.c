@@ -588,7 +588,7 @@ static void grupo(GtkWidget *lista, const char *titulo, const tecla *teclas) {
         char *s = g_strdup_printf("%s · %s", p->accion, p->combinacion);
         nombre_accesible(fila, s);
         g_object_set_data_full(G_OBJECT(fila), "busqueda", g_utf8_casefold(s, -1), g_free);
-        g_object_set_data(G_OBJECT(fila), "grupo", (gpointer)titulo);
+        g_object_set_data_full(G_OBJECT(fila), "grupo", g_strdup(titulo), g_free);
         gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(fila), FALSE);
         gtk_container_add(GTK_CONTAINER(lista), fila);
         g_free(s);
@@ -597,13 +597,13 @@ static void grupo(GtkWidget *lista, const char *titulo, const tecla *teclas) {
 
 static void encabezado(GtkListBoxRow *fila, GtkListBoxRow *antes, gpointer datos) {
     (void)datos;
-    const char *grupo = g_object_get_data(G_OBJECT(fila), "grupo");
-    if (antes && grupo == g_object_get_data(G_OBJECT(antes), "grupo")) {
+    const char *nombre = g_object_get_data(G_OBJECT(fila), "grupo");
+    if (antes && !g_strcmp0(nombre, g_object_get_data(G_OBJECT(antes), "grupo"))) {
         gtk_list_box_row_set_header(fila, NULL);
         return;
     }
     if (gtk_list_box_row_get_header(fila)) return;
-    GtkWidget *titulo = gtk_label_new(grupo);
+    GtkWidget *titulo = gtk_label_new(nombre);
     gtk_label_set_xalign(GTK_LABEL(titulo), 0);
     gtk_widget_set_margin_start(titulo, 10);
     gtk_widget_set_margin_top(titulo, 12);
