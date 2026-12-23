@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "kv.h"
+#include "../tests/mapa.h"
 
 static uint64_t s;
 static uint32_t azar(uint32_t n) {
@@ -105,6 +106,10 @@ int main(int argc, char **argv) {
             kv_enlace *en;
             int k = kv_doc_enlaces(d, i, &en);
             const kv_texto *t = kv_doc_texto(d, i);
+            if (t && !mapa_valido(t)) {
+                printf("semilla %s: mapa del texto incorrecto, caso %lu, página %d\n", argv[1], casos, i);
+                return 1;
+            }
             kv_enlace *mas;
             int m = kv_texto_enlaces(t, en, k, &mas);
             kv_enlaces_liberar(mas, m);

@@ -316,6 +316,12 @@ int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int 
  * columna. false si no hay ninguno. */
 bool kv_texto_bloque(const kv_texto *t, float x, float y, kv_rect *caja);
 char *kv_texto_utf8(const kv_texto *t, int desde, int hasta); /* free() */
+/* El mismo texto. Si `posiciones` no es NULL, deja también en *posiciones un índice de kv_car por punto de código
+ * Unicode emitido (no por byte ni por unidad UTF-16), más uno para el final del intervalo. Los índices son absolutos
+ * y no decrecen. Los espacios deducidos y separadores añadidos apuntan al carácter siguiente y un guion que se haya
+ * suprimido no ocupa entrada. La selección [a,b) del texto visible corresponde a [pos[a],pos[b]) en la página.
+ * Incluso el texto vacío tiene una entrada final. Se liberan ambos con free(). Sin memoria, ambos quedan en NULL. */
+char *kv_texto_utf8_mapa(const kv_texto *t, int desde, int hasta, int **posiciones);
 
 /* Direcciones (http, https, www.) y correos escritos en el texto, como enlaces: uno por línea que ocupen y con el mismo
  * `uri`. `ya`, los de kv_doc_enlaces de esa página (puede ser NULL): no se repite lo que cubra alguno. Es rápida y no
