@@ -108,9 +108,11 @@ final class Textos {
         Object[] m = Nucleo.notas(doc.s, q.n);
         float[] c = (float[]) m[0];
         Object[] autor = (Object[]) m[1], texto = (Object[]) m[2];
-        Nota[] no = new Nota[texto.length];
-        for (int i = 0; i < no.length; i++) {
-            Nota x = no[i] = new Nota();
+        java.util.ArrayList<Nota> no = new java.util.ArrayList<>();
+        for (int i = 0; i < texto.length; i++) {
+            if (texto[i] == null) continue; /* un resaltado sin comentario: no hay nada que leer */
+            Nota x = new Nota();
+            no.add(x);
             x.x0 = c[i * 4];
             x.y0 = c[i * 4 + 1];
             x.x1 = c[i * 4 + 2];
@@ -118,7 +120,7 @@ final class Textos {
             x.autor = Nucleo.cadena((byte[]) autor[i]);
             x.texto = Nucleo.cadena((byte[]) texto[i]);
         }
-        q.notas = no;
+        q.notas = no.toArray(new Nota[0]);
         q.campos = doc.campos(q.n);
     }
 
