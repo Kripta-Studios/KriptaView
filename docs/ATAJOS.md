@@ -94,6 +94,12 @@ Al añadir texto sobre la página, la vista previa muestra los saltos de línea 
 
 Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
 
+### Rellenar formularios en Linux
+
+Pulsa un campo o selecciónalo con F8 e Intro. En importes, porcentajes y fechas, el cuadro de edición conserva el valor sin formato y muestra debajo cómo quedará. Al pulsar «Aplicar» se actualizan los totales que el lector puede calcular. Si corriges un total editable a mano, se usará tu valor. Ctrl+Z deshace la corrección.
+
+Algunos formularios indican los importes negativos solo en rojo. F8 también los identifica con la palabra «negativo». Si el lector avisa de que no puede actualizar un cálculo, revisa los campos que F8 identifica como «sin cálculo automático» antes de guardar. KriptaView reconoce las operaciones habituales sin ejecutar el código del PDF.
+
 ### Capas en Linux
 
 Si el PDF contiene capas, abre el panel con F4 y elige el icono del ojo. Usa F6 para llegar a la lista, ↑ y ↓ para elegir una capa y Espacio o Intro para cambiar su visibilidad. También puedes pulsar su nombre o su casilla. Las flechas ← y → pliegan y despliegan los grupos. «Restablecer capas» recupera la vista inicial.

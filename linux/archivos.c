@@ -151,6 +151,9 @@ void desconectar(ventana *v) {
     cerrar_anotador(v);
     limpiar_panel(v);
     if (!v->doc) return;
+    /* Las disposiciones de Pango se crearon en el hilo de GTK. */
+    for (guint i = 0; i < G_N_ELEMENTS(v->doc->capas); i++)
+        if (v->doc->capas[i]) soltar_rotulos(v->doc->capas[i]);
     desconectar_marcas(v);
     descartar_relevo(v->doc);
     v->doc->avisos->v = NULL;

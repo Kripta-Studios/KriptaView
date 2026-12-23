@@ -490,6 +490,7 @@ static void comprobar_navegacion(ventana *v) {
 
 int prueba_tactil(ventana *v);
 int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
+int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta);
 
 static void comprobar_toque(ventana *v) {
     kv_vista *a = v->doc->vista;
@@ -734,6 +735,13 @@ static gboolean continuar(gpointer datos) {
         int prueba = prueba_guardado(v, &g->otra, g->carpeta);
         if (!prueba) break;
         COMPROBAR(prueba > 0, "editar y recargar documentos protegidos");
+        g->paso = 172;
+        break;
+    }
+    case 172: {
+        int prueba = prueba_calculos(v, &g->otra, g->carpeta);
+        if (!prueba) break;
+        COMPROBAR(prueba > 0, "formatos y cálculos de formularios");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);

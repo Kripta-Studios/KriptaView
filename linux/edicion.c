@@ -17,7 +17,7 @@ typedef struct apunte {
 } apunte;
 
 struct foto_edicion {
-    guint64 revision, aspecto;
+    guint64 revision, aspecto, revision_campos;
     GHashTable *campos;
     GPtrArray *apuntes;
 };
@@ -51,6 +51,7 @@ foto_edicion *tomar_foto(documento *d) {
     foto_edicion *f = g_new0(foto_edicion, 1);
     f->revision = d->revision;
     f->aspecto = d->aspecto;
+    f->revision_campos = d->revision_campos;
     f->campos = copiar_cambios(d);
     f->apuntes = compartir(d->apuntes, false);
     return f;
@@ -69,6 +70,7 @@ static void vaciar(GQueue *q) {
 
 void soltar_edicion(documento *d) {
     if (d->cambios) g_hash_table_unref(d->cambios);
+    if (d->calculados) g_hash_table_unref(d->calculados);
     if (d->apuntes) g_ptr_array_unref(d->apuntes);
     vaciar(&d->deshacer);
     vaciar(&d->rehacer);
@@ -295,13 +297,15 @@ void deshacer_edicion(ventana *v, bool rehacer) {
     foto_edicion *f = g_queue_pop_head(de);
     if (!f) { aviso(v, rehacer ? "Nada que rehacer." : "Nada que deshacer."); return; }
     foto_edicion *actual = g_new(foto_edicion, 1);
-    *actual = (foto_edicion){d->revision, d->aspecto, d->cambios, d->apuntes};
+    *actual = (foto_edicion){d->revision, d->aspecto, d->revision_campos, d->cambios, d->apuntes};
     g_queue_push_head(a, actual);
     d->revision = f->revision;
     d->aspecto = f->aspecto;
     d->cambios = f->campos;
     d->apuntes = f->apuntes;
+    d->revision_campos = f->revision_campos;
     g_free(f);
+    if (actual->revision_campos != d->revision_campos) recalcular(v);
     renovar_fondo(v);
     actualizar_estado(v);
     anunciar(v->hoja, rehacer ? "Cambio rehecho" : "Cambio deshecho");
@@ -404,8 +408,9 @@ void modificar_nota(ventana *v, int pagina, int id, const char *texto, int color
         a = g_new0(apunte, 1);
         a->refs = 1;
         a->id = id;
-        a->cambio = (kv_nota_cambio){pagina, id, borrar, color >= 0 || !antes ? color : antes->color,
-                                    g_strdup(texto || !antes ? texto : antes->texto)};
+        a->cambio = (kv_nota_cambio){.pagina=pagina, .id=id, .borrar=borrar,
+                                    .color=color >= 0 || !antes ? color : antes->color,
+                                    .texto=g_strdup(texto || !antes ? texto : antes->texto)};
     }
     antes_de_editar(d);
     if (anterior) g_ptr_array_remove_index(d->apuntes, i);
