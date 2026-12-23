@@ -34,9 +34,9 @@ bool kv_glifos_poner(kv_glifos *g, const kv_glifo *m, const uint32_t *u, int n);
 
 typedef struct kv_extractor kv_extractor; /* lo que se guarda de una página a otra (fuentes); bajo mu_bt */
 struct bp_doc;
-/* Añade a `g` los glifos de la página, dentro de su caja visible. Con la lectura tomada (`b`). Se corta en cuanto
- * *cortar es cierto (puede ser NULL). */
-void kv_extraer(struct bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cortar, kv_glifos *g);
+/* Añade a `g` los glifos de la página, dentro de su caja visible. Con la lectura tomada (`b`). Se corta, y devuelve false,
+ * en cuanto *cortar es cierto o *esperan no es 0 (pueden ser NULL). */
+bool kv_extraer(struct bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cortar, const atomic_int *esperan, kv_glifos *g);
 void kv_extractor_liberar(kv_extractor *x);
 
 /* ==================== Orden ==================== */
@@ -69,13 +69,17 @@ struct kv_texto {
 
 /* Se queda con `cars` (malloc), también si falla (NULL: sin memoria). */
 kv_texto *kv_texto_de_cars(kv_car *cars, int n);
+/* Línea que contiene el carácter i (0 <= i < n). */
+const kv_linea *kv_texto_linea_de(const kv_texto *t, int i);
 /* cars[i] acaba línea: ¿se une a la siguiente sin espacio? */
 bool kv_texto_pegadas(const kv_car *cars, int n, int i);
 /* ¿Se parte aquí una palabra? cars[i] es el guion con que acaba la línea y la palabra sigue en la siguiente. */
 bool kv_texto_guion_partido(const kv_car *cars, int n, int i);
 
-/* Para la búsqueda: cede el paso a quien espera el texto de una página, no desaloja nada de la caché y se corta con
- * *cortar (NULL entonces o sin memoria). */
-const kv_texto *kv_doc_texto_fondo(kv_doc *d, int pagina, const atomic_bool *cortar);
+/* Para la búsqueda: solo los caracteres y sus marcas, sin cajas. Cede el paso a quien espera para leer, no toca la caché de
+ * páginas y se corta con *cortar. El documento se queda con una copia compacta, así que la segunda vez no hay que leer
+ * nada. `s` se reutiliza de una página a otra; al acabar, free de `v` y de `bytes`. false si se corta o sin memoria. */
+typedef struct kv_letras { kv_car *v; int n, cap; uint8_t *bytes; size_t cap_bytes; } kv_letras;
+bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *s);
 
 #endif /* KV_TEXTO_H */

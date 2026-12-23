@@ -88,12 +88,17 @@ static void quitar_repetidos(kv_glifo *g, int n) {
     int *tabla = calloc(cap, sizeof(*tabla)); /* índice + 1 */
     if (!tabla) return;
     bool antes = false;
+    int ex = 0;
+    float tam = 0, celda = 1;
     for (int i = 0; i < n; i++) {
         kv_glifo *q = &g[i];
         if (q->u == ' ' || !(q->tam > 0)) continue;
-        int ex;
-        (void)frexpf(q->tam * 0.25f, &ex);
-        float celda = ldexpf(1.0f, ex), tol = 0.12f * q->tam; /* tol < celda / 2 */
+        if (q->tam != tam) {
+            tam = q->tam;
+            (void)frexpf(tam * 0.25f, &ex);
+            celda = ldexpf(1.0f, ex);
+        }
+        float tol = 0.12f * tam; /* tol < celda / 2 */
         bool sigue = false;
         if (i > 0) {
             const kv_glifo *p = q - 1;
@@ -542,6 +547,7 @@ static float umbral(const kv_glifo *g, const tramo *t) {
         if (pares < 64) h[pares] = x;
         pares++;
         anchos += x > 0.08f;
+        if (anchos * 10 + (t->b - 1 - i) * 4 < pares * 6) return ESPACIO; /* ni aunque los que quedan fueran anchos */
     }
     if (pares < 5 || anchos * 10 < pares * 6) return ESPACIO;
     int n = pares < 64 ? pares : 64;
