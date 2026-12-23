@@ -310,7 +310,7 @@ static GtkWidget *etiqueta(const char *s, int ancho) {
 }
 
 static GtkWidget *boton_orden(organizador *a, const char *texto, const char *icono, const char *ayuda) {
-    GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+    GtkWidget *b = icono ? boton_simbolo(icono) :
                            gtk_button_new_with_mnemonic(texto);
     if (icono) nombre_accesible(b, ayuda);
     gtk_widget_set_tooltip_text(b, ayuda);

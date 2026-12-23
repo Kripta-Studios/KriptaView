@@ -1,6 +1,6 @@
 # KriptaView en Linux
 
-Los dos paquetes para x86-64 contienen el mismo lector, el lanzador de escritorio, el icono, la [guía de atajos](../docs/ATAJOS.md) y las licencias. Se enlazan con las bibliotecas de la distribución. Se prueban en Ubuntu 24.04 con GTK 3.24.
+Los dos paquetes para x86-64 contienen el mismo lector, el lanzador de escritorio, el icono, la [guía de atajos](../docs/ATAJOS.md) y las licencias. Se enlazan con las bibliotecas de la distribución. Se prueban en Ubuntu 24.04 con GTK 3.24. Para ver los símbolos de los controles en Ubuntu instala `adwaita-icon-theme` y `librsvg2-common`. El paquete Debian ya los pide. Si faltan, se usan flechas y rótulos breves.
 
 ## Probarlo sin instalar
 
@@ -34,6 +34,8 @@ Abre el [Atlas de mareas](../docs/muestras/mareas.pdf). Este cuaderno ficticio c
 
 La tecla **i** alterna entre papel claro, sepia y oscuro en la ventana actual. Las miniaturas siguen el tema y el giro de la página. El modo oscuro atenúa también los controles del lector. Si usas un tema de alto contraste, los controles conservan sus colores. **F7** abre el texto de la página y respeta el papel sepia u oscuro.
 
+![Lectura en modo oscuro con miniaturas y un gráfico de las mareas](../docs/capturas/linux-oscuro.png)
+
 Para reproducir las capturas de la interfaz desde el repositorio, añade `xvfb`, `xauth` y `dbus-daemon` a las dependencias de compilación. El guion crea su propio escritorio virtual, usa solo el cuaderno de ejemplo y necesita una carpeta de salida nueva o vacía.
 
 ```sh
@@ -52,6 +54,6 @@ export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
 bash linux/empaquetar.sh build
 ```
 
-El resultado aparece en `build/paquetes/`. Puedes indicar otra carpeta como segundo argumento. CPack calcula las dependencias con `dpkg-shlibdeps`. El archivo comprimido se obtiene directamente del árbol de ficheros del paquete Debian. El script muestra las sumas SHA-256 de ambos ficheros. La fecha fija permite repetir el empaquetado con el mismo ejecutable y herramientas.
+El resultado aparece en `build/paquetes/`. Puedes indicar otra carpeta como segundo argumento. CPack añade las dependencias detectadas por `dpkg-shlibdeps` al tema de iconos y al cargador de SVG. El archivo comprimido se obtiene directamente del árbol de ficheros del paquete Debian. El script muestra las sumas SHA-256 de ambos ficheros. La fecha fija permite repetir el empaquetado con el mismo ejecutable y herramientas.
 
 Consulta también [cómo medir el arranque, el desplazamiento, la pinza y el uso de memoria](../docs/RENDIMIENTO_LINUX.md).

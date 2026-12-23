@@ -218,7 +218,7 @@ static void responder(GtkDialog *dlg, int respuesta, rubrica *r) {
 }
 
 static GtkWidget *boton_de_trazo(rubrica *r, const char *icono, const char *nombre) {
-    GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+    GtkWidget *b = icono ? boton_simbolo(icono) :
                            gtk_button_new_with_mnemonic("_Borrar todo");
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     gtk_widget_set_tooltip_text(b, nombre);

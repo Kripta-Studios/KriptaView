@@ -496,6 +496,7 @@ void ajustar_pestanas(ventana *v) {
                                          "user-bookmarks-symbolic", "view-reveal-symbolic",
                                          "mail-attachment-symbolic"};
     static const char *const titulos[] = {"Páginas", "Índice", "Marcadores", "Capas", "Adjuntos"};
+    static const char *const breves[] = {"Pág.", "Índ.", "★", "Cap.", "Adj."};
     bool compactar = gtk_widget_get_visible(v->opcionales.panel) || gtk_widget_get_visible(v->adjuntos.panel);
     GtkStyleContext *estilo = gtk_widget_get_style_context(v->pestanas);
     if (compactar) gtk_style_context_add_class(estilo, "kv-compactas");
@@ -504,8 +505,10 @@ void ajustar_pestanas(ventana *v) {
     for (guint i = 0; i < G_N_ELEMENTS(paginas); i++) {
         GtkWidget *pagina = gtk_stack_get_child_by_name(GTK_STACK(v->paneles), paginas[i]);
         const char *titulo = !compactar && i == 2 ? "Marcas" : titulos[i];
+        bool icono = compactar && hay_icono(iconos[i]);
+        if (compactar && !icono) titulo = breves[i];
         gtk_container_child_set(GTK_CONTAINER(v->paneles), pagina, "title", titulo,
-                                "icon-name", compactar ? iconos[i] : NULL, NULL);
+                                "icon-name", icono ? iconos[i] : NULL, NULL);
         GtkWidget *boton = g_list_nth_data(botones, i);
         if (boton) {
             gtk_widget_set_tooltip_text(boton, titulos[i]);

@@ -493,7 +493,8 @@ void cargar_recientes(ventana *v) {
         char *nombre = g_filename_display_basename(ruta);
         GtkWidget *b = gtk_button_new_with_label(nombre);
         gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
-        gtk_button_set_image(GTK_BUTTON(b), gtk_image_new_from_icon_name("application-pdf-symbolic", GTK_ICON_SIZE_BUTTON));
+        if (hay_icono("text-x-generic-symbolic"))
+            gtk_button_set_image(GTK_BUTTON(b), simbolo("text-x-generic-symbolic", GTK_ICON_SIZE_BUTTON));
         gtk_button_set_always_show_image(GTK_BUTTON(b), TRUE);
         gtk_widget_set_tooltip_text(b, gtk_recent_info_get_display_name(info));
         g_object_set_data_full(G_OBJECT(b), "ruta", ruta, g_free);

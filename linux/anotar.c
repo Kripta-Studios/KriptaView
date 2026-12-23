@@ -311,7 +311,7 @@ GtkWidget *acciones_tactiles(ventana *v) {
         if (i && v->doc->guardable != KV_OK) break;
         const char *nombre = i ? utiles[i].nombre : "Copiar";
         const char *icono = i ? utiles[i].icono : NULL;
-        GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+        GtkWidget *b = icono ? boton_simbolo(icono) :
                                gtk_button_new_with_label(nombre);
         gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
         gtk_widget_set_size_request(b, 44, 44);
@@ -458,7 +458,7 @@ static GtkWidget *boton_color(ventana *v) {
 static GtkWidget *boton_util(const char *icono, const char *nombre, const char *ayuda) {
     GtkWidget *b = gtk_toggle_button_new();
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
-    if (icono) gtk_container_add(GTK_CONTAINER(b), gtk_image_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON));
+    if (icono) gtk_container_add(GTK_CONTAINER(b), simbolo(icono, GTK_ICON_SIZE_BUTTON));
     else gtk_button_set_label(GTK_BUTTON(b), nombre);
     nombre_accesible(b, ayuda);
     gtk_widget_set_tooltip_text(b, ayuda);
@@ -487,7 +487,8 @@ static void mover_barra(GtkButton *boton, ventana *v) {
     gtk_widget_set_valign(barra, arriba ? GTK_ALIGN_START : GTK_ALIGN_END);
     const char *nombre = arriba ? "Mover herramientas abajo" : "Mover herramientas arriba";
     const char *icono = arriba ? "go-down-symbolic" : "go-up-symbolic";
-    gtk_image_set_from_icon_name(GTK_IMAGE(gtk_button_get_image(boton)), icono, GTK_ICON_SIZE_BUTTON);
+    if (gtk_button_get_image(boton)) gtk_button_set_image(boton, simbolo(icono, GTK_ICON_SIZE_BUTTON));
+    else gtk_button_set_label(boton, arriba ? "↓" : "↑");
     nombre_accesible(GTK_WIDGET(boton), nombre);
     gtk_widget_set_tooltip_text(GTK_WIDGET(boton), nombre);
     situar_anotador(v);
@@ -538,13 +539,13 @@ void instalar_anotador(ventana *v, GtkWidget *contenedor) {
     a->rehacer = boton(v, "edit-redo-symbolic", "Rehacer (Ctrl+Mayús+Z)", "rehacer");
     gtk_container_add(GTK_CONTAINER(a->herramientas), a->deshacer);
     gtk_container_add(GTK_CONTAINER(a->herramientas), a->rehacer);
-    a->mover = gtk_button_new_from_icon_name("go-up-symbolic", GTK_ICON_SIZE_BUTTON);
+    a->mover = boton_simbolo("go-up-symbolic");
     gtk_button_set_relief(GTK_BUTTON(a->mover), GTK_RELIEF_NONE);
     nombre_accesible(a->mover, "Mover herramientas arriba");
     gtk_widget_set_tooltip_text(a->mover, "Mover herramientas arriba");
     g_signal_connect(a->mover, "clicked", G_CALLBACK(mover_barra), v);
     gtk_container_add(GTK_CONTAINER(fila), a->mover);
-    a->cerrar = gtk_button_new_from_icon_name("window-close-symbolic", GTK_ICON_SIZE_BUTTON);
+    a->cerrar = boton_simbolo("window-close-symbolic");
     gtk_button_set_relief(GTK_BUTTON(a->cerrar), GTK_RELIEF_NONE);
     g_signal_connect(a->cerrar, "clicked", G_CALLBACK(alternar), v);
     gtk_container_add(GTK_CONTAINER(fila), a->cerrar);

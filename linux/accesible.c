@@ -449,7 +449,7 @@ static gboolean al_teclear(GtkWidget *w, GdkEventKey *ev, lectura *l) {
 }
 
 static GtkWidget *boton_lector(lectura *l, const char *rotulo, const char *icono, const char *nombre) {
-    GtkWidget *b = icono ? gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON) :
+    GtkWidget *b = icono ? boton_simbolo(icono) :
                            gtk_button_new_with_mnemonic(rotulo);
     if (nombre) {
         nombre_accesible(b, nombre);

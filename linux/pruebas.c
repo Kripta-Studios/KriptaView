@@ -1212,9 +1212,27 @@ static gboolean continuar(gpointer datos) {
     return G_SOURCE_CONTINUE;
 }
 
+static void comprobar_iconos(void) {
+    instalar_icono("/com/kriptastudios/KriptaView/ausente.svg");
+    GtkWidget *b = g_object_ref_sink(boton_simbolo("document-open-symbolic"));
+    GtkWidget *f = g_object_ref_sink(simbolo("go-down-symbolic", GTK_ICON_SIZE_BUTTON));
+    COMPROBAR(!g_strcmp0(gtk_button_get_label(GTK_BUTTON(b)), "Abrir") && GTK_IS_LABEL(f) &&
+              !g_strcmp0(gtk_label_get_text(GTK_LABEL(f)), "↓"), "lectura sin cargador de iconos SVG");
+    g_object_unref(b);
+    g_object_unref(f);
+    instalar_icono(KV_ICONO);
+    b = g_object_ref_sink(boton_simbolo("go-down-symbolic"));
+    if (hay_icono("go-down-symbolic"))
+        COMPROBAR(GTK_IS_IMAGE(gtk_button_get_image(GTK_BUTTON(b))), "usar los símbolos del escritorio");
+    else
+        COMPROBAR(!g_strcmp0(gtk_button_get_label(GTK_BUTTON(b)), "↓"), "flecha de reserva para un tema incompleto");
+    g_object_unref(b);
+}
+
 static void comenzar(GtkApplication *app, guion *g) {
     COMPROBAR(!strcmp(localeconv()->decimal_point, "."), "el motor necesita el punto decimal de PDF");
     COMPROBAR(!g_strcmp0(g_get_prgname(), KV_ID), "identificador de la ventana de Wayland");
+    comprobar_iconos();
     trazar(g, "crear ventana");
     g->inicio = g_get_monotonic_time();
     g->v = crear_ventana(app, g->entrada);

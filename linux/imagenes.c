@@ -261,8 +261,8 @@ GtkWidget *boton_insertar(ventana *v) {
     GtkWidget *flecha = gtk_bin_get_child(GTK_BIN(b));
     if (flecha) gtk_container_remove(GTK_CONTAINER(b), flecha);
     GtkWidget *cara = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-    gtk_container_add(GTK_CONTAINER(cara), gtk_image_new_from_icon_name("insert-image-symbolic", GTK_ICON_SIZE_BUTTON));
-    gtk_container_add(GTK_CONTAINER(cara), gtk_image_new_from_icon_name("pan-down-symbolic", GTK_ICON_SIZE_MENU));
+    gtk_container_add(GTK_CONTAINER(cara), simbolo("insert-image-symbolic", GTK_ICON_SIZE_BUTTON));
+    gtk_container_add(GTK_CONTAINER(cara), simbolo("pan-down-symbolic", GTK_ICON_SIZE_MENU));
     gtk_container_add(GTK_CONTAINER(b), cara);
     GtkWidget *pop = gtk_popover_new(b);
     GtkWidget *menu = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);

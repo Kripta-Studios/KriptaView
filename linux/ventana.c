@@ -65,7 +65,7 @@ static void pulsado(GtkButton *b, ventana *v) {
 }
 
 GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *accion) {
-    GtkWidget *b = gtk_button_new_from_icon_name(icono, GTK_ICON_SIZE_BUTTON);
+    GtkWidget *b = boton_simbolo(icono);
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     gtk_widget_set_tooltip_text(b, ayuda);
     nombre_accesible(b, ayuda);
@@ -88,8 +88,14 @@ static void elegir_escala(GtkEntry *e, ventana *v) {
     bool valido = !*fin && porcentaje >= 5. && porcentaje <= 6400.;
     g_free(s);
     if (!valido) {
-        gtk_entry_set_icon_from_icon_name(e, GTK_ENTRY_ICON_SECONDARY, "dialog-warning-symbolic");
-        gtk_entry_set_icon_tooltip_text(e, GTK_ENTRY_ICON_SECONDARY, "Indica un valor entre 5 y 6400 %.");
+        const char *mensaje = "Indica un valor entre 5 y 6400 %.";
+        if (hay_icono("dialog-warning-symbolic")) {
+            gtk_entry_set_icon_from_icon_name(e, GTK_ENTRY_ICON_SECONDARY, "dialog-warning-symbolic");
+            gtk_entry_set_icon_tooltip_text(e, GTK_ENTRY_ICON_SECONDARY, mensaje);
+        } else {
+            clase(GTK_WIDGET(e), GTK_STYLE_CLASS_ERROR);
+            gtk_widget_set_tooltip_text(GTK_WIDGET(e), mensaje);
+        }
         gtk_editable_select_region(GTK_EDITABLE(e), 0, -1);
         anunciar(GTK_WIDGET(e), "Indica un valor entre 5 y 6400 por ciento.");
         return;
@@ -110,6 +116,11 @@ static void llenar_escala(GtkWidget *e, ventana *v) {
     if (fin > s && (fin[-1] == ',' || fin[-1] == '.')) *--fin = 0;
     gtk_entry_set_text(GTK_ENTRY(e), s);
     gtk_entry_set_icon_from_icon_name(GTK_ENTRY(e), GTK_ENTRY_ICON_SECONDARY, NULL);
+    GtkStyleContext *estilo = gtk_widget_get_style_context(e);
+    if (gtk_style_context_has_class(estilo, GTK_STYLE_CLASS_ERROR)) {
+        gtk_style_context_remove_class(estilo, GTK_STYLE_CLASS_ERROR);
+        gtk_widget_set_tooltip_text(e, NULL);
+    }
     gtk_editable_select_region(GTK_EDITABLE(e), 0, -1);
 }
 
@@ -185,7 +196,7 @@ static GtkWidget *pagina_menu(ventana *v, const opcion *lista, bool escala) {
             gtk_box_pack_end(GTK_BOX(contenido), atajo, FALSE, FALSE, 0);
         }
         if (*p->accion == 't' && g_ascii_isdigit(p->accion[1])) {
-            GtkWidget *marca = gtk_image_new_from_icon_name("object-select-symbolic", GTK_ICON_SIZE_BUTTON);
+            GtkWidget *marca = simbolo("object-select-symbolic", GTK_ICON_SIZE_BUTTON);
             gtk_box_pack_end(GTK_BOX(contenido), marca, FALSE, FALSE, 0);
             g_object_set_data(G_OBJECT(fila), "marca", marca);
         }
@@ -317,14 +328,14 @@ static void cabecera(ventana *v) {
     v->zoom = gtk_label_new("100 %");
     gtk_label_set_width_chars(GTK_LABEL(v->zoom), 6);
     gtk_container_add(GTK_CONTAINER(valor), v->zoom);
-    gtk_container_add(GTK_CONTAINER(valor), gtk_image_new_from_icon_name("pan-down-symbolic", GTK_ICON_SIZE_MENU));
+    gtk_container_add(GTK_CONTAINER(valor), simbolo("pan-down-symbolic", GTK_ICON_SIZE_MENU));
     gtk_container_add(GTK_CONTAINER(escala), valor);
     gtk_container_add(GTK_CONTAINER(grupo), escala);
     gtk_container_add(GTK_CONTAINER(grupo), boton(v, "zoom-in-symbolic", "Acercar (Ctrl++)", "mas"));
     gtk_container_add(GTK_CONTAINER(centro), grupo);
     gtk_header_bar_set_custom_title(barra, centro);
     v->menu = opciones(v, opciones_doc, vista, "Opciones del documento");
-    gtk_button_set_image(GTK_BUTTON(v->menu), gtk_image_new_from_icon_name("open-menu-symbolic", GTK_ICON_SIZE_BUTTON));
+    gtk_button_set_image(GTK_BUTTON(v->menu), simbolo("open-menu-symbolic", GTK_ICON_SIZE_BUTTON));
     gtk_header_bar_pack_end(barra, v->menu);
     v->lupa = boton(v, "edit-find-symbolic", "Buscar en el documento (Ctrl+F)", "buscar");
     gtk_header_bar_pack_end(barra, v->lupa);
@@ -474,8 +485,7 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), GTK_STYLE_PROVIDER(css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
-    GdkPixbuf *icono = gdk_pixbuf_new_from_resource_at_scale(KV_ICONO, 128, 128, TRUE, NULL);
-    if (icono) { gtk_window_set_default_icon(icono); g_object_unref(icono); }
+    instalar_icono(KV_ICONO);
 }
 
 GtkApplication *nueva_aplicacion(void) {

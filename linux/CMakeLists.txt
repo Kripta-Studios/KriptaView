@@ -10,7 +10,7 @@ add_custom_command(OUTPUT "${recursos}"
     COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}"
             "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
     DEPENDS recursos.xml "${icono}" VERBATIM)
-add_library(kv_linux OBJECT ventana.c tema.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
+add_library(kv_linux OBJECT ventana.c tema.c iconos.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
     formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
     extraer.c imagenes.c firma.c orden.c organizar.c origenes.c vista_orden.c "${recursos}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
@@ -79,6 +79,8 @@ if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
     set(CPACK_DEBIAN_COMPRESSION_TYPE xz)
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    # El tema y el cargador de imágenes se descubren al ejecutar GTK.
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "adwaita-icon-theme, librsvg2-common")
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Kripta Studios")
     include(CPack)
 endif()
