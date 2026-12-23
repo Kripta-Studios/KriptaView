@@ -28,6 +28,8 @@ final class Apertura {
     ParcelFileDescriptor descriptor;
     Documento doc;
     Recientes.Entrada entrada;
+    /** Se ha abierto con contraseña: de lo que contiene no se guarda nada, tampoco la miniatura. */
+    boolean protegido;
 
     Apertura(Uri uri) {
         this.uri = uri;
@@ -48,6 +50,7 @@ final class Apertura {
             doc = Documento.abrir(descriptor.getFd(), clave, new Texturas(), tope(c));
             ParcelFileDescriptor d = descriptor;
             doc.alCerrar(() -> cerrar(d));
+            protegido = clave != null;
             entrada = apunte(c);
         } catch (IOException | ErrnoException | RuntimeException e) {
             android.util.Log.w("KriptaView", "abrir", e);
@@ -138,7 +141,7 @@ final class Apertura {
         try {
             c.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             y.reabrible = true;
-        } catch (SecurityException e) {
+        } catch (RuntimeException e) {
             /* vale para esta vez: se recuerda la posición, pero no se enseña en recientes */
         }
         return y;

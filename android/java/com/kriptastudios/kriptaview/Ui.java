@@ -124,6 +124,8 @@ final class Ui {
         int n = textos.length;
         for (int i = 0; i < n; i++) {
             TextView t = texto(c, 13, R.color.texto, true);
+            /* con la letra del sistema al doble, una palabra no cabría en su parte */
+            t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(t.getTextSize(), dp(c, 13) * 1.6f));
             t.setText(textos[i]);
             t.setGravity(Gravity.CENTER);
             t.setMaxLines(2);

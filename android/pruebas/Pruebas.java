@@ -78,6 +78,10 @@ final class Pruebas {
         comprobar(Formato.fecha("D:2023") != null && Formato.fecha("2023") != null, "solo el año");
         comprobar(Formato.fecha("D:20231399") == null && Formato.fecha("ayer") == null && Formato.fecha("") == null, "fechas malas");
         comprobar(Formato.fecha("D:20231105143000+") != null, "zona cortada");
+        c = Formato.fecha("2024-01-31T12:34:56+01:00");
+        comprobar(c.getTimeInMillis() == 1706700896000L, "ISO: %d", c.getTimeInMillis());
+        comprobar(Formato.fecha("2024-01-31T12:34:56Z").getTimeInMillis() == 1706704496000L, "ISO en GMT");
+        comprobar(Formato.fecha("2024-02").get(Calendar.MONTH) == 1 && Formato.fecha("2024-02-09").get(Calendar.DAY_OF_MONTH) == 9, "ISO corta");
         comprobar(Formato.milimetros(595.276f) == 210 && Formato.milimetros(841.89f) == 297, "A4");
         String[] et = {"i", "ii", "1", "2"};
         comprobar(Formato.pagina("ii", 4, et) == 1 && Formato.pagina("1", 4, et) == 2, "por etiqueta");
@@ -238,7 +242,7 @@ final class Pruebas {
         }
     }
 
-    private static final int W = 1080, H = 2424, RS = 118, RI = 63;
+    private static final int W = 1080, H = 2424, RS = 265, RI = 241, RV = 118;
 
     private static void encuadre(File pdf) throws Exception {
         Memoria m = new Memoria();
@@ -246,7 +250,7 @@ final class Pruebas {
         comprobar(d.paginas == 12, "páginas: %d", d.paginas);
         long s = d.s;
         Cuadro c = new Cuadro();
-        Nucleo.ventana(s, W, H, RS, RI);
+        Nucleo.ventana(s, W, H, RS, RI, RV);
         double[] r = new double[4], q = new double[2];
         c.pedir(d, 0);
         comprobar(c.ids[0] == 0 && c.hojas[1] == 12 + RS, "la primera hoja empieza bajo la cámara: %s", c.hojas[1]);
@@ -301,7 +305,7 @@ final class Pruebas {
         Nucleo.irPagina(s, 4);
         c.pedir(d, 0);
         int k = c.ids[0] == 4 ? 0 : 1;
-        comprobar(c.ids[k] == 4 && c.hojas[k * 4 + 1] == 12 + RS, "la página 5, bajo la cámara: %s", c.hojas[k * 4 + 1]);
+        comprobar(c.ids[k] == 4 && c.hojas[k * 4 + 1] == 12 + RV, "la página 5, bajo la cámara: %s", c.hojas[k * 4 + 1]);
         Nucleo.desplazar(s, 0, 321, null);
         Nucleo.recorrido(s, r);
         double donde = r[0];
@@ -312,7 +316,7 @@ final class Pruebas {
         Nucleo.recorrido(s, r);
         cerca(r[0], donde, 1.5, "al sitio de antes");
         comprobar(!Nucleo.atras(s), "y no hay más");
-        int g = Nucleo.aPagina(s, W / 2.0, RS, p);
+        int g = Nucleo.aPagina(s, W / 2.0, RV, p);
         g = g < 0 ? ~g : g;
         Nucleo.irPagina(s, 0);
         Nucleo.restaurar(s, g, p[1]);
@@ -325,7 +329,7 @@ final class Pruebas {
 
         /* girar el teléfono conserva la página */
         Nucleo.irPagina(s, 6);
-        Nucleo.ventana(s, H, W, 63, 63);
+        Nucleo.ventana(s, H, W, 210, 200, 63);
         comprobar(Nucleo.pagina(s) == 6 || Nucleo.pagina(s) == 5, "tras girar: %d", Nucleo.pagina(s));
         Nucleo.modo(s, Nucleo.CONTINUO, 2, true);
         c.pedir(d, 0);
@@ -342,7 +346,7 @@ final class Pruebas {
         long s = d.s;
         Cuadro c = new Cuadro();
         double[] q = new double[2], r = new double[4];
-        Nucleo.ventana(s, W, H, RS, RI);
+        Nucleo.ventana(s, W, H, RS, RI, RV);
         Nucleo.modo(s, Nucleo.PAGINA, 1, false);
         Nucleo.ajustar(s, Nucleo.AJUSTE_PAGINA);
         Nucleo.irPagina(s, 3);
@@ -385,7 +389,7 @@ final class Pruebas {
             @Override public void repintar() { avisos.incrementAndGet(); }
             @Override public void busqueda(int g) {}
         });
-        Nucleo.ventana(d.s, W, H, 0, 0);
+        Nucleo.ventana(d.s, W, H, 0, 0, 0);
         Cuadro c = new Cuadro();
         comprobar(c.esperar(d, Nucleo.CLARO), "llega lo nítido");
         comprobar(avisos.get() > 0, "avisa de que hay que repintar");
@@ -419,9 +423,7 @@ final class Pruebas {
         Documento d = abrir(pdf, null, m);
         long t = Nucleo.texto(d.s, 2);
         int n = Nucleo.textoN(t);
-        if (n == 0) {
-            System.out.println("(sin kv_texto.c: no se prueba el texto)");
-        } else {
+        {
             String s = Nucleo.cadena(Nucleo.textoUtf8(t, 0, n));
             comprobar(s.contains("columna izquierda") && s.contains("PAGINA 3"), "texto: %s", s);
             float[] c = new float[4];
@@ -429,7 +431,7 @@ final class Pruebas {
             comprobar(c[0] > 60 && c[0] < 80 && c[2] < 300 && c[3] - c[1] > 60, "columna izquierda: %s %s %s %s", c[0], c[1], c[2], c[3]);
             comprobar(Nucleo.columna(t, 400, 200, c) && c[0] > 310, "columna derecha: %s", c[0]);
             comprobar(!Nucleo.columna(t, 300, 700, c), "en blanco no hay columna");
-            int i = Nucleo.textoEnPunto(t, 80, 200, 10);
+            int i = Nucleo.textoCar(t, 80, 200, 10);
             long w = Nucleo.textoPalabra(t, i);
             int a = (int) (w >> 32), b = (int) w;
             comprobar(a <= i && b > a && !Nucleo.cadena(Nucleo.textoUtf8(t, a, b)).contains(" "), "palabra");
@@ -438,10 +440,10 @@ final class Pruebas {
             comprobar(k > 0 && fin[k - 1] == n, "los párrafos cubren todo: %d", k);
             for (int q = 1; q < k; q++) comprobar(fin[q] > fin[q - 1], "crecen");
             float[] cajas = new float[8 * 64];
-            Nucleo.ventana(d.s, W, H, RS, RI);
+            Nucleo.ventana(d.s, W, H, RS, RI, RV);
             Nucleo.irPagina(d.s, 2);
             comprobar(Nucleo.cajasPantalla(d.s, t, 2, a, b, cajas) >= 1, "cajas");
-            comprobar(cajas[1] > RS && cajas[1] < H, "en pantalla: %s", cajas[1]);
+            comprobar(cajas[1] > RV && cajas[1] < H, "en pantalla: %s", cajas[1]);
         }
         Nucleo.textoSoltar(t);
         Object[] e = Nucleo.enlaces(d.s, 0), i = Nucleo.indice(d.s), q = Nucleo.notas(d.s, 0);
@@ -458,6 +460,7 @@ final class Pruebas {
             @Override public void busqueda(int g) { if (g == 42) aviso.countDown(); }
         });
         long b = Nucleo.buscar(d.s, d.escucha(), Nucleo.utf8("izquierda"), 0, 6, 42);
+        comprobar(b != 0, "empieza a buscar");
         if (b != 0) {
             comprobar(aviso.await(20, TimeUnit.SECONDS), "avisa");
             int[] e = new int[3];
@@ -499,7 +502,7 @@ final class Pruebas {
         for (int v = 0; v < 40; v++) {
             Memoria m = new Memoria();
             Documento d = abrir(pdf, null, m);
-            Nucleo.ventana(d.s, W / 2, H / 2, 0, 0);
+            Nucleo.ventana(d.s, W / 2, H / 2, 0, 0, 0);
             AtomicInteger dentro = new AtomicInteger();
             for (int i = 0; i < 12; i++) {
                 int p = i;

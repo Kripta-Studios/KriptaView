@@ -250,6 +250,11 @@ static jint f_texto_punto(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jflo
     return kv_texto_en_punto(T(t), x, y, margen);
 }
 
+static jint f_texto_car(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jfloat margen) {
+    (void)j; (void)k;
+    return kv_texto_car_en_punto(T(t), x, y, margen);
+}
+
 static jlong tramo(int a, int b) { return ((jlong)a << 32) | (jlong)(uint32_t)b; }
 
 static jlong f_texto_palabra(JNIEnv *j, jclass k, jlong t, jint i) {
@@ -305,7 +310,7 @@ static jboolean f_texto_caja(JNIEnv *j, jclass k, jlong t, jint a, jint b, jfloa
 static jboolean f_columna(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jfloatArray r) {
     (void)k;
     kv_rect c;
-    if (!kva_columna(T(t), x, y, &c)) return JNI_FALSE;
+    if (!kv_texto_bloque(T(t), x, y, &c)) return JNI_FALSE;
     (*j)->SetFloatArrayRegion(j, r, 0, 4, (const jfloat *)&c);
     return JNI_TRUE;
 }
@@ -372,9 +377,9 @@ static void f_buscar_cerrar(JNIEnv *j, jclass k, jlong p) {
 
 /* ---------- encuadre (hilo de interfaz) ---------- */
 
-static void f_ventana(JNIEnv *j, jclass k, jlong p, jint w, jint h, jint rs, jint ri) {
+static void f_ventana(JNIEnv *j, jclass k, jlong p, jint w, jint h, jint rs, jint ri, jint rv) {
     (void)j; (void)k;
-    kva_ventana(S(p)->e, w, h, rs, ri);
+    kva_ventana(S(p)->e, w, h, rs, ri, rv);
 }
 static void f_modo(JNIEnv *j, jclass k, jlong p, jint modo, jint columnas, jboolean portada) {
     (void)j; (void)k;
@@ -553,6 +558,7 @@ static const JNINativeMethod g_metodos[] = {
     {"textoSoltar", "(J)V", (void *)f_texto_soltar},
     {"textoN", "(J)I", (void *)f_texto_n},
     {"textoEnPunto", "(JFFF)I", (void *)f_texto_punto},
+    {"textoCar", "(JFFF)I", (void *)f_texto_car},
     {"textoPalabra", "(JI)J", (void *)f_texto_palabra},
     {"textoLinea", "(JI)J", (void *)f_texto_linea},
     {"textoUtf8", "(JII)[B", (void *)f_texto_utf8},
@@ -563,7 +569,7 @@ static const JNINativeMethod g_metodos[] = {
     {"buscarLeer", "(JI[I)I", (void *)f_buscar_leer},
     {"buscarEstado", "(J[I)V", (void *)f_buscar_estado},
     {"buscarCerrar", "(J)V", (void *)f_buscar_cerrar},
-    {"ventana", "(JIIII)V", (void *)f_ventana},
+    {"ventana", "(JIIIII)V", (void *)f_ventana},
     {"modo", "(JIIZ)V", (void *)f_modo},
     {"giro", "(JI)V", (void *)f_giro},
     {"ajustar", "(JI)V", (void *)f_ajustar},

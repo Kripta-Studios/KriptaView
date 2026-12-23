@@ -52,7 +52,10 @@ public final class ActividadInicio extends Activity {
         rejilla.setColumnWidth(Ui.dp(this, 320));
         rejilla.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         rejilla.setClipToPadding(false);
-        rejilla.setSelector(android.R.color.transparent);
+        /* al tocar ya hay onda en la fila; esto es para saber dónde se está con el teclado */
+        android.graphics.drawable.StateListDrawable foco = new android.graphics.drawable.StateListDrawable();
+        foco.addState(new int[] {android.R.attr.state_focused, -android.R.attr.state_pressed}, Ui.fondo(this, R.color.superficie_mas_alta, 20));
+        rejilla.setSelector(foco);
         rejilla.setAdapter(adaptador);
         rejilla.setVerticalSpacing(Ui.dp(this, 4));
         rejilla.setOnItemClickListener((a, v, i, id) -> abrir(Uri.parse(lista.get(i).uri), 0));
@@ -240,8 +243,9 @@ public final class ActividadInicio extends Activity {
         void poner(Recientes.Entrada e) {
             x = e;
             nombre.setText(e.nombre);
-            detalle.setText(getString(R.string.pagina_de, e.pagina + 1, e.paginas) + " · "
-                    + DateUtils.getRelativeTimeSpanString(e.fecha, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
+            long ya = System.currentTimeMillis();
+            detalle.setText(getString(R.string.pagina_de, e.pagina + 1, e.paginas) + " · " + (Math.abs(ya - e.fecha) < DateUtils.MINUTE_IN_MILLIS
+                    ? getString(R.string.ahora) : DateUtils.getRelativeTimeSpanString(e.fecha, ya, DateUtils.MINUTE_IN_MILLIS)));
             avance.setProgress(e.porcentaje());
             Bitmap b = miniaturas.get(e.uri);
             imagen.setImageBitmap(b);

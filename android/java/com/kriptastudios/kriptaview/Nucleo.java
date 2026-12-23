@@ -48,6 +48,9 @@ final class Nucleo {
     static native void tamano(long s, int pagina, float[] anchoAlto);
     static native void textoSoltar(long t);
     static native int textoN(long t);
+    /** Carácter bajo el punto, o -1. */
+    static native int textoCar(long t, float x, float y, float margen);
+    /** Posición de cursor más cercana; margen < 0, sin límite. */
     static native int textoEnPunto(long t, float x, float y, float margen);
     static native long textoPalabra(long t, int i);
     static native long textoLinea(long t, int i);
@@ -61,7 +64,7 @@ final class Nucleo {
 
     /* ---- Solo del hilo de interfaz ---- */
     static native boolean visor(long s, Escucha e, Object[] tabla, long tope);
-    static native void ventana(long s, int ancho, int alto, int rellenoSup, int rellenoInf);
+    static native void ventana(long s, int ancho, int alto, int rellenoSup, int rellenoInf, int borde);
     static native void modo(long s, int modo, int columnas, boolean portada);
     static native void giro(long s, int grados);
     static native void ajustar(long s, int ajuste);

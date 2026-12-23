@@ -46,7 +46,8 @@ final class VistaDocumento extends View {
         void alSaltar(int desdePagina);
         void alSeleccionar(boolean hay);
         void alCambiarCajaSeleccion();
-        void alZoom(double zoom);
+        /** Ya tiene el tamaño nuevo, aunque el resto de la ventana aún se está colocando. */
+        void alCambiarTamano();
     }
 
     private static final int NADA = 0, INERCIA = 1, ZOOM = 2, LADO = 3, DESPLAZA = 4;
@@ -69,7 +70,7 @@ final class VistaDocumento extends View {
     private final Paint papel = new Paint(), borde = new Paint(), marca = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tirador = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private int tema = Nucleo.CLARO, modo = Nucleo.CONTINUO, rellenoSup, rellenoInf, giro;
+    private int tema = Nucleo.CLARO, modo = Nucleo.CONTINUO, rellenoSup, rellenoInf, bordeSup, giro;
     private boolean conVentana;
     private final int colorSeleccion, colorHallazgo, colorActual;
 
@@ -155,6 +156,7 @@ final class VistaDocumento extends View {
         doc = d;
         textos = t;
         conVentana = false;
+        columnas = 0;
         hallazgos = null;
         ventana();
         accesibilidad.reiniciar();
@@ -174,24 +176,37 @@ final class VistaDocumento extends View {
         invalidate();
     }
 
-    void setRellenos(int sup, int inf) {
-        if (sup == rellenoSup && inf == rellenoInf) return;
+    /** `sup`, `inf`: cuánto se pueden apartar el principio y el final; `borde`: lo que el sistema tapa siempre arriba. */
+    void setRellenos(int sup, int inf, int borde) {
+        if (sup == rellenoSup && inf == rellenoInf && borde == bordeSup) return;
+        bordeSup = borde;
         rellenoSup = sup;
         rellenoInf = inf;
         ventana();
     }
 
-    void setModo(int m, int columnas, boolean portada) {
-        if (!listo()) return;
+    private int columnas; /* 0: aún no se le ha dicho al documento */
+    private boolean portada, haySitio;
+    private final int[] sitio = new int[1]; /* por dónde se iba antes de cambiar de tamaño */
+    private float sitioY;
+
+    /** Cambia la disposición sin perder el renglón por el que se iba. */
+    void setModo(int m, int n, boolean cubierta) {
+        boolean antes = haySitio;
+        haySitio = false;
+        if (!listo() || (m == modo && n == columnas && cubierta == portada)) return;
         parar();
+        if (!antes) sitioY = alturaActual(sitio);
+        int[] p = sitio;
+        float y = sitioY;
         boolean cambiaAjuste = m != modo;
         modo = m;
-        Nucleo.modo(doc.s, m, columnas, portada);
-        if (cambiaAjuste || Nucleo.ajusteActual(doc.s) != Nucleo.LIBRE) {
-            int p = Nucleo.pagina(doc.s);
-            Nucleo.ajustar(doc.s, m == Nucleo.PAGINA ? Nucleo.AJUSTE_PAGINA : Nucleo.AJUSTE_ANCHO);
-            Nucleo.irPagina(doc.s, p);
-        }
+        columnas = n;
+        portada = cubierta;
+        Nucleo.modo(doc.s, m, n, cubierta);
+        if (cambiaAjuste || Nucleo.ajusteActual(doc.s) != Nucleo.LIBRE) Nucleo.ajustar(doc.s, ajusteBase());
+        if (m == Nucleo.PAGINA) Nucleo.irPagina(doc.s, p[0]);
+        else Nucleo.restaurar(doc.s, p[0], y);
         movido();
     }
 
@@ -215,7 +230,7 @@ final class VistaDocumento extends View {
     private void ventana() {
         if (doc == null || getWidth() == 0 || getHeight() == 0) return;
         parar();
-        Nucleo.ventana(doc.s, getWidth(), getHeight(), rellenoSup, rellenoInf);
+        Nucleo.ventana(doc.s, getWidth(), getHeight(), rellenoSup, rellenoInf, bordeSup);
         conVentana = true;
         movido();
     }
@@ -226,7 +241,15 @@ final class VistaDocumento extends View {
         abajo.setSize(w, h);
         izquierda.setSize(h, w);
         derecha.setSize(h, w);
+        /* se mide antes de cambiar: con la ventana nueva y la disposición vieja, el documento puede no llegar hasta aquí */
+        haySitio = listo() && aw > 0;
+        if (haySitio) {
+            int p = Nucleo.aPagina(doc.s, aw / 2.0, bordeSup, p2);
+            sitio[0] = p < 0 ? ~p : p;
+            sitioY = Math.max(0, p2[1]);
+        }
         ventana();
+        if (oyente != null) oyente.alCambiarTamano();
     }
 
     /* ==================== Dibujo ==================== */
@@ -583,7 +606,6 @@ final class VistaDocumento extends View {
         if (!listo()) return;
         double z = Nucleo.zoomActual(doc.s) * k, min = Nucleo.zoomAjuste(doc.s, Nucleo.AJUSTE_PAGINA) * 0.5;
         Nucleo.zoom(doc.s, Math.max(min, Math.min(z, 24 * dp)), x, y);
-        if (oyente != null) oyente.alZoom(Nucleo.zoomActual(doc.s));
     }
 
     void zoomSuave(double k) {
@@ -730,6 +752,8 @@ final class VistaDocumento extends View {
     }
 
     private boolean enlacePulsado;
+    private long ultimoClic;
+    private int clics;
     private float velocidadLado;
 
     /** El contenido sigue al dedo; lo que no se puede mover estira el borde o empieza a pasar página. */
@@ -753,24 +777,29 @@ final class VistaDocumento extends View {
         double ry = r2[1], rx = r2[0];
         movidoDesdePaso += dy - ry;
         if (Math.abs(ry) > 0.01 && eje != 2 && hayRecorridoY()) {
-            if (ry < 0) arriba.onPullDistance((float) -ry / h, x / w);
-            else abajo.onPullDistance((float) ry / h, 1 - x / w);
+            if (ry < 0) tirar(arriba, (float) -ry / h, x / w);
+            else tirar(abajo, (float) ry / h, 1 - x / w);
         }
         if (Math.abs(rx) > 0.01) {
             if (modo == Nucleo.PAGINA) {
                 if (Nucleo.vecina(doc.s, rx > 0 ? 1 : -1) >= 0) {
                     Nucleo.lado(doc.s, lado -= rx);
                 } else if (rx < 0) {
-                    izquierda.onPullDistance((float) -rx / w, 1 - y / h);
+                    tirar(izquierda, (float) -rx / w, 1 - y / h);
                 } else {
-                    derecha.onPullDistance((float) rx / w, y / h);
+                    tirar(derecha, (float) rx / w, y / h);
                 }
             } else if (hayRecorridoX()) {
-                if (rx < 0) izquierda.onPullDistance((float) -rx / w, 1 - y / h);
-                else derecha.onPullDistance((float) rx / w, y / h);
+                if (rx < 0) tirar(izquierda, (float) -rx / w, 1 - y / h);
+                else tirar(derecha, (float) rx / w, y / h);
             }
         }
         pedirPaso();
+    }
+
+    private static void tirar(EdgeEffect e, float d, float donde) {
+        if (Build.VERSION.SDK_INT >= 31) e.onPullDistance(d, donde);
+        else e.onPull(d, donde);
     }
 
     /** Devuelve cuánto del movimiento (en fracción, negativo) se ha gastado en aflojar el borde. */
@@ -878,9 +907,8 @@ final class VistaDocumento extends View {
             textos.pedir(p);
             return;
         }
-        int i = Nucleo.textoEnPunto(t, p2[0], p2[1], 14);
+        int i = Nucleo.textoCar(t, p2[0], p2[1], 14);
         if (i < 0) return;
-        if (i >= Nucleo.textoN(t)) i = Nucleo.textoN(t) - 1;
         long w = Nucleo.textoPalabra(t, i);
         int a = (int) (w >> 32), b = (int) w;
         if (b <= a) return;
@@ -1058,20 +1086,35 @@ final class VistaDocumento extends View {
                 int i = t == 0 ? -1 : Nucleo.textoEnPunto(t, p2[0], p2[1], 4);
                 if (i < 0) return false;
                 quitarSeleccion();
-                seleccion.empezar(p, i, i);
-                seleccion.tomarTirador(false);
+                /* doble clic, la palabra; triple, la línea */
+                boolean seguido = e.getEventTime() - ultimoClic < ViewConfiguration.getDoubleTapTimeout()
+                        && Math.hypot(e.getX() - manejoX, e.getY() - manejoY) < holgura;
+                clics = seguido ? clics % 3 + 1 : 1;
+                ultimoClic = e.getEventTime();
+                manejoX = e.getX();
+                manejoY = e.getY();
+                int car = clics == 1 ? -1 : Nucleo.textoCar(t, p2[0], p2[1], 4);
+                if (car >= 0) {
+                    long w = clics == 2 ? Nucleo.textoPalabra(t, car) : Nucleo.textoLinea(t, car);
+                    seleccion.empezar(p, (int) (w >> 32), (int) w);
+                    manejo = M_PALABRAS;
+                } else {
+                    seleccion.empezar(p, i, i);
+                    seleccion.tomarTirador(false);
+                    manejo = M_RATON;
+                }
                 textos.fijar(p);
                 agarreX = agarreY = 0;
-                manejo = M_RATON;
+                invalidate();
                 return true;
             }
             case MotionEvent.ACTION_MOVE:
-                if (manejo != M_RATON) return false;
+                if (manejo == M_NADA) return false;
                 manejar(e, MotionEvent.ACTION_MOVE);
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (manejo != M_RATON) return false;
+                if (manejo == M_NADA) return false;
                 boolean vacia = !seleccion.hay();
                 acabarManejo();
                 if (vacia) {
@@ -1122,7 +1165,7 @@ final class VistaDocumento extends View {
             } else {
                 int p = Nucleo.aPagina(doc.s, e.getX(i), e.getY(i), p2);
                 long t = p >= 0 ? textos.texto(p) : 0;
-                if (t != 0 && Nucleo.textoEnPunto(t, p2[0], p2[1], 3) >= 0) tipo = PointerIcon.TYPE_TEXT;
+                if (t != 0 && Nucleo.textoCar(t, p2[0], p2[1], 2) >= 0) tipo = PointerIcon.TYPE_TEXT;
             }
             return PointerIcon.getSystemIcon(getContext(), tipo);
         }
@@ -1133,7 +1176,7 @@ final class VistaDocumento extends View {
     void avanzar(int sentido) {
         if (!listo()) return;
         if (modo == Nucleo.PAGINA && !cabeMas(sentido)) pasarPagina(sentido);
-        else desplazarSuave(sentido * (getHeight() - rellenoSup - rellenoInf) * 0.88);
+        else desplazarSuave(sentido * (getHeight() - bordeSup) * 0.88);
     }
 
     @Override public boolean onKeyDown(int k, KeyEvent e) {
@@ -1178,7 +1221,7 @@ final class VistaDocumento extends View {
 
     /** La altura de la página (puntos) que hay en el borde de arriba útil; en `pagina[0]`, cuál es. */
     float alturaActual(int[] pagina) {
-        int p = Nucleo.aPagina(doc.s, getWidth() / 2.0, rellenoSup, p2);
+        int p = Nucleo.aPagina(doc.s, getWidth() / 2.0, bordeSup, p2);
         pagina[0] = p < 0 ? ~p : p;
         return Math.max(0, p2[1]);
     }

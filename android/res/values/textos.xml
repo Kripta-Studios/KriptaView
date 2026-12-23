@@ -104,6 +104,7 @@
     <string name="hoja_cerrar">Close panel</string>
     <string name="no_compartir">This document can’t be shared</string>
     <string name="no_imprimir">This document can’t be printed</string>
+    <string name="ahora">Just now</string>
     <plurals name="n_resultados">
         <item quantity="one">%d result</item>
         <item quantity="other">%d results</item>

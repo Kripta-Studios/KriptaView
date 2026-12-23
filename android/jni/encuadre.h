@@ -17,14 +17,15 @@ typedef struct kva_encuadre {
     int columnas;
     bool portada;
     int vw, vh;
-    double rs, ri;      /* rellenos de arriba y de abajo */
+    double rs, ri;      /* rellenos: hasta dónde se puede apartar el principio y el final */
+    double rv;          /* altura a la que se deja una página al ir a ella (la primera, bajo todo el relleno) */
     double desfase;     /* lo que está metido en ellos: de -ri a rs */
     double lado;        /* modo página: lo que lleva arrastrado el paso de página; > 0, hacia la derecha */
 } kva_encuadre;
 
 kva_encuadre *kva_nuevo(kv_doc *d);
 void kva_liberar(kva_encuadre *e);
-void kva_ventana(kva_encuadre *e, int ancho, int alto, double relleno_sup, double relleno_inf);
+void kva_ventana(kva_encuadre *e, int ancho, int alto, double relleno_sup, double relleno_inf, double borde);
 void kva_modo(kva_encuadre *e, kv_modo modo, int columnas, bool portada);
 void kva_giro(kva_encuadre *e, int giro);
 void kva_ajustar(kva_encuadre *e, kv_ajuste a);
@@ -54,8 +55,6 @@ void kva_a_pantalla(kva_encuadre *e, int pagina, double px, double py, double *x
 /* Hojas para un fotograma: las visibles primero y detrás las que conviene adelantar, primero hacia donde se va. */
 int kva_hojas(kva_encuadre *e, double margen, double velocidad, kv_hoja *h, int tope, int *n_visibles);
 
-/* La columna de texto que hay en un punto, para el doble toque. false: ahí no hay texto. */
-bool kva_columna(const kv_texto *t, float x, float y, kv_rect *caja);
 /* Finales (exclusivos) de los párrafos, de no más de `largo` caracteres. Devuelve cuántos. */
 int kva_parrafos(const kv_texto *t, int largo, int *fin, int tope);
 

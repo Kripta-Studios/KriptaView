@@ -74,6 +74,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         PanelPaginas.Entrada[] indice;
         int saltos;
         boolean conBarras;
+        boolean enAjustes;
     }
 
     private final Handler interfaz = new Handler(Looper.getMainLooper());
@@ -93,6 +94,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     private int paginaMostrada = -1;
 
     private Hoja hoja;
+    private boolean enAjustes;
     private PanelPaginas panel;
     private ActionMode menuTexto;
 
@@ -120,6 +122,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             ses = s;
             enlazar(false);
             barras(s.conBarras, false);
+            if (s.enAjustes) raiz.post(this::abrirAjustes); /* al elegir el tema, el panel sigue ahí */
         } else if (uri == null) {
             finish();
         } else {
@@ -129,10 +132,12 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
 
     private static Uri deIntencion(Intent i) {
         if (i == null) return null;
-        if (Intent.ACTION_SEND.equals(i.getAction())) {
-            return Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class) : i.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (!Intent.ACTION_SEND.equals(i.getAction())) return i.getData();
+        try {
+            return Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class) : (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM);
+        } catch (RuntimeException e) {
+            return null; /* lo que manda otra aplicación puede venir mal hecho */
         }
-        return i.getData();
     }
 
     /** La sustituta recibe el documento abierto: esta ya no lo cierra. */
@@ -142,6 +147,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         cerrarBusqueda();
         Sesion s = ses;
         s.conBarras = conBarras;
+        s.enAjustes = hoja != null && enAjustes;
         s.ap.doc.receptor(null);
         s.textos.alLlegar(null);
         ses = null;
@@ -163,6 +169,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
 
     @Override protected void onDestroy() {
         acabada = true;
+        if (dialogoClave != null) dialogoClave.dismiss();
         interfaz.removeCallbacksAndMessages(null);
         if (menuTexto != null) menuTexto.finish();
         cerrarBusqueda();
@@ -192,11 +199,6 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
                 d.dejar();
             });
         }
-    }
-
-    @Override public void onConfigurationChanged(Configuration f) {
-        super.onConfigurationChanged(f);
-        if (ses != null) vista.post(this::aplicarModo);
     }
 
     private void guardarPosicion(boolean escribir) {
@@ -275,7 +277,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         actualizarVolver();
         if (!nuevo) return;
         barras(true, false);
-        interfaz.postDelayed(() -> Hilos.fondo(() -> almacen.hacerMiniatura(d, x)), 1200);
+        if (!ses.ap.protegido) interfaz.postDelayed(() -> Hilos.fondo(() -> almacen.hacerMiniatura(d, x)), 1200);
         almacen.apuntar(x);
         leerEtiquetas(d);
     }
@@ -512,13 +514,15 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
             margenInf = w.getStableInsetBottom();
             margenIzq = w.getStableInsetLeft();
             margenDer = w.getStableInsetRight();
+            teclado = w.getSystemWindowInsetBottom(); /* lo incluye */
         }
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) vista.getLayoutParams();
         if (p.leftMargin != margenIzq || p.rightMargin != margenDer) {
             p.setMargins(margenIzq, 0, margenDer, 0);
             vista.setLayoutParams(p);
         }
-        vista.setRellenos(margenSup, margenInf);
+        /* al principio y al final, el documento puede apartarse también de las barras de la aplicación */
+        vista.setRellenos(margenSup + Ui.dp(this, 56), margenInf + Ui.dp(this, 68), margenSup);
         int d4 = Ui.dp(this, 4), d8 = Ui.dp(this, 8);
         barraSup.setPadding(margenIzq + d4, margenSup + d4, margenDer + d4, d4);
         barraBuscar.setPadding(margenIzq + d4, margenSup + d4, margenDer + d4, d4);
@@ -606,6 +610,11 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
 
     /* ==================== Avisos de la vista ==================== */
 
+    /** Los giros y la pantalla partida llegan por aquí: con el aviso de configuración, la vista aún mediría lo de antes. */
+    @Override public void alCambiarTamano() {
+        interfaz.post(this::aplicarModo);
+    }
+
     @Override public void alTocar() {
         if (hoja == null) barras(!conBarras, true);
     }
@@ -634,8 +643,6 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         interfaz.postDelayed(esconder, 1800);
         if (conBarras && barraBuscar.getVisibility() != View.VISIBLE) barras(false, true);
     }
-
-    @Override public void alZoom(double zoom) {}
 
     @Override public void alPulsarEnlace(Textos.Enlace e) {
         if (e.uri == null || e.uri.isEmpty()) vista.ir(e.pagina, e.x, e.y, e.zoom);
@@ -1015,6 +1022,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         h[0] = new Hoja(this, getString(nombre), contenido, alto, () -> {
             if (hoja != h[0]) return;
             hoja = null;
+            enAjustes = false;
             if (panel != null) almacen.ajustes.edit().putBoolean("indice", panel.enIndice()).apply();
             panel = null;
             tapado(false);
@@ -1093,6 +1101,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         ScrollView s = new ScrollView(this);
         s.addView(l);
         abrirHoja(R.string.vista, s, 0);
+        enAjustes = true;
     }
 
     private void apartado(LinearLayout l, int texto) {
@@ -1118,11 +1127,12 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         l.addView(s, Ui.ancho(this, l.getChildCount() == 4 ? 12 : 0));
     }
 
-    /** Disposición elegida, con la doble página si el teléfono está apaisado y así se ha pedido. */
+    /** Disposición elegida, con la doble página si el teléfono está apaisado y así se ha pedido. Media pantalla también
+     *  puede ser más ancha que alta, pero ahí dos páginas no se leerían. */
     private void aplicarModo() {
-        if (!vista.listo()) return;
+        if (ses == null || !vista.listo()) return;
         int m = almacen.ajustes.getInt("modo", 0);
-        boolean apaisado = vista.getWidth() > vista.getHeight() * 1.2f;
+        boolean apaisado = vista.getWidth() > vista.getHeight() * 1.2f && vista.getWidth() >= Ui.dp(this, 560);
         boolean doble = m == 2 || (apaisado && almacen.ajustes.getBoolean("doble_girar", true) && ses.ap.doc.paginas > 1);
         vista.setModo(m == 1 ? Nucleo.PAGINA : Nucleo.CONTINUO, doble ? 2 : 1, almacen.ajustes.getBoolean("portada", true));
     }
@@ -1202,7 +1212,7 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
         for (int i = 0; i < n.length; i++) {
             String s = v[i];
             if (i == 6 || i == 7) {
-                Calendar c = Formato.fecha(s);
+                Calendar c = s == null || s.length() < 10 ? null : Formato.fecha(s); /* «2024» se deja como está */
                 if (c != null) s = DateFormat.getMediumDateFormat(this).format(c.getTime()) + ", " + DateFormat.getTimeFormat(this).format(c.getTime());
             }
             if (s != null) dato(l, n[i], s);

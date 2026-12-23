@@ -103,6 +103,7 @@
     <string name="hoja_cerrar">Cerrar el panel</string>
     <string name="no_compartir">Este documento no se puede compartir</string>
     <string name="no_imprimir">Este documento no se puede imprimir</string>
+    <string name="ahora">Ahora mismo</string>
     <plurals name="n_resultados">
         <item quantity="one">%d resultado</item>
         <item quantity="many">%d resultados</item>

@@ -10,11 +10,23 @@ import java.util.TimeZone;
 final class Formato {
     private Formato() {}
 
-    /** Fecha de un PDF, D:AAAAMMDDhhmmss+hh'mm', donde todo tras el año es opcional. null si no lo es. */
+    /**
+     * Fecha de los metadatos: ISO 8601, entera o hasta donde llegue (2024, 2024-01...), o la de los PDF,
+     * D:AAAAMMDDhhmmss+hh'mm'. null si no lo es.
+     */
     static Calendar fecha(String s) {
         if (s == null) return null;
         s = s.trim();
         if (s.startsWith("D:")) s = s.substring(2);
+        int hora = s.indexOf('T'), z = s.length();
+        boolean iso = hora >= 0 || s.indexOf('-') == 4;
+        for (int i = iso ? (hora < 0 ? z : hora) : 0; i < z; i++) {
+            char c = s.charAt(i);
+            if (c == 'Z' || c == '+' || c == '-') z = i;
+        }
+        String zona = s.substring(z).replaceAll("[:']", "");
+        s = s.substring(0, z);
+        if (iso) s = s.replaceAll("[-:T]", "");
         int[] v = {0, 1, 1, 0, 0, 0}, largo = {4, 2, 2, 2, 2, 2};
         int p = 0;
         for (int i = 0; i < 6; i++) {
@@ -27,17 +39,14 @@ final class Formato {
             p += largo[i];
         }
         if (v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31 || v[3] > 23 || v[4] > 59 || v[5] > 60) return null;
-        TimeZone z = TimeZone.getDefault();
-        if (p < s.length()) {
-            char c = s.charAt(p);
-            if (c == 'Z') {
-                z = TimeZone.getTimeZone("GMT");
-            } else if (c == '+' || c == '-') {
-                int h = numero(s, p + 1, 2), m = numero(s, p + 4, 2);
-                if (h >= 0 && h < 24) z = TimeZone.getTimeZone(String.format(Locale.ROOT, "GMT%c%02d:%02d", c, h, m >= 0 && m < 60 ? m : 0));
-            }
+        TimeZone t = TimeZone.getDefault();
+        if (zona.startsWith("Z")) {
+            t = TimeZone.getTimeZone("GMT");
+        } else if (!zona.isEmpty()) {
+            int h = numero(zona, 1, 2), m = numero(zona, 3, 2);
+            if (h >= 0 && h < 24) t = TimeZone.getTimeZone(String.format(Locale.ROOT, "GMT%c%02d:%02d", zona.charAt(0), h, m >= 0 && m < 60 ? m : 0));
         }
-        Calendar c = new GregorianCalendar(z);
+        Calendar c = new GregorianCalendar(t);
         c.clear();
         c.set(v[0], v[1] - 1, v[2], v[3], v[4], v[5]);
         c.getTimeInMillis(); /* fija el instante: si no, cambiar luego la zona cambiaría la fecha */
@@ -74,7 +83,7 @@ final class Formato {
     /** Solo se abren fuera direcciones que un PDF puede llevar sin peligro. */
     static boolean enlaceSeguro(String uri) {
         String u = uri.trim().toLowerCase(Locale.ROOT);
-        return u.startsWith("https://") || u.startsWith("http://") || u.startsWith("mailto:") || u.startsWith("tel:");
+        return u.startsWith("https://") || u.startsWith("http://") || u.startsWith("ftp://") || u.startsWith("mailto:") || u.startsWith("tel:");
     }
 
     /** Texto copiado: los finales de línea de la maquetación no son del texto, los de párrafo sí. */

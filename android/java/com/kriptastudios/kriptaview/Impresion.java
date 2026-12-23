@@ -37,6 +37,10 @@ final class Impresion extends PrintDocumentAdapter {
     }
 
     @Override public void onWrite(PageRange[] paginas, ParcelFileDescriptor destino, CancellationSignal c, WriteResultCallback r) {
+        if (!doc.tomar()) { /* que no se cierre a medio copiar */
+            r.onWriteFailed(null);
+            return;
+        }
         Hilos.fondo(() -> {
             /* con posición explícita: el descriptor se comparte con el motor y no se debe mover */
             try (FileOutputStream s = new FileOutputStream(destino.getFileDescriptor())) {
@@ -55,6 +59,8 @@ final class Impresion extends PrintDocumentAdapter {
                 r.onWriteFinished(new PageRange[] {PageRange.ALL_PAGES});
             } catch (IOException e) {
                 r.onWriteFailed(null);
+            } finally {
+                doc.dejar();
             }
         });
     }
