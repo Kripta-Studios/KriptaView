@@ -23,7 +23,7 @@ jobs:
           submodules: recursive
       - name: Dependencias
         if: runner.os == 'Linux' && matrix.modo == 'normal'
-        run: sudo apt-get update -q && sudo apt-get install -qy libgtk-3-dev libglib2.0-dev-bin desktop-file-utils xvfb xauth
+        run: sudo apt-get update -q && sudo apt-get install -qy libgtk-3-dev libglib2.0-dev-bin desktop-file-utils xvfb xauth locales
       - name: Compilar
         run: |
           if [ "${{ matrix.modo }}" = saneadores ]; then
@@ -36,7 +36,10 @@ jobs:
       - name: Probar
         run: |
           if [ "$RUNNER_OS" = Linux ] && [ "${{ matrix.modo }}" = normal ]; then
-            KV_PRUEBA_GTK=1 GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- ctest --test-dir build --output-on-failure --parallel 4
+            mkdir -p "$RUNNER_TEMP/idiomas"
+            localedef --no-archive -i es_ES -f UTF-8 "$RUNNER_TEMP/idiomas/es_ES.UTF-8"
+            LOCPATH="$RUNNER_TEMP/idiomas" KV_IDIOMA_PRUEBA=es_ES.UTF-8 KV_PRUEBA_GTK=1 GDK_BACKEND=x11 \
+              xvfb-run -a dbus-run-session -- ctest --test-dir build --output-on-failure --parallel 4
           else
             ctest --test-dir build --output-on-failure --parallel 4
           fi

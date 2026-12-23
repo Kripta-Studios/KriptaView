@@ -88,6 +88,7 @@ void activar(ventana *v, const char *accion) {
         } else d->columnas = 3 - d->columnas;
         kv_vista_modo(a, d->modo, d->columnas, d->portada);
     } else if (!strcmp(accion, "tema")) d->tema = (kv_tema)((d->tema + 1) % 3);
+    else if (*accion == 't' && g_ascii_isdigit(accion[1])) d->tema = (kv_tema)(accion[1]-'0');
     else if (!strcmp(accion, "completa")) {
         if (v->presentacion) presentar(v, false);
         else completa(v, !v->completa);
@@ -135,7 +136,8 @@ static gboolean tecla(GtkWidget *w, GdkEventKey *ev, ventana *v) {
         recorrer_busqueda(v, may ? -1 : 1);
         return TRUE;
     }
-    if (GTK_IS_EDITABLE(foco) || GTK_IS_TEXT_VIEW(foco)) return FALSE;
+    if (GTK_IS_EDITABLE(foco) || GTK_IS_TEXT_VIEW(foco) ||
+        (GTK_IS_LABEL(foco) && gtk_label_get_selectable(GTK_LABEL(foco)))) return FALSE;
     if (alt) {
         if (k == GDK_KEY_Left) kv_vista_atras(d->vista);
         else if (k == GDK_KEY_Right) kv_vista_adelante(d->vista);

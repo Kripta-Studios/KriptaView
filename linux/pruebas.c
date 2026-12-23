@@ -4,18 +4,22 @@
 #include "lector.h"
 #include "prueba.h"
 #include <glib/gstdio.h>
+#include <locale.h>
 
 typedef struct guion {
     char *carpeta, *entrada, *salida, *copia;
     GBytes *original;
     ventana *v;
     documento *antes;
-    int paso, espera_boton;
+    int paso, espera_boton, ancho, alto, espera_barra;
+    float zoom;
+    double x, y;
     gint64 inicio;
 } guion;
 
 static void preparar(guion *g) {
-    const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\nBT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET";
+    const char *dibujo = "q .1 .3 .8 rg 0 0 520 520 re f Q\nBT /F1 14 Tf 40 95 Td (Puerto azul) Tj ET\n"
+                         "BT /F1 14 Tf 235 465 Td (Cumbre) Tj ET";
     char *stream = g_strdup_printf("<< /Length %zu >>\nstream\n%s\nendstream", strlen(dibujo), dibujo);
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R 13 0 R] >> >>",
@@ -95,7 +99,10 @@ static GtkWidget *foco_dialogo(ventana *v) {
     GtkWidget *foco = NULL;
     for (GList *p = ventanas; p; p = p->next) {
         GtkWindow *w = GTK_WINDOW(p->data);
-        if (gtk_widget_get_mapped(GTK_WIDGET(w)) && gtk_window_get_transient_for(w) == GTK_WINDOW(v->marco)) {
+        /* Una ayuda emergente bajo el puntero también es una ventana
+         * transitoria del lector, pero nunca tiene el foco del diálogo. */
+        if (GTK_IS_DIALOG(w) && gtk_widget_get_mapped(GTK_WIDGET(w)) &&
+            gtk_window_get_transient_for(w) == GTK_WINDOW(v->marco)) {
             foco = gtk_window_get_focus(w);
             break;
         }
@@ -156,9 +163,12 @@ static gboolean continuar(gpointer datos) {
     case 3:
         if (v->espera_busqueda || v->buscando) break;
         COMPROBAR(!v->total_resultados, "distinguir mayúsculas");
-        cerrar_busqueda(v);
         activar(v, "girar");
         activar(v, "tema");
+        /* Recargar mientras la búsqueda sigue abierta y la caja de página
+         * tiene el foco. La vista se traspasa al documento nuevo. */
+        gtk_widget_grab_focus(v->pagina);
+        gtk_entry_set_text(GTK_ENTRY(v->pagina), "1");
         g->antes = d;
         activar(v, "recargar");
         g->paso++;
@@ -167,7 +177,10 @@ static gboolean continuar(gpointer datos) {
         if (d == g->antes || v->primera_pintura) break;
         COMPROBAR(kv_vista_pagina(d->vista) == 2 && kv_vista_giro_actual(d->vista) == 90, "posición y giro al recargar");
         COMPROBAR(d->tema == KV_SEPIA && d->marcas->len == 1, "tema y marcadores al recargar");
-        ir_a(v, 0);
+        gtk_widget_grab_focus(v->pagina);
+        gtk_entry_set_text(GTK_ENTRY(v->pagina), "1");
+        gtk_widget_activate(v->pagina);
+        COMPROBAR(kv_vista_pagina(d->vista) == 0, "ir a la página escrita al perder el foco");
         g->paso++;
         break;
     case 5: {
@@ -176,6 +189,11 @@ static gboolean continuar(gpointer datos) {
         cambiar_campo(v, c->campos, "A Coruña");
         editar_campo(v, c, c->campos+1);
         COMPROBAR(hay_cambios(d) && gtk_widget_get_visible(v->guardar), "hay cambios sin guardar");
+        GtkApplication *app = gtk_window_get_application(GTK_WINDOW(v->marco));
+        guint n = g_list_length(gtk_application_get_windows(app)), id = v->abrir_id;
+        activar(v, "recargar");
+        COMPROBAR(g_list_length(gtk_application_get_windows(app)) == n && v->abrir_id == id,
+                  "la recarga con cambios pendientes debe avisar sin abrir otra ventana");
         guardar_en(v, g->entrada, false);
         g->paso++;
         break;
@@ -259,6 +277,65 @@ static gboolean continuar(gpointer datos) {
         if (!GTK_IS_SEARCH_ENTRY(w)) break;
         gtk_entry_set_text(GTK_ENTRY(w), "lectura");
         gtk_widget_destroy(gtk_widget_get_toplevel(w));
+        activar(v, "antigiro");
+        activar(v, "doble");
+        activar(v, "pagina");
+        ir_a(v, 0);
+        gtk_widget_hide(v->aviso);
+        gtk_entry_set_text(GTK_ENTRY(v->consulta), "");
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->opciones[0]), FALSE);
+        g->paso++;
+        break;
+    }
+    case 13:
+        if (++g->espera_barra < 4) break;
+        g->ancho = v->ancho;
+        g->alto = v->alto;
+        g->zoom = kv_vista_zoom_actual(d->vista);
+        kv_vista_posicion(d->vista, &g->x, &g->y, NULL, NULL);
+        iniciar_busqueda(v);
+        g->paso++;
+        break;
+    case 14: {
+        if (gtk_widget_get_allocated_width(v->buscar) < 20) break;
+        double x, y;
+        kv_vista_posicion(d->vista, &x, &y, NULL, NULL);
+        COMPROBAR(v->ancho == g->ancho && v->alto == g->alto && g->zoom == kv_vista_zoom_actual(d->vista) &&
+                  x == g->x && y == g->y, "la barra de búsqueda no debe mover la página");
+        gtk_entry_set_text(GTK_ENTRY(v->consulta), "cumbre");
+        g->paso++;
+        break;
+    }
+    case 15: {
+        if (v->espera_busqueda || v->buscando || v->mostrar_resultado) break;
+        int x, y;
+        if (!gtk_widget_translate_coordinates(v->buscar, v->hoja, 0, 0, &x, &y)) break;
+        double a, b;
+        kv_vista_a_pantalla(d->vista, 0, 253, 10, &a, &b);
+        a /= v->escala; b /= v->escala;
+        bool tapado = x <= a && a < x+gtk_widget_get_allocated_width(v->buscar) &&
+                      y <= b && b < y+gtk_widget_get_allocated_height(v->buscar);
+        if (tapado && ++g->espera_barra < 80) break;
+        COMPROBAR(v->actual.pagina == 0 && !tapado, "el resultado debe quedar a la vista");
+        cerrar_busqueda(v);
+        GtkWidget *menu = gtk_widget_get_ancestor(v->zoom, GTK_TYPE_MENU_BUTTON);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(menu), TRUE);
+        g->paso++;
+        break;
+    }
+    case 16: {
+        GtkWidget *e = gtk_window_get_focus(GTK_WINDOW(v->marco));
+        if (!GTK_IS_ENTRY(e) || !gtk_widget_get_ancestor(e, GTK_TYPE_POPOVER)) break;
+        float inicial = kv_vista_zoom_actual(d->vista);
+        const char *mal[] = {"0", "nan", "93,4.2", "6401"};
+        for (guint i = 0; i < G_N_ELEMENTS(mal); i++) {
+            gtk_entry_set_text(GTK_ENTRY(e), mal[i]);
+            gtk_widget_activate(e);
+            COMPROBAR(kv_vista_zoom_actual(d->vista) == inicial, "no admitir el porcentaje %s", mal[i]);
+        }
+        gtk_entry_set_text(GTK_ENTRY(e), "137,5 %");
+        gtk_widget_activate(e);
+        COMPROBAR(kv_vista_zoom_actual(d->vista) == 1.375f, "zoom con coma decimal");
         /* Las peticiones anteriores no deben actualizar un diálogo nuevo. */
         for (int i = 0; i < 3; i++) {
             abrir_lectura(v, i%2);
@@ -268,6 +345,7 @@ static gboolean continuar(gpointer datos) {
         iniciar_busqueda(v);
         gtk_entry_set_text(GTK_ENTRY(v->consulta), "azul");
         recorrer_busqueda(v, 1);
+        gtk_widget_grab_focus(v->pagina);
         gtk_widget_destroy(v->marco);
         return G_SOURCE_REMOVE;
     }
@@ -276,6 +354,8 @@ static gboolean continuar(gpointer datos) {
 }
 
 static void comenzar(GtkApplication *app, guion *g) {
+    COMPROBAR(!strcmp(localeconv()->decimal_point, "."), "el motor necesita el punto decimal de PDF");
+    COMPROBAR(!g_strcmp0(g_get_prgname(), KV_ID), "identificador de la ventana de Wayland");
     g->inicio = g_get_monotonic_time();
     g->v = crear_ventana(app, g->entrada);
     g_timeout_add(20, continuar, g);
@@ -288,6 +368,12 @@ int main(int argc, char **argv) {
         return 77;
     }
     guion g = {0};
+    const char *idioma = g_getenv("KV_IDIOMA_PRUEBA");
+    if (idioma) {
+        g_setenv("LC_ALL", idioma, TRUE);
+        COMPROBAR(setlocale(LC_ALL, "") && !strcmp(localeconv()->decimal_point, ","),
+                  "la prueba de idioma requiere una configuración con coma decimal");
+    }
     g.carpeta = g_dir_make_tmp("kriptaview-XXXXXX", NULL);
     if (!g.carpeta) return 1;
     g_setenv("XDG_DATA_HOME", g.carpeta, TRUE);
@@ -300,7 +386,7 @@ int main(int argc, char **argv) {
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &g);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
-    if (!r && g.paso == 12) { comprobar_impresion(&g); comprobar_copia(&g); }
+    if (!r && g.paso == 16) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
     g_remove(g.salida);
     g_remove(g.copia);
