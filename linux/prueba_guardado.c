@@ -1,11 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Guardar, abrir la copia desde el aviso, recargarla y editar de nuevo.
  * La contraseña es la del documento sintético de las pruebas del núcleo. */
-#include "lector.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <glib/gstdio.h>
-
-GtkWidget *foco_dialogo(ventana *v);
 
 static int buscar_nota(const kv_nota *notas, int n, const char *texto) {
     for (int i = 0; i < n; i++) if (!g_strcmp0(notas[i].texto, texto)) return notas[i].id;

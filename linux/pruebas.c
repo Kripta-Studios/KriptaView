@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Abrir, interactuar, recargar, exportar y cerrar en una aplicación GTK
  * real. Pantalla aislada con Xvfb o un compositor Wayland de pruebas. */
-#include "lector.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <glib/gstdio.h>
 #include <locale.h>
 
@@ -153,9 +152,9 @@ static void comprobar_copia(guion *g) {
     if (!d) return;
     kv_adjunto *a = NULL;
     for (int p = -1; p < 1; p++) {
-        int n = kv_doc_adjuntos(d, p, &a);
-        COMPROBAR(n == 1 && !strcmp(a->nombre, p < 0 ? "mareas.csv" : "aviso.txt"), "mantener adjuntos en la copia");
-        kv_adjuntos_liberar(a, n);
+        int adjuntos = kv_doc_adjuntos(d, p, &a);
+        COMPROBAR(adjuntos == 1 && !strcmp(a->nombre, p < 0 ? "mareas.csv" : "aviso.txt"), "mantener adjuntos en la copia");
+        kv_adjuntos_liberar(a, adjuntos);
     }
     kv_campo *v = NULL;
     int total = kv_doc_campos(d, 0, &v);
@@ -539,14 +538,6 @@ static void comprobar_navegacion(ventana *v) {
               "salida de pantalla completa por el gestor de ventanas");
     gdk_event_free(e);
 }
-
-int prueba_tactil(ventana *v);
-int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta);
-int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta);
-int prueba_organizar(ventana *principal, ventana **otra, const char *carpeta);
-int prueba_firmas(ventana *principal, ventana **otra);
-int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
-int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta);
 
 static void comprobar_toque(ventana *v) {
     kv_vista *a = v->doc->vista;
@@ -1023,9 +1014,9 @@ static gboolean continuar(gpointer datos) {
         gtk_tree_view_set_cursor(lista, nota, NULL, FALSE);
         gtk_tree_view_row_activated(lista, nota, gtk_tree_view_get_column(lista, 0));
         gtk_tree_path_free(nota);
-        GtkWidget *lectura = foco_dialogo(v);
-        COMPROBAR(GTK_IS_TEXT_VIEW(lectura), "leer el comentario de F8");
-        if (lectura) pulsar_tecla(gtk_widget_get_toplevel(lectura), GDK_KEY_e, GDK_CONTROL_MASK);
+        GtkWidget *comentario = foco_dialogo(v);
+        COMPROBAR(GTK_IS_TEXT_VIEW(comentario), "leer el comentario de F8");
+        if (comentario) pulsar_tecla(gtk_widget_get_toplevel(comentario), GDK_KEY_e, GDK_CONTROL_MASK);
         COMPROBAR(!v->lector && v->notas.editor && GTK_IS_TEXT_VIEW(foco_dialogo(v)), "editar desde F8");
         if (v->notas.editor) gtk_dialog_response(GTK_DIALOG(v->notas.editor), GTK_RESPONSE_CANCEL);
         activar(v, "elementos");
@@ -1247,22 +1238,12 @@ static void comenzar(GtkApplication *app, guion *g) {
     g_timeout_add(20, continuar, g);
 }
 
-int prueba_salida(void);
-
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--salida")) return prueba_salida();
-    /* Evitar abrir ventanas o cambiar el portapapeles de una sesión personal. */
-    const char *ejemplo = "KV_PRUEBA_GTK=1 GDK_BACKEND=x11 xvfb-run -a ctest -R '^gtk$' -V";
-    if (g_strcmp0(g_getenv("KV_PRUEBA_GTK"), "1")) {
-        puts(ejemplo);
-        return 77;
-    }
-    /* xvfb-run establece DISPLAY, pero hereda la sesión Wayland del usuario.
-     * GTK puede preferirla incluso cuando Xvfb ya está preparado. */
     const char *backend = g_getenv("GDK_BACKEND");
-    if ((g_getenv("WAYLAND_DISPLAY") || g_getenv("WAYLAND_SOCKET")) &&
-        g_strcmp0(backend, "x11") && g_strcmp0(backend, "wayland")) {
-        g_printerr("La prueba requiere una pantalla aislada. Ejemplo:\n%s\n", ejemplo);
+    if (g_strcmp0(g_getenv("KV_PRUEBA_GTK"), "1") ||
+        (g_strcmp0(backend, "x11") && g_strcmp0(backend, "wayland"))) {
+        g_printerr("Se requiere una pantalla aislada. Ejecuta ctest --test-dir build -R '^gtk$' -V.\n");
         return 1;
     }
     guion g = {0};

@@ -333,7 +333,7 @@ bool cancelar_posicion(ventana *v);
 void interrumpir_posicion(ventana *v);
 bool tecla_posicion(ventana *v, guint k, bool mayusculas);
 void situar_nota(ventana *v, int pagina, int id, kv_nota_clase clase, kv_rect caja);
-bool coger_nota(ventana *v, int pagina, const kv_nota *n, double x, double y, bool tactil);
+bool coger_nota(ventana *v, int pagina, const kv_nota *n, double x, double y, bool con_dedo);
 bool pulsar_posicion(ventana *v, double x, double y);
 bool arrastrar_nota(ventana *v, double x, double y, bool fin);
 void dibujar_posicion(ventana *v, int pagina, cairo_t *cr, double unidad);

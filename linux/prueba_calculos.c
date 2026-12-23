@@ -1,11 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Valores en tres lugares: edición, página y F8. Los cálculos de la vista
  * son provisionales y no se mezclan con lo que se entrega al guardar. */
-#include "lector.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <glib/gstdio.h>
-
-GtkWidget *foco_dialogo(ventana *v);
 
 #define EUROS "/F << /S /JavaScript /JS (AFNumber_Format\\(2, 2, 0, 0, \" \\\\u20AC\", false\\)) >>"
 

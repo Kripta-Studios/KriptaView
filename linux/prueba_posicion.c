@@ -1,12 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Una caja no es un cambio por cada píxel recorrido. Verificar el diálogo,
  * el lienzo a los cuatro giros, la pila de deshacer y la copia en disco. */
-#include "lector.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <glib/gstdio.h>
-
-void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
-void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y);
 
 static bool preparar(const char *archivo) {
     const char *obj[] = {

@@ -2,10 +2,8 @@
 /* Desde el original con cambios sin guardar hasta la segunda ventana.
  * Las pruebas del núcleo cubren por separado la reconstrucción del PDF. */
 #include "organizacion.h"
-#include "prueba.h"
+#include "pruebas_gtk.h"
 #include <glib/gstdio.h>
-
-void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
 
 static bool preparar(const char *archivo) {
     const char *obj[] = {
