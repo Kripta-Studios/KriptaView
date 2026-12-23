@@ -16,7 +16,7 @@ A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. 
 
 Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light, sepia and dark · password-protected PDFs · automatic reload when the file changes on disk (macOS) · printing · recent files.
 
-On Android and Linux you can highlight, underline, strike out, comment, type and draw by hand, with undo and redo. Annotations are saved inside the PDF itself, leaving what was already there untouched, and show up in any other reader. On Android you can also switch layers on and off and open attached files.
+On Android and Linux you can highlight, underline, strike out, comment, type and draw by hand, with undo and redo. Annotations are saved inside the PDF itself, leaving what was already there untouched, and show up in any other reader. You can also switch layers on and off and take out attached files.
 
 Forms can be filled in and saved on all three platforms. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
 
