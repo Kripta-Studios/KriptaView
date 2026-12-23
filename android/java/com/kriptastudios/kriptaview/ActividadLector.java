@@ -55,6 +55,7 @@ import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
@@ -1244,12 +1245,12 @@ public final class ActividadLector extends Activity implements VistaDocumento.Oy
     }
 
     private void imprimirYa() {
-        Documento d = ses.ap.doc;
-        if (!d.tomar()) return;
+        Impresion i = null;
         try {
-            getSystemService(PrintManager.class).print(ses.ap.nombre, new Impresion(d, ses.ap.descriptor, ses.ap.nombre), null);
-        } catch (RuntimeException e) {
-            d.dejar();
+            i = new Impresion(ses.ap.descriptor, ses.ap.nombre, ses.ap.doc.paginas);
+            getSystemService(PrintManager.class).print(ses.ap.nombre, i, null);
+        } catch (IOException | RuntimeException e) {
+            if (i != null) i.cerrar();
             Toast.makeText(this, R.string.no_imprimir, Toast.LENGTH_LONG).show();
         }
     }
