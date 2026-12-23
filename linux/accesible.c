@@ -92,7 +92,7 @@ static void soltar_consulta(gpointer datos) {
 
 static int numero_elementos(lectura *l) {
     l->n_notas = notas_pagina(l->v->doc, l->c, &l->notas);
-    return l->c->n_enlaces + l->n_notas + l->c->n_campos;
+    return l->c->n_enlaces + l->n_notas + l->c->n_campos + l->c->n_adjuntos;
 }
 
 static char *rotulo(lectura *l, int i) {
@@ -108,7 +108,11 @@ static char *rotulo(lectura *l, int i) {
         return g_strdup_printf("%s · %s%s%s", clase_nota(n), n->autor ? n->autor : "",
                                n->autor && *n->autor ? " · " : "", n->texto && *n->texto ? n->texto : "Sin comentario");
     }
-    return describir_campo(c->campos+i-l->n_notas, l->v->doc->cambios);
+    i -= l->n_notas;
+    if (i < c->n_campos) return describir_campo(c->campos+i, l->v->doc->cambios);
+    const kv_adjunto *a = c->adjuntos+i-c->n_campos;
+    return g_strdup_printf("Adjunto · %s%s%s", a->nombre, a->descripcion ? " · " : "",
+                           a->descripcion ? a->descripcion : "");
 }
 
 static void enfocar(lectura *l, GtkWidget *w) {
@@ -194,7 +198,7 @@ static void presentar_pagina(lectura *l, bool elementos) {
     g_free(s);
     if (!l->c) { estado(l, "Preparando la página…"); return; }
     if (elementos) {
-        if (!n) { estado(l, "Esta página no contiene enlaces, notas ni campos."); return; }
+        if (!n) { estado(l, "Esta página no contiene enlaces, notas, campos ni adjuntos."); return; }
         gtk_list_store_clear(modelo(l));
         if (agregar_filas(l)) l->continuar = g_idle_add(agregar_filas, l);
         GtkTreePath *ruta = gtk_tree_path_new_first();
@@ -288,7 +292,11 @@ static void usar_elemento(lectura *l) {
     if (i < c->n_enlaces) {
         const kv_enlace *e = enlace_de(c, i);
         abrir_destino(v, &e->destino, e->uri);
-    } else editar_campo(v, c, c->campos+i-c->n_enlaces-n_notas);
+    } else {
+        i -= c->n_enlaces+n_notas;
+        if (i < c->n_campos) editar_campo(v, c, c->campos+i);
+        else proponer_adjunto(v, c->adjuntos+i-c->n_campos);
+    }
     soltar_capa(c);
 }
 
@@ -489,6 +497,7 @@ void cambiar_foco(ventana *v, bool atras) {
             if (gtk_widget_get_mapped(v->indice)) destinos[siguiente] = v->indice;
             else if (gtk_widget_get_mapped(v->marcas)) destinos[siguiente] = v->marcas;
             else if (gtk_widget_get_mapped(v->opcionales.arbol)) destinos[siguiente] = v->opcionales.arbol;
+            else if (gtk_widget_get_mapped(v->adjuntos.lista)) destinos[siguiente] = v->adjuntos.lista;
             else if (!gtk_widget_get_mapped(v->miniaturas)) destinos[siguiente] = v->boton_marca;
         }
         GtkWidget *w = destinos[siguiente];
@@ -583,7 +592,7 @@ void atajos(ventana *v) {
         {"Propiedades", "Ctrl+I"}, {"Volver a cargar", "Ctrl+R"}, {"Cerrar", "Ctrl+W"}, {NULL, NULL}});
     grupo(s, "Leer con el teclado", (const tecla[]){
         {"Recorrer zonas", "F6"}, {"Recorrer en sentido inverso", "Mayús+F6"},
-        {"Leer el texto", "F7"}, {"Enlaces, notas y campos", "F8"},
+        {"Leer el texto", "F7"}, {"Enlaces, notas, campos y adjuntos", "F8"},
         {"Página anterior", "Ctrl+Re Pág"}, {"Página siguiente", "Ctrl+Av Pág"},
         {"Volver al documento", "Escape"}, {NULL, NULL}});
     grupo(s, "Navegar", (const tecla[]){

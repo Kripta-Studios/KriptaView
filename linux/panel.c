@@ -295,6 +295,7 @@ static void solicitar_indice(ventana *v) {
 
 void limpiar_panel(ventana *v) {
     limpiar_panel_capas(v);
+    limpiar_adjuntos(v, false);
     if (v->completar_indice) g_source_remove(v->completar_indice);
     v->completar_indice = 0;
     v->indice_hasta = 0;
@@ -308,6 +309,7 @@ void limpiar_panel(ventana *v) {
 void actualizar_indice(ventana *v) {
     listar_marcas(v);
     solicitar_indice(v);
+    cargar_adjuntos(v);
 }
 
 static void ajustar_tira(ventana *v, int alto, bool seguir) {
@@ -340,6 +342,7 @@ void alternar_panel(ventana *v) {
     gtk_widget_set_visible(v->lateral, mostrar);
     if (mostrar) {
         solicitar_indice(v);
+        cargar_adjuntos(v);
         actualizar_panel(v, true);
     }
     gtk_widget_grab_focus(v->hoja);
@@ -480,11 +483,12 @@ static void anotar(GtkButton *b, ventana *v) {
 /* Mantener los rótulos en documentos sencillos. Con más secciones,
  * usar los iconos del tema sin ocupar más ancho ni cambiar el zoom. */
 void ajustar_pestanas(ventana *v) {
-    static const char *const paginas[] = {"mini", "indice", "marcas", "capas"};
+    static const char *const paginas[] = {"mini", "indice", "marcas", "capas", "adjuntos"};
     static const char *const iconos[] = {"view-grid-symbolic", "view-list-bullet-symbolic",
-                                         "user-bookmarks-symbolic", "view-reveal-symbolic"};
-    static const char *const titulos[] = {"Páginas", "Índice", "Marcadores", "Capas"};
-    bool compactar = gtk_widget_get_visible(v->opcionales.panel);
+                                         "user-bookmarks-symbolic", "view-reveal-symbolic",
+                                         "mail-attachment-symbolic"};
+    static const char *const titulos[] = {"Páginas", "Índice", "Marcadores", "Capas", "Adjuntos"};
+    bool compactar = gtk_widget_get_visible(v->opcionales.panel) || gtk_widget_get_visible(v->adjuntos.panel);
     GtkStyleContext *estilo = gtk_widget_get_style_context(v->pestanas);
     if (compactar) gtk_style_context_add_class(estilo, "kv-compactas");
     else gtk_style_context_remove_class(estilo, "kv-compactas");
@@ -507,7 +511,8 @@ static void al_cambiar_pestana(GtkStack *pila, GParamSpec *propiedad, ventana *v
     (void)propiedad;
     if (!v->marco) return;
     GtkWidget *activa = gtk_stack_get_visible_child(pila);
-    gtk_widget_set_visible(v->boton_marca, activa != v->opcionales.panel);
+    gtk_widget_set_visible(v->boton_marca, activa != v->opcionales.panel && activa != v->adjuntos.panel);
+    if (activa == v->adjuntos.panel) cargar_adjuntos(v);
 }
 
 void instalar_panel(ventana *v, GtkWidget *contenido) {
@@ -540,6 +545,7 @@ void instalar_panel(ventana *v, GtkWidget *contenido) {
     gtk_stack_add_titled(GTK_STACK(v->paneles), lista(v, false), "indice", "Índice");
     gtk_stack_add_titled(GTK_STACK(v->paneles), lista(v, true), "marcas", "Marcas");
     instalar_capas_pdf(v);
+    instalar_adjuntos(v);
     gtk_box_pack_start(GTK_BOX(v->lateral), pestanas, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(v->lateral), v->paneles, TRUE, TRUE, 0);
     v->boton_marca = gtk_button_new_with_label("Añadir marcador");

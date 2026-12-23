@@ -43,6 +43,7 @@ void presentar(ventana *v, bool si) {
     }
     completa(v, si || v->completa_antes);
     gtk_widget_set_visible(v->lateral, !si && v->panel_antes);
+    if (!si && v->panel_antes) cargar_adjuntos(v);
     kv_vista_modo(d->vista, d->modo, d->columnas, d->portada);
     if (si || v->ajuste_antes != KV_LIBRE) kv_vista_ajustar(d->vista, si ? KV_AJUSTE_PAGINA : v->ajuste_antes);
     else kv_vista_zoom(d->vista, v->zoom_antes, v->ancho/2.f, v->alto/2.f);
@@ -78,6 +79,7 @@ void activar(ventana *v, const char *accion) {
     if (!strcmp(accion, "anterior")) paso(v, -1);
     else if (!strcmp(accion, "leer")) abrir_lectura(v, false);
     else if (!strcmp(accion, "elementos")) abrir_lectura(v, true);
+    else if (!strcmp(accion, "adjuntos")) abrir_adjuntos(v);
     else if (!strcmp(accion, "buscar")) iniciar_busqueda(v);
     else if (!strcmp(accion, "imprimir")) imprimir(v, NULL);
     else if (!strcmp(accion, "guardar")) guardar_copia(v, false);

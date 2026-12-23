@@ -7,7 +7,7 @@
 #include <locale.h>
 
 typedef struct guion {
-    char *carpeta, *entrada, *salida, *copia, *marcas;
+    char *carpeta, *entrada, *salida, *copia, *marcas, *adjunto;
     GBytes *original;
     ventana *v, *otra;
     documento *antes;
@@ -26,11 +26,13 @@ static void preparar(guion *g) {
     char *stream = g_strdup_printf("<< /Length %zu >>\nstream\n%s\nendstream", strlen(dibujo), dibujo);
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /AcroForm << /Fields [12 0 R 13 0 R] >>"
+        " /Names << /EmbeddedFiles << /Names [(Tabla) 17 0 R] >> >>"
         " /OCProperties << /OCGs [14 0 R 15 0 R 16 0 R] /D << /OFF [15 0 R] /Locked [16 0 R]"
         " /Order [14 0 R 15 0 R 16 0 R 14 0 R] /RBGroups [[14 0 R 15 0 R]] >> >> >>",
         "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /Resources << /Font << /F1 7 0 R >>"
         " /Properties << /Norte 14 0 R /Sur 15 0 R >> >> >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Contents 6 0 R /Annots [8 0 R 11 0 R 12 0 R 13 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Contents 6 0 R"
+        " /Annots [8 0 R 11 0 R 12 0 R 13 0 R 21 0 R] >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 320] /Contents 6 0 R >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 480] /Rotate 180 /Contents 6 0 R >>",
         stream,
@@ -49,13 +51,19 @@ static void preparar(guion *g) {
         "<< /Type /Annot /Subtype /Widget /FT /Btn /Rect [250 340 285 375] /T (Listo) /V /Off /AS /Off /P 3 0 R >>",
         "<< /Type /OCG /Name (Costa norte) >>",
         "<< /Type /OCG /Name (Costa sur) >>",
-        "<< /Type /OCG /Name (Texto & fondo) >>"
+        "<< /Type /OCG /Name (Texto & fondo) >>",
+        "<< /Type /Filespec /F (mareas.csv) /Desc (Tabla & horarios) /EF << /F 18 0 R >> >>",
+        "<< /Type /EmbeddedFile /Length 12 /Params << /Size 12 >> >>\nstream\nhola archivo\nendstream",
+        "<< /Type /Filespec /F (aviso.txt) /EF << /F 20 0 R >> >>",
+        "<< /Type /EmbeddedFile /Length 12 >>\nstream\naviso de hoy\nendstream",
+        "<< /Type /Annot /Subtype /FileAttachment /Rect [230 285 250 305] /FS 19 0 R /OC 14 0 R >>"
     };
     size_t n;
     uint8_t *pdf = pdf_de(obj, G_N_ELEMENTS(obj), &n);
     g->entrada = g_build_filename(g->carpeta, "puertos.pdf", NULL);
     g->salida = g_build_filename(g->carpeta, "impreso.pdf", NULL);
     g->copia = g_build_filename(g->carpeta, "copia.pdf", NULL);
+    g->adjunto = g_build_filename(g->carpeta, "aviso.txt", NULL);
     g->original = g_bytes_new(pdf, n);
     COMPROBAR(g_file_set_contents(g->entrada, (const char *)pdf, (gssize)n, NULL), "escribir el PDF de prueba");
     /* La versión de ayer tenía más páginas. La marca ausente se conserva
@@ -127,6 +135,12 @@ static void comprobar_copia(guion *g) {
     kv_doc *d = kv_doc_abrir(g->copia, &error);
     COMPROBAR(d, "abrir la copia guardada, error %d", error);
     if (!d) return;
+    kv_adjunto *a = NULL;
+    for (int p = -1; p < 1; p++) {
+        int n = kv_doc_adjuntos(d, p, &a);
+        COMPROBAR(n == 1 && !strcmp(a->nombre, p < 0 ? "mareas.csv" : "aviso.txt"), "mantener adjuntos en la copia");
+        kv_adjuntos_liberar(a, n);
+    }
     kv_campo *v = NULL;
     int total = kv_doc_campos(d, 0, &v);
     COMPROBAR(total == 2 && !g_strcmp0(v[0].valor, "A Coruña") && v[1].marcado, "valores al reabrir");
@@ -471,6 +485,61 @@ static void comprobar_toque(ventana *v) {
     COMPROBAR(kv_vista_pagina(a) == 2, "seguir con un toque el enlace interno");
 }
 
+static void comprobar_selector(ventana *v, const char *nombre) {
+    GList *ventanas = gtk_window_list_toplevels();
+    GtkWidget *dlg = NULL;
+    for (GList *p = ventanas; p; p = p->next)
+        if (GTK_IS_FILE_CHOOSER_DIALOG(p->data) &&
+            gtk_window_get_transient_for(GTK_WINDOW(p->data)) == GTK_WINDOW(v->marco)) {
+            dlg = p->data;
+            break;
+        }
+    g_list_free(ventanas);
+    COMPROBAR(dlg, "abrir el diálogo para guardar %s", nombre);
+    if (!dlg) return;
+    GtkFileChooser *s = GTK_FILE_CHOOSER(dlg);
+    char *propuesta = gtk_file_chooser_get_current_name(s);
+    COMPROBAR(!g_strcmp0(propuesta, nombre) && gtk_file_chooser_get_do_overwrite_confirmation(s) &&
+              gtk_file_chooser_get_extra_widget(s), "nombre, confirmación y límite al guardar %s", nombre);
+    g_free(propuesta);
+    gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CANCEL);
+    COMPROBAR(!v->doc->extrayendo, "cancelar no escribe el adjunto");
+}
+
+static void comprobar_adjunto(guion *g, const char *previsto) {
+    char *leido = NULL;
+    gsize n = 0;
+    COMPROBAR(g_file_get_contents(g->adjunto, &leido, &n, NULL) && n == strlen(previsto) &&
+              !memcmp(leido, previsto, n), "contenido del adjunto guardado");
+    g_free(leido);
+    GDir *dir = g_dir_open(g->carpeta, 0, NULL);
+    if (dir) {
+        const char *nombre;
+        while ((nombre = g_dir_read_name(dir)))
+            COMPROBAR(!g_str_has_prefix(nombre, ".kriptaview-"), "no debe quedar un archivo parcial");
+        g_dir_close(dir);
+    }
+}
+
+static void comprobar_panel_adjuntos(ventana *v) {
+    panel_adjuntos *p = &v->adjuntos;
+    GtkTreeModel *m = gtk_tree_view_get_model(GTK_TREE_VIEW(p->lista));
+    COMPROBAR(p->total == 2 && gtk_tree_model_iter_n_children(m, NULL) == 2 &&
+              gtk_widget_get_sensitive(p->guardar), "adjuntos del catálogo y la página");
+    gtk_widget_grab_focus(v->hoja);
+    cambiar_foco(v, false);
+    COMPROBAR(gtk_window_get_focus(GTK_WINDOW(v->marco)) == p->lista, "F6 llega a los adjuntos");
+    gtk_button_clicked(GTK_BUTTON(p->guardar));
+    comprobar_selector(v, "mareas.csv");
+    const capa *c = capa_de(v->doc, 0);
+    if (!c || !c->n_adjuntos) { COMPROBAR(false, "falta el clip"); return; }
+    kv_rect r = c->adjuntos[0].caja;
+    double x, y;
+    kv_vista_a_pantalla(v->doc->vista, 0, (r.x0+r.x1)/2, (r.y0+r.y1)/2, &x, &y);
+    COMPROBAR(abrir_elemento(v, x/v->escala, y/v->escala), "pulsar el clip de la página");
+    comprobar_selector(v, "aviso.txt");
+}
+
 static gboolean continuar(gpointer datos) {
     guion *g = datos;
     ventana *v = g->v;
@@ -486,6 +555,9 @@ static gboolean continuar(gpointer datos) {
         const capa *c = capa_de(d, 0);
         COMPROBAR(d->paginas == 3 && c->texto && kv_texto_n(c->texto), "contenido de la primera página");
         COMPROBAR(c->n_notas == 1 && c->n_pdf == 1 && c->n_campos == 2, "anotaciones, enlaces y formulario");
+        COMPROBAR(c->n_adjuntos == 1 && c->adjuntos->id == 20 && !strcmp(c->adjuntos->nombre, "aviso.txt"),
+                  "datos del clip de la página");
+        COMPROBAR(!v->adjuntos.consulta && v->adjuntos.siguiente == -1, "no recorrer el catálogo al abrir el PDF");
         COMPROBAR(c->n_enlaces == 2 && enlace_de(c, 1)->uri && strstr(enlace_de(c, 1)->uri, "www.ejemplo.org"),
                   "reconocer un enlace escrito en el texto");
         seleccionar_pagina(v);
@@ -497,7 +569,7 @@ static gboolean continuar(gpointer datos) {
     }
     case 1: {
         if (v->copia_pendiente || d->guardando || !d->n_indice || v->completar_indice ||
-            !d->opcionales || v->opcionales.completar) break;
+            !d->opcionales || v->opcionales.completar || v->adjuntos.consulta) break;
         COMPROBAR(v->opcionales.hasta == 4 && gtk_widget_get_visible(v->opcionales.panel), "cuatro filas de capas");
         gchar *bytes = NULL;
         gsize longitud = 0;
@@ -516,11 +588,53 @@ static gboolean continuar(gpointer datos) {
                   "marcador de la página 1 y otro en una página pendiente de recuperar");
         COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(GTK_TREE_VIEW(v->marcas)), NULL) == 1,
                   "ocultar los marcadores que no se pueden seguir");
+        COMPROBAR(v->adjuntos.siguiente == 0 && !v->adjuntos.total && !v->adjuntos.terminado,
+                  "abrir el panel solo consulta el catálogo");
+        activar(v, "adjuntos");
+        activar(v, "panel");
+        g->paso = 50;
+        break;
+    }
+    case 50:
+        if (v->adjuntos.completar) break;
+        COMPROBAR(!v->adjuntos.terminado && !v->adjuntos.total,
+                  "aplazar la lista al ocultar el panel");
+        activar(v, "adjuntos");
+        g->paso++;
+        break;
+    case 51:
+        if (!v->adjuntos.terminado) break;
+        comprobar_panel_adjuntos(v);
+        extraer_adjunto(v, 20, g->adjunto, 12);
+        g->paso++;
+        break;
+    case 52:
+        if (d->extrayendo) break;
+        comprobar_adjunto(g, "aviso de hoy");
+        extraer_adjunto(v, 18, g->adjunto, 2);
+        g->paso++;
+        break;
+    case 53:
+        if (d->extrayendo) break;
+        comprobar_adjunto(g, "aviso de hoy");
+        COMPROBAR(strstr(gtk_label_get_text(GTK_LABEL(v->mensaje)), "supera el límite"), "explicar el límite");
+        extraer_adjunto(v, 18, g->adjunto, -1);
+        g->paso++;
+        break;
+    case 54:
+        if (d->extrayendo) break;
+        comprobar_adjunto(g, "hola archivo");
+        extraer_adjunto(v, 18, g->entrada, 256);
+        g->paso++;
+        break;
+    case 55: {
+        if (d->extrayendo) break;
+        COMPROBAR(strstr(gtk_label_get_text(GTK_LABEL(v->mensaje)), "conservar el PDF"), "proteger el original");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);
         gtk_entry_set_text(GTK_ENTRY(v->consulta), "puerto");
-        g->paso++;
+        g->paso = 2;
         break;
     }
     case 2:
@@ -542,6 +656,12 @@ static gboolean continuar(gpointer datos) {
     case 30:
         if (v->espera_busqueda || v->buscando || !capa_de(d, 2)) break;
         COMPROBAR(!v->total_resultados, "el texto de la capa oculta ya no se encuentra");
+        activar(v, "adjuntos");
+        g->paso = 56;
+        break;
+    case 56:
+        if (!v->adjuntos.terminado) break;
+        COMPROBAR(v->adjuntos.total == 1, "quitar el adjunto de la capa oculta");
         gtk_button_clicked(GTK_BUTTON(v->opcionales.reponer));
         COMPROBAR(!sur_visible(d->pdf) && !gtk_widget_get_sensitive(v->opcionales.reponer), "restablecer capas");
         gtk_stack_set_visible_child_name(GTK_STACK(v->paneles), "mini");
@@ -700,8 +820,8 @@ static gboolean continuar(gpointer datos) {
         GtkWidget *w = foco_dialogo(v);
         if (!GTK_IS_TREE_VIEW(w)) break;
         GtkTreeView *lista = GTK_TREE_VIEW(w);
-        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 11,
-                  "dos enlaces, siete anotaciones y dos campos accesibles");
+        COMPROBAR(gtk_tree_model_iter_n_children(gtk_tree_view_get_model(lista), NULL) == 12,
+                  "dos enlaces, siete anotaciones, dos campos y un clip accesibles");
         GtkTreePath *nota = gtk_tree_path_new_from_indices(2, -1);
         gtk_tree_view_set_cursor(lista, nota, NULL, FALSE);
         gtk_tree_view_row_activated(lista, nota, gtk_tree_view_get_column(lista, 0));
@@ -711,6 +831,20 @@ static gboolean continuar(gpointer datos) {
         if (lectura) pulsar_tecla(gtk_widget_get_toplevel(lectura), GDK_KEY_e, GDK_CONTROL_MASK);
         COMPROBAR(!v->lector && v->notas.editor && GTK_IS_TEXT_VIEW(foco_dialogo(v)), "editar desde F8");
         if (v->notas.editor) gtk_dialog_response(GTK_DIALOG(v->notas.editor), GTK_RESPONSE_CANCEL);
+        activar(v, "elementos");
+        g->paso = 57;
+        break;
+    }
+    case 57: {
+        GtkWidget *w = foco_dialogo(v);
+        if (!GTK_IS_TREE_VIEW(w)) break;
+        GtkTreeView *lista = GTK_TREE_VIEW(w);
+        GtkTreePath *ruta = gtk_tree_path_new_from_indices(11, -1);
+        gtk_tree_view_set_cursor(lista, ruta, NULL, FALSE);
+        gtk_tree_view_row_activated(lista, ruta, gtk_tree_view_get_column(lista, 0));
+        gtk_tree_path_free(ruta);
+        COMPROBAR(!v->lector, "salir de F8 para elegir el destino del adjunto");
+        comprobar_selector(v, "aviso.txt");
         activar(v, "elementos");
         g->paso = 43;
         break;
@@ -924,6 +1058,8 @@ int main(int argc, char **argv) {
     g_object_unref(app);
     if (!r && g.paso == 20) { comprobar_impresion(&g); comprobar_copia(&g); }
     else COMPROBAR(false, "terminó antes de imprimir, paso %d", g.paso);
+    g_remove(g.adjunto);
+    g_free(g.adjunto);
     g_remove(g.salida);
     g_remove(g.copia);
     g_remove(g.entrada);
