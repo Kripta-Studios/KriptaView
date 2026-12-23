@@ -22,9 +22,9 @@ On Android and Linux you can highlight, underline, strike out, comment and draw 
 
 On Linux you can also type on the page, place images and hand-drawn signatures, move what you have added, and extract, reorder, repeat, remove or rotate pages, or add those of other PDFs, into a new copy. The original stays as it was. When a page with form fields is repeated, each field is still a single field, and signatures carry over as drawings.
 
-Linux also checks **digital signatures**: whether the document has changed since it was signed, who signed it, and whether their certificate leads to an authority your system trusts. You can open the version that was signed and compare it with the current one. It does not check whether a certificate has been revoked, as that needs a connection.
+Linux also checks **digital signatures**: whether the document has changed since it was signed, who signed it, and whether their certificate leads to an authority your system trusts. You can open the version that was signed and compare it with the current one. The check is local: it does not tell whether a certificate has been revoked.
 
-Forms can be filled in and saved on all three platforms. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as you type) without running any JavaScript. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
+Forms can be filled in and saved on all three platforms. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as each change is applied) without running any JavaScript. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
 
 ## Install
 
@@ -35,7 +35,7 @@ Packages for each version are published under [Releases](https://github.com/Krip
 | macOS 12 or later, Apple Silicon | `KriptaView-macos-arm64.dmg` | drag KriptaView to Applications. It is not notarized by Apple: the first time, open it, dismiss the warning, then choose **Open Anyway** in System Settings → Privacy & Security |
 | Android 10 or later, 64-bit (arm64) | `KriptaView.apk` | open it on the phone and allow installing from that app, or `adb install KriptaView.apk` |
 | Ubuntu 24.04 or later, x86-64 | `KriptaView-linux-x86_64.deb` | `sudo apt install ./KriptaView-linux-x86_64.deb` |
-| Other x86-64 Linux with GTK 3 | `KriptaView-linux-x86_64.tar.gz` | same `usr/` tree as the `.deb`; [how to use it](linux/README.md) (in Spanish) |
+| Other x86-64 Linux with glibc 2.38 or later and GTK 3.24 | `KriptaView-linux-x86_64.tar.gz` | same `usr/` tree as the `.deb`; [how to use it](linux/README.md) (in Spanish) |
 
 ## Build
 
@@ -47,7 +47,7 @@ cd KriptaView
 | Platform | You need | Commands | Result |
 |---|---|---|---|
 | macOS | Xcode command line tools, CMake | `cmake -B build && cmake --build build --parallel` | `build/mac/KriptaView.app` |
-| Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev` | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
+| Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev`; `libssl-dev` is optional, to check who vouches for a signature | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
 | Android | SDK with NDK, JDK 17 or later, CMake and Ninja; no Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
 
 Compiler warnings are errors. If a compiler newer than the ones in CI warns about something, `-DKV_ESTRICTO=OFF` lets it build.

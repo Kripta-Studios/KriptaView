@@ -22,9 +22,9 @@ En Android y Linux se puede resaltar, subrayar, tachar, comentar y dibujar a man
 
 En Linux, además, se escribe sobre la página, se colocan imágenes y firmas dibujadas, se mueve lo que se ha añadido, y **Organizar páginas** permite extraer, reordenar, repetir, quitar o girar páginas, añadir las de otros PDF y guardar una copia. El original sigue como estaba. Si una página con campos se repite, el campo sigue siendo uno solo, y las firmas pasan a la copia como dibujo.
 
-Linux comprueba además las **firmas digitales**: si el documento ha cambiado desde que se firmó, quién lo firmó y si su certificado depende de una autoridad en la que confía el equipo. Se puede abrir la versión que se firmó y compararla con la actual. No consulta si el certificado está revocado, porque eso exige conectarse.
+Linux comprueba además las **firmas digitales**: si el documento ha cambiado desde que se firmó, quién lo firmó y si su certificado depende de una autoridad en la que confía el equipo. Se puede abrir la versión que se firmó y compararla con la actual. La comprobación es local: no dice si el certificado está revocado.
 
-Los formularios se rellenan y se guardan en las tres plataformas. Los importes, porcentajes y fechas toman el formato que pide cada campo, y los totales se calculan al guardar (en Linux, también mientras se escribe) con las funciones habituales de Acrobat, sin ejecutar JavaScript. Abre también PDF con la tabla de referencias dañada. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
+Los formularios se rellenan y se guardan en las tres plataformas. Los importes, porcentajes y fechas toman el formato que pide cada campo, y los totales se calculan al guardar (en Linux, también al aplicar cada cambio) con las funciones habituales de Acrobat, sin ejecutar JavaScript. Abre también PDF con la tabla de referencias dañada. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
 
 ## Instalar
 
@@ -35,7 +35,7 @@ Los paquetes de cada versión se publican en [Releases](https://github.com/Kript
 | macOS 12 o posterior, Apple Silicon | `KriptaView-macos-arm64.dmg` | arrastra KriptaView a Aplicaciones. No está notarizada por Apple: la primera vez hay que [permitirla en Ajustes](mac/README.md#abrirlo-la-primera-vez) |
 | Android 10 o posterior, 64 bits (arm64) | `KriptaView.apk` | ábrelo en el teléfono y permite instalar desde esa aplicación, o `adb install KriptaView.apk` |
 | Ubuntu 24.04 o posterior, x86-64 | `KriptaView-linux-x86_64.deb` | `sudo apt install ./KriptaView-linux-x86_64.deb` |
-| Otros Linux x86-64 con GTK 3 | `KriptaView-linux-x86_64.tar.gz` | lleva el mismo árbol `usr/` que el `.deb`; [cómo usarlo](linux/README.md) |
+| Otros Linux x86-64 con glibc 2.38 o posterior y GTK 3.24 | `KriptaView-linux-x86_64.tar.gz` | lleva el mismo árbol `usr/` que el `.deb`; [cómo usarlo](linux/README.md) |
 
 ## Compilar
 
@@ -47,7 +47,7 @@ cd KriptaView
 | Plataforma | Hace falta | Órdenes | Resultado |
 |---|---|---|---|
 | macOS | herramientas de línea de órdenes de Xcode, CMake | `cmake -B build && cmake --build build --parallel` | `build/mac/KriptaView.app` |
-| Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev` | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
+| Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev`; `libssl-dev` es opcional, para comprobar la autoridad de las firmas | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
 | Android | SDK con NDK, JDK 17 o posterior, CMake y Ninja; sin Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
 
 Los avisos del compilador son errores. Si uno más nuevo que los de la CI avisa de algo, `-DKV_ESTRICTO=OFF` deja compilar.
