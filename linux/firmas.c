@@ -18,7 +18,7 @@ typedef struct resultados {
 typedef struct firmas {
     ventana *v;
     int campo, pagina;
-    GtkWidget *dialogo, *elegir, *titulo, *cuerpo, *aviso, *detalle, *espera, *ir, *version, *scroll;
+    GtkWidget *dialogo, *elegir, *titulo, *cuerpo, *aviso, *detalle, *espera, *ir, *version, *comparar, *scroll;
     resultados r;
 } firmas;
 
@@ -105,7 +105,7 @@ static const char *descripcion(const kv_firma *f) {
         "Se añadieron datos después del sello. El sello no identifica al autor del documento.";
     if (f->marcas & KV_FIRMA_ENTERO)
         return "El contenido guardado coincide con lo firmado. La confianza en el certificado se indica aparte.";
-    return "Se añadieron datos al PDF después de la firma. Puedes abrir la versión que se firmó para compararla.";
+    return "Se añadieron datos después de firmar. Puedes comparar ambas versiones.";
 }
 
 static const char *autoridad_local(confianza c, bool entonces) {
@@ -113,7 +113,7 @@ static const char *autoridad_local(confianza c, bool entonces) {
     case CA_LOCAL: return entonces ? "La cadena llega a una autoridad local de confianza en la fecha del sello." :
                                     "La cadena llega hoy a una autoridad de confianza de este equipo.";
     case CA_CORREO: return "La cadena llega a una autoridad reconocida. Incluye un uso para correo, sin indicar firma de documentos.";
-    case CA_DESCONOCIDA: return "No se encontró una cadena hasta una autoridad de confianza de este equipo.";
+    case CA_DESCONOCIDA: return "No se pudo confirmar la autoridad en este equipo.";
     case CA_FECHA: return entonces ? "Un certificado de la cadena no estaba vigente en la fecha del sello." :
                                     "Un certificado de la cadena no está vigente hoy.";
     case CA_USO: return "El certificado no admite este uso.";
@@ -192,6 +192,7 @@ static void elegir_firma(GtkComboBox *c, firmas *p) {
     const kv_firma *f = &p->r.datos[k];
     bool anterior = f->estado == KV_FIRMA_CUADRA && f->largo > 0 && !(f->marcas & KV_FIRMA_ENTERO);
     gtk_widget_set_visible(p->version, anterior);
+    gtk_widget_set_visible(p->comparar, anterior);
     bool pagina = f->pagina >= 0 && f->pagina < p->v->doc->paginas;
     gtk_widget_set_visible(p->ir, pagina);
     gtk_label_set_text(GTK_LABEL(p->titulo), resumen(f));
@@ -228,6 +229,7 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
         gtk_label_set_text(GTK_LABEL(p->cuerpo), r->n ?
             "No se ha podido comprobar si el documento está firmado." :
             "Una firma dibujada o insertada como imagen no acredita la autoría del PDF.");
+        gtk_window_resize(GTK_WINDOW(p->dialogo), 590, 160);
         anunciar(p->dialogo, texto);
         return;
     }
@@ -245,7 +247,7 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
     }
     gtk_widget_set_visible(p->elegir, p->r.n > 1);
     gtk_combo_box_set_active(GTK_COMBO_BOX(p->elegir), elegida);
-    if (gtk_widget_get_visible(p->scroll)) gtk_window_resize(GTK_WINDOW(p->dialogo), 620, 480);
+    if (gtk_widget_get_visible(p->scroll)) gtk_window_resize(GTK_WINDOW(p->dialogo), 640, 546);
     if (p->r.n > 1) gtk_widget_grab_focus(p->elegir);
 }
 
@@ -259,7 +261,7 @@ static gboolean cambiar(GtkWidget *dlg, GdkEventKey *ev, firmas *p) {
     return TRUE;
 }
 
-enum { MOSTRAR_PAGINA = 1, MOSTRAR_VERSION };
+enum { MOSTRAR_PAGINA = 1, MOSTRAR_VERSION, MOSTRAR_CAMBIOS };
 
 static void respuesta(GtkDialog *dlg, int codigo, firmas *p) {
     ventana *v = p->v;
@@ -267,8 +269,13 @@ static void respuesta(GtkDialog *dlg, int codigo, firmas *p) {
     if (i >= 0 && i < p->r.n) {
         kv_firma *f = p->r.datos+i;
         if (codigo == MOSTRAR_PAGINA && f->pagina >= 0 && f->pagina < v->doc->paginas) ir_a(v, f->pagina);
+        if (codigo == MOSTRAR_CAMBIOS && f->estado == KV_FIRMA_CUADRA && f->largo > 0 &&
+            !(f->marcas & KV_FIRMA_ENTERO)) {
+            comparar_firmado(v, f->largo);
+            return;
+        }
         if (codigo == MOSTRAR_VERSION && f->estado == KV_FIRMA_CUADRA && !(f->marcas & KV_FIRMA_ENTERO))
-            ver_version_firmada(v, f->largo);
+            ver_version_firmada(v, f->largo, f->pagina);
     }
     gtk_widget_destroy(GTK_WIDGET(dlg));
 }
@@ -305,9 +312,20 @@ void ver_firmas(ventana *v, int campo, int pagina) {
     p->pagina = pagina;
     GtkWidget *dlg = p->dialogo = v->firmas = gtk_dialog_new_with_buttons("Firmas digitales", GTK_WINDOW(v->marco),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        "_Ir a la página", MOSTRAR_PAGINA, "_Ver versión firmada", MOSTRAR_VERSION, "_Cerrar", GTK_RESPONSE_CLOSE, NULL);
+        "_Ir a la página", MOSTRAR_PAGINA, "_Ver versión firmada", MOSTRAR_VERSION,
+        "Co_mparar páginas…", MOSTRAR_CAMBIOS, "_Cerrar", GTK_RESPONSE_CLOSE, NULL);
     p->ir = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), MOSTRAR_PAGINA);
     p->version = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), MOSTRAR_VERSION);
+    p->comparar = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), MOSTRAR_CAMBIOS);
+    /* Con cuatro acciones, el ancho de «Cerrar» no necesita igualar al
+     * de «Ver versión firmada». Conservar las medidas de cada acción. */
+    GtkWidget *acciones = gtk_widget_get_parent(p->comparar);
+    if (GTK_IS_BUTTON_BOX(acciones)) {
+        GtkButtonBox *b = GTK_BUTTON_BOX(acciones);
+        gtk_button_box_set_child_non_homogeneous(b, p->ir, TRUE);
+        gtk_button_box_set_child_non_homogeneous(b, gtk_dialog_get_widget_for_response(
+            GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE), TRUE);
+    }
     g_object_set_data_full(G_OBJECT(dlg), "firmas", p, soltar_dialogo);
     g_signal_connect(dlg, "destroy", G_CALLBACK(cerrar), p);
     g_signal_connect(dlg, "response", G_CALLBACK(respuesta), p);
@@ -315,7 +333,7 @@ void ver_firmas(ventana *v, int campo, int pagina) {
     GtkBox *c = GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dlg)));
     gtk_container_set_border_width(GTK_CONTAINER(c), 18);
     gtk_box_set_spacing(c, 10);
-    gtk_window_set_default_size(GTK_WINDOW(dlg), 590, -1);
+    gtk_window_set_default_size(GTK_WINDOW(dlg), 590, 180);
     p->elegir = gtk_combo_box_text_new();
     nombre_accesible(p->elegir, "Firma o sello de tiempo");
     gtk_widget_set_tooltip_text(p->elegir, "Cambiar de firma con Ctrl+Re Pág y Ctrl+Av Pág");
@@ -323,6 +341,7 @@ void ver_firmas(ventana *v, int campo, int pagina) {
     gtk_box_pack_start(c, p->elegir, FALSE, FALSE, 0);
     p->titulo = rotulo(c, "Comprobando las firmas…", true);
     p->cuerpo = rotulo(c, "Puedes cerrar esta ventana mientras se lee el archivo.", false);
+    gtk_label_set_width_chars(GTK_LABEL(p->cuerpo), 52);
     p->aviso = rotulo(c, "Se comprueba el archivo abierto, sin las ediciones de esta ventana.", true);
     p->espera = gtk_spinner_new();
     gtk_box_pack_start(c, p->espera, FALSE, FALSE, 0);
@@ -338,13 +357,14 @@ void ver_firmas(ventana *v, int campo, int pagina) {
     gtk_grid_set_column_spacing(GTK_GRID(p->detalle), 18);
     gtk_container_set_border_width(GTK_CONTAINER(p->detalle), 6);
     gtk_container_add(GTK_CONTAINER(s), p->detalle);
+    preparar_oculto(p->ir);
+    preparar_oculto(p->version);
+    preparar_oculto(p->comparar);
+    preparar_oculto(p->scroll);
+    preparar_oculto(p->elegir);
+    if (!d->revision) preparar_oculto(p->aviso);
     tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
-    gtk_widget_hide(p->ir);
-    gtk_widget_hide(p->version);
-    gtk_widget_hide(p->scroll);
-    gtk_widget_hide(p->elegir);
-    gtk_widget_set_visible(p->aviso, d->revision != 0);
     gtk_widget_grab_focus(gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE));
     /* Si se cierra y vuelve a abrir en plena lectura, se aprovecha el
      * resultado del trabajo que ya está recorriendo este mismo PDF. */

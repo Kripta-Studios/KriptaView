@@ -13,12 +13,24 @@ static GtkWidget *buscar_texto(GtkWidget *w, const char *cadena) {
     const char *s = GTK_IS_LABEL(w) ? gtk_label_get_text(GTK_LABEL(w)) :
                     GTK_IS_BUTTON(w) ? gtk_button_get_label(GTK_BUTTON(w)) : NULL;
     if (s && strstr(s, cadena)) return w;
+    if (GTK_IS_BUTTON(w)) {
+        GtkWidget *rotulo = gtk_bin_get_child(GTK_BIN(w));
+        if (GTK_IS_LABEL(rotulo) && strstr(gtk_label_get_text(GTK_LABEL(rotulo)), cadena)) return w;
+    }
     if (!GTK_IS_CONTAINER(w)) return NULL;
     GList *hijos = gtk_container_get_children(GTK_CONTAINER(w));
     GtkWidget *r = NULL;
     for (GList *p = hijos; p && !r; p = p->next) r = buscar_texto(p->data, cadena);
     g_list_free(hijos);
     return r;
+}
+
+static bool pulsar_boton(GtkWidget *dlg, const char *texto) {
+    GtkWidget *b = buscar_texto(dlg, texto);
+    COMPROBAR(b && GTK_IS_BUTTON(b) && gtk_widget_is_sensitive(b), "botón disponible para %s", texto);
+    if (fallos) return false;
+    gtk_button_clicked(GTK_BUTTON(b));
+    return true;
 }
 
 static GtkWidget *historica(ventana *principal, ventana *actual) {
@@ -84,14 +96,40 @@ int prueba_firmas(ventana *principal, ventana **otra) {
                   buscar_texto(v->firmas, "archivo completo") && !buscar_texto(v->firmas, "Ver versión firmada"),
                   "la segunda llega al final del archivo");
         pulsar_tecla(v->firmas, GDK_KEY_Page_Up, GDK_CONTROL_MASK);
-        GtkWidget *boton = buscar_texto(v->firmas, "Ver versión firmada");
-        COMPROBAR(boton && GTK_IS_BUTTON(boton), "abrir la versión de la primera firma");
+        if (!pulsar_boton(v->firmas, "Comparar páginas")) goto fin;
+        GtkWidget *dlg = dialogo_de(v->firmas);
+        COMPROBAR(dlg, "abrir la comparación");
         if (fallos) goto fin;
-        gtk_button_clicked(GTK_BUTTON(boton));
+        /* La primera consulta todavía prepara el PDF al cerrar el diálogo. */
+        gtk_widget_destroy(dlg);
+        if (!pulsar_boton(v->firmas, "Comparar páginas")) goto fin;
+        break;
+    }
+    case 4:
+    case 5: {
+        GtkWidget *dlg = dialogo_de(v->firmas);
+        COMPROBAR(dlg, "comparación de las dos versiones");
+        if (fallos) goto fin;
+        if (!buscar_texto(dlg, "Cambio abajo a la izquierda") || buscar_texto(dlg, "Cargando…")) return 0;
+        COMPROBAR(!buscar_texto(dlg, "Vista no disponible"), "vista de ambas versiones");
+        if (paso == 4) {
+            pulsar_tecla(dlg, GDK_KEY_Page_Down, GDK_CONTROL_MASK);
+            if (!pulsar_boton(dlg, "Mostrar marco") || !pulsar_boton(dlg, "Ampliar zona")) goto fin;
+            COMPROBAR(buscar_texto(dlg, "Cargando…"), "pedir un recorte nuevo");
+            break;
+        }
+        if (!pulsar_boton(dlg, "Ir al archivo abierto")) goto fin;
+        COMPROBAR(!v->firmas && kv_vista_pagina(v->doc->vista) == 0, "ir al cambio en el PDF abierto");
+        pulsar_tecla(v->marco, GDK_KEY_F12, 0);
+        break;
+    }
+    case 6: {
+        if (v->doc->consultando_firmas) return 0;
+        if (!pulsar_boton(v->firmas, "Ver versión firmada")) goto fin;
         COMPROBAR(!v->firmas && !v->doc->version_firmada, "el original sigue en la ventana anterior");
         break;
     }
-    case 4: {
+    case 7: {
         GtkWidget *w = historica(principal, v);
         COMPROBAR(w, "nueva ventana de la revisión firmada");
         if (fallos) goto fin;
@@ -99,7 +137,7 @@ int prueba_firmas(ventana *principal, ventana **otra) {
         pulsar_tecla(w, GDK_KEY_F12, 0);
         break;
     }
-    case 5: {
+    case 8: {
         GtkWidget *w = historica(principal, v);
         GtkWidget *dlg = w ? dialogo_de(w) : NULL;
         COMPROBAR(dlg, "revisar las firmas de la copia histórica");
@@ -112,15 +150,15 @@ int prueba_firmas(ventana *principal, ventana **otra) {
         pulsar_tecla(w, GDK_KEY_o, GDK_CONTROL_MASK | GDK_SHIFT_MASK);
         break;
     }
-    case 6:
-    case 7: {
+    case 9:
+    case 10: {
         GtkWidget *w = historica(principal, v);
         GtkWidget *dlg = w ? dialogo_de(w) : NULL;
         organizador *a = dlg ? g_object_get_data(G_OBJECT(dlg), "organizador") : NULL;
         COMPROBAR(a, "organizar las páginas de la versión firmada");
         if (fallos) goto fin;
         if (!a->listo || a->cargando) return 0;
-        if (paso == 6) {
+        if (paso == 9) {
             COMPROBAR(a->v->doc->version_firmada && strstr(gtk_label_get_text(GTK_LABEL(a->v->mensaje)), "copia fija"),
                       "recargar no cambia la revisión abierta");
             COMPROBAR(strstr(origen_de(a, 0)->rotulo, "Versión firmada"), "rotular la revisión en el organizador");
@@ -130,6 +168,25 @@ int prueba_firmas(ventana *principal, ventana **otra) {
         COMPROBAR(numero_pdfs(a) == 2 && origen_de(a, a->modelo->originales-1)->pdf,
                   "distinguir la revisión histórica y el archivo actual al añadir la misma ruta");
         gtk_widget_destroy(w);
+        abrir(v, KV_PDF_AMPLIADA, NULL);
+        break;
+    }
+    case 11:
+        if (!v->doc || strcmp(v->doc->ruta, KV_PDF_AMPLIADA) || v->primera_pintura) return 0;
+        activar(v, "firmas");
+        break;
+    case 12:
+        if (v->doc->consultando_firmas) return 0;
+        if (!pulsar_boton(v->firmas, "Comparar páginas")) goto fin;
+        break;
+    case 13: {
+        GtkWidget *dlg = dialogo_de(v->firmas);
+        COMPROBAR(dlg, "comparar la revisión con datos añadidos");
+        if (fallos) goto fin;
+        if (!buscar_texto(dlg, "Sin cambios visibles")) return 0;
+        COMPROBAR(!buscar_texto(dlg, "Ampliar zona") && !buscar_texto(dlg, "Ir al archivo abierto"),
+                  "los datos añadidos sin cambios de aspecto no generan diferencias");
+        gtk_widget_destroy(v->firmas);
         /* Cierre del documento antes de terminar una nueva comprobación. */
         activar(v, "firmas");
         goto fin;

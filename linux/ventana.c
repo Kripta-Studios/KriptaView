@@ -38,6 +38,14 @@ static void mostrar_aviso(ventana *v, const char *mensaje, bool copia) {
     v->ocultar_id = g_timeout_add_seconds(copia ? 12 : 6, ocultar, v);
 }
 
+/* Preparar también las ventanas hijas, sin que un show_all del padre
+ * reserve espacio para el control hasta el momento de necesitarlo. */
+void preparar_oculto(GtkWidget *w) {
+    gtk_widget_show_all(w);
+    gtk_widget_hide(w);
+    gtk_widget_set_no_show_all(w, TRUE);
+}
+
 void aviso(ventana *v, const char *mensaje) {
     mostrar_aviso(v, mensaje, false);
 }
@@ -365,9 +373,7 @@ static void cabecera(ventana *v) {
     v->lupa = boton(v, "edit-find-symbolic", "Buscar en el documento (Ctrl+F)", "buscar");
     gtk_header_bar_pack_end(barra, v->lupa);
     v->boton_firmas = boton(v, "application-certificate-symbolic", "Comprobar firmas digitales (F12)", "firmas");
-    gtk_widget_show_all(v->boton_firmas);
-    gtk_widget_hide(v->boton_firmas);
-    gtk_widget_set_no_show_all(v->boton_firmas, TRUE);
+    preparar_oculto(v->boton_firmas);
     gtk_header_bar_pack_end(barra, v->boton_firmas);
     gtk_widget_set_sensitive(v->menu, FALSE);
     gtk_window_set_titlebar(GTK_WINDOW(v->marco), v->barra);

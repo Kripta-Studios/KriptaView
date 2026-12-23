@@ -2,6 +2,7 @@
 /* La previsualización y la copia parten del mismo estado, incluso si hay
  * campos o anotaciones en curso. El PDF de la ventana no cambia de orden. */
 #include "organizacion.h"
+#include "diferencias.h"
 #include <math.h>
 
 static void cerrar_compuesto(documento *d, gpointer datos) {
@@ -82,21 +83,7 @@ static void pintar(documento *d, gpointer datos) {
     kv_doc *pdf = m->origen->pdf;
     if (!pdf) pdf = m->a->compuesto ? m->a->compuesto : d->pdf;
     int pagina = m->pagina - m->origen->base;
-    float w, h;
-    kv_doc_tam(pdf, pagina, &w, &h);
-    double z = 768. / MAX(w, h);
-    int ancho = MAX(1, (int)lround(w*z)), alto = MAX(1, (int)lround(h*z));
-    kv_pintar p = {.pagina=pagina, .ancho=ancho, .alto=alto, .w=ancho, .h=alto,
-                  .pixel=KV_BGRA, .tema=KV_CLARO, .hilos=1};
-    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, ancho, alto);
-    if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return; }
-    cairo_surface_flush(s);
-    if (kv_doc_pintar(pdf, &p, cairo_image_surface_get_data(s), (size_t)cairo_image_surface_get_stride(s))) {
-        cairo_surface_destroy(s);
-        return;
-    }
-    cairo_surface_mark_dirty(s);
-    m->s = s;
+    m->s = muestra_pagina(pdf, pagina, NULL);
 }
 
 static void soltar_muestra(gpointer datos) {
