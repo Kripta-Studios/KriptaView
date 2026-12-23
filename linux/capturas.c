@@ -112,12 +112,14 @@ static gboolean avanzar(gpointer datos) {
             return G_SOURCE_CONTINUE;
         if (!capturar(r, v->marco, "buscar.png")) goto fin;
         cerrar_busqueda(v);
+        activar(v, "panel");
         activar(v, "t2");
         ir_a(v, 2);
         break;
     case 6:
         if (!asentada(r, nitida(v))) return G_SOURCE_CONTINUE;
         if (!capturar(r, v->marco, "oscuro.png")) goto fin;
+        activar(v, "panel");
         activar(v, "t0");
         ir_a(v, 7);
         break;

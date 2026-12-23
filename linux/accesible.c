@@ -514,6 +514,7 @@ void abrir_lectura(ventana *v, bool elementos) {
     g_signal_connect_swapped(dlg, "response", G_CALLBACK(gtk_widget_destroy), dlg);
     gtk_widget_show_all(caja);
     cargar(l, kv_vista_pagina(v->doc->vista));
+    tema_ventana(v, dlg);
     gtk_widget_show(dlg);
 }
 
@@ -656,6 +657,7 @@ void atajos(ventana *v) {
     grupo(s, "Vista", (const tecla[]){
         {"Página o continuo", "c"}, {"Doble página", "d"}, {"Portada suelta", "Mayús+D"}, {"Tema del papel", "i"},
         {"Pantalla completa", "F11"}, {"Presentación", "F5"}, {"Ver atajos", "F1"}, {NULL, NULL}});
+    tema_ventana(v, w);
     gtk_widget_show_all(w);
     gtk_widget_grab_focus(entrada);
 }

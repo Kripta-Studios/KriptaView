@@ -71,7 +71,7 @@ static bool iguales(const pedido *a, const pedido *b) {
     const kv_pintar *p = &a->p, *q = &b->p;
     if (p->pagina != q->pagina || p->ancho != q->ancho || a->version != b->version) return false;
     if (a->clase == MINIATURA || b->clase == MINIATURA)
-        return a->clase == b->clase;
+        return a->clase == b->clase && p->tema == q->tema;
     return p->alto == q->alto && p->giro == q->giro && p->tema == q->tema &&
            p->x == q->x && p->y == q->y && p->w == q->w && p->h == q->h &&
            a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h;
@@ -635,11 +635,16 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
 }
 
 void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h) {
+    return kv_teselas_miniatura_tema(t, pagina, ancho, KV_CLARO, w, h);
+}
+
+void *kv_teselas_miniatura_tema(kv_teselas *t, int pagina, int ancho, kv_tema tema, int *w, int *h) {
     if (w) *w = 0;
     if (h) *h = 0;
-    if (!t || pagina < 0 || pagina >= t->paginas || ancho < 1 || ancho > 4096) return NULL;
-    pedido p = { .clase = MINIATURA, .p = { .pagina = pagina, .ancho = ancho, .w = ancho }, .w = ancho,
-                 .version = kv_doc_version(t->doc) };
+    if (!t || pagina < 0 || pagina >= t->paginas || ancho < 1 || ancho > 4096 || (unsigned)tema > KV_OSCURO)
+        return NULL;
+    pedido p = { .clase = MINIATURA, .p = { .pagina = pagina, .ancho = ancho, .w = ancho, .tema = tema },
+                 .w = ancho, .version = kv_doc_version(t->doc) };
     void *textura = NULL;
     pthread_mutex_lock(&t->mu);
     entrada *e = buscar(t, &p);

@@ -32,6 +32,8 @@ El ejecutable queda en `~/.local/bin/kriptaview`. El lanzador necesita que `~/.l
 
 Abre el [Atlas de mareas](../docs/muestras/mareas.pdf). Este cuaderno ficticio contiene ocho páginas con ilustraciones, un gráfico, enlaces internos y cinco campos de formulario. Prueba a abrir la ficha del final desde el índice y rellenar el lugar. Con Ctrl+Mayús+O puedes extraer, duplicar, girar y reordenar páginas. Al guardar la copia, el original se mantiene abierto.
 
+La tecla **i** alterna entre papel claro, sepia y oscuro en la ventana actual. Las miniaturas siguen el tema y el giro de la página. El modo oscuro atenúa también los controles del lector. Si usas un tema de alto contraste, los controles conservan sus colores. **F7** abre el texto de la página y respeta el papel sepia u oscuro.
+
 Para reproducir las capturas de la interfaz desde el repositorio, añade `xvfb`, `xauth` y `dbus-daemon` a las dependencias de compilación. El guion crea su propio escritorio virtual, usa solo el cuaderno de ejemplo y necesita una carpeta de salida nueva o vacía.
 
 ```sh

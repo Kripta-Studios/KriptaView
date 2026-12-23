@@ -317,5 +317,6 @@ void dibujar_firma(ventana *v, int pagina, kv_rect caja) {
     g_signal_connect(dlg, "key-press-event", G_CALLBACK(tecla), r);
     g_signal_connect(dlg, "response", G_CALLBACK(responder), r);
     estado(r);
+    tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
 }

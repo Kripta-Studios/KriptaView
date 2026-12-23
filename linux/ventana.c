@@ -457,6 +457,8 @@ static void iniciar(GtkApplication *app, gpointer ctx) {
         ".kv .kv-abrir {padding: 9px 22px; font-weight: bold;}"
         ".kv .kv-seccion {font-weight: bold; margin-top: 6px;}"
         ".kv-lectura {font-size: 13pt;}"
+        ".kv-sepia .kv-lectura, .kv-sepia .kv-lectura text {background-color: #f4ecd8; color: #30261a;"
+        "    caret-color: #30261a;}"
         ".kv-tecla {padding: 2px 6px; border-radius: 4px; background-color: alpha(currentColor,0.07);}"
         ".kv .kv-pestanas button {min-width: 46px; padding: 5px 6px;}"
         ".kv .kv-pestanas.kv-compactas button {min-width: 22px; padding: 6px 6px;}"

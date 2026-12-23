@@ -270,6 +270,7 @@ void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, ace
     if (s->d) s->d->refs++;
     g_object_set_data_full(G_OBJECT(dlg), "solicitud", s, liberar_solicitud);
     g_signal_connect(dlg, "response", G_CALLBACK(contestar_clave), s);
+    tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
     gtk_widget_grab_focus(entrada);
     g_free(texto);
@@ -339,6 +340,7 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     documento *d = v->doc = a->nuevo;
     a->nuevo = NULL;
     d->avisos->v = v;
+    tema_ventana(v, v->marco);
     v->primera_pintura = true;
     v->t_apertura = a->inicio;
     v->pagina_anterior = -1;

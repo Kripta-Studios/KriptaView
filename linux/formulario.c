@@ -338,6 +338,7 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
     gtk_container_add(GTK_CONTAINER(caja), e->error);
     g_object_set_data_full(G_OBJECT(dlg), "editor", e, soltar_editor);
     g_signal_connect(dlg, "response", G_CALLBACK(respuesta_campo), e);
+    tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
     gtk_widget_grab_focus(e->control);
 }
@@ -483,6 +484,7 @@ gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v) {
                            "_Guardar una copia…", GTK_RESPONSE_ACCEPT, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     g_signal_connect(dlg, "response", G_CALLBACK(al_cerrar), v);
+    tema_ventana(v, dlg);
     gtk_widget_show(dlg);
     return TRUE;
 }

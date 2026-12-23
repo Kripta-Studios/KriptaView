@@ -10,7 +10,7 @@ add_custom_command(OUTPUT "${recursos}"
     COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}"
             "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
     DEPENDS recursos.xml "${icono}" VERBATIM)
-add_library(kv_linux OBJECT ventana.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
+add_library(kv_linux OBJECT ventana.c tema.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
     formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
     extraer.c imagenes.c firma.c orden.c organizar.c vista_orden.c "${recursos}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)

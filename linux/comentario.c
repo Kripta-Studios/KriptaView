@@ -292,6 +292,7 @@ static void dialogo(ventana *v, int pagina, kv_nota_clase clase, kv_rect caja, c
     g_signal_connect(dlg, "destroy", G_CALLBACK(al_cerrar), e);
     g_signal_connect(dlg, "key-press-event", G_CALLBACK(al_teclear), e);
     g_signal_connect(dlg, "response", G_CALLBACK(responder), e);
+    tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
     gtk_widget_grab_focus(e->texto);
 }
