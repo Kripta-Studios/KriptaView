@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Abrir, interactuar, recargar, exportar y cerrar en una aplicación GTK
- * real. Pantalla aislada: KV_PRUEBA_GTK=1 xvfb-run -a ctest -R '^gtk$' -V */
+ * real. Pantalla aislada con Xvfb o un compositor Wayland de pruebas. */
 #include "lector.h"
 #include "prueba.h"
 #include <glib/gstdio.h>
@@ -890,9 +890,18 @@ static void comenzar(GtkApplication *app, guion *g) {
 
 int main(int argc, char **argv) {
     /* Evitar abrir ventanas o cambiar el portapapeles de una sesión personal. */
+    const char *ejemplo = "KV_PRUEBA_GTK=1 GDK_BACKEND=x11 xvfb-run -a ctest -R '^gtk$' -V";
     if (g_strcmp0(g_getenv("KV_PRUEBA_GTK"), "1")) {
-        puts("Prueba gráfica: KV_PRUEBA_GTK=1 xvfb-run -a ctest -R '^gtk$' -V");
+        puts(ejemplo);
         return 77;
+    }
+    /* xvfb-run establece DISPLAY, pero hereda la sesión Wayland del usuario.
+     * GTK puede preferirla incluso cuando Xvfb ya está preparado. */
+    const char *backend = g_getenv("GDK_BACKEND");
+    if ((g_getenv("WAYLAND_DISPLAY") || g_getenv("WAYLAND_SOCKET")) &&
+        g_strcmp0(backend, "x11") && g_strcmp0(backend, "wayland")) {
+        g_printerr("La prueba requiere una pantalla aislada. Ejemplo:\n%s\n", ejemplo);
+        return 1;
     }
     guion g = {0};
     const char *idioma = g_getenv("KV_IDIOMA_PRUEBA");
