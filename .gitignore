@@ -2,6 +2,8 @@ build*/
 *.apk
 *.app
 *.dmg
+.env
+*.jks
 *.keystore
 .DS_Store
 .cache/
