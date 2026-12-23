@@ -153,9 +153,10 @@ static void crear(const uint8_t *pdf, size_t n) {
     COMPROBAR(tinta(10, 50, 60, 58, 0) == 0 && tinta(10, 64, 60, 72, 0xFF0000) >= 40, "subrayado, abajo");
     COMPROBAR(tinta(10, 58, 60, 64, 0) >= 45 && tinta(10, 58, 60, 64, 0x0000FF) == 0, "tachado, a medias y translúcido");
     COMPROBAR(tinta(150, 5, 170, 25, 0xFFCC00) > 100, "icono");
-    COMPROBAR(tinta(150, 100, 220, 145, 0) > 200, "texto");
+    bool letras = hay_letras();
+    COMPROBAR(!letras || tinta(150, 100, 220, 145, 0) > 200, "texto");
     COMPROBAR(tinta(195, 35, 235, 65, 0xFF00FF) > 100 && tinta(248, 78, 252, 82, 0xFF00FF) >= 4, "trazo y punto");
-    COMPROBAR(tinta(200, 80, 290, 100, 0) > 40, "el campo, en el mismo fichero");
+    COMPROBAR(!letras || tinta(200, 80, 290, 100, 0) > 40, "el campo, en el mismo fichero");
 
     /* giradas, todo sale derecho según se mira */
     pintar(d, 1);
@@ -170,7 +171,7 @@ static void crear(const uint8_t *pdf, size_t n) {
         pintar(d, p);
         int palos = 0; /* diez íes: a media altura se cruzan diez */
         for (int x = 21; x < 90; x++) palos += pixel(x, 111) != 0xFFFFFF && pixel(x - 1, 111) == 0xFFFFFF;
-        COMPROBAR(palos == 10, "derecho en la página %d: %d", p, palos);
+        COMPROBAR(!letras || palos == 10, "derecho en la página %d: %d", p, palos);
     }
     COMPROBAR(kv_doc_notas(d, 2, &w) > 0 && !esta(d, 2, "Una nota"), "la lista era de dos páginas, y solo cambia en una");
     kv_doc_cerrar(d);

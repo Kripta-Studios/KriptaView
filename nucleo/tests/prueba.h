@@ -69,4 +69,27 @@ static inline uint8_t *pdf_flujo(const char *const *obj, int n, size_t *largo) {
     return q;
 }
 
+/* El motor v1.0.0 no dibuja en Linux las fuentes estándar que no van incrustadas. */
+static inline bool hay_letras(void) {
+    static const char *const obj[] = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>",
+        "<< /Length 32 >>\nstream\nBT /F 40 Tf 5 40 Td (HHH) Tj ET  \nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    };
+    static uint8_t px[100 * 100 * 4];
+    size_t n;
+    uint8_t *pdf = pdf_de(obj, 5, &n);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+    kv_pintar p = {.ancho = 100, .alto = 100, .w = 100, .h = 100, .hilos = 1};
+    bool hay = false;
+    if (d && kv_doc_pintar(d, &p, px, 400) == 0)
+        for (size_t i = 0; i < sizeof(px); i++) hay |= px[i] != 0xFF;
+    kv_doc_cerrar(d);
+    free(pdf);
+    return hay;
+}
+
 #endif
