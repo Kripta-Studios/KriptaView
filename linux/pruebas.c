@@ -11,7 +11,7 @@ typedef struct guion {
     GBytes *original;
     ventana *v, *otra;
     documento *antes;
-    int paso, espera_boton, ancho, alto, espera_barra;
+    int paso, espera_boton, ancho, alto, espera_barra, intento, id_adjunto;
     float zoom;
     kv_rect caja_texto;
     double x, y;
@@ -535,6 +535,72 @@ static void comprobar_adjunto(guion *g, const char *previsto) {
     }
 }
 
+/* El PDF de prueba se deja leer, pero su adjunto pide la contraseña del
+ * documento. Una descarga cancelada no debe cambiar el destino existente. */
+static bool adjunto_protegido(guion *g) {
+    ventana *v = g->otra;
+    if (!v) {
+        char *bytes = NULL;
+        gsize n = 0;
+        char *ruta = g_build_filename(g->carpeta, "protegido.pdf", NULL);
+        bool listo = g_file_get_contents(KV_PDF_ADJUNTO, &bytes, &n, NULL) &&
+                     g_file_set_contents(ruta, bytes, n, NULL);
+        COMPROBAR(listo, "preparar un documento con adjuntos protegidos");
+        if (listo) g->otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(g->v->marco)), ruta);
+        g_free(bytes);
+        g_free(ruta);
+        return !listo;
+    }
+    if (!v->doc || v->primera_pintura || v->doc->extrayendo) return false;
+    if (!g->intento) {
+        /* El lector tiene que usar el original abierto, aunque el nombre
+         * ya no exista cuando llegue la contraseña. */
+        COMPROBAR(!g_remove(v->doc->ruta), "retirar la copia efímera del PDF de prueba");
+        g->antes = v->doc;
+        kv_adjunto *a = NULL;
+        int n = kv_doc_adjuntos(v->doc->pdf, -1, &a);
+        COMPROBAR(n == 1, "listar el fichero protegido sin pedir contraseña");
+        if (n) {
+            g->id_adjunto = a->id;
+            extraer_adjunto(v, g->id_adjunto, g->adjunto, 100);
+        }
+        kv_adjuntos_liberar(a, n);
+        g->intento++;
+        if (n) return false;
+    } else if (g->intento <= 2) {
+        GtkWidget *w = foco_dialogo(v);
+        COMPROBAR(GTK_IS_ENTRY(w) && !gtk_entry_get_visibility(GTK_ENTRY(w)) &&
+                  gtk_entry_get_input_purpose(GTK_ENTRY(w)) == GTK_INPUT_PURPOSE_PASSWORD,
+                  "entrada de contraseña con el foco y el texto oculto");
+        if (GTK_IS_ENTRY(w)) {
+            GtkDialog *dlg = GTK_DIALOG(gtk_widget_get_toplevel(w));
+            if (g->intento == 1) {
+                gtk_dialog_response(dlg, GTK_RESPONSE_CANCEL);
+                comprobar_adjunto(g, "hola archivo");
+                extraer_adjunto(v, g->id_adjunto, g->adjunto, 100);
+            } else {
+                gtk_entry_set_text(GTK_ENTRY(w), "clavé");
+                gtk_dialog_response(dlg, GTK_RESPONSE_OK);
+            }
+            g->intento++;
+            return false;
+        }
+    } else if (g->intento == 3) {
+        comprobar_adjunto(g, "secreto");
+        COMPROBAR(g->antes == v->doc && !foco_dialogo(v), "el documento conserva su vista tras guardar el adjunto");
+        extraer_adjunto(v, g->id_adjunto, g->adjunto, 100);
+        g->intento++;
+        return false;
+    } else {
+        COMPROBAR(GTK_IS_ENTRY(foco_dialogo(v)), "cerrar la ventana con la petición de contraseña abierta");
+    }
+    gtk_widget_destroy(v->marco);
+    if (g->intento == 4) comprobar_adjunto(g, "secreto");
+    g->otra = NULL;
+    g->antes = NULL;
+    return true;
+}
+
 static void comprobar_panel_adjuntos(ventana *v) {
     panel_adjuntos *p = &v->adjuntos;
     GtkTreeModel *m = gtk_tree_view_get_model(GTK_TREE_VIEW(p->lista));
@@ -560,6 +626,7 @@ static gboolean continuar(gpointer datos) {
     documento *d = v->doc;
     if (g_get_monotonic_time()-g->inicio > 45000000) {
         COMPROBAR(false, "espera agotada en el paso %d", g->paso);
+        if (g->otra) gtk_widget_destroy(g->otra->marco);
         gtk_widget_destroy(v->marco);
         return G_SOURCE_REMOVE;
     }
@@ -645,6 +712,7 @@ static gboolean continuar(gpointer datos) {
     case 55: {
         if (d->extrayendo) break;
         COMPROBAR(strstr(gtk_label_get_text(GTK_LABEL(v->mensaje)), "conservar el PDF"), "proteger el original");
+        if (!adjunto_protegido(g)) break;
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);

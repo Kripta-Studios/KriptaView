@@ -106,6 +106,8 @@ Usa F6 para llegar a la lista, ↑ y ↓ para elegir un fichero e Intro para gua
 
 El tamaño indicado en el PDF puede diferir del real. El límite inicial es de 256 MiB. Puedes elegir 1 GiB o el espacio disponible en el destino. Si se supera el límite, el archivo que hubiera en el destino queda intacto.
 
+Algunos PDF permiten leer las páginas y piden una contraseña para guardar los adjuntos. Si aparece «Adjunto protegido», escribe la contraseña del documento. Al cancelar, el archivo de destino que ya existiera se conserva y puedes seguir leyendo.
+
 ## Ratón, trackpad y pantalla táctil
 
 | Gesto | Acción |

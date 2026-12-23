@@ -105,9 +105,9 @@ kv_err guardar_foto(documento *d, const foto_edicion *f, const char *ruta, int f
     return e;
 }
 
-/* PDF efímero para imprimir exactamente lo que se guardaría. Eliminar
- * el nombre antes de escribir para que no quede una copia en el disco. */
-kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error) {
+/* Imprimir la edición o volver a abrir el original con una contraseña, aun
+ * si ya se sustituyó el fichero. Quitar el nombre antes de escribir. */
+static kv_doc *abrir_temporal(documento *d, const foto_edicion *f, const char *clave, kv_err *error) {
     *error = KV_E_FICHERO;
     char *nombre = NULL;
     int fd = g_file_open_tmp("kriptaview-XXXXXX", &nombre, NULL);
@@ -115,12 +115,22 @@ kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error) {
     bool anonimo = g_unlink(nombre) == 0;
     g_free(nombre);
     kv_doc *pdf = NULL;
-    if (anonimo && (*error = guardar_foto(d, f, NULL, fd)) == KV_OK) {
+    if (anonimo) *error = f ? guardar_foto(d, f, NULL, fd) : kv_doc_copiar(d->pdf, NULL, fd);
+    if (*error == KV_OK) {
         if (lseek(fd, 0, SEEK_SET) < 0) *error = KV_E_FICHERO;
+        else if (clave) pdf = kv_doc_abrir_clave(NULL, fd, clave, error);
         else pdf = kv_doc_abrir_fd(fd, error);
     }
     close(fd);
     return pdf;
+}
+
+kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error) {
+    return abrir_temporal(d, f, NULL, error);
+}
+
+kv_doc *abrir_original_con_clave(documento *d, const char *clave, kv_err *error) {
+    return abrir_temporal(d, NULL, clave, error);
 }
 
 /* Las notas que ya estaban en el documento forman parte del dibujo del

@@ -158,6 +158,10 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta);
 void dejar_documento(documento *d);
 void desconectar(ventana *v);
 void abrir(ventana *v, const char *ruta, const char *clave);
+typedef void (*aceptar_clave_fn)(ventana *, const char *, gpointer);
+void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, aceptar_clave_fn aceptar,
+                 gpointer datos, GDestroyNotify limpiar);
+void olvidar_clave(char *clave);
 void elegir(ventana *v);
 void imprimir(ventana *v, const char *salida);
 void propiedades(ventana *v);
@@ -245,6 +249,7 @@ foto_edicion *tomar_foto(documento *d);
 void soltar_foto(foto_edicion *f);
 kv_err guardar_foto(documento *d, const foto_edicion *f, const char *ruta, int fd);
 kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error);
+kv_doc *abrir_original_con_clave(documento *d, const char *clave, kv_err *error);
 int notas_pagina(documento *d, capa *c, const kv_nota **notas);
 void agregar_nota(ventana *v, const kv_nota_nueva *nota);
 void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n);
