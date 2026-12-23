@@ -456,10 +456,7 @@ char *kv_doc_meta(kv_doc *d, const char *clave) {
 
 /* ==================== Árboles de nombres y de números ==================== */
 
-typedef void (*hoja)(kv_lector *l, bp_arena *ar, void *ctx, bp_val *clave, bp_val *valor);
-
-/* Todas las parejas, en orden. `lista` es /Names o /Nums. Cada nodo se visita una vez. */
-static void recorrer_arbol(kv_lector *l, const bp_val *raiz, const char *lista, hoja fn, void *ctx) {
+void kv_arbol(kv_lector *l, const bp_val *raiz, const char *lista, kv_arbol_hoja fn, void *ctx) {
     int *pila = NULL, np = 0, cap = 0, n_obj = l->b->xref_cap;
     uint8_t *vistos = NULL;
     bp_arena x;
@@ -535,7 +532,7 @@ static rotulos *leer_rotulos(kv_doc *d) {
     if (!r && (r = calloc(1, sizeof(*r))) != NULL) {
         haciendo h = {r, 0};
         const bp_val *raiz = kv_de(&l, &l.a, l.catalogo, "PageLabels");
-        if (kv_dic(raiz)) recorrer_arbol(&l, raiz, "Nums", nuevo_rotulo, &h);
+        if (kv_dic(raiz)) kv_arbol(&l, raiz, "Nums", nuevo_rotulo, &h);
         if (r->n > 1) qsort(r->v, (size_t)r->n, sizeof(rotulo), cmp_rotulo);
         atomic_store_explicit(&l.nav->rotulos, r, memory_order_release);
     }
@@ -642,7 +639,7 @@ static void leer_nombres(kv_lector *l) {
     bp_arena x;
     bp_arena_init(&x, 16 * 1024);
     const bp_val *raiz = kv_de(l, &x, kv_de(l, &x, l->catalogo, "Names"), "Dests");
-    if (kv_dic(raiz)) recorrer_arbol(l, raiz, "Names", hoja_nombre, v);
+    if (kv_dic(raiz)) kv_arbol(l, raiz, "Names", hoja_nombre, v);
     const bp_val *dic = kv_dic(kv_de(l, &x, l->catalogo, "Dests"));
     for (int i = 0; dic && i < dic->u.dict.len && !l->agotado; i++) {
         const char *k = dic->u.dict.kvs[i].key;

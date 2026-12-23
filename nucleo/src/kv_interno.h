@@ -52,6 +52,12 @@ struct kv_doc {
     pthread_mutex_t mu_textos;
     struct kv_textos *textos;  /* kv_texto.c */
     struct kv_nav *nav;        /* kv_nav.c, bajo mu_bt */
+
+    pthread_mutex_t mu_capas;
+    struct kv_capas *capas;    /* kv_capas.c */
+    atomic_uint version;       /* sube cada vez que se encienden o apagan capas */
+    atomic_bool capas_cambiadas; /* no están como las trae el documento */
+    unsigned v_bp[2], v_bt;    /* la versión que tiene puesta cada instancia; de quien la ocupa */
 };
 
 /* Documento de lectura con su cerrojo tomado (NULL, y sin cerrojo, si no se puede abrir). */
@@ -81,5 +87,9 @@ int kv_doc_tam_sabidos(const kv_doc *d);
 void kv_textos_liberar(kv_doc *d);
 void kv_textos_recortar(kv_doc *d);
 void kv_nav_liberar(kv_doc *d);
+
+/* Pone en `b`, que tiene ocupado quien llama, las capas como estén ahora; `version`, su v_bp o v_bt. */
+void kv_capas_aplicar(kv_doc *d, bp_doc *b, unsigned *version);
+void kv_capas_soltar(kv_doc *d);
 
 #endif /* KV_INTERNO_H */

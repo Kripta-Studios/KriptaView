@@ -20,6 +20,7 @@ typedef struct pedido {
     int x, y, w, h;          /* región útil, sin solape */
     int clase, hoja;
     double distancia;
+    unsigned version;        /* la del documento (capas) al pedirlo */
 } pedido;
 
 typedef struct entrada {
@@ -47,6 +48,7 @@ struct kv_teselas {
     bool parar, hay_apoyo;
     bool rapido, aplazar;
     int primera;
+    unsigned version;           /* la del último fotograma */
     double origen_y;
     struct timespec reanudar;
     int visibles;
@@ -64,7 +66,7 @@ static int maximo(int a, int b) { return a > b ? a : b; }
 
 static bool iguales(const pedido *a, const pedido *b) {
     const kv_pintar *p = &a->p, *q = &b->p;
-    if (p->pagina != q->pagina || p->ancho != q->ancho) return false;
+    if (p->pagina != q->pagina || p->ancho != q->ancho || a->version != b->version) return false;
     if (a->clase == MINIATURA || b->clase == MINIATURA)
         return a->clase == b->clase;
     return p->alto == q->alto && p->giro == q->giro && p->tema == q->tema &&
@@ -466,7 +468,7 @@ static int planificar(const kv_fotograma *f, int paginas, size_t tope, pedido *p
     return n;
 }
 
-static kv_pieza pieza(entrada *e, const kv_hoja *hoja) {
+static kv_pieza pieza(entrada *e, const kv_hoja *hoja, unsigned version) {
     const pedido *a = &e->clave;
     const kv_pintar *p = &a->p;
     /* Cada frontera se calcula una sola vez en la misma cuadrícula. Dividir
@@ -480,7 +482,7 @@ static kv_pieza pieza(entrada *e, const kv_hoja *hoja) {
         .u0 = (float)(a->x - p->x) / p->w, .v0 = (float)(a->y - p->y) / p->h,
         .u1 = (float)(a->x - p->x + a->w) / p->w, .v1 = (float)(a->y - p->y + a->h) / p->h,
         .x = hoja->x + x0, .y = hoja->y + y0, .w = x1 - x0, .h = y1 - y0,
-        .nitida = p->ancho == hoja->ancho && p->alto == hoja->alto };
+        .nitida = p->ancho == hoja->ancho && p->alto == hoja->alto && a->version == version };
 }
 
 static bool sirve(const entrada *e, const kv_fotograma *f, const kv_hoja *h) {
@@ -493,7 +495,8 @@ static bool sirve(const entrada *e, const kv_fotograma *f, const kv_hoja *h) {
 }
 
 /* Reutilizamos la mejor hoja entera como fondo y, por encima, un solo nivel
- * de teselas de la escala anterior. El tema y la rotación deben coincidir. */
+ * de teselas de la escala anterior. El tema y la rotación deben coincidir.
+ * Lo pintado con otras capas solo sirve si no hay nada con las de ahora. */
 static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_pieza *out, int max) {
     entrada *entera = NULL, *parcial = NULL;
     double d_entera = INFINITY, d_parcial = INFINITY;
@@ -501,17 +504,17 @@ static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_piez
         const pedido *a = &e->clave;
         if (!sirve(e, f, h)) continue;
         double ratio = (double)a->p.ancho / h->ancho;
-        double d = fmax(ratio, 1.0 / ratio);
+        double d = fmax(ratio, 1.0 / ratio) + (a->version == t->version ? 0 : 1e9);
         if (a->w == a->p.ancho && a->h == a->p.alto) {
             if (d < d_entera) { entera = e; d_entera = d; }
         } else if (d < d_parcial) { parcial = e; d_parcial = d; }
     }
     int n = 0;
-    if (entera && n < max) out[n++] = pieza(entera, h);
+    if (entera && n < max) out[n++] = pieza(entera, h, t->version);
     if (parcial && d_parcial < d_entera) {
         for (entrada *e = t->cache; e && n < max; e = e->sig) {
             if (e->clave.p.ancho == parcial->clave.p.ancho && e->clave.p.alto == parcial->clave.p.alto &&
-                sirve(e, f, h)) out[n++] = pieza(e, h);
+                e->clave.version == parcial->clave.version && sirve(e, f, h)) out[n++] = pieza(e, h, t->version);
         }
     }
     return n;
@@ -528,7 +531,7 @@ static void borrador(kv_teselas *t, const kv_fotograma *f, int i, size_t *queda)
     int w = maximo(1, (int)(a->ancho * r + .5)), h = maximo(1, (int)(a->alto * r + .5));
     pedido p = { .p = { .pagina = a->pagina, .ancho = w, .alto = h, .w = w, .h = h,
                          .giro = f->giro, .tema = f->tema },
-                 .w = w, .h = h, .hoja = i, .clase = BORRADOR, .distancia = i };
+                 .w = w, .h = h, .hoja = i, .clase = BORRADOR, .distancia = i, .version = t->version };
     if (t->rapido) {
         double centro = a->y + a->alto * .5;
         double objetivo = (f->velocidad > 0 ? 1.15 : -.15) * f->ventana_h;
@@ -563,11 +566,13 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     pthread_mutex_lock(&t->mu);
     devolver_prestamos(t);
     t->n = 0;
+    t->version = kv_doc_version(t->doc);
     movimiento(t, f, n);
     size_t queda = t->tope;
     int anticipos = 0;
     for (int i = 0; i < n; i++) {
         pedido *p = plan + i;
+        p->version = t->version;
         bool visible = p->clase == VISIBLE;
         if (!visible && (f->en_gesto || anticipos >= 3)) break;
         entrada *e = buscar(t, p);
@@ -582,7 +587,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
             if (visible) {
                 e->necesaria = true;
                 con_imagen[p->hoja] = true;
-                if (listas_n < tope) listas[listas_n++] = pieza(e, f->hojas + p->hoja);
+                if (listas_n < tope) listas[listas_n++] = pieza(e, f->hojas + p->hoja, t->version);
             }
         } else {
             if (visible) incompleta[p->hoja] = true;
@@ -606,7 +611,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
             for (entrada *e = t->cache; e; e = e->sig) {
                 const kv_pintar *p = &e->clave.p;
                 if (p->pagina == a->pagina && p->giro == f->giro && p->tema == f->tema &&
-                    p->w == p->ancho && p->h == p->alto) { tiene = true; break; }
+                    e->clave.version == t->version && p->w == p->ancho && p->h == p->alto) { tiene = true; break; }
             }
             if (!tiene) borrador(t, f, i, &queda);
         }
@@ -621,7 +626,8 @@ void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h)
     if (w) *w = 0;
     if (h) *h = 0;
     if (!t || pagina < 0 || pagina >= t->paginas || ancho < 1 || ancho > 4096) return NULL;
-    pedido p = { .clase = MINIATURA, .p = { .pagina = pagina, .ancho = ancho, .w = ancho }, .w = ancho };
+    pedido p = { .clase = MINIATURA, .p = { .pagina = pagina, .ancho = ancho, .w = ancho }, .w = ancho,
+                 .version = kv_doc_version(t->doc) };
     void *textura = NULL;
     pthread_mutex_lock(&t->mu);
     entrada *e = buscar(t, &p);

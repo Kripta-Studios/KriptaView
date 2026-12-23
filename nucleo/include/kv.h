@@ -127,6 +127,53 @@ typedef struct kv_nota {
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);
 
+/* ==================== Capas (kv_capas.c) ==================== */
+
+/* Contenido opcional: lo que se puede encender y apagar por separado (planos, idiomas, marcas de agua). Una fila por capa o
+ * rótulo, en el orden y con los niveles que dice el documento; una capa puede salir en más de una. */
+typedef struct kv_capa {
+    char *nombre;              /* una línea; nunca NULL, puede ser "" */
+    int nivel;                 /* desde 0 */
+    int id;                    /* para kv_doc_capa_poner; 0: es un rótulo */
+    int grupo;                 /* no 0: de las que tienen el mismo, solo una encendida (o ninguna) */
+    bool encendida;
+    bool bloqueada;            /* el documento no deja cambiarla */
+    bool aparte;               /* el documento no la pone en su lista: van al final, para enseñarlas aparte o no */
+} kv_capa;
+int kv_doc_capas(kv_doc *d, kv_capa **lista); /* bloquea la primera vez; después, no */
+void kv_capas_liberar(kv_capa *lista, int n);
+/* Enciende o apaga una capa; al encenderla se apagan las otras de su grupo. KV_E_ARGUMENTO si está bloqueada, si lo está la
+ * que habría que apagar o si no existe. No toca el fichero. No bloquea si ya se ha pedido la lista.
+ *
+ * Desde que vuelve, todo sale con las capas nuevas: dibujos (también las teselas: basta con pedir otro fotograma, que
+ * enseña las viejas estiradas mientras tanto, y las miniaturas), texto, enlaces, notas y campos. Lo que la aplicación ya
+ * tuviera sigue como estaba y tiene que volver a pedirlo: la selección, los enlaces y campos de las páginas a la vista, y
+ * la búsqueda, que hay que empezar de nuevo. kv_doc_version dice si hace falta. */
+kv_err kv_doc_capa_poner(kv_doc *d, int id, bool encendida);
+void kv_doc_capas_reponer(kv_doc *d);           /* todas como las trae el documento */
+/* Cambia cada vez que lo hace el aspecto del documento. No bloquea. */
+unsigned kv_doc_version(const kv_doc *d);
+
+/* ==================== Adjuntos (kv_adjuntos.c) ==================== */
+
+typedef struct kv_adjunto {
+    int id;                    /* para kv_doc_adjunto_guardar */
+    char *nombre;              /* para proponerlo al guardar: sin carpetas ni caracteres peligrosos; nunca vacío */
+    char *descripcion;         /* una línea; puede ser NULL, como los dos que siguen */
+    char *tipo;                /* «text/plain», según el PDF: puede no ser verdad */
+    char *fecha;               /* de modificación o, si falta, de creación; como las de kv_doc_meta */
+    int64_t tam;               /* en bytes, según el PDF; -1 si no lo dice */
+    kv_rect caja;              /* de la anotación; toda a 0 en los del documento o si no se ve en la página */
+} kv_adjunto;
+/* Los de las anotaciones de una página o, con `pagina` -1, los del documento. Bloquea. */
+int kv_doc_adjuntos(kv_doc *d, int pagina, kv_adjunto **lista);
+void kv_adjuntos_liberar(kv_adjunto *lista, int n);
+/* Escribe el contenido en `fd` a trozos, sin cerrarlo, y nunca más de `tope` bytes: si no cabe, KV_E_ARGUMENTO con
+ * *escritos == tope (un PDF pequeño puede llevar dentro algo enorme). KV_E_FICHERO si falla la escritura y KV_E_FORMATO si
+ * está dañado o en un formato que no se sabe leer; si solo está dañado el final, sale lo que se pueda y KV_OK. Tras un
+ * error, quien llama borra lo escrito. `escritos` puede ser NULL. No impide leer ni dibujar el documento. Bloquea. */
+kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos);
+
 /* ==================== Formularios (kv_formularios.c) ==================== */
 
 typedef enum kv_campo_tipo {
@@ -352,7 +399,7 @@ typedef struct kv_pieza {         /* un rectángulo que dibujar, en orden */
     bool nitida;                  /* false: de otro tamaño, estirada mientras llega la buena */
 } kv_pieza;
 
-/* Un fotograma: no bloquea. Pide lo que falte, descarta lo que ya no haga falta y da lo que hay que dibujar. Las
+/* Un fotograma: no bloquea. Si han cambiado las capas, lo pide todo otra vez. Pide lo que falte, descarta lo que ya no haga falta y da lo que hay que dibujar. Las
  * texturas devueltas, también las de kv_teselas_miniatura, siguen vivas hasta la llamada siguiente. Una textura puede
  * llevar uno o dos píxeles de más en los bordes: hay que respetar u0..v1. */
 int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope);
