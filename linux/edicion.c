@@ -78,7 +78,7 @@ bool permite_editar(ventana *v) {
     if (!v->doc || preparando_anotacion(v)) return false;
     kv_err error = v->doc->guardable;
     if (error == KV_OK) return true;
-    aviso(v, error == KV_E_CONTRASENA ? "Este documento cifrado se puede leer, pero no editar." :
+    aviso(v, error == KV_E_CONTRASENA ? "No se pueden guardar cambios con este tipo de cifrado." :
                                         "Este documento no admite guardar cambios.");
     return false;
 }
@@ -119,7 +119,7 @@ static kv_doc *abrir_temporal(documento *d, const foto_edicion *f, const char *c
     if (*error == KV_OK) {
         if (lseek(fd, 0, SEEK_SET) < 0) *error = KV_E_FICHERO;
         else if (clave) pdf = kv_doc_abrir_clave(NULL, fd, clave, error);
-        else pdf = kv_doc_abrir_fd(fd, error);
+        else pdf = kv_doc_abrir_como(d->pdf, NULL, fd, error);
     }
     close(fd);
     return pdf;

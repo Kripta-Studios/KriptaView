@@ -486,8 +486,9 @@ void abrir_lectura(ventana *v, bool elementos) {
 
 void cambiar_foco(ventana *v, bool atras) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
-    GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->barra};
-    GtkWidget *destinos[] = {v->hoja, v->consulta, v->notas.util[KV_NOTA_RESALTADO], v->miniaturas, v->alternar_panel};
+    GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->barra, v->aviso};
+    GtkWidget *destinos[] = {v->hoja, v->consulta, v->notas.util[KV_NOTA_RESALTADO], v->miniaturas,
+                             v->alternar_panel, v->abrir_copia};
     int n = (int)G_N_ELEMENTS(zonas), actual = 0;
     for (int i = 0; i < n; i++)
         if (foco == zonas[i] || (foco && gtk_widget_is_ancestor(foco, zonas[i]))) actual = i;

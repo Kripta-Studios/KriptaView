@@ -77,7 +77,7 @@ struct documento {
     kv_vista *vista;
     kv_teselas *teselas;
     avisador *avisos;
-    char *ruta;
+    char *ruta, *ultima_copia;
     int paginas;
     kv_modo modo;
     int columnas;
@@ -109,7 +109,7 @@ struct ventana {
     int refs;
     GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom;
     GtkWidget *atras, *adelante, *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
-    GtkWidget *horizontal, *vertical, *menu;
+    GtkWidget *horizontal, *vertical, *menu, *abrir_copia;
     GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
     panel_capas opcionales;
     panel_adjuntos adjuntos;
@@ -177,6 +177,7 @@ void imprimir(ventana *v, const char *salida);
 void propiedades(ventana *v);
 void cargar_recientes(ventana *v);
 void aviso(ventana *v, const char *mensaje);
+void aviso_copia(ventana *v);
 void actualizar(ventana *v);
 void activar(ventana *v, const char *accion);
 void presentar(ventana *v, bool si);

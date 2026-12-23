@@ -99,6 +99,10 @@ bool hay_cambios(const documento *d) {
 void actualizar_estado(ventana *v) {
     documento *d = v->doc;
     bool pendiente = hay_cambios(d);
+    if ((pendiente || d->guardando) && gtk_widget_get_visible(v->abrir_copia)) {
+        gtk_widget_hide(v->abrir_copia);
+        gtk_widget_hide(v->aviso);
+    }
     if (gtk_widget_get_visible(v->guardar) != pendiente) {
         gtk_widget_set_visible(v->guardar, pendiente);
         /* Una cabecera de tamaño fijo puede conservar la asignación de
@@ -391,16 +395,20 @@ static void guardar(documento *d, gpointer datos) {
 static void confirmar(ventana *v, documento *d, gpointer datos) {
     guardado *g = datos;
     d->guardando = false;
-    if (g->error == KV_OK) d->guardada = g->revision;
+    if (g->error == KV_OK) {
+        d->guardada = g->revision;
+        g_free(d->ultima_copia);
+        d->ultima_copia = g_steal_pointer(&g->ruta);
+    }
     actualizar_estado(v);
     if (g->mismo) aviso(v, "Elige un nombre distinto para conservar el original.");
-    else if (g->error == KV_E_CONTRASENA) aviso(v, "No se puede modificar un documento cifrado.");
+    else if (g->error == KV_E_CONTRASENA) aviso(v, "No se pueden guardar cambios con este tipo de cifrado.");
     else if (g->error == KV_E_LETRA) aviso(v, "El texto sobre la página contiene caracteres que no se pueden dibujar.");
     else if (g->error == KV_E_ARGUMENTO) aviso(v, "Revisa los valores del formulario y las anotaciones.");
     else if (g->error != KV_OK) aviso(v, "No se pudo guardar la copia. Comprueba el destino y sus permisos.");
     else if (g->cerrar && !hay_cambios(d)) gtk_window_close(GTK_WINDOW(v->marco));
     else if (hay_cambios(d)) aviso(v, "Copia guardada. Hay cambios posteriores sin guardar.");
-    else aviso(v, "Se ha guardado la copia.");
+    else aviso_copia(v);
 }
 
 static void liberar_guardado(gpointer datos) {
