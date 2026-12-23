@@ -3,6 +3,7 @@
 #include <time.h>
 
 #include "prueba.h"
+#include "mapa.h"
 
 /* Documento de una página de 600 x 800 con las fuentes F1 (Helvetica, WinAnsi), F2 (la del llamante) y los recursos y
  * objetos de más que se pidan; los suyos empiezan en el 7. */
@@ -54,6 +55,7 @@ static void espera_(int linea, const hoja *h, const char *texto) {
     kv_doc *d = abrir(h);
     const kv_texto *t = kv_doc_texto(d, 0);
     char *s = kv_texto_utf8(t, 0, kv_texto_n(t));
+    COMPROBAR(mapa_valido(t), "línea %d, mapa del texto", linea);
     COMPROBAR(strcmp(s, texto) == 0, "línea %d:\n  sale   «%s»\n  espera «%s»", linea, s, texto);
     free(s);
     cerrar(d, t);
@@ -234,6 +236,48 @@ static void cajas(void) {
 
 static int cuantos(const kv_texto *t, int desde, int hasta) { return kv_texto_cajas(t, desde, hasta, NULL, 0); }
 
+/* La cadena se indexa por puntos de código. Dos cursores contiguos pueden caer en el mismo sitio de la página. */
+static void posiciones(void) {
+    kv_doc *d = abrir(&(hoja){.contenido =
+        "BT /F1 12 Tf 14 TL 50 700 Td (Esta es una l\\355nea larga de texto con infor-) Tj T* (maci\\363n partida.) Tj T* (Otro.) Tj ET"});
+    const kv_texto *t = kv_doc_texto(d, 0);
+    int *p = NULL, n = kv_texto_n(t);
+    const kv_car *c = kv_texto_cars(t);
+    char *s = kv_texto_utf8_mapa(t, -100, n+1, &p);
+    if (!p || !s) abort();
+    int guion = 0, salto = 0;
+    while (guion < n && c[guion].u != '-') guion++;
+    for (const char *q = s; *q && *q != '\n'; q++) salto += (*q & 0xC0) != 0x80;
+    COMPROBAR(guion > 0 && guion < n-1 && p[guion-1] == guion-1 && p[guion] == guion+1 && c[p[guion]].u == 'm',
+              "al unir una palabra no hay entrada para el guion");
+    COMPROBAR(strchr(s, '\n') && p[salto] == p[salto+1] && p[salto] < n && c[p[salto]].u == 'O',
+              "el salto apunta al comienzo del párrafo siguiente");
+    free(p);
+    free(s);
+    s = kv_texto_utf8_mapa(t, 4, 2, &p);
+    COMPROBAR(!strcmp(s, "ta") && p[0] == 2 && p[1] == 3 && p[2] == 4, "subintervalo inverso con índices absolutos");
+    free(p);
+    free(s);
+    int limites[] = {-4, 0, 3, n, n+8};
+    for (size_t i = 0; i < sizeof(limites)/sizeof(*limites); i++) {
+        int l = limites[i];
+        s = kv_texto_utf8_mapa(t, l, l, &p);
+        COMPROBAR(s && !*s && p && p[0] == (l < 0 ? 0 : l > n ? n : l), "cursor solo en %d", l);
+        free(p);
+        free(s);
+    }
+    cerrar(d, t);
+
+    d = abrir(&(hoja){.contenido = "BT /F1 12 Tf 50 700 Td [(A) -350 (B)] TJ ET"});
+    t = kv_doc_texto(d, 0);
+    s = kv_texto_utf8_mapa(t, 0, kv_texto_n(t), &p);
+    COMPROBAR(s && !strcmp(s, "A B") && p && p[0] == 0 && p[1] == 2 && p[2] == 2 && p[3] == 3,
+              "espacio entre dos letras pintadas por separado");
+    free(p);
+    free(s);
+    cerrar(d, t);
+}
+
 static void seleccion(void) {
     /* dos columnas: la izquierda acaba con una línea corta */
     kv_doc *d = abrir(&(hoja){.contenido =
@@ -388,6 +432,7 @@ int main(void) {
     contenido();
     orden();
     cajas();
+    posiciones();
     seleccion();
     enlaces();
     hostil();

@@ -708,22 +708,50 @@ int kv_texto_cajas(const kv_texto *t, int desde, int hasta, kv_cuad *cajas, int 
     return n;
 }
 
-/* Las líneas de un párrafo se copian seguidas, con la palabra partida ya unida, y cada párrafo acaba en salto. */
-char *kv_texto_utf8(const kv_texto *t, int desde, int hasta) {
-    if (!recortar(t, &desde, &hasta)) return calloc(1, 1);
-    char *s = malloc((size_t)(hasta - desde) * 5 + 1);
+/* Las líneas de un párrafo se copian seguidas, con la palabra partida ya unida, y cada párrafo acaba en salto.
+ * El mapa sigue las mismas decisiones que la copia. Solo lo necesita quien muestra el texto con otro cursor. */
+char *kv_texto_utf8_mapa(const kv_texto *t, int desde, int hasta, int **posiciones) {
+    if (posiciones) *posiciones = NULL;
+    if (!recortar(t, &desde, &hasta)) {
+        int n = kv_texto_n(t);
+        desde = hasta = hasta < 0 ? 0 : hasta > n ? n : hasta;
+    }
+    size_t n = (size_t)(hasta - desde);
+    if (n > (SIZE_MAX - 1) / 5) return NULL;
+    char *s = malloc(n * 5 + 1);
     if (!s) return NULL;
-    size_t k = 0;
-    const kv_car *c = t->cars;
+    int *mapa = NULL;
+    if (posiciones) {
+        /* Cada línea puede añadir a lo sumo un separador. */
+        size_t lineas = t && (size_t)t->n_lineas < n ? (size_t)t->n_lineas : n;
+        size_t cap = n + lineas + 1;
+        if (cap <= SIZE_MAX / sizeof(int)) mapa = malloc(cap * sizeof(int));
+        if (!mapa) { free(s); return NULL; }
+    }
+    size_t k = 0, m = 0;
+    const kv_car *c = kv_texto_cars(t);
     for (int i = desde; i < hasta; i++) {
         bool ultimo = i + 1 == hasta;
         if (!ultimo && kv_texto_guion_partido(c, t->n, i)) continue;
-        if (c[i].u != 0xAD) k += (size_t)kv_uni_a_utf8(c[i].u, s + k);
+        if (c[i].u != 0xAD) {
+            k += (size_t)kv_uni_a_utf8(c[i].u, s + k);
+            if (mapa) mapa[m++] = i + ((c[i].marcas & KV_CAR_INVENTADO) != 0);
+        }
         if (ultimo || !(c[i].marcas & KV_CAR_FIN_LINEA)) continue;
         if (c[i].marcas & KV_CAR_FIN_PARRAFO) s[k++] = '\n';
         else if (!kv_texto_pegadas(c, t->n, i)) s[k++] = ' ';
+        else continue;
+        if (mapa) mapa[m++] = i + 1;
+    }
+    if (mapa) {
+        mapa[m] = hasta;
+        *posiciones = mapa;
     }
     s[k] = 0;
     char *g = realloc(s, k + 1);
     return g ? g : s;
+}
+
+char *kv_texto_utf8(const kv_texto *t, int desde, int hasta) {
+    return kv_texto_utf8_mapa(t, desde, hasta, NULL);
 }
