@@ -462,16 +462,16 @@ static void ir_a(kv_vista *v, int pagina, double fx, double fy) { /* fx < 0: hor
     double w, h;
     tam_fila(v, f, &w, &h);
     v->y = y_fila(v, f) - hueco(v);
+    double a = -INFINITY, b = INFINITY; /* sin salir de la fila: pasada la mitad, la ventana sería de la siguiente */
     if (v->modo == KV_PAGINA) {
         /* coloca primero la fila, porque el tramo depende de ella */
         v->y = y_fila(v, f) + h * escala(v) / 2.0 - v->vh / 2.0;
-        double a, b;
         tramo(v, &a, &b);
         v->y = a;
     }
     double pw, ph;
     tam_hoja(v, pagina, &pw, &ph);
-    if (fy > 0.0) v->y = y_fila(v, f) + fy * ph * escala(v) - hueco(v);
+    if (fy > 0.0) v->y = fmin(fmax(y_fila(v, f) + fy * ph * escala(v) - hueco(v), a), b);
     if (fx >= 0.0) {
         double x = ancho_total(v) / 2.0 - (w * escala(v) + hueco(v) * (hojas_en(v, f) - 1)) / 2.0;
         for (int k = primera_de(v, f); k < pagina; k++) {
@@ -481,7 +481,6 @@ static void ir_a(kv_vista *v, int pagina, double fx, double fy) { /* fx < 0: hor
         }
         v->x = x + fx * pw * escala(v) - hueco(v);
     } else {
-        double a, b;
         rango_x(v, f, f, &a, &b);
         v->x = fmin(fmax(v->x, a), b);
     }
@@ -504,7 +503,8 @@ static void girar_punto(int giro, double *x, double *y) {
 static marca aqui(const kv_vista *v) {
     marca m;
     double w, h;
-    m.pagina = primera_de(v, fila_en(v, v->y + hueco(v)));
+    /* en modo página, una fila centrada empieza más abajo del borde: ahí arriba está la anterior */
+    m.pagina = primera_de(v, v->modo == KV_PAGINA ? fila_actual(v) : fila_en(v, v->y + hueco(v)));
     tam_hoja(v, m.pagina, &w, &h);
     m.fx = -1.0;
     m.fy = (v->y + hueco(v) - y_fila(v, fila_de(v, m.pagina))) / (h * escala(v));

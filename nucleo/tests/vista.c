@@ -194,6 +194,19 @@ int main(void) {
     kv_vista_desplazar(v, 0, 100, NULL, &ry);
     COMPROBAR(cerca(ry, 100, 0.01), "ajustada, no se desplaza: %g", ry);
 
+    /* modo página: un enlace a media página no cae en la siguiente, y atrás vuelve a la centrada, no a la anterior */
+    kv_vista *w = kv_vista_nueva(d);
+    kv_vista_ventana(w, 1000, 1400, 1.0f);
+    kv_vista_modo(w, KV_PAGINA, 1, false);
+    for (int p = 1002; p < 1010; p++) {
+        kv_vista_ir_pagina(w, p);
+        kv_vista_ir(w, &(kv_destino){.pagina = p + 7, .x = NAN, .y = 450});
+        COMPROBAR(kv_vista_pagina(w) == p + 7, "el enlace a la %d lleva a la %d", p + 7, kv_vista_pagina(w));
+        COMPROBAR(kv_vista_atras(w) && kv_vista_pagina(w) == p, "atrás a la %d lleva a la %d", p, kv_vista_pagina(w));
+        COMPROBAR(kv_vista_adelante(w) && kv_vista_pagina(w) == p + 7, "adelante a la %d lleva a la %d", p + 7, kv_vista_pagina(w));
+    }
+    kv_vista_liberar(w);
+
     /* recarga: el mismo documento, y otro más corto */
     kv_vista_modo(v, KV_CONTINUO, 1, false);
     kv_vista_zoom(v, 1.7f, 500, 0);
