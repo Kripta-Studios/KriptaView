@@ -112,6 +112,8 @@ Pulsa **F12** o elige **Firmas digitales** en el menú. También puedes pulsar e
 
 Usa **Ctrl+Re Pág** y **Ctrl+Av Pág** para recorrer las firmas y los sellos de tiempo. La primera línea indica si la firma coincide con el archivo completo o con una versión anterior. Si el PDF se amplió después de la firma, **Ver versión firmada** abre en otra ventana la parte exacta del archivo que cubre esa firma. Una firma posterior también puede haber añadido datos.
 
+La ventana **Versión firmada** conserva esa revisión aunque cambie el archivo del disco. **Ctrl+R** mantiene la copia abierta. Para ver el archivo actual, ábrelo con **Ctrl+O**. Si lo añades desde **Organizar páginas**, ambas versiones aparecen como orígenes distintos.
+
 La comprobación se refiere al archivo abierto. Las anotaciones y los campos que acabas de editar en el lector quedan al margen. Si la firma no coincide o faltan datos para comprobarla, no se atribuye la autoría a la persona indicada en el PDF.
 
 El apartado **Autoridad** indica por separado si la cadena de certificados llega a una autoridad reconocida por este equipo. Cuando hay un sello de tiempo comprobado y su autoridad es de confianza, se evalúa la cadena del firmante en la fecha del sello. En otro caso se usa la fecha actual. Una fecha declarada por el firmante no acredita por sí sola el momento de la firma.

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Recorrer dos firmas con el teclado y volver a abrir la primera revisión
  * en una ventana aparte, sin escribir un fichero en la carpeta de origen. */
-#include "lector.h"
+#include "organizacion.h"
 #include "prueba.h"
 #include <string.h>
 
@@ -107,6 +107,28 @@ int prueba_firmas(ventana *principal, ventana **otra) {
         if (buscar_texto(dlg, "Comprobando las firmas")) return 0;
         COMPROBAR(buscar_texto(dlg, "archivo completo") && !buscar_texto(dlg, "Ver versión firmada"),
                   "la revisión acaba exactamente en la primera firma");
+        gtk_dialog_response(GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE);
+        pulsar_tecla(w, GDK_KEY_r, GDK_CONTROL_MASK);
+        pulsar_tecla(w, GDK_KEY_o, GDK_CONTROL_MASK | GDK_SHIFT_MASK);
+        break;
+    }
+    case 6:
+    case 7: {
+        GtkWidget *w = historica(principal, v);
+        GtkWidget *dlg = w ? dialogo_de(w) : NULL;
+        organizador *a = dlg ? g_object_get_data(G_OBJECT(dlg), "organizador") : NULL;
+        COMPROBAR(a, "organizar las páginas de la versión firmada");
+        if (fallos) goto fin;
+        if (!a->listo || a->cargando) return 0;
+        if (paso == 6) {
+            COMPROBAR(a->v->doc->version_firmada && strstr(gtk_label_get_text(GTK_LABEL(a->v->mensaje)), "copia fija"),
+                      "recargar no cambia la revisión abierta");
+            COMPROBAR(strstr(origen_de(a, 0)->rotulo, "Versión firmada"), "rotular la revisión en el organizador");
+            agregar_pdf(a, KV_PDF_DOS_FIRMAS);
+            break;
+        }
+        COMPROBAR(numero_pdfs(a) == 2 && origen_de(a, a->modelo->originales-1)->pdf,
+                  "distinguir la revisión histórica y el archivo actual al añadir la misma ruta");
         gtk_widget_destroy(w);
         /* Cierre del documento antes de terminar una nueva comprobación. */
         activar(v, "firmas");

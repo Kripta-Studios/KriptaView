@@ -126,7 +126,11 @@ void activar(ventana *v, const char *accion) {
         if (v->presentacion) presentar(v, false);
         else completa(v, !v->completa);
     } else if (!strcmp(accion, "presentar")) presentar(v, !v->presentacion);
-    else if (!strcmp(accion, "recargar")) abrir(v, d->ruta, NULL);
+    else if (!strcmp(accion, "recargar")) {
+        if (d->version_firmada)
+            aviso(v, "La versión firmada es una copia fija. Para ver el archivo actual, ábrelo con Ctrl+O.");
+        else abrir(v, d->ruta, NULL);
+    }
     actualizar(v);
 }
 

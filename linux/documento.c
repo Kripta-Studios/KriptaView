@@ -273,7 +273,7 @@ void imprimir(ventana *v, const char *salida) {
     g_application_hold(g_application_get_default());
     GtkPrintOperation *op = gtk_print_operation_new();
     g_object_set_data_full(G_OBJECT(op), "impresion", i, soltar_impresion);
-    char *nombre = g_filename_display_basename(i->d->ruta);
+    char *nombre = nombre_del_pdf(i->d);
     gtk_print_operation_set_job_name(op, nombre);
     g_free(nombre);
     gtk_print_operation_set_unit(op, GTK_UNIT_POINTS);
