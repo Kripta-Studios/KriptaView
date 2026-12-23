@@ -11,7 +11,7 @@ add_custom_command(OUTPUT "${recursos}"
             "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml"
     DEPENDS recursos.xml "${icono}" VERBATIM)
 add_library(kv_linux OBJECT ventana.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
-    formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c renglones.c capas.c adjuntos.c
+    formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
     extraer.c "${recursos}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
 target_include_directories(kv_linux PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/src")
@@ -23,7 +23,8 @@ set_target_properties(kv_linux kriptaview_gtk PROPERTIES C_STANDARD 11 C_STANDAR
 target_link_libraries(kriptaview_gtk PRIVATE kv_linux)
 
 if(KV_PRUEBAS)
-    add_executable(kv_prueba_gtk pruebas.c prueba_salida.c prueba_tactil.c prueba_guardado.c prueba_calculos.c)
+    add_executable(kv_prueba_gtk pruebas.c prueba_salida.c prueba_tactil.c prueba_guardado.c prueba_calculos.c
+        prueba_posicion.c)
     set_target_properties(kv_prueba_gtk PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_include_directories(kv_prueba_gtk PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)

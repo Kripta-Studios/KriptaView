@@ -520,7 +520,8 @@ void abrir_lectura(ventana *v, bool elementos) {
 void cambiar_foco(ventana *v, bool atras) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
     GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->barra, v->aviso};
-    GtkWidget *destinos[] = {v->hoja, v->consulta, v->notas.util[KV_NOTA_RESALTADO], v->miniaturas,
+    GtkWidget *anotar = colocando(v) ? v->notas.aceptar : v->notas.util[KV_NOTA_RESALTADO];
+    GtkWidget *destinos[] = {v->hoja, v->consulta, anotar, v->miniaturas,
                              v->alternar_panel, v->abrir_copia};
     int n = (int)G_N_ELEMENTS(zonas), actual = 0;
     for (int i = 0; i < n; i++)
@@ -642,6 +643,8 @@ void atajos(ventana *v) {
         {"Comentar la selección o dejar una nota", "Ctrl+Mayús+M"}, {"Lápiz", "Ctrl+Mayús+P"},
         {"Colocar la nota en el centro", "Intro"}, {"Confirmar comentario", "Ctrl+Intro"},
         {"Menú de la selección", "Mayús+F10"}, {"Editar la anotación abierta en F8", "Ctrl+E"},
+        {"Mover la anotación", "Flechas"}, {"Mover diez puntos", "Mayús+Flechas"},
+        {"Tamaño del sello", "+ / −"}, {"Confirmar posición", "Intro"},
         {"Salir de la herramienta", "Escape"},
         {"Deshacer", "Ctrl+Z"}, {"Rehacer", "Ctrl+Mayús+Z"}, {NULL, NULL}});
     grupo(s, "Escala y orientación", (const tecla[]){

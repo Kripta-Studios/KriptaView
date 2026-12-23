@@ -244,7 +244,7 @@ static void tecla_miniatura(ventana *v, guint tecla) {
     gdk_event_free(e);
 }
 
-static void pulsar_tecla(GtkWidget *w, guint tecla, guint estado) {
+void pulsar_tecla(GtkWidget *w, guint tecla, guint estado) {
     GdkEvent *e = gdk_event_new(GDK_KEY_PRESS);
     e->key.window = g_object_ref(gtk_widget_get_window(w));
     e->key.keyval = tecla;
@@ -497,6 +497,7 @@ static void comprobar_navegacion(ventana *v) {
 }
 
 int prueba_tactil(ventana *v);
+int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta);
 
@@ -750,6 +751,13 @@ static gboolean continuar(gpointer datos) {
         int prueba = prueba_calculos(v, &g->otra, g->carpeta);
         if (!prueba) break;
         COMPROBAR(prueba > 0, "formatos y cálculos de formularios");
+        g->paso = 173;
+        break;
+    }
+    case 173: {
+        int prueba = prueba_posicion(v, &g->otra, g->carpeta);
+        if (!prueba) break;
+        COMPROBAR(prueba > 0, "movimiento de anotaciones");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);
