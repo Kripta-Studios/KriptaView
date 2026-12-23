@@ -26,12 +26,14 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Contenido del panel de navegación: miniaturas de las páginas e índice del documento. */
+/** Contenido del panel de navegación: miniaturas de las páginas, índice del documento y marcadores. */
 @SuppressLint("ViewConstructor")
 final class PanelPaginas extends LinearLayout {
     interface AlIr {
         void pagina(int p);
         void entrada(Entrada e);
+        int[] marcas();
+        void quitarMarca(int p);
     }
 
     static final class Entrada {
@@ -46,12 +48,13 @@ final class PanelPaginas extends LinearLayout {
     private final int actual, papel;
     private final String[] etiquetas;
     private final GridView rejilla;
-    private final FrameLayout indice;
+    private final FrameLayout indice, marcas;
+    private int pestana;
     private Entrada[] entradas;
     private int ancho;
 
     /** `indiceHecho`: el que ya se leyó otra vez, o null. */
-    PanelPaginas(Context c, Documento doc, int actual, String[] etiquetas, Entrada[] indiceHecho, boolean enIndice, AlIr al,
+    PanelPaginas(Context c, Documento doc, int actual, String[] etiquetas, Entrada[] indiceHecho, int pestana, AlIr al,
                  java.util.function.Consumer<Entrada[]> alLeer) {
         super(c);
         this.doc = doc;
@@ -60,7 +63,7 @@ final class PanelPaginas extends LinearLayout {
         this.etiquetas = etiquetas;
         papel = c.getColor(R.color.papel_claro);
         setOrientation(VERTICAL);
-        LinearLayout pestanas = Ui.selector(c, new int[] {R.string.paginas, R.string.indice}, null, enIndice ? 1 : 0, this::pestana);
+        LinearLayout pestanas = Ui.selector(c, new int[] {R.string.paginas, R.string.indice, R.string.marcadores}, null, pestana, this::pestana);
         LayoutParams p = Ui.ancho(c, 0);
         p.setMargins(Ui.dp(c, 24), 0, Ui.dp(c, 24), Ui.dp(c, 12));
         addView(pestanas, p);
@@ -84,7 +87,10 @@ final class PanelPaginas extends LinearLayout {
 
         indice = new FrameLayout(c);
         f.addView(indice);
-        pestana(enIndice ? 1 : 0);
+        marcas = new FrameLayout(c);
+        f.addView(marcas);
+        ponerMarcas();
+        pestana(pestana);
         if (indiceHecho != null) {
             ponerIndice(indiceHecho);
         } else {
@@ -108,13 +114,15 @@ final class PanelPaginas extends LinearLayout {
         }
     }
 
-    boolean enIndice() {
-        return indice.getVisibility() == VISIBLE;
+    int pestana() {
+        return pestana;
     }
 
     private void pestana(int i) {
+        pestana = i;
         rejilla.setVisibility(i == 0 ? VISIBLE : GONE);
         indice.setVisibility(i == 1 ? VISIBLE : GONE);
+        marcas.setVisibility(i == 2 ? VISIBLE : GONE);
     }
 
     /** Han llegado miniaturas: se redibujan las celdas a la vista. */
@@ -151,18 +159,12 @@ final class PanelPaginas extends LinearLayout {
         Context c = getContext();
         entradas = e;
         indice.removeAllViews();
+        ponerMarcas(); /* ya se puede decir en qué apartado está cada uno */
         if (e.length == 0) {
-            TextView t = Ui.texto(c, 15, R.color.texto_suave, false);
-            t.setText(R.string.sin_indice);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(c, 32), 0, Ui.dp(c, 32), 0);
-            indice.addView(t);
+            nada(indice, R.string.sin_indice);
             return;
         }
-        ListView l = new ListView(c);
-        l.setDivider(null);
-        l.setClipToPadding(false);
-        l.setPadding(0, 0, 0, Ui.dp(c, 16));
+        ListView l = lista();
         Indice a = new Indice();
         l.setAdapter(a);
         l.setOnItemClickListener((x, v, i, id) -> al.entrada(entradas[a.visibles.get(i)]));
@@ -174,6 +176,52 @@ final class PanelPaginas extends LinearLayout {
         l.setSelection(Math.max(0, cual - 3));
         a.actual = cual;
         indice.addView(l);
+    }
+
+    private void nada(FrameLayout f, int texto) {
+        Context c = getContext();
+        TextView t = Ui.texto(c, 15, R.color.texto_suave, false);
+        t.setText(texto);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(c, 32), 0, Ui.dp(c, 32), 0);
+        f.addView(t);
+    }
+
+    private ListView lista() {
+        ListView l = new ListView(getContext());
+        l.setDivider(null);
+        l.setClipToPadding(false);
+        l.setPadding(0, 0, 0, Ui.dp(getContext(), 16));
+        return l;
+    }
+
+    private void ponerMarcas() {
+        View antes = marcas.getChildAt(0);
+        int y = antes instanceof ListView ? ((ListView) antes).getFirstVisiblePosition() : 0;
+        marcas.removeAllViews();
+        List<Integer> v = new ArrayList<>();
+        for (int p : al.marcas()) if (p >= 0 && p < doc.paginas) v.add(p);
+        if (v.isEmpty()) {
+            nada(marcas, R.string.sin_marcadores);
+            return;
+        }
+        ListView l = lista();
+        l.setAdapter(new Marcadas(v));
+        l.setOnItemClickListener((a, f, i, id) -> al.pagina(v.get(i)));
+        l.setSelection(y);
+        marcas.addView(l);
+    }
+
+    /** El último título del índice que no pasa de la página; "" si no hay. */
+    private String apartado(int p) {
+        String s = "";
+        int de = -1;
+        if (entradas != null) for (Entrada e : entradas) {
+            if (e.pagina > p || e.pagina < de || e.titulo == null) continue;
+            s = e.titulo;
+            de = e.pagina;
+        }
+        return s;
     }
 
     private String etiqueta(int p) {
@@ -301,6 +349,46 @@ final class PanelPaginas extends LinearLayout {
             t.setText(e.titulo == null || e.titulo.isEmpty() ? "—" : e.titulo);
             t.setTextColor(c.getColor(i == actual ? R.color.acento : R.color.texto));
             ((TextView) f.getChildAt(2)).setText(e.pagina >= 0 && e.pagina < doc.paginas ? etiqueta(e.pagina) : "");
+            return f;
+        }
+    }
+
+    private final class Marcadas extends BaseAdapter {
+        private final List<Integer> v;
+
+        Marcadas(List<Integer> v) { this.v = v; }
+
+        @Override public int getCount() { return v.size(); }
+        @Override public Object getItem(int i) { return v.get(i); }
+        @Override public long getItemId(int i) { return v.get(i); }
+
+        @Override public View getView(int i, View x, ViewGroup g) {
+            Context c = getContext();
+            LinearLayout f = (LinearLayout) x;
+            if (f == null) {
+                f = Ui.caja(c, false);
+                f.setMinimumHeight(Ui.dp(c, 56));
+                f.setPaddingRelative(Ui.dp(c, 24), 0, Ui.dp(c, 12), 0);
+                LinearLayout t = Ui.caja(c, true);
+                t.addView(Ui.texto(c, 15, R.color.texto, false));
+                t.addView(Ui.unaLinea(Ui.texto(c, 13, R.color.texto_suave, false), TextUtils.TruncateAt.END));
+                f.addView(t, Ui.reparte());
+                ImageButton b = Ui.icono(c, R.drawable.ic_quitar, R.string.desmarcar, null);
+                b.setFocusable(false); /* si no, la fila no se podría pulsar */
+                f.addView(b);
+            }
+            int p = v.get(i);
+            LinearLayout t = (LinearLayout) f.getChildAt(0);
+            String n = c.getString(R.string.pagina_n, etiqueta(p)), a = apartado(p);
+            ((TextView) t.getChildAt(0)).setText(n);
+            ((TextView) t.getChildAt(0)).setTextColor(c.getColor(p == actual ? R.color.acento : R.color.texto));
+            ((TextView) t.getChildAt(1)).setText(a);
+            t.getChildAt(1).setVisibility(a.isEmpty() ? GONE : VISIBLE);
+            f.getChildAt(1).setContentDescription(c.getString(R.string.desmarcar) + ": " + n);
+            f.getChildAt(1).setOnClickListener(q -> {
+                al.quitarMarca(p);
+                ponerMarcas();
+            });
             return f;
         }
     }

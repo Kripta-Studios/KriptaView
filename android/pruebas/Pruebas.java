@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Random;
@@ -50,6 +51,7 @@ final class Pruebas {
             movimiento();
             hallazgos();
             recientes(tmp);
+            marcas(tmp);
             System.loadLibrary("kriptaview_jni");
             File pdf = new File(tmp, "prueba.pdf");
             escribir(pdf, pdf(12, 612, 792));
@@ -190,6 +192,96 @@ final class Pruebas {
         try (FileOutputStream s = new FileOutputStream(f)) { s.write(b, 0, b.length / 2); }
         q.leer();
         comprobar(!q.visibles().isEmpty() && q.visibles().size() < 60, "fichero cortado: lo que haya");
+    }
+
+    private static void marcas(File tmp) throws IOException {
+        int[] v = {};
+        for (int p : new int[] {7, 3, 12, 0}) v = Marcas.alternar(v, p, p + 1);
+        comprobar(Arrays.equals(v, new int[] {0, 3, 7, 12}), "en orden: %s", Arrays.toString(v));
+        comprobar(Marcas.hay(v, 3, 4) && !Marcas.hay(v, 4, 7) && Marcas.hay(v, 6, 8), "en doble página, cualquiera de las dos");
+        comprobar(Arrays.equals(Marcas.alternar(v, 6, 8), new int[] {0, 3, 12}), "quita la que haya en la fila");
+        comprobar(Arrays.equals(Marcas.alternar(v, 5, 7), new int[] {0, 3, 5, 7, 12}), "si no hay, la primera de la fila");
+        comprobar(v.length == 4, "la lista de antes no cambia");
+        comprobar(Arrays.equals(Marcas.unir(v, new int[] {3, 4}), new int[] {0, 3, 4, 7, 12}), "unir");
+        Random azar = new Random(5);
+        java.util.TreeSet<Integer> bien = new java.util.TreeSet<>();
+        int[] w = {};
+        for (int i = 0; i < 2000; i++) {
+            int a = azar.nextInt(60), b = a + 1 + azar.nextInt(2);
+            w = Marcas.alternar(w, a, b);
+            java.util.Set<Integer> s = bien.subSet(a, b);
+            if (s.isEmpty()) bien.add(a);
+            else s.clear();
+        }
+        comprobar(Arrays.equals(w, bien.stream().mapToInt(i -> i).toArray()), "al azar: %s y %s", Arrays.toString(w), bien);
+
+        File f = new File(tmp, "marcados");
+        Recientes r = new Recientes(f);
+        Recientes.Entrada x = new Recientes.Entrada();
+        x.uri = "content://a/marcado";
+        x.nombre = "Tesis.pdf";
+        x.tamano = 900;
+        x.pagina = 40;
+        x.reabrible = true;
+        x.marcas = new Marcas(v);
+        r.apuntar(x);
+        r.escribir();
+        Recientes q = new Recientes(f);
+        q.leer();
+        comprobar(Arrays.equals(q.buscar("content://a/marcado", "", 0).marcas.paginas, v), "ida y vuelta");
+        q.quitar("content://a/marcado");
+        q.escribir();
+        q.leer();
+        Recientes.Entrada y = q.buscar("content://otro/camino", "Tesis.pdf", 900);
+        comprobar(q.visibles().isEmpty(), "quitado de recientes no se enseña");
+        comprobar(y != null && Arrays.equals(y.marcas.paginas, v) && y.pagina == 0, "pero conserva los marcadores, y solo eso");
+        for (int i = 0; i < Recientes.TOPE + 20; i++) {
+            Recientes.Entrada z = new Recientes.Entrada();
+            z.uri = "content://b/" + i;
+            z.nombre = i + ".pdf";
+            z.reabrible = true;
+            if (i < 5) z.marcas = new Marcas(i);
+            for (Recientes.Entrada fuera : q.apuntar(z)) comprobar(fuera.reabrible, "lo que cae suelta su permiso una vez: %s", fuera.uri);
+        }
+        comprobar(q.visibles().size() == Recientes.TOPE, "se enseñan %d", q.visibles().size());
+        comprobar(q.buscar("content://b/3", "", 0).marcas.paginas[0] == 3 && q.buscar("content://b/7", "", 0) == null, "del que cae quedan los marcadores");
+        comprobar(q.buscar("content://a/marcado", "", 0) != null, "y los de los que ya estaban quitados");
+        /* el mismo fichero por otro camino se queda con todos */
+        Recientes.Entrada o = new Recientes.Entrada();
+        o.uri = "content://otro/camino";
+        o.nombre = "Tesis.pdf";
+        o.tamano = 900;
+        o.reabrible = true;
+        o.marcas = new Marcas(5);
+        q.apuntar(o);
+        comprobar(Arrays.equals(o.marcas.paginas, new int[] {0, 3, 5, 7, 12}), "se juntan: %s", Arrays.toString(o.marcas.paginas));
+        /* llega por un camino que no se podrá reabrir: la que sí se puede se queda, con lo marcado ahora */
+        Recientes.Entrada t = new Recientes.Entrada();
+        t.uri = "content://correo/adjunto";
+        t.nombre = "Tesis.pdf";
+        t.tamano = 900;
+        t.marcas = new Marcas(5);
+        q.apuntar(t);
+        comprobar(Arrays.equals(q.buscar("content://otro/camino", "", 0).marcas.paginas, new int[] {5}), "la reabrible sigue los marcadores");
+        t.marcas.paginas = new int[] {5, 6};
+        comprobar(q.buscar("content://otro/camino", "", 0).marcas.paginas.length == 2, "abierto en dos ventanas, los marcadores son los mismos");
+        /* el formato de antes, sin marcadores */
+        try (java.io.DataOutputStream s = new java.io.DataOutputStream(new FileOutputStream(f))) {
+            s.writeInt(0x4b565231);
+            s.writeInt(1);
+            s.writeUTF("content://viejo");
+            s.writeUTF("Viejo.pdf");
+            s.writeLong(5);
+            s.writeLong(6);
+            s.writeInt(9);
+            s.writeInt(4);
+            s.writeFloat(1);
+            s.writeFloat(0);
+            s.writeInt(90);
+            s.writeBoolean(true);
+        }
+        q.leer();
+        comprobar(q.visibles().size() == 1 && q.visibles().get(0).pagina == 4 && q.visibles().get(0).marcas.paginas.length == 0, "lee el formato anterior");
     }
 
     /* ---------- puente ---------- */

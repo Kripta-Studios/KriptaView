@@ -169,6 +169,7 @@ final class Apertura {
             y.y = x.y;
             y.zoom = x.zoom;
             y.giro = x.giro;
+            y.marcas = x.marcas;
         }
         y.uri = uri.toString();
         y.nombre = nombre;
