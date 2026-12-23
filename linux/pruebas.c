@@ -499,6 +499,7 @@ static void comprobar_navegacion(ventana *v) {
 int prueba_tactil(ventana *v);
 int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta);
+int prueba_organizar(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta);
 
@@ -766,6 +767,13 @@ static gboolean continuar(gpointer datos) {
         int prueba = prueba_imagenes(v, &g->otra, g->carpeta);
         if (!prueba) break;
         COMPROBAR(prueba > 0, "insertar y conservar imágenes");
+        g->paso = 175;
+        break;
+    }
+    case 175: {
+        int prueba = prueba_organizar(v, &g->otra, g->carpeta);
+        if (!prueba) break;
+        COMPROBAR(prueba > 0, "organizar páginas a partir del estado actual");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);

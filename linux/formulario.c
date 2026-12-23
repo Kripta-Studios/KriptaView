@@ -383,6 +383,7 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
     d->guardando = false;
     if (g->error == KV_OK) {
         d->guardada = g->revision;
+        d->copia_aparte = false;
         g_free(d->ultima_copia);
         d->ultima_copia = g_steal_pointer(&g->ruta);
     }
@@ -427,31 +428,36 @@ static void elegir_destino(GtkDialog *dlg, int respuesta, ventana *v) {
     gtk_widget_destroy(GTK_WIDGET(dlg));
 }
 
-void guardar_copia(ventana *v, bool cerrar) {
-    if (!v->doc) return;
-    if (preparando_anotacion(v)) return;
-    if (v->doc->guardando) { aviso(v, "Ya se está guardando una copia."); return; }
-    GtkWidget *dlg = gtk_file_chooser_dialog_new("Guardar una copia", GTK_WINDOW(v->marco),
+GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo, const char *sufijo) {
+    GtkWidget *dlg = gtk_file_chooser_dialog_new(titulo, padre,
         GTK_FILE_CHOOSER_ACTION_SAVE, "_Cancelar", GTK_RESPONSE_CANCEL, "_Guardar", GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
     gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     GtkFileChooser *selector = GTK_FILE_CHOOSER(dlg);
     gtk_file_chooser_set_do_overwrite_confirmation(selector, TRUE);
-    char *directorio = g_path_get_dirname(v->doc->ruta);
+    char *directorio = g_path_get_dirname(ruta);
     gtk_file_chooser_set_current_folder(selector, directorio);
-    char *nombre = g_filename_display_basename(v->doc->ruta);
+    char *nombre = g_filename_display_basename(ruta);
     char *ext = strrchr(nombre, '.');
     if (ext && !g_ascii_strcasecmp(ext, ".pdf")) *ext = 0;
-    char *destino = g_strdup_printf("%s - copia.pdf", nombre);
+    char *destino = g_strdup_printf("%s - %s.pdf", nombre, sufijo);
     gtk_file_chooser_set_current_name(selector, destino);
     g_free(directorio);
     g_free(nombre);
     g_free(destino);
+    return dlg;
+}
+
+void guardar_copia(ventana *v, bool cerrar) {
+    if (!v->doc) return;
+    if (preparando_anotacion(v)) return;
+    if (v->doc->guardando) { aviso(v, "Ya se está guardando una copia."); return; }
+    GtkWidget *dlg = selector_copia(GTK_WINDOW(v->marco), v->doc->ruta, "Guardar una copia", "copia");
     if (v->doc->revision) {
         GtkWidget *advertencia = gtk_label_new("Las firmas existentes solo cubren el documento original.");
         gtk_label_set_line_wrap(GTK_LABEL(advertencia), TRUE);
-        gtk_file_chooser_set_extra_widget(selector, advertencia);
+        gtk_file_chooser_set_extra_widget(GTK_FILE_CHOOSER(dlg), advertencia);
     }
     g_object_set_data(G_OBJECT(dlg), "cerrar", GINT_TO_POINTER(cerrar));
     g_object_set_data(G_OBJECT(dlg), "documento", v->doc);

@@ -73,6 +73,15 @@ static gboolean permitir_salida(gpointer datos) {
     return G_SOURCE_REMOVE;
 }
 
+void tarea_previa(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar, fin_fn fin, GDestroyNotify limpiar) {
+    GTask *t = preparar((encargo){.v=v, .d=d, .datos=datos, .ejecutar=ejecutar, .fin=fin, .limpiar=limpiar});
+    encargo *e = g_task_get_task_data(t);
+    e->espera = g_timeout_add(200, permitir_salida, e);
+    g_task_set_priority(t, G_PRIORITY_LOW);
+    g_task_run_in_thread(t, en_fondo);
+    g_object_unref(t);
+}
+
 static gpointer esperar_dibujo(gpointer datos) {
     GTask *t = datos;
     en_fondo(t, NULL, g_task_get_task_data(t), NULL);
@@ -145,6 +154,7 @@ void desconectar(ventana *v) {
     if (v->ajustar_barras) g_source_remove(v->ajustar_barras);
     v->ajustar_barras = 0;
     cerrar_lectura(v);
+    if (v->organizador) gtk_widget_destroy(v->organizador);
     detener_gestos(v);
     cerrar_busqueda(v);
     cerrar_interaccion(v);
@@ -163,7 +173,7 @@ void desconectar(ventana *v) {
 
 typedef struct apertura {
     guint id;
-    documento *nuevo;
+    documento *nuevo, *aparte;
     char *clave;
     bool con_clave;
     kv_err error;
@@ -181,6 +191,7 @@ void olvidar_clave(char *clave) {
 static void liberar_apertura(gpointer datos) {
     apertura *a = datos;
     dejar_documento(a->nuevo);
+    dejar_documento(a->aparte);
     olvidar_clave(a->clave);
     g_free(a);
 }
@@ -188,6 +199,7 @@ static void liberar_apertura(gpointer datos) {
 static void cargar(documento *origen, gpointer datos) {
     apertura *a = datos;
     documento *d = a->nuevo;
+    if (a->aparte) origen = a->aparte;
     a->con_clave = a->clave != NULL;
     if (a->clave) d->pdf = kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error);
     else if (origen) d->pdf = kv_doc_abrir_como(origen->pdf, d->ruta, -1, &a->error);
@@ -359,25 +371,13 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     recordar(d->ruta);
 }
 
-void abrir(ventana *v, const char *ruta, const char *clave) {
-    if (preparando_anotacion(v)) return;
-    if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
-    if (hay_cambios(v->doc)) {
-        char *destino = g_canonicalize_filename(ruta, NULL);
-        bool recarga = g_str_equal(v->doc->ruta, destino);
-        g_free(destino);
-        if (recarga) {
-            aviso(v, "Guarda una copia de los cambios antes de volver a cargar el documento.");
-            return;
-        }
-        /* Una apertura nueva no sustituye un formulario a medio rellenar. */
-        crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), ruta);
-        return;
-    }
+static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, documento *aparte) {
     apertura *a = g_new0(apertura, 1);
     a->inicio = g_get_monotonic_time();
     a->id = ++v->abrir_id;
     a->clave = g_strdup(clave);
+    a->aparte = aparte;
+    if (aparte) aparte->refs++;
     a->nuevo = g_new0(documento, 1);
     a->nuevo->refs = 1;
     a->nuevo->columnas = 1;
@@ -393,6 +393,33 @@ void abrir(ventana *v, const char *ruta, const char *clave) {
     if (origen && !g_str_equal(origen->ruta, a->nuevo->ruta) &&
         g_strcmp0(origen->ultima_copia, a->nuevo->ruta)) origen = NULL;
     tarea(v, origen, a, cargar, listo, liberar_apertura);
+}
+
+void abrir(ventana *v, const char *ruta, const char *clave) {
+    if (preparando_anotacion(v)) return;
+    if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
+    if (hay_cambios(v->doc)) {
+        char *destino = g_canonicalize_filename(ruta, NULL);
+        bool recarga = g_str_equal(v->doc->ruta, destino);
+        g_free(destino);
+        if (recarga) {
+            aviso(v, "Guarda una copia de los cambios antes de volver a cargar el documento.");
+            return;
+        }
+        /* Una apertura nueva no sustituye un formulario a medio rellenar. */
+        crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), ruta);
+        return;
+    }
+    iniciar_apertura(v, ruta, clave, NULL);
+}
+
+/* Una copia de páginas tiene otra numeración. Se abre en su propia
+ * ventana y nunca se le transfiere la vista del documento de partida. */
+void abrir_copia_aparte(ventana *v) {
+    documento *d = v->doc;
+    if (!d || !d->ultima_copia || !d->copia_aparte) return;
+    ventana *otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), NULL);
+    iniciar_apertura(otra, d->ultima_copia, NULL, d);
 }
 
 static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {

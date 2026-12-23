@@ -78,6 +78,7 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | Ctrl+Intro | confirmar el comentario o el texto que se está escribiendo |
 | Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
 | Ctrl+S | guardar una copia con los cambios |
+| Ctrl+Mayús+O | organizar las páginas de una copia |
 | ⇧D | alternar la portada suelta en la vista doble |
 
 En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala del PDF. Selecciona con Mayús y las flechas y usa los mismos atajos de marcado que en la página. El lector vuelve al PDF y aplica la anotación sobre las palabras elegidas.
@@ -109,6 +110,28 @@ Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo
 Pulsa un campo o selecciónalo con F8 e Intro. En importes, porcentajes y fechas, el cuadro de edición conserva el valor sin formato y muestra debajo cómo quedará. Al pulsar «Aplicar» se actualizan los totales que el lector puede calcular. Si corriges un total editable a mano, se usará tu valor. Ctrl+Z deshace la corrección.
 
 Algunos formularios indican los importes negativos solo en rojo. F8 también los identifica con la palabra «negativo». Si el lector avisa de que no puede actualizar un cálculo, revisa los campos que F8 identifica como «sin cálculo automático» antes de guardar. KriptaView reconoce las operaciones habituales sin ejecutar el código del PDF.
+
+### Organizar páginas en Linux
+
+Pulsa Ctrl+Mayús+O o elige **Organizar páginas** en el menú. La primera columna indica la posición en la copia. La segunda es el número de la página en el original. **Giro** indica cuánto se añade al giro que ya tenía en el archivo. El zoom, el tema y el giro de lectura de la ventana no afectan a la copia.
+
+Selecciona una página, o varias con Ctrl o Mayús. **Extraer** deja solo las seleccionadas. **Quitar** las excluye. **Mover a** sitúa la primera de la selección en la posición que escribas y coloca las demás a continuación. Al duplicar un intervalo se repite el bloque completo.
+
+| Tecla en la lista | Acción |
+|---|---|
+| Ctrl+L | escribir el orden con números del original, por ejemplo `3-1, 8, 8` |
+| Ctrl+A | seleccionar toda la copia |
+| Ctrl+↑ / Ctrl+↓ | subir o bajar un puesto |
+| Ctrl+D / Supr | duplicar o quitar |
+| R / Mayús+R | girar 90° a la derecha o a la izquierda |
+| Ctrl+Z / Ctrl+Mayús+Z | deshacer o rehacer dentro del organizador |
+| Ctrl+Re Pág / Ctrl+Av Pág | cambiar de tramo en listas de más de 512 páginas |
+| Ctrl+Inicio / Ctrl+Fin | ir a la primera o última posición |
+| Ctrl+S | elegir dónde guardar la copia |
+
+**Intervalos** reemplaza la lista y los giros actuales. Puedes deshacerlo. Al guardar se incluyen los cambios del formulario y las anotaciones. **Abrir copia** abre otra ventana. El original conserva sus cambios pendientes.
+
+La copia no conserva las firmas digitales. Si quitas páginas, se pierde la estructura de accesibilidad del PDF. Al repetir páginas, los campos, los destinos de los enlaces y las etiquetas de accesibilidad se mantienen en la primera copia. Se pueden conservar adjuntos y recursos compartidos. Quitar páginas no sirve para ocultar información confidencial.
 
 ### Capas en Linux
 

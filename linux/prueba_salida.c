@@ -17,7 +17,7 @@ static void esperar(documento *d, gpointer datos) {
     gint64 fin = g_get_monotonic_time()+8*G_TIME_SPAN_SECOND;
     g_mutex_lock(&c->mu);
     while (!c->salir && g_cond_wait_until(&c->cambio, &c->mu, fin)) {}
-    c->agotado = !c->salir;
+    c->agotado |= !c->salir;
     g_mutex_unlock(&c->mu);
 }
 
@@ -35,6 +35,7 @@ static void al_guardar(gpointer datos) {
 static void iniciar(GApplication *app, cierre *c) {
     (void)app;
     retirar_teselas(&c->d, c, esperar);
+    tarea_previa(NULL, &c->d, c, esperar, NULL, NULL);
     tarea(NULL, NULL, c, escribir, NULL, al_guardar);
 }
 
@@ -46,10 +47,10 @@ int prueba_salida(void) {
     g_signal_connect(app, "activate", G_CALLBACK(iniciar), &c);
     int r = g_application_run(app, 0, NULL);
     COMPROBAR(!r && c.guardado, "el proceso debe esperar a que termine la escritura");
-    COMPROBAR(c.d.refs == 2, "el dibujante conserva su referencia sin retener la aplicación");
+    COMPROBAR(c.d.refs == 3, "la vista previa y el dibujante conservan sus referencias sin retener la aplicación");
     g_mutex_lock(&c.mu);
     c.salir = true;
-    g_cond_signal(&c.cambio);
+    g_cond_broadcast(&c.cambio);
     g_mutex_unlock(&c.mu);
     /* Si se sigue atendiendo el contexto, el dibujo tiene que devolver
      * el documento sin volver a soltar la aplicación. */
