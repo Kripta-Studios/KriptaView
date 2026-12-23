@@ -22,10 +22,11 @@ typedef struct informe {
 
 static void obtener_propiedades(documento *d, gpointer datos) {
     informe *e = datos;
-    e->nombre = g_filename_display_basename(d->ruta);
+    e->nombre = nombre_del_pdf(d);
     e->ubicacion = g_filename_display_name(d->ruta);
     GStatBuf estado;
-    if (!g_stat(d->ruta, &estado)) e->tamano = g_format_size_full(estado.st_size, G_FORMAT_SIZE_LONG_FORMAT);
+    if (d->version_firmada) e->tamano = g_format_size_full(d->version_firmada, G_FORMAT_SIZE_LONG_FORMAT);
+    else if (!g_stat(d->ruta, &estado)) e->tamano = g_format_size_full(estado.st_size, G_FORMAT_SIZE_LONG_FORMAT);
     float w, h;
     kv_doc_tam(d->pdf, e->pagina, &w, &h);
     e->hoja = g_strdup_printf("%.1f × %.1f mm  ·  %.1f × %.1f pt", w*25.4/72., h*25.4/72., w, h);
@@ -45,7 +46,7 @@ static void obtener_propiedades(documento *d, gpointer datos) {
     }
 }
 
-static void fila(GtkGrid *g, int i, const char *titulo, const char *texto) {
+void fila_de_datos(GtkGrid *g, int i, const char *titulo, const char *texto) {
     if (!texto || !*texto) return;
     GtkWidget *nombre = gtk_label_new(titulo);
     gtk_widget_set_halign(nombre, GTK_ALIGN_END);
@@ -82,12 +83,12 @@ static void mostrar_informe(ventana *v, documento *d, gpointer datos) {
     char paginas[48], medidas[64];
     g_snprintf(paginas, sizeof(paginas), "%d", d->paginas);
     g_snprintf(medidas, sizeof(medidas), "Página %d", e->pagina+1);
-    fila(g, 0, "Archivo", e->nombre);
-    fila(g, 1, "Ubicación", e->ubicacion);
-    fila(g, 2, "Tamaño", e->tamano);
-    fila(g, 3, "Páginas", paginas);
-    fila(g, 4, medidas, e->hoja);
-    for (guint i = 0; i < G_N_ELEMENTS(campos); i++) fila(g, 5+i, campos[i].rotulo, e->valores[i]);
+    fila_de_datos(g, 0, "Archivo", e->nombre);
+    fila_de_datos(g, 1, "Ubicación", e->ubicacion);
+    fila_de_datos(g, 2, "Tamaño", e->tamano);
+    fila_de_datos(g, 3, "Páginas", paginas);
+    fila_de_datos(g, 4, medidas, e->hoja);
+    for (guint i = 0; i < G_N_ELEMENTS(campos); i++) fila_de_datos(g, 5+i, campos[i].rotulo, e->valores[i]);
     g_signal_connect_swapped(dlg, "response", G_CALLBACK(gtk_widget_destroy), dlg);
     tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
@@ -272,7 +273,7 @@ void imprimir(ventana *v, const char *salida) {
     g_application_hold(g_application_get_default());
     GtkPrintOperation *op = gtk_print_operation_new();
     g_object_set_data_full(G_OBJECT(op), "impresion", i, soltar_impresion);
-    char *nombre = g_filename_display_basename(i->d->ruta);
+    char *nombre = nombre_del_pdf(i->d);
     gtk_print_operation_set_job_name(op, nombre);
     g_free(nombre);
     gtk_print_operation_set_unit(op, GTK_UNIT_POINTS);

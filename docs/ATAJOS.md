@@ -79,6 +79,7 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
 | Ctrl+S | guardar una copia con los cambios |
 | Ctrl+Mayús+O | organizar páginas y unir varios PDF en una copia |
+| F12 | comprobar las firmas digitales del PDF abierto |
 | ⇧D | alternar la portada suelta en la vista doble |
 
 En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala del PDF. Selecciona con Mayús y las flechas y usa los mismos atajos de marcado que en la página. El lector vuelve al PDF y aplica la anotación sobre las palabras elegidas.
@@ -105,7 +106,23 @@ Al añadir texto sobre la página, la vista previa muestra los saltos de línea 
 
 Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
 
+### Firmas digitales en Linux
+
+Pulsa **F12** o elige **Firmas digitales** en el menú. También puedes pulsar el icono del certificado cuando aparezca o abrir un campo que ya esté firmado desde la página o con F8 e Intro. Los campos vacíos sirven para colocar una imagen manuscrita.
+
+Usa **Ctrl+Re Pág** y **Ctrl+Av Pág** para recorrer las firmas y los sellos de tiempo. La primera línea indica si la firma coincide con el archivo completo o con una versión anterior. Si el PDF se amplió después de la firma, **Ver versión firmada** abre en otra ventana la parte exacta del archivo que cubre esa firma. Una firma posterior también puede haber añadido datos.
+
+La ventana **Versión firmada** conserva esa revisión aunque cambie el archivo del disco. **Ctrl+R** mantiene la copia abierta. Para ver el archivo actual, ábrelo con **Ctrl+O**. Si lo añades desde **Organizar páginas**, ambas versiones aparecen como orígenes distintos.
+
+La comprobación se refiere al archivo abierto. Las anotaciones y los campos que acabas de editar en el lector quedan al margen. Si la firma no coincide o faltan datos para comprobarla, no se atribuye la autoría a la persona indicada en el PDF.
+
+El apartado **Autoridad** indica por separado si la cadena de certificados llega a una autoridad reconocida por este equipo. Cuando hay un sello de tiempo comprobado y su autoridad es de confianza, se evalúa la cadena del firmante en la fecha del sello. En otro caso se usa la fecha actual. Una fecha declarada por el firmante no acredita por sí sola el momento de la firma.
+
+La comprobación es local. KriptaView no consulta por Internet si un certificado ha sido revocado. La coincidencia del contenido, la confianza del equipo y la validez legal de una firma son cuestiones distintas.
+
 ### Rellenar formularios en Linux
+
+Si el PDF contiene un formulario XFA dinámico, aparece un aviso tras abrirlo. Solo se muestran las páginas estáticas del archivo.
 
 Pulsa un campo o selecciónalo con F8 e Intro. En importes, porcentajes y fechas, el cuadro de edición conserva el valor sin formato y muestra debajo cómo quedará. Al pulsar «Aplicar» se actualizan los totales que el lector puede calcular. Si corriges un total editable a mano, se usará tu valor. Ctrl+Z deshace la corrección.
 

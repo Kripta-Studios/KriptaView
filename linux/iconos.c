@@ -33,7 +33,7 @@ static const char *alternativa(const char *nombre) {
         {"format-text-underline-symbolic", "Sub."}, {"format-text-strikethrough-symbolic", "Tachar"},
         {"chat-message-new-symbolic", "Nota"}, {"insert-text-symbolic", "Texto"},
         {"insert-image-symbolic", "Imagen"}, {"document-edit-symbolic", "Anotar"},
-        {"window-close-symbolic", "×"}
+        {"window-close-symbolic", "×"}, {"application-certificate-symbolic", "Firmas"}
     };
     for (guint i = 0; i < G_N_ELEMENTS(lista); i++)
         if (g_str_equal(nombre, lista[i].icono)) return lista[i].texto;

@@ -544,6 +544,7 @@ int prueba_tactil(ventana *v);
 int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_organizar(ventana *principal, ventana **otra, const char *carpeta);
+int prueba_firmas(ventana *principal, ventana **otra);
 int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta);
 int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta);
 
@@ -818,6 +819,13 @@ static gboolean continuar(gpointer datos) {
         int prueba = prueba_organizar(v, &g->otra, g->carpeta);
         if (!prueba) break;
         COMPROBAR(prueba > 0, "organizar páginas a partir del estado actual");
+        g->paso = 176;
+        break;
+    }
+    case 176: {
+        int prueba = prueba_firmas(v, &g->otra);
+        if (!prueba) break;
+        COMPROBAR(prueba > 0, "comprobar firmas y abrir una revisión anterior");
         abrir_destino(v, &d->indice[0].destino, NULL);
         COMPROBAR(kv_vista_pagina(d->vista) == 2, "destino del índice");
         iniciar_busqueda(v);

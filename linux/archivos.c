@@ -155,6 +155,7 @@ void desconectar(ventana *v) {
     v->ajustar_barras = 0;
     cerrar_lectura(v);
     if (v->organizador) gtk_widget_destroy(v->organizador);
+    if (v->firmas) gtk_widget_destroy(v->firmas);
     detener_gestos(v);
     cerrar_busqueda(v);
     cerrar_interaccion(v);
@@ -201,7 +202,8 @@ static void cargar(documento *origen, gpointer datos) {
     documento *d = a->nuevo;
     if (a->aparte) origen = a->aparte;
     a->con_clave = a->clave != NULL;
-    if (a->clave) d->pdf = kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error);
+    if (d->version_firmada) d->pdf = abrir_firmado(origen, d->version_firmada, &a->error);
+    else if (a->clave) d->pdf = kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error);
     else if (origen) d->pdf = kv_doc_abrir_como(origen->pdf, d->ruta, -1, &a->error);
     else d->pdf = kv_doc_abrir(d->ruta, &a->error);
     g_clear_pointer(&a->clave, olvidar_clave);
@@ -291,8 +293,16 @@ static void recordar(const char *ruta) {
     g_free(uri);
 }
 
+char *nombre_del_pdf(const documento *d) {
+    char *base = g_filename_display_basename(d->ruta);
+    if (!d->version_firmada) return base;
+    char *s = g_strdup_printf("%s · Versión firmada", base);
+    g_free(base);
+    return s;
+}
+
 static bool conservar_lectura(documento *antes, documento *nuevo) {
-    if (!antes) return false;
+    if (!antes || antes->version_firmada != nuevo->version_firmada) return false;
     if (g_str_equal(antes->ruta, nuevo->ruta)) {
         /* Las marcas pudieron cambiar mientras se abría la nueva versión.
          * Una copia con otro nombre conserva sus propias marcas. */
@@ -314,6 +324,11 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     if (a->id != v->abrir_id) return;
     gtk_spinner_stop(GTK_SPINNER(v->espera));
     gtk_widget_hide(v->espera);
+    if (a->nuevo->version_firmada && a->error != KV_OK) {
+        cargar_recientes(v);
+        aviso(v, "No se pudo abrir la versión firmada. El documento original sigue intacto.");
+        return;
+    }
     if (a->error == KV_E_CONTRASENA) {
         pedir_clave(v, a->nuevo->ruta, false, a->con_clave, abrir_con_clave, g_strdup(a->nuevo->ruta), g_free);
         return;
@@ -350,7 +365,7 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
         gtk_widget_show(v->barra);
     }
     gtk_widget_hide(v->aviso);
-    char *nombre = g_filename_display_basename(d->ruta);
+    char *nombre = nombre_del_pdf(d);
     char *titulo = g_strdup_printf("%s — KriptaView", nombre);
     gtk_window_set_title(GTK_WINDOW(v->marco), titulo);
     gtk_widget_set_tooltip_text(v->herramientas, nombre);
@@ -363,6 +378,7 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     gtk_widget_set_visible(v->notas.alternar, d->guardable == KV_OK);
     estado_anotador(v);
     gtk_widget_hide(v->guardar);
+    gtk_widget_hide(v->boton_firmas);
     conectar_marcas(v);
     actualizar_indice(v);
     gtk_widget_set_sensitive(v->menu, TRUE);
@@ -370,10 +386,11 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     if (!recarga) kv_vista_ajustar(d->vista, KV_AJUSTE_AUTO);
     actualizar(v);
     gtk_widget_grab_focus(v->hoja);
-    recordar(d->ruta);
+    if (d->version_firmada) aviso(v, "Estás viendo la versión firmada, anterior a los cambios del archivo.");
+    else recordar(d->ruta);
 }
 
-static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, documento *aparte) {
+static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, documento *aparte, int64_t version) {
     apertura *a = g_new0(apertura, 1);
     a->inicio = g_get_monotonic_time();
     a->id = ++v->abrir_id;
@@ -385,6 +402,7 @@ static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, do
     a->nuevo->columnas = 1;
     a->nuevo->portada = true;
     a->nuevo->ruta = g_canonicalize_filename(ruta, NULL);
+    a->nuevo->version_firmada = version;
     a->nuevo->avisos = g_new0(avisador, 1);
     a->nuevo->avisos->refs = 1;
     gtk_widget_show(v->espera);
@@ -412,7 +430,7 @@ void abrir(ventana *v, const char *ruta, const char *clave) {
         crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), ruta);
         return;
     }
-    iniciar_apertura(v, ruta, clave, NULL);
+    iniciar_apertura(v, ruta, clave, NULL, 0);
 }
 
 /* Una copia de páginas tiene otra numeración. Se abre en su propia
@@ -421,7 +439,16 @@ void abrir_copia_aparte(ventana *v) {
     documento *d = v->doc;
     if (!d || !d->ultima_copia || !d->copia_aparte) return;
     ventana *otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), NULL);
-    iniciar_apertura(otra, d->ultima_copia, NULL, d);
+    iniciar_apertura(otra, d->ultima_copia, NULL, d, 0);
+}
+
+/* El nombre sigue identificando al original para impedir sobreescribirlo.
+ * La ventana histórica usa una copia anónima y sus propios marcadores. */
+void ver_version_firmada(ventana *v, int64_t largo) {
+    documento *d = v->doc;
+    if (!d || largo < 1 || (d->version_firmada && largo >= d->version_firmada)) return;
+    ventana *otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), NULL);
+    iniciar_apertura(otra, d->ruta, NULL, d, largo);
 }
 
 static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {

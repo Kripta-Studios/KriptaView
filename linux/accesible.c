@@ -651,7 +651,7 @@ void atajos(ventana *v) {
     g_signal_connect_swapped(entrada, "stop-search", G_CALLBACK(gtk_widget_destroy), w);
     grupo(s, "Documento", (const tecla[]){
         {"Abrir un PDF", "Ctrl+O"}, {"Guardar una copia", "Ctrl+S"}, {"Imprimir", "Ctrl+P"},
-        {"Organizar páginas y unir PDF", "Ctrl+Mayús+O"},
+        {"Organizar páginas y unir PDF", "Ctrl+Mayús+O"}, {"Comprobar firmas digitales", "F12"},
         {"Propiedades", "Ctrl+I"}, {"Volver a cargar", "Ctrl+R"}, {"Cerrar", "Ctrl+W"}, {NULL, NULL}});
     grupo(s, "Leer con el teclado", (const tecla[]){
         {"Recorrer zonas", "F6"}, {"Recorrer en sentido inverso", "Mayús+F6"},

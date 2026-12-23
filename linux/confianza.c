@@ -66,23 +66,28 @@ void cerrar_almacen(almacen_local a) {
     if (a) api.X509_STORE_free(a);
 }
 
-/* Si existe una extensión de usos, debe admitir firma de documentos
- * (RFC 9336) o cualquier uso. La biblioteca valida el propósito de los
- * sellos de tiempo directamente al construir la cadena. */
-static bool uso_documental(X509 *cert) {
+/* La firma de documentos tiene identificadores propios en RFC 9336,
+ * Microsoft y Adobe. Separar el antiguo uso para correo cuando no haya
+ * otro documental. La biblioteca valida el propósito del sello de tiempo. */
+static confianza uso_documental(X509 *cert) {
     int critico = -1;
     EXTENDED_KEY_USAGE *fines = api.X509_get_ext_d2i(cert, NID_ext_key_usage, &critico, NULL);
-    if (!fines) return critico == -1;
+    if (!fines) return critico == -1 ? CA_LOCAL : CA_SIN_COMPROBAR;
     const OPENSSL_STACK *pila = (const OPENSSL_STACK *)fines;
-    bool bien = false;
+    confianza uso = CA_USO;
     for (int i = 0; i < api.OPENSSL_sk_num(pila); i++) {
         char oid[64];
         int n = api.OBJ_obj2txt(oid, sizeof(oid), api.OPENSSL_sk_value(pila, i), 1);
-        if (n > 0 && n < (int)sizeof(oid) && (!strcmp(oid, "1.3.6.1.5.5.7.3.36") ||
-                                             !strcmp(oid, "2.5.29.37.0"))) { bien = true; break; }
+        if (n <= 0 || n >= (int)sizeof(oid)) continue;
+        if (!strcmp(oid, "1.3.6.1.5.5.7.3.36") || !strcmp(oid, "1.3.6.1.4.1.311.10.3.12") ||
+            !strcmp(oid, "1.2.840.113583.1.1.5") || !strcmp(oid, "2.5.29.37.0")) {
+            uso = CA_LOCAL;
+            break;
+        }
+        if (!strcmp(oid, "1.3.6.1.5.5.7.3.4")) uso = CA_CORREO;
     }
     api.EXTENDED_KEY_USAGE_free(fines);
-    return bien;
+    return uso;
 }
 
 static confianza comprobar(X509_STORE_CTX *ctx, bool sello, const time_t *momento) {
@@ -103,9 +108,13 @@ static confianza comprobar(X509_STORE_CTX *ctx, bool sello, const time_t *moment
     if (!cadena || api.OPENSSL_sk_num(cadena) < 1) return CA_SIN_COMPROBAR;
     X509 *titular = api.OPENSSL_sk_value(cadena, 0);
     if (!(api.X509_get_key_usage(titular) & (KU_DIGITAL_SIGNATURE | KU_NON_REPUDIATION))) return CA_USO;
-    if (!sello) for (int i = 0; i < api.OPENSSL_sk_num(cadena); i++)
-        if (!uso_documental(api.OPENSSL_sk_value(cadena, i))) return CA_USO;
-    return CA_LOCAL;
+    confianza uso = CA_LOCAL;
+    if (!sello) for (int i = 0; i < api.OPENSSL_sk_num(cadena); i++) {
+        confianza actual = uso_documental(api.OPENSSL_sk_value(cadena, i));
+        if (actual == CA_USO || actual == CA_SIN_COMPROBAR) return actual;
+        if (actual == CA_CORREO) uso = actual;
+    }
+    return uso;
 }
 
 confianza consultar_cadena(almacen_local a, const kv_certificado *certs, int n, bool sello, const time_t *momento) {

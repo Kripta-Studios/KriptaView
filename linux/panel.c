@@ -10,6 +10,11 @@ enum { TITULO, DESTINO, COLUMNAS };
 
 static char *ruta_marcas(const documento *d) {
     char *id = g_compute_checksum_for_string(G_CHECKSUM_SHA256, d->ruta, -1);
+    if (d->version_firmada) {
+        char *propio = g_strdup_printf("%s-%" G_GINT64_FORMAT, id, (gint64)d->version_firmada);
+        g_free(id);
+        id = propio;
+    }
     char *ruta = g_build_filename(g_get_user_data_dir(), "kriptaview", "marcadores", id, NULL);
     g_free(id);
     return ruta;

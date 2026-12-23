@@ -94,6 +94,8 @@ struct documento {
     kv_teselas *teselas;
     avisador *avisos;
     char *ruta, *ultima_copia;
+    int64_t version_firmada; /* bytes cubiertos por la firma, cero en el fichero actual */
+    bool consultando_firmas;
     int paginas;
     kv_modo modo;
     int columnas;
@@ -127,12 +129,12 @@ struct ventana {
     int refs;
     GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom;
     GtkWidget *atras, *adelante, *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
-    GtkWidget *horizontal, *vertical, *menu, *abrir_copia, *organizador;
+    GtkWidget *horizontal, *vertical, *menu, *abrir_copia, *organizador, *firmas;
     GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
     panel_capas opcionales;
     panel_adjuntos adjuntos;
     GtkWidget *sin_indice, *sin_marcas, *boton_marca;
-    GtkWidget *lupa, *guardar, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
+    GtkWidget *lupa, *guardar, *boton_firmas, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
     anotador notas;
     lectura *lector;
     guint id_lectura;
@@ -194,6 +196,8 @@ void dejar_documento(documento *d);
 void desconectar(ventana *v);
 void abrir(ventana *v, const char *ruta, const char *clave);
 void abrir_copia_aparte(ventana *v);
+void ver_version_firmada(ventana *v, int64_t largo);
+char *nombre_del_pdf(const documento *d);
 void organizar_paginas(ventana *v);
 typedef void (*aceptar_clave_fn)(ventana *, const char *, gpointer);
 void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, aceptar_clave_fn aceptar,
@@ -203,9 +207,12 @@ GtkWidget *selector_pdf(GtkWindow *padre, const char *ruta, const char *titulo, 
 void elegir(ventana *v);
 void imprimir(ventana *v, const char *salida);
 void propiedades(ventana *v);
+void ver_firmas(ventana *v, int campo, int pagina);
+void fila_de_datos(GtkGrid *g, int i, const char *titulo, const char *texto);
 void cargar_recientes(ventana *v);
 void aviso(ventana *v, const char *mensaje);
 void aviso_copia(ventana *v);
+void consultar_rasgos(ventana *v);
 void actualizar(ventana *v);
 void activar(ventana *v, const char *accion);
 void presentar(ventana *v, bool si);
@@ -302,6 +309,7 @@ void soltar_foto(foto_edicion *f);
 kv_err guardar_foto(documento *d, const foto_edicion *f, const char *ruta, int fd);
 kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error);
 kv_doc *abrir_original_con_clave(documento *d, const char *clave, kv_err *error);
+kv_doc *abrir_firmado(documento *d, int64_t largo, kv_err *error);
 int notas_pagina(documento *d, capa *c, const kv_nota **notas);
 void agregar_nota(ventana *v, const kv_nota_nueva *nota);
 void agregar_notas(ventana *v, const kv_nota_nueva *notas, int n);

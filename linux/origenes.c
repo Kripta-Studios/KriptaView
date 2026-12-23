@@ -34,6 +34,11 @@ static origen_orden *origen(const char *ruta, int indice, int base) {
 void iniciar_origenes(organizador *a) {
     origen_orden *f = origen(a->v->doc->ruta, 0, 0);
     f->paginas = a->modelo->originales;
+    if (a->v->doc->version_firmada) {
+        char *base = f->rotulo;
+        f->rotulo = g_strconcat(base, " · Versión firmada", NULL);
+        g_free(base);
+    }
     a->pdfs = g_ptr_array_new_with_free_func(soltar_origen);
     g_ptr_array_add(a->pdfs, f);
     a->primero = f;
@@ -95,11 +100,12 @@ typedef struct incorporacion {
 /* La lista permanece inmóvil durante la apertura. Comparar ficheros, leer
  * el catálogo y componer los números de página también se hace aquí. */
 static void abrir_origen(documento *d, gpointer datos) {
-    (void)d;
     incorporacion *i = datos;
     origen_orden *f = i->nuevo;
     organizador *a = i->a;
-    for (int k = 0; k < f->indice; k++) {
+    /* La ventana histórica conserva la ruta del original para protegerlo
+     * al guardar. Al añadirla expresamente se pide la versión de disco. */
+    for (int k = d->version_firmada ? 1 : 0; k < f->indice; k++) {
         origen_orden *p = g_ptr_array_index(a->pdfs, k);
         if (!mismo_fichero(p->ruta, f->ruta)) continue;
         char todas[48];

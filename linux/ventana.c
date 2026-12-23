@@ -47,6 +47,30 @@ void aviso_copia(ventana *v) {
         "Copia guardada. Puedes abrirla en otra ventana." : "Se ha guardado la copia.", true);
 }
 
+/* Examinar el catálogo después de la primera imagen. Leer todas las
+ * firmas y sus certificados requiere una acción explícita del usuario. */
+static void leer_rasgos(documento *d, gpointer datos) {
+    *(int *)datos = kv_doc_rasgos(d->pdf);
+}
+
+static void indicar_rasgos(ventana *v, documento *d, gpointer datos) {
+    (void)d;
+    int rasgos = *(int *)datos;
+    if (rasgos & KV_DOC_FIRMADO) {
+        gtk_widget_show(v->boton_firmas);
+        gtk_widget_queue_allocate(v->barra);
+    }
+    if ((rasgos & KV_DOC_XFA) && !gtk_widget_get_mapped(v->abrir_copia)) {
+        aviso(v, "Este formulario XFA es dinámico. KriptaView solo muestra sus páginas estáticas. "
+                 "Para rellenarlo necesitas un lector compatible con XFA.");
+        if (v->ocultar_id) { g_source_remove(v->ocultar_id); v->ocultar_id = 0; }
+    }
+}
+
+void consultar_rasgos(ventana *v) {
+    tarea_previa(v, v->doc, g_new0(int, 1), leer_rasgos, indicar_rasgos, g_free);
+}
+
 static void responder_aviso(GtkInfoBar *barra, int respuesta, ventana *v) {
     bool abrir_ahora = respuesta == GTK_RESPONSE_APPLY && gtk_widget_get_mapped(v->abrir_copia);
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
@@ -262,6 +286,7 @@ static void cabecera(ventana *v) {
         { "Guardar una copia…", "guardar", "Ctrl+S" },
         { "Organizar páginas y unir PDF…", "organizar", "Ctrl+Mayús+O" },
         { "Imprimir…", "imprimir", "Ctrl+P" }, { "Propiedades…", "propiedades", "Ctrl+I" },
+        { "Firmas digitales…", "firmas", "F12" },
         { "", NULL, NULL },
         { "Añadir o quitar marcador", "marcar", "Ctrl+D" },
         { "Leer el texto", "leer", "F7" }, { "Elementos de la página", "elementos", "F8" },
@@ -339,6 +364,11 @@ static void cabecera(ventana *v) {
     gtk_header_bar_pack_end(barra, v->menu);
     v->lupa = boton(v, "edit-find-symbolic", "Buscar en el documento (Ctrl+F)", "buscar");
     gtk_header_bar_pack_end(barra, v->lupa);
+    v->boton_firmas = boton(v, "application-certificate-symbolic", "Comprobar firmas digitales (F12)", "firmas");
+    gtk_widget_show_all(v->boton_firmas);
+    gtk_widget_hide(v->boton_firmas);
+    gtk_widget_set_no_show_all(v->boton_firmas, TRUE);
+    gtk_header_bar_pack_end(barra, v->boton_firmas);
     gtk_widget_set_sensitive(v->menu, FALSE);
     gtk_window_set_titlebar(GTK_WINDOW(v->marco), v->barra);
 }

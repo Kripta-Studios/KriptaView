@@ -19,7 +19,9 @@ Para integrarlo en el escritorio, abre `KriptaView-linux-x86_64.deb` con el inst
 
 En Ubuntu necesitas un compilador C11, CMake 3.22 o posterior, `pkg-config`, `libgtk-3-dev`, `libglib2.0-dev-bin` y `zlib1g-dev`. Ejecuta estas órdenes desde la raíz del [repositorio con su submódulo](../README.md).
 
-Para que el lector pueda comprobar la cadena de certificados con las autoridades locales añade `libssl-dev` (OpenSSL 3 o posterior) antes de configurar. En ejecución busca la biblioteca de esa misma versión principal solo cuando consultas una firma. Si falta, podrás seguir viendo la información de la firma y se indicará que la autoridad está sin comprobar. Puedes excluir esta función con `-DKV_CONFIANZA_LOCAL=OFF`. En las pruebas de desarrollo, `libgnutls28-dev` permite crear certificados de ensayo sin instalar ninguna autoridad en tu equipo.
+Para que el lector pueda comprobar la cadena de certificados con las autoridades locales añade `libssl-dev` (OpenSSL 3 o posterior) antes de configurar. En ejecución busca la biblioteca de esa misma versión principal solo cuando consultas una firma. Si falta, podrás seguir viendo la información de la firma y se indicará que la autoridad está sin comprobar. Puedes excluir esta función con `-DKV_CONFIANZA_LOCAL=OFF`.
+
+Con **F12** puedes consultar las [firmas digitales y los sellos de tiempo](../docs/ATAJOS.md#firmas-digitales-en-linux). El resultado de la comprobación del contenido y la confianza local en el certificado se muestran por separado. El lector conserva las versiones anteriores en ventanas independientes mientras las examinas.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKV_NATIVO=OFF
