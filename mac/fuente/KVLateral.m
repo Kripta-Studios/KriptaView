@@ -3,7 +3,7 @@
 
 /* ---------- miniaturas ---------- */
 
-@interface KVCelda : NSTableCellView { @public CALayer *imagen; NSTextField *numero; int pagina; CGSize puesto; int giro; } @end
+@interface KVCelda : NSTableCellView { @public CALayer *imagen; NSTextField *numero; NSImageView *cinta; int pagina; CGSize puesto; int giro; } @end
 @implementation KVCelda
 - (instancetype)initWithFrame:(NSRect)r {
     if (!(self = [super initWithFrame:r])) return nil;
@@ -20,6 +20,11 @@
     numero.frame = NSMakeRect(0, 3, r.size.width, 15);
     self.textField = numero;
     [self addSubview:numero];
+    cinta = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"bookmark.fill" accessibilityDescription:nil]];
+    cinta.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightRegular];
+    cinta.contentTintColor = NSColor.systemRedColor;
+    cinta.hidden = YES;
+    [self addSubview:cinta];
     return self;
 }
 - (void)layout {
@@ -34,6 +39,8 @@
     CGRect r = CGRectMake(0, 0, round(puesto.width * k), round(puesto.height * k));
     CGPoint o = CGPointMake(round((b.width - r.size.width) / 2) + r.size.width / 2, round(22 + (h - r.size.height) / 2) + r.size.height / 2);
     if (giro % 180) r.size = CGSizeMake(r.size.height, r.size.width); /* `puesto` ya va girado; la imagen, no */
+    CGSize t = giro % 180 ? CGSizeMake(r.size.height, r.size.width) : r.size; /* asoma por arriba, junto a la esquina */
+    cinta.frame = NSMakeRect(o.x + t.width / 2 - 24, o.y + t.height / 2 - 17, 18, 20);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     imagen.bounds = r;
@@ -51,12 +58,23 @@
 @interface KVNodo : NSObject { @public NSString *titulo; NSMutableArray<KVNodo *> *hijos; kv_destino destino; BOOL abierto; int orden; } @end
 @implementation KVNodo @end
 
+/* En la lista, la tecla de borrar quita el marcador. */
+@interface KVTablaMarcas : NSTableView @end
+@implementation KVTablaMarcas
+- (void)keyDown:(NSEvent *)e {
+    unichar c = e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;
+    if ((c == NSDeleteCharacter || c == NSDeleteFunctionKey || c == NSBackspaceCharacter) && self.selectedRow >= 0) [self tryToPerform:@selector(delete:) with:self];
+    else [super keyDown:e];
+}
+@end
+
 @implementation KVLateral {
     __weak KVVisor *_visor;
     BOOL _visible;
     KVFichero *_f;                /* para el que se ha rellenado */
     NSSegmentedControl *_elige;
-    NSScrollView *_rolloMini, *_rolloIndice;
+    NSScrollView *_rolloMini, *_rolloIndice, *_rolloMarcas;
+    KVTablaMarcas *_marcas;
     NSTableView *_mini;
     NSOutlineView *_indice;
     NSTextField *_vacio;
@@ -103,9 +121,11 @@
     if (_elige) return;
     NSImage *a = [NSImage imageWithSystemSymbolName:@"square.grid.2x2" accessibilityDescription:L(@"Miniaturas")];
     NSImage *b = [NSImage imageWithSystemSymbolName:@"list.bullet.indent" accessibilityDescription:L(@"Índice")];
-    _elige = [NSSegmentedControl segmentedControlWithImages:@[a, b] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(elegir:)];
+    NSImage *c = [NSImage imageWithSystemSymbolName:@"bookmark" accessibilityDescription:L(@"Marcadores")];
+    _elige = [NSSegmentedControl segmentedControlWithImages:@[a, b, c] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(elegir:)];
     [_elige setToolTip:L(@"Miniaturas") forSegment:0];
     [_elige setToolTip:L(@"Índice") forSegment:1];
+    [_elige setToolTip:L(@"Marcadores") forSegment:2];
     _elige.segmentDistribution = NSSegmentDistributionFillEqually;
     _elige.accessibilityLabel = L(@"Panel lateral");
     _elige.translatesAutoresizingMaskIntoConstraints = NO;
@@ -134,13 +154,16 @@
     _f = _visor.fichero;
     if (_pestana == KVMiniaturas && !_rolloMini) [self crearMiniaturas];
     if (_pestana == KVIndice && !_rolloIndice) [self crearIndice];
-    if (_pestana == KVIndice && !_raiz) [self leerIndice];
+    if (_pestana == KVMarcadores && !_marcas) [self crearMarcas];
+    if (_pestana != KVMiniaturas && !_raiz) [self leerIndice]; /* los marcadores dicen en qué capítulo están */
     [self.view layoutSubtreeIfNeeded];
     [_mini sizeLastColumnToFit];
     [_indice sizeLastColumnToFit];
+    [_marcas sizeLastColumnToFit];
+    _rolloMarcas.hidden = _pestana != KVMarcadores;
     _rolloMini.hidden = _pestana != KVMiniaturas;
     _rolloIndice.hidden = _pestana != KVIndice;
-    _vacio.hidden = _pestana != KVIndice || !_raiz || _raiz.count > 0;
+    [self vacio];
     [self paginaCambiada];
     [self hayDibujo];
 }
@@ -154,7 +177,27 @@
     _yo = YES;
     [_mini reloadData];
     [_indice reloadData];
+    [_marcas reloadData];
     _yo = NO;
+}
+
+/* Lo que se dice cuando no hay nada en la lista. */
+- (void)vacio {
+    BOOL indice = _pestana == KVIndice && _raiz && !_raiz.count, marcas = _pestana == KVMarcadores && !self.numeroMarcas;
+    if ((indice || marcas) && !_vacio) {
+        _vacio = [NSTextField wrappingLabelWithString:@""];
+        _vacio.alignment = NSTextAlignmentCenter;
+        _vacio.textColor = NSColor.secondaryLabelColor;
+        _vacio.selectable = NO;
+        _vacio.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:_vacio];
+        [NSLayoutConstraint activateConstraints:@[
+            [_vacio.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+            [_vacio.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18], [_vacio.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18]]];
+    }
+    if (indice) _vacio.stringValue = L(@"Este documento no tiene índice");
+    if (marcas) _vacio.stringValue = L(@"Con ⌘D se marca la página en la que estás");
+    _vacio.hidden = !indice && !marcas;
 }
 
 - (void)documentoCambiado { if (_visible) [self mostrar]; }
@@ -188,6 +231,7 @@
     [super viewDidLayout];
     if (!_visible) return;
     [_indice sizeLastColumnToFit];
+    [_marcas sizeLastColumnToFit];
     if (!_mini) return;
     double a = _alto;
     [self altura];
@@ -217,9 +261,14 @@
     [CATransaction commit];
 }
 
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)t { return t == _mini ? _f.paginas : 0; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)t { return t == _mini ? _f.paginas : t == _marcas ? self.numeroMarcas : 0; }
 
 - (NSView *)tableView:(NSTableView *)t viewForTableColumn:(NSTableColumn *)col row:(NSInteger)i {
+    if (t == _marcas) {
+        int m = [self marca:i];
+        KVNodo *c = [self capitulo:m];
+        return [self entradaEn:t titulo:c ? c->titulo : [NSString stringWithFormat:L(@"Página %@"), [_f etiqueta:m] ?: @(m + 1).stringValue] pagina:m];
+    }
     KVCelda *c = [t makeViewWithIdentifier:@"mini" owner:nil];
     if (!c) {
         c = [[KVCelda alloc] initWithFrame:NSMakeRect(0, 0, col.width, _alto)];
@@ -238,7 +287,8 @@
     c->imagen.backgroundColor = NSColor.whiteColor.CGColor;
     [CATransaction commit];
     c->numero.stringValue = [_f etiqueta:p] ?: @(p + 1).stringValue;
-    c.accessibilityLabel = [NSString stringWithFormat:L(@"Página %@"), c->numero.stringValue];
+    c->cinta.hidden = ![_marcadores containsIndex:(NSUInteger)p];
+    c.accessibilityLabel = [NSString stringWithFormat:c->cinta.hidden ? L(@"Página %@") : L(@"Página %@, con marcador"), c->numero.stringValue];
     [c encajar];
     [self rellenar:c];
     return c;
@@ -255,16 +305,6 @@
     _rolloIndice = [self rollo:_indice];
     _indice.outlineTableColumn = _indice.tableColumns.firstObject;
     _yo = NO;
-    _vacio = [NSTextField wrappingLabelWithString:L(@"Este documento no tiene índice")];
-    _vacio.alignment = NSTextAlignmentCenter;
-    _vacio.textColor = NSColor.secondaryLabelColor;
-    _vacio.selectable = NO;
-    _vacio.hidden = YES;
-    _vacio.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:_vacio];
-    [NSLayoutConstraint activateConstraints:@[
-        [_vacio.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [_vacio.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18], [_vacio.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18]]];
 }
 
 - (void)leerIndice {
@@ -301,8 +341,9 @@
     [_indice reloadData];
     for (KVNodo *x in todos) if (x->abierto && x->hijos) [_indice expandItem:x];
     if (raiz.count == 1) [_indice expandItem:raiz[0]];
+    [_marcas reloadData];
     _yo = NO;
-    _vacio.hidden = _pestana != KVIndice || raiz.count > 0;
+    [self vacio];
     [self paginaCambiada];
 }
 
@@ -311,6 +352,10 @@
 - (BOOL)outlineView:(NSOutlineView *)o isItemExpandable:(KVNodo *)x { (void)o; return x->hijos.count > 0; }
 - (NSView *)outlineView:(NSOutlineView *)o viewForTableColumn:(NSTableColumn *)col item:(KVNodo *)x {
     (void)col;
+    return [self entradaEn:o titulo:x->titulo pagina:x->destino.pagina];
+}
+
+- (NSView *)entradaEn:(NSTableView *)o titulo:(NSString *)titulo pagina:(int)pagina {
     NSTableCellView *c = [o makeViewWithIdentifier:@"entrada" owner:nil];
     if (!c) {
         c = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 100, 24)];
@@ -331,18 +376,72 @@
             [p.leadingAnchor constraintEqualToAnchor:t.trailingAnchor constant:6], [p.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
             [p.firstBaselineAnchor constraintEqualToAnchor:t.firstBaselineAnchor]]];
     }
-    c.textField.stringValue = x->titulo;
-    c.toolTip = x->titulo;
+    c.textField.stringValue = titulo;
+    c.toolTip = titulo;
     NSTextField *p = c.subviews.lastObject;
-    p.stringValue = x->destino.pagina >= 0 ? [_f etiqueta:x->destino.pagina] ?: @(x->destino.pagina + 1).stringValue : @"";
+    p.stringValue = pagina >= 0 ? [_f etiqueta:pagina] ?: @(pagina + 1).stringValue : @"";
     return c;
+}
+
+/* El último apartado del índice que empieza en esa página o antes. */
+- (KVNodo *)capitulo:(int)p {
+    KVNodo *m = nil;
+    for (KVNodo *x in _nodos)
+        if (x->destino.pagina >= 0 && x->destino.pagina <= p && (!m || x->destino.pagina >= m->destino.pagina)) m = x;
+    return m;
+}
+
+/* ---------- marcadores ---------- */
+
+- (void)crearMarcas {
+    _marcas = [[KVTablaMarcas alloc] initWithFrame:self.view.bounds];
+    _marcas.accessibilityLabel = L(@"Marcadores");
+    _marcas.rowHeight = 24;
+    NSMenu *m = [NSMenu new];
+    [m addItemWithTitle:L(@"Quitar marcador") action:@selector(delete:) keyEquivalent:@""].target = self;
+    _marcas.menu = m;
+    _yo = YES;
+    _rolloMarcas = [self rollo:_marcas];
+    [_marcas reloadData];
+    _yo = NO;
+}
+
+/* Las de más allá del final se conservan: un documento que se está regenerando puede encoger un momento. */
+- (NSInteger)numeroMarcas { return (NSInteger)[_marcadores countOfIndexesInRange:NSMakeRange(0, (NSUInteger)MAX(_f.paginas, 0))]; }
+
+- (int)marca:(NSInteger)fila {
+    NSUInteger p = _marcadores.firstIndex;
+    while (fila-- > 0 && p != NSNotFound) p = [_marcadores indexGreaterThanIndex:p];
+    return p == NSNotFound ? -1 : (int)p;
+}
+
+- (void)setMarcadores:(NSIndexSet *)m {
+    NSMutableIndexSet *distintas = [_marcadores mutableCopy] ?: [NSMutableIndexSet new];
+    for (NSUInteger p = m.firstIndex; p != NSNotFound; p = [m indexGreaterThanIndex:p]) {
+        if ([distintas containsIndex:p]) [distintas removeIndex:p];
+        else [distintas addIndex:p];
+    }
+    _marcadores = [m copy];
+    [distintas removeIndexesInRange:NSMakeRange((NSUInteger)_mini.numberOfRows, NSNotFound - 1 - (NSUInteger)_mini.numberOfRows)];
+    _yo = YES;
+    [_marcas reloadData];
+    if (distintas.count) [_mini reloadDataForRowIndexes:distintas columnIndexes:[NSIndexSet indexSetWithIndex:0]];
+    _yo = NO;
+    if (!_visible) return;
+    [self vacio];
+    [self paginaCambiada];
+}
+
+- (void)delete:(id)s {
+    NSInteger i = [s isKindOfClass:NSMenuItem.class] ? _marcas.clickedRow : _marcas.selectedRow;
+    if (i >= 0 && _alQuitar) _alQuitar([self marca:i]);
 }
 
 /* ---------- selección en los dos sentidos ---------- */
 
 - (void)tableViewSelectionDidChange:(NSNotification *)n {
-    (void)n;
-    NSInteger i = _mini.selectedRow;
+    BOOL marca = n.object == _marcas;
+    NSInteger i = marca ? (_marcas.selectedRow >= 0 ? [self marca:_marcas.selectedRow] : -1) : _mini.selectedRow;
     if (!_yo && i >= 0 && i != _visor.pagina) [_visor irAPagina:(int)i];
 }
 
@@ -370,12 +469,20 @@
         [_mini selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)p] byExtendingSelection:NO];
         [_mini scrollRowToVisible:p];
         _yo = NO;
+    } else if (_pestana == KVMarcadores && _marcas) {
+        _yo = YES;
+        if ([_marcadores containsIndex:(NSUInteger)p]) {
+            NSUInteger f = [_marcadores countOfIndexesInRange:NSMakeRange(0, (NSUInteger)p)];
+            [_marcas selectRowIndexes:[NSIndexSet indexSetWithIndex:f] byExtendingSelection:NO];
+            [_marcas scrollRowToVisible:(NSInteger)f];
+        } else {
+            [_marcas deselectAll:nil];
+        }
+        _yo = NO;
     } else if (_pestana == KVIndice && _nodos.count) {
         KVNodo *sel = _indice.selectedRow >= 0 ? [_indice itemAtRow:_indice.selectedRow] : nil;
         if (sel && sel->destino.pagina == p) return; /* la que se acaba de pulsar */
-        KVNodo *m = nil;
-        for (KVNodo *x in _nodos)
-            if (x->destino.pagina >= 0 && x->destino.pagina <= p && (!m || x->destino.pagina >= m->destino.pagina)) m = x;
+        KVNodo *m = [self capitulo:p];
         NSInteger f = -1;
         while (m && (f = [_indice rowForItem:m]) < 0) { /* plegado: el padre, que va antes */
             KVNodo *padre = nil;

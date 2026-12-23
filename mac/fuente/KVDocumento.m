@@ -13,6 +13,11 @@ enum { MAX_POSICIONES = 400 };
 - (NSString *)typeForContentsOfURL:(NSURL *)u error:(NSError **)e { (void)u; (void)e; return @"com.adobe.pdf"; }
 - (NSArray *)documentClassNames { return @[@"KVDocumento"]; }
 - (Class)documentClassForType:(NSString *)t { (void)t; return KVDocumento.class; }
+/* La ventana se hace mientras el fichero se lee en otro hilo. */
+- (void)openDocumentWithContentsOfURL:(NSURL *)u display:(BOOL)si completionHandler:(void (^)(NSDocument *, BOOL, NSError *))fin {
+    [super openDocumentWithContentsOfURL:u display:si completionHandler:fin];
+    if (si && ![self documentForURL:u]) [KVVentana adelantar];
+}
 - (void)noteNewRecentDocumentURL:(NSURL *)u { if (!KVEnPrueba()) [super noteNewRecentDocumentURL:u]; }
 
 @end
@@ -21,6 +26,7 @@ enum { MAX_POSICIONES = 400 };
     KVVigia *_vigia;
     BOOL _recargando;
     NSArray<KVCambio *> *_guardando; /* los cambios que se están escribiendo */
+    NSMutableIndexSet *_marcadores;
     KVFichero *_paraImprimir;        /* una copia con lo que aún no se ha guardado */
 }
 
@@ -54,7 +60,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 
 - (void)makeWindowControllers {
     KVMarca("a por la ventana");
-    KVVentana *v = [KVVentana new];
+    KVVentana *v = [KVVentana nueva];
     KVMarca("KVVentana");
     [self addWindowController:v];
     [v prepararPara:self];
@@ -63,12 +69,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     [self vigilar];
 }
 
-- (void)showWindows {
-    KVQuitarBienvenida();
-    if (KVEnPrueba()) [self.ventana.window orderBack:nil];
-    else [super showWindows];
-    KVMarca("ventana en pantalla");
-}
+- (void)showWindows { [self.ventana ensenar]; }
 
 - (KVVentana *)ventana { return self.windowControllers.firstObject; }
 
@@ -201,6 +202,22 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 
 /* ---------- última posición ---------- */
 
+- (NSIndexSet *)marcadores {
+    if (_marcadores) return _marcadores;
+    _marcadores = [NSMutableIndexSet new];
+    id v = self.posicionGuardada[@"marcadores"];
+    for (id p in [v isKindOfClass:NSArray.class] ? v : @[])
+        if ([p isKindOfClass:NSNumber.class] && [p integerValue] >= 0 && [p integerValue] < INT_MAX) [_marcadores addIndex:[p unsignedIntegerValue]];
+    return _marcadores;
+}
+
+- (void)alternarMarcador:(int)p {
+    if (!_fichero || p < 0 || p >= _fichero.paginas) return;
+    if ([self.marcadores containsIndex:(NSUInteger)p]) [_marcadores removeIndex:(NSUInteger)p];
+    else [_marcadores addIndex:(NSUInteger)p];
+    [self guardarPosicion];
+}
+
 - (NSDictionary *)posicionGuardada {
     if (KVSinGuardar() || !self.fileURL.path) return nil;
     NSDictionary *d = [NSUserDefaults.standardUserDefaults dictionaryForKey:KVPosiciones][self.fileURL.path];
@@ -212,11 +229,18 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     NSString *ruta = self.fileURL.path;
     if (!e || !ruta || KVSinGuardar()) return;
     e[@"fecha"] = NSDate.date;
+    NSMutableArray *m = [NSMutableArray new];
+    [self.marcadores enumerateIndexesUsingBlock:^(NSUInteger p, BOOL *no) { (void)no; [m addObject:@(p)]; }];
+    if (m.count) e[@"marcadores"] = m;
     NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
     NSMutableDictionary *t = [[u dictionaryForKey:KVPosiciones] mutableCopy] ?: [NSMutableDictionary new];
     t[ruta] = e;
     if (t.count > MAX_POSICIONES) {
-        NSArray *k = [t keysSortedByValueUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [a[@"fecha"] compare:b[@"fecha"]]; }];
+        /* primero los que no tienen marcadores: esos no se pierden por abrir otros */
+        NSArray *k = [t keysSortedByValueUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            BOOL ma = a[@"marcadores"] != nil, mb = b[@"marcadores"] != nil;
+            return ma != mb ? (ma ? NSOrderedDescending : NSOrderedAscending) : [a[@"fecha"] compare:b[@"fecha"]];
+        }];
         [t removeObjectsForKeys:[k subarrayWithRange:NSMakeRange(0, t.count - MAX_POSICIONES)]];
     }
     [u setObject:t forKey:KVPosiciones];
@@ -238,10 +262,33 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         KVFichero *copia = [f guardar:v en:u] == KV_OK ? [KVFichero abrir:u clave:NULL error:NULL] : nil;
         [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (!copia) {
+                [self preguntarOriginal:^(BOOL si) {
+                    if (si) [super printDocumentWithSettings:a showPrintPanel:panel delegate:d didPrintSelector:s contextInfo:x];
+                    else if (d && s) ((void (*)(id, SEL, NSDocument *, BOOL, void *))[d methodForSelector:s])(d, s, self, NO, x);
+                }];
+                return;
+            }
             self->_paraImprimir = copia;
             [super printDocumentWithSettings:a showPrintPanel:panel delegate:d didPrintSelector:s contextInfo:x];
         });
     });
+}
+
+- (void)avisar:(NSAlert *)a hacer:(void (^)(NSModalResponse))hacer {
+    NSWindow *w = self.windowForSheet;
+    if (w) [a beginSheetModalForWindow:w completionHandler:hacer];
+    else hacer([a runModal]);
+}
+
+/* Sin la copia, lo impreso no llevaría lo que se ha escrito: solo si se acepta. */
+- (void)preguntarOriginal:(void (^)(BOOL))hacer {
+    NSAlert *a = [NSAlert new];
+    a.messageText = L(@"No se han podido preparar los cambios para imprimirlos");
+    a.informativeText = L(@"Se puede imprimir el documento original, sin lo que has cambiado y aún no has guardado.");
+    [a addButtonWithTitle:L(@"Cancelar")];
+    [a addButtonWithTitle:L(@"Imprimir el original")];
+    [self avisar:a hacer:^(NSModalResponse r) { hacer(r == NSAlertSecondButtonReturn); }];
 }
 
 - (NSPrintOperation *)printOperationWithSettings:(NSDictionary *)ajustes error:(NSError **)err {
@@ -251,7 +298,12 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     }
     NSPrintInfo *i = [self.printInfo copy];
     [i.dictionary addEntriesFromDictionary:ajustes ?: @{}];
-    return [KVImpresion operacionDe:_paraImprimir ?: _fichero info:i titulo:self.displayName pagina:self.ventana.visor.pagina];
+    return [KVImpresion operacionDe:_paraImprimir ?: _fichero info:i titulo:self.displayName pagina:self.ventana.visor.pagina alFallar:^(int p) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = [NSString stringWithFormat:L(@"No se ha podido dibujar la página %d"), p + 1];
+        a.informativeText = L(@"Se ha anulado la impresión para que no salga en blanco.");
+        [self avisar:a hacer:^(NSModalResponse r) { (void)r; }];
+    }];
 }
 
 @end

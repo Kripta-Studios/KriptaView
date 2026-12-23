@@ -10,6 +10,7 @@
 #import "KVLienzo.h"
 #import "KVVentana.h"
 
+#include <pthread.h>
 #include <dlfcn.h>
 #include <sys/sysctl.h>
 
@@ -61,6 +62,37 @@ static void png(NSWindow *w, NSString *ruta) {
     NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithCGImage:im];
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:ruta atomically:YES];
     CGImageRelease(im);
+}
+
+/* KV_FOTOS=prefijo: lo que se ve en pantalla desde que hay ventana, un PNG por cada cambio. En otro hilo, para que se
+ * vea también lo que pasa mientras el principal está ocupado. */
+static void *fotos(void *prefijo) {
+    CGImageRef (*f)(CGRect, uint32_t, uint32_t, uint32_t) = (CGImageRef(*)(CGRect, uint32_t, uint32_t, uint32_t))dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+    CGWindowID w = 0;
+    NSData *antes = nil;
+    double t0 = 0;
+    for (int i = 0; f && (!t0 || CACurrentMediaTime() - t0 < 2.5);) @autoreleasepool {
+        for (NSDictionary *d in w ? nil : CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0)))
+            if ([d[(id)kCGWindowOwnerPID] intValue] == getpid() && [d[(id)kCGWindowBounds][@"Width"] intValue] > 200) w = [d[(id)kCGWindowNumber] unsignedIntValue];
+        if (!w) { usleep(1000); continue; }
+        if (!t0) t0 = CACurrentMediaTime();
+        CGImageRef im = f(CGRectNull, 1 << 3, w, 1 | 8);
+        NSData *px = im ? CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(im))) : nil;
+        if (px && ![px isEqual:antes]) {
+            antes = px;
+            NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithCGImage:im];
+            [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                writeToFile:[NSString stringWithFormat:@"%s%02d-%04.0f.png", (const char *)prefijo, i++, (CACurrentMediaTime() - t0) * 1e3] atomically:NO];
+        }
+        if (im) CGImageRelease(im);
+        usleep(4000);
+    }
+    return NULL;
+}
+
+__attribute__((constructor)) static void empezarFotos(void) {
+    pthread_t h;
+    if (getenv("KV_FOTOS") && pthread_create(&h, NULL, fotos, getenv("KV_FOTOS")) == 0) pthread_detach(h);
 }
 
 static NSEvent *raton(NSEventType t, double x, double y, NSInteger clics, NSEventModifierFlags m) {
@@ -120,7 +152,7 @@ static void imprimir(NSString *ruta, int a, int b) {
     i.dictionary[NSPrintAllPages] = @NO;
     i.dictionary[NSPrintFirstPage] = @(a);
     i.dictionary[NSPrintLastPage] = @(b);
-    NSPrintOperation *o = [KVImpresion operacionDe:doc.fichero info:i titulo:@"prueba" pagina:0];
+    NSPrintOperation *o = [KVImpresion operacionDe:doc.fichero info:i titulo:@"prueba" pagina:0 alFallar:^(int p) { decir([NSString stringWithFormat:@"imprimir: falla la página %d", p + 1]); }];
     o.showsPrintPanel = NO;
     o.showsProgressPanel = NO;
     decir([NSString stringWithFormat:@"imprimir: %d", [o runOperation]]);
@@ -172,6 +204,18 @@ static void seguir(void) {
         if (!visor().completo && n(1) < 200) { [ordenes insertObject:[NSString stringWithFormat:@"nitida %g", n(1) + 1] atIndex:0]; espera = 0.02; }
     }
     else if ([k isEqual:@"tamano"]) [v().window setFrame:NSMakeRect(60, 60, n(1), n(2)) display:YES];
+    else if ([k isEqual:@"menus"])
+        for (NSMenuItem *m in NSApp.mainMenu.itemArray) {
+            [m.submenu update];
+            decir([NSString stringWithFormat:@"%@: %@", m.title, [[[m.submenu.itemArray filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"hidden == NO"]] valueForKey:@"title"] componentsJoinedByString:@" | "]]);
+        }
+    else if ([k isEqual:@"marcas"]) {
+        NSMutableArray *m = [NSMutableArray new];
+        [doc.marcadores enumerateIndexesUsingBlock:^(NSUInteger q, BOOL *no) { [m addObject:@(q + 1)]; }];
+        decir([NSString stringWithFormat:@"%@: página %d, marcadores %@", resto, visor().pagina + 1, [m componentsJoinedByString:@" "]]);
+    }
+    else if ([k isEqual:@"ventanas"])
+        for (NSWindow *w in NSApp.windows) decir([NSString stringWithFormat:@"%@ «%@» visible %d barra %lu pestañas %lu marco %@", w.className, w.title, w.visible, w.toolbar.items.count, w.tabbedWindows.count, NSStringFromRect(w.frame)]);
     else if ([k isEqual:@"subtitulo"]) decir([NSString stringWithFormat:@"%@: página %d, «%@»%@", resto, visor().pagina + 1, v().window.subtitle,
         [v().window.subtitle hasPrefix:[NSString stringWithFormat:@"Página %d de", visor().pagina + 1]] ? @"" : @"  MAL"]);
     else if ([k isEqual:@"captura"]) png(v().window, resto);
@@ -279,6 +323,8 @@ static void seguir(void) {
         espera = 0.03;
     }
     else if ([k isEqual:@"orden"]) system(resto.UTF8String);
+    else if ([k isEqual:@"imprimirdoc"]) /* por el camino del menú, a un PDF y sin panel */
+        [doc printDocumentWithSettings:@{NSPrintJobDisposition: NSPrintSaveJob, NSPrintJobSavingURL: [NSURL fileURLWithPath:resto]} showPrintPanel:NO delegate:nil didPrintSelector:NULL contextInfo:NULL];
     else if ([k isEqual:@"panelimprimir"]) [doc printDocument:nil];
     else if ([k isEqual:@"cerrar"]) [doc close];
     else decir([@"orden desconocida: " stringByAppendingString:o]);

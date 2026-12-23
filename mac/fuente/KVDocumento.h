@@ -9,6 +9,8 @@
 - (KVVentana *)ventana;
 - (void)desbloquear:(NSString *)clave listo:(void (^)(BOOL))listo; /* la clave no se guarda */
 - (void)guardarPosicion;
+@property (nonatomic, readonly) NSIndexSet *marcadores; /* páginas; se guardan con la posición, no en el PDF */
+- (void)alternarMarcador:(int)pagina;
 @end
 
 /* Cualquier fichero se intenta abrir como PDF, tenga la extensión que tenga. */

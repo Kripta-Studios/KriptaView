@@ -8,6 +8,9 @@
 @property (nonatomic, readonly) KVVisor *visor;
 @property (nonatomic, readonly) KVBuscador *buscador;
 @property (nonatomic, readonly) KVLateral *lateral;
++ (void)adelantar;       /* deja una hecha para el documento que se está abriendo */
++ (instancetype)nueva;
+- (void)ensenar;         /* cuando la primera página está dibujada, o enseguida si tarda */
 - (void)prepararPara:(KVDocumento *)d;
 - (void)documentoListo:(BOOL)recarga;
 - (void)pedirClave;

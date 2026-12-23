@@ -117,6 +117,7 @@ void KVPonerMenus(void) {
     cosa(m, L(@"Mostrar u ocultar la barra lateral"), @selector(toggleSidebar:), @"s", OPC);
     cosa(m, L(@"Miniaturas"), @selector(verMiniaturas:), @"2", OPC);
     cosa(m, L(@"Índice"), @selector(verIndice:), @"3", OPC);
+    cosa(m, L(@"Marcadores"), @selector(verMarcadores:), @"4", OPC);
     raya(m);
     cosa(m, L(@"Presentación"), @selector(presentar:), @"p", MAY);
     cosa(m, L(@"Pantalla completa"), @selector(toggleFullScreen:), @"f", CTL);
@@ -131,6 +132,8 @@ void KVPonerMenus(void) {
     raya(m);
     cosa(m, L(@"Atrás"), @selector(irAtras:), @"[", CMD);
     cosa(m, L(@"Adelante"), @selector(irAdelante:), @"]", CMD);
+    raya(m);
+    cosa(m, L(@"Añadir marcador"), @selector(marcar:), @"d", CMD);
 
     m = menu(b, L(@"Ventana"));
     cosa(m, L(@"Minimizar"), @selector(performMiniaturize:), @"m", CMD);

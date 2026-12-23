@@ -63,7 +63,7 @@ typedef struct KVHoja { int pagina; CGRect caja; } KVHoja;
 - (void)irAlPrincipio:(BOOL)principio;
 - (void)gestoZoom:(NSEvent *)e;
 - (void)fotograma;
-@property (nonatomic, readonly) BOOL completo; /* para las pruebas: no queda nada por pintar a la vista */
+@property (nonatomic, readonly) BOOL completo; /* no queda nada por pintar a la vista */
 
 /* Del lienzo a la página y al revés. */
 - (BOOL)punto:(NSPoint)p enPagina:(int *)pag x:(float *)x y:(float *)y;

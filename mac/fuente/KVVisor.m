@@ -461,7 +461,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
         _vieja = 0;
         [self colocarTeselas:k dx:dx dy:dy - _margen];
     }
-    if (KVEnPrueba()) _completo = k > 0 && [self cubre:h n:nv piezas:k];
+    _completo = k > 0 && [self cubre:h n:nv piezas:k];
     [_lienzo colocarMarcas];
     if (cubierto) {
         _nueva = NO;

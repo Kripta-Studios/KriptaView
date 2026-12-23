@@ -21,6 +21,10 @@ void KVMarca(const char *que);
 #define KVMarca(que) ((void)0)
 #endif
 
+/* Lo que no hace falta para ver la primera página (menús…): se hace en cuanto está en pantalla. En main.m. */
+void KVTrasPrimerFotograma(void (^hacer)(void));
+void KVPrimerFotogramaListo(void);
+
 static inline dispatch_queue_t KVFondo(void) { return dispatch_get_global_queue(QOS_CLASS_UTILITY, 0); }
 
 static inline NSString *KVTexto(char *utf8) { /* y libera */

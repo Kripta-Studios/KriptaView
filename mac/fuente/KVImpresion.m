@@ -32,9 +32,15 @@
     KVOpcionesImpresion *_op;
     NSCache *_previas;
     NSMutableSet *_pedidas;
+    void (^_alFallar)(int);
+    BOOL _fallida;
 }
 
-+ (NSPrintOperation *)operacionDe:(KVFichero *)f info:(NSPrintInfo *)i titulo:(NSString *)t pagina:(int)actual {
+/* El panel la enseña en pequeño: con dos millones de píxeles sobra, por grande que sea la página. */
+static const double PREVIA_PIXELES = 2e6;
+static const NSUInteger PREVIAS_BYTES = 64u << 20;
+
++ (NSPrintOperation *)operacionDe:(KVFichero *)f info:(NSPrintInfo *)i titulo:(NSString *)t pagina:(int)actual alFallar:(void (^)(int))mal {
     (void)actual;
     float w, h;
     kv_doc_tam(f.doc, 0, &w, &h);
@@ -44,7 +50,9 @@
     i.horizontallyCentered = i.verticallyCentered = NO;
     KVImpresion *v = [[self alloc] initWithFrame:(NSRect){NSZeroPoint, i.paperSize}];
     v->_f = f;
+    v->_alFallar = [mal copy];
     v->_previas = [NSCache new];
+    v->_previas.totalCostLimit = PREVIAS_BYTES;
     v->_pedidas = [NSMutableSet new];
     v->_op = [KVOpcionesImpresion new];
     v->_op.encajar = YES;
@@ -78,30 +86,33 @@ static double resolucion(NSPrintInfo *i) {
 
 /* kv_doc_pintar gasta pila con cada formulario dentro de otro, y los hilos de AppKit y de libdispatch solo tienen
  * 512 KiB: se pinta en uno propio. */
-typedef struct encargo { kv_doc *d; const kv_pintar *p; uint8_t *px; size_t paso; } encargo;
+typedef struct encargo { kv_doc *d; const kv_pintar *p; uint8_t *px; size_t paso; int error; } encargo;
 
 static void *pintarlo(void *x) {
-    const encargo *e = x;
-    kv_doc_pintar(e->d, e->p, e->px, e->paso);
+    encargo *e = x;
+    e->error = kv_doc_pintar(e->d, e->p, e->px, e->paso);
     return NULL;
 }
 
-static void pintar(encargo e) {
+static BOOL pintar(encargo e) {
+    e.error = -1;
     pthread_attr_t a;
     pthread_t h;
     pthread_attr_init(&a);
     pthread_attr_setstacksize(&a, 8u << 20);
     pthread_attr_set_qos_class_np(&a, qos_class_self(), 0);
-    if (pthread_create(&h, &a, pintarlo, &e) == 0) pthread_join(h, NULL); /* si no, la página sale en blanco */
+    if (pthread_create(&h, &a, pintarlo, &e) == 0) pthread_join(h, NULL);
     pthread_attr_destroy(&a);
+    return e.error == 0;
 }
 
+/* NULL si no se ha podido dibujar: nunca una página en blanco que parezca buena. */
 static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
     size_t paso = (size_t)p->w * 4, n = paso * (size_t)p->h;
     NSMutableData *d = [NSMutableData dataWithLength:n];
     if (!d) return NULL;
     memset(d.mutableBytes, 0xFF, n);
-    pintar((encargo){f.doc, p, d.mutableBytes, paso});
+    if (!pintar((encargo){.d = f.doc, .p = p, .px = d.mutableBytes, .paso = paso})) return NULL;
     CGDataProviderRef pr = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
     CGColorSpaceRef e = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGImageRef im = CGImageCreate((size_t)p->w, (size_t)p->h, 8, 32, paso, e, kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaNoneSkipFirst, pr, NULL, true, kCGRenderingIntentDefault);
@@ -110,10 +121,20 @@ static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
     return im;
 }
 
+/* Ninguna página, mejor que alguna en blanco: se anula el trabajo entero. */
+- (void)anular:(NSPrintOperation *)o pagina:(int)p {
+    if (_fallida) return;
+    _fallida = YES;
+    o.printInfo.jobDisposition = NSPrintCancelJob;
+    PMSessionSetError(o.printInfo.PMPrintSession, kPMCancel);
+    void (^mal)(int) = _alFallar;
+    if (mal) dispatch_async(dispatch_get_main_queue(), ^{ mal(p); });
+}
+
 - (void)drawRect:(NSRect)sucio {
     (void)sucio;
     NSPrintOperation *o = NSPrintOperation.currentOperation;
-    if (!o) return;
+    if (!o || _fallida) return;
     int p = (int)o.currentPage - 1;
     float pw, ph;
     kv_doc_tam(_f.doc, p, &pw, &ph);
@@ -132,11 +153,12 @@ static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
     CGContextRef c = NSGraphicsContext.currentContext.CGContext;
 
     BOOL previa = NSThread.isMainThread && o.preferredRenderingQuality == NSPrintRenderingQualityResponsive;
-    double ppp = previa ? 110 : resolucion(o.printInfo);
+    double ppp = previa ? fmin(110, 72 * sqrt(PREVIA_PIXELES / (w * h))) : resolucion(o.printInfo);
     int W = (int)lround(fmax(w * ppp / 72, 1)), H = (int)lround(fmax(h * ppp / 72, 1));
     if (previa) {
         NSString *k = [NSString stringWithFormat:@"%d %d %d %d", p, W, H, giro];
         id im = [_previas objectForKey:k];
+        if (im == NSNull.null) return; /* no se pudo dibujar: pedirla otra vez no acabaría nunca */
         if (im) { [self poner:(__bridge CGImageRef)im en:sitio contexto:c]; return; }
         if ([_pedidas containsObject:k]) return;
         [_pedidas addObject:k];
@@ -145,7 +167,7 @@ static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
             CGImageRef i2 = imagen(self->_f, &q);
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self->_pedidas removeObject:k];
-                if (i2) [self->_previas setObject:(__bridge id)i2 forKey:k];
+                [self->_previas setObject:i2 ? (__bridge id)i2 : NSNull.null forKey:k cost:i2 ? (NSUInteger)W * (NSUInteger)H * 4 : 0];
                 CGImageRelease(i2);
                 self->_op.version++;
             });
@@ -159,7 +181,8 @@ static CGImageRef imagen(KVFichero *f, const kv_pintar *p) CF_RETURNS_RETAINED {
             int a = MIN(franja, H - y);
             kv_pintar q = {.pagina = p, .ancho = W, .alto = H, .y = y, .w = W, .h = a, .giro = giro, .pixel = KV_BGRA, .tema = KV_CLARO};
             CGImageRef im = imagen(_f, &q);
-            if (im) [self poner:im en:NSMakeRect(sitio.origin.x, sitio.origin.y + h * y / H, w, h * a / H) contexto:c];
+            if (!im) { [self anular:o pagina:p]; return; }
+            [self poner:im en:NSMakeRect(sitio.origin.x, sitio.origin.y + h * y / H, w, h * a / H) contexto:c];
             CGImageRelease(im);
         }
     }

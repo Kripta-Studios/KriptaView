@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVVentana.h"
+#import "KVBienvenida.h"
 #import "KVBuscador.h"
 #import "KVDocumento.h"
 #import "KVIndicador.h"
@@ -36,6 +37,7 @@ NSView *KVCristal(NSView *dentro, CGFloat radio) {
 }
 
 static const double MIN_LATERAL = 170, MAX_LATERAL = 460;
+static KVVentana *adelantada;
 static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspecto", BarraBuscar = @"buscar", BarraCompartir = @"compartir";
 
 @interface KVVentana () <NSSharingServicePickerToolbarItemDelegate, NSMenuDelegate>
@@ -56,13 +58,23 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     float _dichoZoom;
     BOOL _listo;                 /* el indicador no sale al abrir, solo al moverse */
     id _vigilaTeclas;
+    BOOL _vestida, _porEnsenar;
 
     BOOL _presentando, _entrePantallas;
     NSDictionary *_antes;        /* estado del visor antes de presentar */
     BOOL _antesLateral;
     NSTimer *_escondeCursor;
+    id<NSObject> _despierta;     /* en la presentación no se apaga la pantalla */
 }
 
++ (void)adelantar { if (!adelantada) adelantada = [self new]; }
++ (instancetype)nueva {
+    KVVentana *v = adelantada ?: [self new];
+    adelantada = nil;
+    return v;
+}
+
+/* Solo lo que hace falta para ver la página: lo demás, en `vestir`. */
 - (instancetype)init {
     NSScreen *s = NSScreen.mainScreen;
     NSRect v = s ? s.visibleFrame : NSMakeRect(0, 0, 1200, 800);
@@ -77,6 +89,11 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     w.toolbarStyle = NSWindowToolbarStyleUnified;
     w.tabbingMode = NSWindowTabbingModePreferred;
     w.tabbingIdentifier = @"documento";
+    w.animationBehavior = NSWindowAnimationBehaviorNone;
+    w.titleVisibility = NSWindowTitleHidden; /* sin los botones estaría en otro sitio */
+    NSToolbar *vacia = [[NSToolbar alloc] initWithIdentifier:@"vacia"]; /* deja la barra ya con su altura… */
+    vacia.displayMode = NSToolbarDisplayModeIconOnly; /* …que con texto bajo los iconos sería otra */
+    w.toolbar = vacia;
     w.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
     self.shouldCascadeWindows = YES;
 
@@ -84,9 +101,24 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     _visor.delegado = self;
     _visor.tema = (kv_tema)MIN(MAX([NSUserDefaults.standardUserDefaults integerForKey:@"tema"], 0), 2);
     _visor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    KVMarca("visor");
     _contenido = [[NSView alloc] initWithFrame:_visor.frame];
     [_contenido addSubview:_visor];
+    w.contentView = _contenido;
+    [self aparienciaDeTema];
+    if (!KVEnPrueba()) {
+        [w setFrameUsingName:@"documento"];
+        w.frameAutosaveName = @"documento";
+    }
+    w.initialFirstResponder = _visor.lienzo;
+    KVMarca("ventana hecha");
+    return self;
+}
+
+- (void)vestir {
+    if (_vestida) return;
+    _vestida = YES;
+    NSWindow *w = self.window;
+    NSResponder *foco = w.firstResponder;
     NSViewController *centro = [NSViewController new];
     centro.view = _contenido;
 
@@ -103,6 +135,7 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     NSRect marco = w.frame;
     w.contentViewController = _partes;
     [w setFrame:marco display:NO];
+    if (foco == _visor.lienzo) [w makeFirstResponder:foco];
 
     KVMarca("lateral y partes");
     NSToolbar *b = [[NSToolbar alloc] initWithIdentifier:@"documento"];
@@ -111,28 +144,55 @@ static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspec
     b.allowsUserCustomization = YES;
     b.autosavesConfiguration = !KVEnPrueba();
     w.toolbar = b;
-    KVMarca("barra");
-    [self aparienciaDeTema];
-    if (!KVEnPrueba()) {
-        [w setFrameUsingName:@"documento"];
-        w.frameAutosaveName = @"documento";
-    }
+    w.titleVisibility = NSWindowTitleVisible;
     w.initialFirstResponder = _visor.lienzo;
     [_parteLateral addObserver:self forKeyPath:@"collapsed" options:0 context:NULL];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(divisorMovido:) name:NSSplitViewDidResizeSubviewsNotification object:_partes.splitView];
     __weak KVVentana *yo = self;
     _lateral.alElegir = ^{ [yo anchoLateral]; };
+    _lateral.alQuitar = ^(int p) { [yo marcador:p]; };
+    _lateral.marcadores = _doc.marcadores;
     [self anchoLateral];
-    return self;
+    if (!KVSinGuardar() && [NSUserDefaults.standardUserDefaults boolForKey:@"lateral"]) _parteLateral.collapsed = NO;
+    KVMarca("vestida");
+}
+
+/* La página ya se está dibujando en otros hilos: la ventana sale con ella nítida, sin pasar por una hoja en blanco. */
+- (void)ensenar {
+    BOOL otras = NO;
+    for (NSWindow *x in NSApp.windows) otras |= x != self.window && x.visible && [x.windowController isKindOfClass:KVVentana.class];
+    /* en una pestaña junto a otras, o con el panel abierto, completarla después se notaría */
+    if (otras || !_doc.fichero || (!KVSinGuardar() && [NSUserDefaults.standardUserDefaults boolForKey:@"lateral"])) [self vestir];
+    [self.window layoutIfNeeded];
+    KVMarca("maquetada");
+    _porEnsenar = YES;
+    if (!_doc.fichero || _visor.completo) { [self sacar]; return; }
+    __weak KVVentana *yo = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo sacar]; });
+}
+
+- (void)sacar {
+    if (!_porEnsenar || !_doc) return;
+    _porEnsenar = NO;
+    KVQuitarBienvenida();
+    if (KVEnPrueba()) [self.window orderBack:nil];
+    else [self showWindow:nil];
+    KVMarca("ventana en pantalla");
+    [CATransaction flush];
+    KVMarca("primer fotograma");
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self despuesDelPrimero];
+        KVPrimerFotogramaListo();
+    });
 }
 
 /* Los títulos del índice piden más sitio que las miniaturas: cada uno recuerda su ancho. */
-static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice" : @"anchoMiniaturas"; }
+static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice" : p == KVMarcadores ? @"anchoMarcadores" : @"anchoMiniaturas"; }
 
 - (void)anchoLateral {
     KVPestana p = _lateral.pestana;
     double w = KVSinGuardar() ? 0 : [NSUserDefaults.standardUserDefaults doubleForKey:claveAncho(p)];
-    w = w > 0 ? fmin(fmax(w, MIN_LATERAL), MAX_LATERAL) : p == KVIndice ? 280 : 190;
+    w = w > 0 ? fmin(fmax(w, MIN_LATERAL), MAX_LATERAL) : p == KVMiniaturas ? 190 : 280;
     /* desplegado, el divisor; plegado, se abre con el ancho que tenga la vista */
     _parteLateral.minimumThickness = _parteLateral.maximumThickness = w;
     if (!_parteLateral.collapsed) [_partes.splitView setPosition:w ofDividerAtIndex:0];
@@ -154,7 +214,9 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     if (_parteLateral.minimumThickness < _parteLateral.maximumThickness) [NSUserDefaults.standardUserDefaults setDouble:w forKey:claveAncho(_lateral.pestana)];
 }
 
-- (void)dealloc { [_parteLateral removeObserver:self forKeyPath:@"collapsed"]; }
+- (void)dealloc { if (_vestida) [_parteLateral removeObserver:self forKeyPath:@"collapsed"]; }
+
+- (BOOL)lateralAbierto { return _vestida && !_parteLateral.collapsed; }
 
 - (void)prepararPara:(KVDocumento *)d {
     _doc = d;
@@ -164,12 +226,13 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
         dispatch_async(dispatch_get_main_queue(), ^{ [self pedirClave]; });
         return;
     }
-    dispatch_async(dispatch_get_main_queue(), ^{ [self despuesDelPrimero]; });
+    /* al restaurar, el sistema saca la ventana por su cuenta, sin `ensenar` */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (!self->_vestida) [self despuesDelPrimero]; });
 }
 
 /* Lo que no hace falta para el primer fotograma. */
 - (void)despuesDelPrimero {
-    if (!KVEnPrueba() && [NSUserDefaults.standardUserDefaults boolForKey:@"lateral"]) _parteLateral.collapsed = NO;
+    [self vestir];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         self->_listo = YES;
         [self numeros:NO]; /* deja hecho el indicador: su cristal cuesta unos milisegundos la primera vez */
@@ -351,7 +414,10 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     [_lateral paginaCambiada];
 }
 
-- (void)visorHayDibujo:(KVVisor *)v { (void)v; [_lateral hayDibujo]; }
+- (void)visorHayDibujo:(KVVisor *)v {
+    [_lateral hayDibujo];
+    if (_porEnsenar && v.completo) [self sacar];
+}
 - (void)visor:(KVVisor *)v buscar:(NSString *)s { (void)v; [[self buscadorNuevo] abrir:s]; }
 
 - (BOOL)visor:(KVVisor *)v tecla:(NSEvent *)e {
@@ -381,7 +447,7 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
         [_lateral mostrar];
         [self anchoLateral];
     }
-    if (!KVEnPrueba() && !_presentando) [NSUserDefaults.standardUserDefaults setBool:!plegado forKey:@"lateral"];
+    if (!KVSinGuardar() && !_presentando) [NSUserDefaults.standardUserDefaults setBool:!plegado forKey:@"lateral"];
 }
 
 /* Una pestaña tapada no necesita su caché de dibujo. */
@@ -405,6 +471,7 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     [_buscador cerrar];
     [_doc guardarPosicion];
     [_escondeCursor invalidate];
+    [self dormir];
     [_visor cerrar];
 }
 
@@ -542,8 +609,30 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
 - (void)verMiniaturas:(id)s { [self ver:KVMiniaturas]; (void)s; }
 - (void)verIndice:(id)s { [self ver:KVIndice]; (void)s; }
 - (void)ver:(KVPestana)p {
+    [self vestir];
     _lateral.pestana = p;
     if (_parteLateral.collapsed) [_partes toggleSidebar:nil];
+}
+- (void)verMarcadores:(id)s { [self ver:KVMarcadores]; (void)s; }
+- (void)marcar:(id)s { (void)s; [self marcador:_visor.pagina]; }
+- (void)marcador:(int)p {
+    if (!_visor.fichero) return;
+    [_doc alternarMarcador:p];
+    _lateral.marcadores = _doc.marcadores;
+    BOOL si = [_doc.marcadores containsIndex:(NSUInteger)p];
+    NSString *s = [NSString stringWithFormat:si ? L(@"Marcador en la página %d") : L(@"Página %d sin marcador"), p + 1];
+    if (!self.lateralAbierto) {
+        [self visor:_visor aviso:s];
+        NSUInteger t = _turnoAviso;
+        __weak KVVentana *yo = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            KVVentana *y = yo;
+            if (y && y->_turnoAviso == t) [y visor:y.visor aviso:nil];
+        });
+    }
+    if (NSWorkspace.sharedWorkspace.voiceOverEnabled)
+        NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification,
+            @{NSAccessibilityAnnouncementKey: s, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
 }
 - (void)ocultarLateral:(id)s { (void)s; if (!_parteLateral.collapsed) [_partes toggleSidebar:nil]; }
 
@@ -569,6 +658,8 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     else if (a == @selector(ajustarPagina:)) i.state = kv_vista_ajuste_actual(_visor.vista) == KV_AJUSTE_PAGINA;
     else if (a == @selector(verMiniaturas:)) i.state = !_parteLateral.collapsed && _lateral.pestana == KVMiniaturas;
     else if (a == @selector(verIndice:)) i.state = !_parteLateral.collapsed && _lateral.pestana == KVIndice;
+    else if (a == @selector(verMarcadores:)) i.state = !_parteLateral.collapsed && _lateral.pestana == KVMarcadores;
+    else if (a == @selector(marcar:)) i.title = [_doc.marcadores containsIndex:(NSUInteger)_visor.pagina] ? L(@"Quitar marcador") : L(@"Añadir marcador");
     else if (a == @selector(ocultarLateral:)) return !_parteLateral.collapsed;
     else if (a == @selector(usarSeleccion:)) return _visor.lienzo.haySeleccion;
     else if (a == @selector(presentar:)) i.title = _presentando ? L(@"Salir de la presentación") : L(@"Presentación");
@@ -579,10 +670,11 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
 
 - (void)alternarPresentacion {
     if (!_visor.fichero || _entrePantallas) return;
+    [self vestir];
     BOOL completa = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
     if (!_presentando) {
         _antes = _visor.estado;
-        _antesLateral = !_parteLateral.collapsed;
+        _antesLateral = self.lateralAbierto;
         _presentando = YES;
         [_buscador cerrar];
         if (completa || KVEnPrueba()) [self vestirPresentacion];
@@ -593,7 +685,13 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     }
 }
 
+- (void)dormir {
+    if (_despierta) [NSProcessInfo.processInfo endActivity:_despierta];
+    _despierta = nil;
+}
+
 - (void)vestirPresentacion {
+    if (!_despierta) _despierta = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityIdleDisplaySleepDisabled | NSActivityUserInitiated reason:L(@"Presentación")];
     _parteLateral.collapsed = YES;
     self.window.toolbar.visible = NO;
     _visor.presentacion = YES;
@@ -606,6 +704,7 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
 - (void)desvestirPresentacion {
     int p = _visor.pagina;
     _presentando = NO;
+    [self dormir];
     [_escondeCursor invalidate];
     _escondeCursor = nil;
     self.window.toolbar.visible = YES;

@@ -142,3 +142,16 @@
 "El fichero ha cambiado en el disco" = "The file has changed on disk";
 "Nota de %@" = "Note by %@";
 "Nota" = "Note";
+"No se han podido preparar los cambios para imprimirlos" = "Your changes couldn’t be prepared for printing";
+"Se puede imprimir el documento original, sin lo que has cambiado y aún no has guardado." = "You can print the original document, without the changes you haven’t saved.";
+"Imprimir el original" = "Print Original";
+"No se ha podido dibujar la página %d" = "Page %d couldn’t be drawn";
+"Se ha anulado la impresión para que no salga en blanco." = "Printing was cancelled so that it doesn’t come out blank.";
+"Marcadores" = "Bookmarks";
+"Marcador" = "Bookmark";
+"Añadir marcador" = "Add Bookmark";
+"Quitar marcador" = "Remove Bookmark";
+"Con ⌘D se marca la página en la que estás" = "⌘D bookmarks the page you are on";
+"Marcador en la página %d" = "Bookmark on page %d";
+"Página %d sin marcador" = "Page %d has no bookmark";
+"Página %@, con marcador" = "Page %@, bookmarked";
