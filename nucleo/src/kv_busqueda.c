@@ -312,6 +312,31 @@ static const kv_hallazgo *hallazgo(const kv_busqueda *b, int i) {
     return i < b->delante.n ? &b->delante.v[i] : &b->detras.v[i - b->delante.n];
 }
 
+/* El primero que empieza en el sitio o después. Con el cerrojo tomado. */
+static int primero_desde(const kv_busqueda *b, int pagina, int car) {
+    int lo = 0, hi = b->delante.n + b->detras.n;
+    while (lo < hi) {
+        int m = lo + (hi - lo) / 2;
+        const kv_hallazgo *x = hallazgo(b, m);
+        if (x->pagina < pagina || (x->pagina == pagina && x->desde < car)) lo = m + 1;
+        else hi = m;
+    }
+    return lo;
+}
+
+int kv_busqueda_pagina(kv_busqueda *b, int pagina, kv_hallazgo *v, int tope) {
+    if (!b || !v || pagina < 0 || tope <= 0) return 0;
+    pthread_mutex_lock(&b->mu);
+    int n = b->delante.n + b->detras.n, k = 0;
+    for (int i = primero_desde(b, pagina, 0); i < n && k < tope; i++) {
+        const kv_hallazgo *h = hallazgo(b, i);
+        if (h->pagina != pagina) break;
+        v[k++] = *h;
+    }
+    pthread_mutex_unlock(&b->mu);
+    return k;
+}
+
 kv_cerca kv_busqueda_cercano(kv_busqueda *b, int pagina, int car, int sentido, kv_hallazgo *h, int *numero, int *total) {
     kv_hallazgo r = {-1, 0, 0};
     int i = -1, n = 0;
@@ -326,13 +351,7 @@ kv_cerca kv_busqueda_cercano(kv_busqueda *b, int pagina, int car, int sentido, k
         pthread_mutex_lock(&b->mu);
         n = b->delante.n + b->detras.n;
         bool todo = b->terminada || b->vistas >= paginas;
-        int lo = 0, hi = n; /* el primero que empieza en el sitio o después */
-        while (lo < hi) {
-            int m = lo + (hi - lo) / 2;
-            const kv_hallazgo *x = hallazgo(b, m);
-            if (x->pagina < pagina || (x->pagina == pagina && x->desde < car)) lo = m + 1;
-            else hi = m;
-        }
+        int lo = primero_desde(b, pagina, car);
         if (n > 0) {
             i = sentido < 0 ? (lo > 0 ? lo - 1 : n - 1) : lo < n ? lo : 0;
             r = *hallazgo(b, i);
