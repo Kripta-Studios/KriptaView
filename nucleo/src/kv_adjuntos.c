@@ -208,6 +208,7 @@ kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *
     if (escritos) *escritos = 0;
     kv_lector l;
     if (!d || id <= 0 || fd < 0 || tope <= 0) return KV_E_ARGUMENTO;
+    if (d->adjuntos_cifrados) return KV_E_CONTRASENA;
     if (!kv_lector_abrir(&l, d)) return KV_E_MEMORIA;
     salida s = {.fd = fd, .tope = tope};
     const bp_val *v = ilegible(&l) ? NULL : kv_objeto(&l, &l.t, id);

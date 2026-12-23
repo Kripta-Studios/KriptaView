@@ -180,7 +180,8 @@ int kv_doc_adjuntos(kv_doc *d, int pagina, kv_adjunto **lista);
 void kv_adjuntos_liberar(kv_adjunto *lista, int n);
 /* Escribe el contenido en `fd` a trozos, sin cerrarlo, y nunca más de `tope` bytes: si no cabe, KV_E_ARGUMENTO con
  * *escritos == tope (un PDF pequeño puede llevar dentro algo enorme). KV_E_FICHERO si falla la escritura y KV_E_FORMATO si
- * está dañado o en un formato que no se sabe leer; si solo está dañado el final, sale lo que se pueda y KV_OK. Tras un
+ * está dañado o en un formato que no se sabe leer; si solo está dañado el final, sale lo que se pueda y KV_OK.
+ * KV_E_CONTRASENA si el documento se lee sin contraseña pero sus adjuntos la piden: kv_doc_abrir_clave los da. Tras un
  * error, quien llama borra lo escrito. `escritos` puede ser NULL. No impide leer ni dibujar el documento. Bloquea. */
 kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos);
 

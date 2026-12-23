@@ -16,6 +16,37 @@ static bool misma_copia(kv_doc *d, const char *ruta) {
     return igual;
 }
 
+/* /StmF y /StrF en Identity y /EFF no: se lee sin contraseña, menos el adjunto. */
+static void solo_adjuntos(const char *dir) {
+    char ruta[1024];
+    snprintf(ruta, sizeof(ruta), "%s/aes_256_adjunto.pdf", dir);
+    for (int i = 0; i < 2; i++) {
+        kv_err e;
+        kv_doc *d = kv_doc_abrir_clave(ruta, -1, i ? "clavé" : NULL, &e);
+        COMPROBAR(d, "solo los adjuntos, contraseña %d: %d", i, (int)e);
+        if (!d) continue;
+        const kv_texto *t = kv_doc_texto(d, 0);
+        char *s = kv_texto_utf8(t, 0, kv_texto_n(t)), b[32] = "";
+        COMPROBAR(strcmp(s, "Hola") == 0, "se lee «%s»", s);
+        free(s);
+        kv_texto_soltar(t);
+        kv_adjunto *a;
+        int n = kv_doc_adjuntos(d, -1, &a);
+        COMPROBAR(n == 1 && strcmp(a[0].nombre, "nota.txt") == 0, "%d adjuntos", n);
+        FILE *f = tmpfile();
+        if (n) e = kv_doc_adjunto_guardar(d, a[0].id, fileno(f), 100, NULL);
+        rewind(f);
+        size_t k = fread(b, 1, sizeof(b) - 1, f);
+        COMPROBAR(i ? e == KV_OK && strcmp(b, "secreto") == 0 : e == KV_E_CONTRASENA && k == 0, "contraseña %d: %d, «%s»", i, (int)e, b);
+        fclose(f);
+        kv_adjuntos_liberar(a, n);
+        COMPROBAR(misma_copia(d, ruta), "la copia no conserva el original");
+        kv_doc_cerrar(d);
+    }
+    kv_err e;
+    COMPROBAR(!kv_doc_abrir_clave(ruta, -1, "otra", &e) && e == KV_E_CONTRASENA, "solo los adjuntos, con una mala: %d", (int)e);
+}
+
 int main(int argc, char **argv) {
     static const char *const nombres[] = {"rc4_40", "rc4_128", "aes_128", "aes_256_r5", "aes_256", "aes_256_flujos"};
     if (argc < 2) return 2;
@@ -44,5 +75,6 @@ int main(int argc, char **argv) {
             kv_doc_cerrar(d);
         }
     }
+    solo_adjuntos(argv[1]);
     return fallos != 0;
 }

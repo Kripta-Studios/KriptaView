@@ -14,7 +14,7 @@ enum { M_NADA = 0, M_RC4, M_AES, M_RARO };
 typedef struct clave {
     uint8_t k[32];
     int n, v, r;
-    int flujo, cadena; /* métodos de /StmF y /StrF */
+    int flujo, cadena, adjunto; /* métodos de /StmF, /StrF y /EFF */
     bool metadatos;
 } clave;
 
@@ -134,6 +134,9 @@ static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val 
     c->flujo = metodo(d, a, enc, c->v, stmf);
     c->cadena = metodo(d, a, enc, c->v, bp_dict_get_resolved(d, a, enc, "StrF"));
     if (c->flujo == M_RARO || c->cadena == M_RARO) return false;
+    const bp_val *eff = bp_dict_get_resolved(d, a, enc, "EFF");
+    c->adjunto = eff ? metodo(d, a, enc, c->v, eff) : c->flujo;
+    if (!contrasena) return c->flujo == M_NADA && c->cadena == M_NADA; /* solo van cifrados los adjuntos */
 
     size_t lado = v == 5 ? 48 : 32;
     const uint8_t *o = cadena(bp_dict_get_resolved(d, a, enc, "O"), lado), *u = cadena(bp_dict_get_resolved(d, a, enc, "U"), lado);
@@ -174,7 +177,7 @@ static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val 
     if (bits < 40 || bits > 128 || bits % 8) bits = bp_val_int(bp_dict_get_resolved(d, a, enc, "Length"), 0);
     if (bits < 40 || bits > 128 || bits % 8) bits = v == 4 ? 128 : 40;
     if (v == 1 || r == 2) bits = 40;
-    if (c->flujo == M_AES || c->cadena == M_AES) bits = 128;
+    if (c->flujo == M_AES || c->cadena == M_AES || c->adjunto == M_AES) bits = 128;
     c->n = (int)(bits / 8);
 
     uint32_t p = (uint32_t)bp_val_int(bp_dict_get_resolved(d, a, enc, "P"), 0);
@@ -344,7 +347,10 @@ static int metodo_flujo(bp_doc *d, bp_arena *a, const bp_val *enc, const clave *
         f = f->u.arr.len > 0 ? bp_resolve(d, a, f->u.arr.items[0]) : NULL;
         if (dp && dp->type == BP_VAL_ARRAY) dp = dp->u.arr.len > 0 ? bp_resolve(d, a, dp->u.arr.items[0]) : NULL;
     }
-    if (c->v < 4 || !bp_val_is_name(f, "Crypt")) return c->flujo;
+    if (c->v < 4 || !bp_val_is_name(f, "Crypt")) {
+        int m = bp_val_is_name(t, "EmbeddedFile") ? c->adjunto : c->flujo;
+        return m == M_RARO ? M_NADA : m;
+    }
     int m = metodo(d, a, enc, c->v, dp && dp->type == BP_VAL_DICT ? bp_dict_get_resolved(d, a, dp, "Name") : NULL);
     return m == M_RARO ? M_NADA : m;
 }
@@ -383,6 +389,7 @@ static void ref_trailer(salida *s, const char *clave_, const bp_val *tr, const c
     texto(s, " R");
 }
 
+/* Sin contraseña (NULL) solo si basta para leer el documento: los adjuntos quedan como estaban. */
 bool kv_descifrar(bp_doc *d, const char *contrasena, uint8_t **datos, size_t *n) {
     if (!d->cifra_tr || d->cifra_tr > d->data_len) return false;
     bp_arena a;

@@ -191,7 +191,8 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, kv_err *err) {
     if (pide_contrasena(d->bp[0])) {
         uint8_t *claro;
         size_t n;
-        if (!contrasena || !kv_descifrar(d->bp[0], contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
+        if (!kv_descifrar(d->bp[0], contrasena, &claro, &n)) return fallo(d, err, KV_E_CONTRASENA);
+        d->adjuntos_cifrados = !contrasena;
         bp_close(d->bp[0]);
         conservar_sellado(d);
         soltar_datos(d);
