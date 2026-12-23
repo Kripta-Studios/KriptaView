@@ -42,7 +42,7 @@ Pruebas del núcleo: `ctest --test-dir build`. Las de Android, sin teléfono: `a
 | `motor/` | KriptaPDF, como submódulo fijado a una etiqueta |
 | `nucleo/` | documento, texto, enlaces, disposición, teselas y caché (`include/kv.h`) |
 | `mac/`, `android/`, `linux/` | la interfaz de cada plataforma |
-| `docs/` | [arquitectura](docs/ARQUITECTURA.md), [atajos](docs/ATAJOS.md) y [rendimiento en Linux](docs/RENDIMIENTO_LINUX.md) |
+| `docs/` | [arquitectura](docs/ARQUITECTURA.md), [atajos](docs/ATAJOS.md) y rendimiento en [Linux](docs/RENDIMIENTO_LINUX.md) y [macOS](docs/RENDIMIENTO_MAC.md) |
 
 ## Licencia
 

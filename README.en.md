@@ -42,7 +42,7 @@ Core tests: `ctest --test-dir build`. Android tests, without a phone: `android/c
 | `motor/` | KriptaPDF, as a submodule pinned to a tag |
 | `nucleo/` | the core: document, text, links, layout, tiles and cache (`include/kv.h`) |
 | `mac/`, `android/`, `linux/` | the interface for each platform |
-| `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md) and [performance on Linux](docs/RENDIMIENTO_LINUX.md) (in Spanish) |
+| `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md) and performance on [Linux](docs/RENDIMIENTO_LINUX.md) and [macOS](docs/RENDIMIENTO_MAC.md) (in Spanish) |
 
 ## License
 
