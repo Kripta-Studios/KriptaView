@@ -110,6 +110,7 @@ void desconectar(ventana *v) {
     limpiar_panel(v);
     if (!v->doc) return;
     desconectar_marcas(v);
+    descartar_relevo(v->doc);
     v->doc->avisos->v = NULL;
     dejar_documento(v->doc);
     v->doc = NULL;

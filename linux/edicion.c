@@ -125,6 +125,8 @@ kv_doc *abrir_foto(documento *d, const foto_edicion *f, kv_err *error) {
  * motor. Cambiar o quitar una requiere volver a generar el fondo. Nunca
  * tapar la nota con un rectángulo blanco que borraría también el texto. */
 typedef struct fondo {
+    int refs;
+    guint espera;
     documento *d;
     foto_edicion *foto;
     kv_doc *pdf;
@@ -132,6 +134,7 @@ typedef struct fondo {
 } fondo;
 
 static void renovar_fondo(ventana *v);
+static void soltar_fondo(gpointer datos);
 
 static void preparar_fondo(documento *d, gpointer datos) {
     fondo *f = datos;
@@ -144,6 +147,45 @@ static void preparar_fondo(documento *d, gpointer datos) {
     f->teselas = kv_teselas_nuevas(f->pdf ? f->pdf : d->pdf, &p, 96*MIB);
 }
 
+void descartar_relevo(documento *d) {
+    fondo *f = d->relevo;
+    if (!f) return;
+    if (f->espera) g_source_remove(f->espera);
+    d->relevo = NULL;
+    d->preparando_fondo = false;
+    soltar_fondo(f);
+}
+
+static void cambiar_fondo(ventana *v) {
+    documento *d = v->doc;
+    fondo *f = d->relevo;
+    kv_doc *viejo = d->fondo;
+    kv_teselas *anteriores = d->teselas;
+    d->fondo = f->pdf;
+    d->teselas = f->teselas;
+    f->pdf = viejo;
+    f->teselas = anteriores;
+    d->aspecto_visible = d->aspecto;
+    descartar_relevo(d);
+    gtk_widget_queue_draw(v->miniaturas);
+}
+
+static gboolean agotar_espera(gpointer datos) {
+    ventana *v = datos;
+    v->doc->relevo->espera = 0;
+    cambiar_fondo(v);
+    gtk_widget_queue_draw(v->hoja);
+    return G_SOURCE_REMOVE;
+}
+
+int piezas_relevo(ventana *v, const kv_fotograma *f, kv_pieza *p, int tope) {
+    fondo *siguiente = v->doc->relevo;
+    int n = kv_teselas_fotograma(siguiente->teselas, f, p, tope);
+    if (!cubre_vista(f, p, n)) return -1;
+    cambiar_fondo(v);
+    return n;
+}
+
 static void presentar_fondo(ventana *v, documento *d, gpointer datos) {
     fondo *f = datos;
     d->preparando_fondo = false;
@@ -152,15 +194,23 @@ static void presentar_fondo(ventana *v, documento *d, gpointer datos) {
         aviso(v, "No se pudo actualizar la vista de las anotaciones. Los cambios siguen en el historial.");
         return;
     }
-    kv_doc *viejo = d->fondo;
-    kv_teselas *anteriores = d->teselas;
-    d->fondo = f->pdf;
-    d->teselas = f->teselas;
-    f->pdf = viejo;
-    f->teselas = anteriores;
-    d->aspecto_visible = d->aspecto;
+    /* Solo durante el relevo conviven dos juegos de teselas. Una ventana
+     * oculta o una página que el motor no consiga dibujar no deben retener
+     * el anterior indefinidamente ni impedir ver los cambios siguientes. */
+    d->preparando_fondo = true;
+    d->relevo = f;
+    f->refs++;
+    f->espera = g_timeout_add(600, agotar_espera, v);
+    /* No esperar al próximo ciclo del compositor para pedir la primera
+     * imagen. Dejar las páginas de alrededor para el pintado ordinario. */
+    kv_hoja hojas[64];
+    int visibles = 0;
+    kv_vista_fotograma(d->vista, 0, v->vy, hojas, G_N_ELEMENTS(hojas), &visibles);
+    kv_fotograma actual = {.hojas=hojas, .n=visibles, .n_visibles=visibles,
+                           .ventana_w=v->ancho, .ventana_h=v->alto, .giro=kv_vista_giro_actual(d->vista),
+                           .tema=d->tema, .velocidad=v->vy, .en_gesto=v->en_gesto};
+    kv_teselas_fotograma(f->teselas, &actual, NULL, 0);
     gtk_widget_queue_draw(v->hoja);
-    gtk_widget_queue_draw(v->miniaturas);
 }
 
 static void retirar_fondo(documento *d, gpointer datos) {
@@ -174,14 +224,17 @@ static void retirar_fondo(documento *d, gpointer datos) {
 
 static void soltar_fondo(gpointer datos) {
     fondo *f = datos;
+    if (--f->refs) return;
     /* Retener d y su buzón hasta que los hilos del fondo viejo salgan. */
     tarea(NULL, f->d, f, retirar_fondo, NULL, NULL);
 }
 
 static void renovar_fondo(ventana *v) {
     documento *d = v->doc;
+    if (d->relevo && d->relevo->foto->aspecto != d->aspecto) descartar_relevo(d);
     if (d->preparando_fondo || d->aspecto_visible == d->aspecto) return;
     fondo *f = g_new0(fondo, 1);
+    f->refs = 1;
     f->d = d;
     f->foto = g_new0(foto_edicion, 1);
     f->foto->apuntes = compartir(d->apuntes, true);
