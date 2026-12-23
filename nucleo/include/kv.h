@@ -247,6 +247,14 @@ typedef struct kv_nota_nueva {
     float grosor;              /* trazo: 0 vale por 1 */
 } kv_nota_nueva;
 
+/* Cómo quedará escrita una de KV_NOTA_TEXTO, para enseñarla igual antes de guardarla: dónde se parte cada renglón y la
+ * caja, ya crecida si hacía falta. En puntos de la página como se ve; `y` es la línea base y `ancho` el que tendrá en el
+ * PDF, aunque se dibuje con otra letra. No bloquea ni lee el documento. KV_E_LETRA y KV_E_ARGUMENTO, como
+ * kv_doc_guardar. Todo va en un bloque: se suelta con free(). */
+typedef struct kv_nota_linea { const char *texto; float x, y, ancho; } kv_nota_linea;
+typedef struct kv_nota_renglones { kv_rect caja; const kv_nota_linea *v; int n; } kv_nota_renglones;
+kv_err kv_nota_lineas(kv_doc *d, const kv_nota_nueva *q, kv_nota_renglones **r);
+
 /* Una anotación de antes, de este programa o de otro, si kv_doc_notas le da un id. Al cambiarla se rehace su aspecto
  * con el estilo de las nuevas. Borrarla borra también sus respuestas y su ventana. */
 typedef struct kv_nota_cambio {

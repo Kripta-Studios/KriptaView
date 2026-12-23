@@ -104,6 +104,64 @@ static bool mismo_cuadro(const kv_cuad *a, const kv_cuad *b) {
     return r;
 }
 
+/* Los renglones que se anuncian son los que se escriben: se buscan en el fichero los «1 0 0 1 x y Tm <...> Tj». */
+static void renglones(const uint8_t *pdf, size_t n) {
+    static const kv_nota_nueva v[] = {
+        {.clase = KV_NOTA_TEXTO, .caja = {20, 30, 90, 31}, .texto = "Una frase larga, con «comillas» y 5 €\r\n\nque se parte"},
+        {.clase = KV_NOTA_TEXTO, .caja = {20, 30, 0, 0}, .texto = "Sin ancho\ny otra más larga que la primera", .cuerpo = 9.5f},
+        {.clase = KV_NOTA_TEXTO, .caja = {200, 30, 0, 0}, .texto = "pegada al borde derecho de la página", .cuerpo = 20},
+        {.clase = KV_NOTA_TEXTO, .caja = {20, 30, 200, 280}, .texto = "Sobra caja", .cuerpo = 30},
+        {.pagina = 1, .clase = KV_NOTA_TEXTO, .caja = {20, 30, 80, 31}, .texto = "En una página girada, igual"},
+        {.pagina = 2, .clase = KV_NOTA_TEXTO, .caja = {20, 30, 80, 31}, .texto = "Y en otra con escala"},
+        {.pagina = 2, .clase = KV_NOTA_TEXTO, .caja = {20, 30, 0, 0}, .texto = "Y sin ancho"},
+    };
+    for (size_t i = 0; i < sizeof(v) / sizeof(*v); i++) {
+        kv_err e;
+        kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
+        if (!d) abort();
+        kv_nota_renglones *l;
+        int id = 0;
+        COMPROBAR(kv_nota_lineas(d, &v[i], &l) == KV_OK && l->n > 0, "renglones de %zu", i);
+        d = guardar_y_abrir(d, &(kv_edicion){.nuevas = &v[i], .n_nuevas = 1, .ids = &id}, ruta);
+        if (!d || !l) abort();
+        kv_nota *w;
+        int k = kv_doc_notas(d, v[i].pagina, &w);
+        kv_rect c = nota(w, k, id)->caja;
+        COMPROBAR(fabsf(c.x0 - l->caja.x0) < 0.02f && fabsf(c.y0 - l->caja.y0) < 0.02f && fabsf(c.x1 - l->caja.x1) < 0.02f &&
+                      fabsf(c.y1 - l->caja.y1) < 0.02f, "caja de %zu: %g %g %g %g y no %g %g %g %g", i, (double)c.x0, (double)c.y0,
+                  (double)c.x1, (double)c.y1, (double)l->caja.x0, (double)l->caja.y0, (double)l->caja.x1, (double)l->caja.y1);
+        kv_notas_liberar(w, k);
+        kv_doc_cerrar(d);
+
+        FILE *f = fopen(ruta, "rb");
+        char *b = calloc(1, n + 65536);
+        if (!f || !b) abort();
+        size_t m = fread(b, 1, n + 65535, f);
+        fclose(f);
+        int hay = 0;
+        double u = 0.0; /* escala de la página, por el cuerpo de la letra */
+        for (char *p = b + n; p < b + m; p++) {
+            double z, x, y;
+            char s[256] = "";
+            if (memcmp(p, "/KvF ", 5) == 0 && sscanf(p, "/KvF %lf Tf", &z) == 1) u = (v[i].cuerpo > 0 ? (double)v[i].cuerpo : 12.0) / z;
+            int t = 0;
+            if (sscanf(p, "1 0 0 1 %lf %lf Tm <%n%255[0-9A-Fa-f]", &x, &y, &t, s) < 2 || t == 0) continue;
+            if (++hay > l->n) break;
+            const kv_nota_linea *r = &l->v[hay - 1];
+            double alto = (double)(l->caja.y1 - l->caja.y0);
+            COMPROBAR(fabs(x * u + (double)l->caja.x0 - (double)r->x) < 0.02 && fabs(alto - y * u + (double)l->caja.y0 - (double)r->y) < 0.02,
+                      "renglón %d de %zu en %g, %g y no en %g, %g", hay, i, x, y, (double)r->x, (double)r->y);
+            size_t letras = 0;
+            for (const char *q = r->texto; *q; q++) letras += (*q & 0xC0) != 0x80;
+            COMPROBAR(letras == strlen(s) / 2, "renglón %d de %zu: «%s» y no <%s>", hay, i, r->texto, s);
+        }
+        COMPROBAR(hay == l->n, "%zu: se escriben %d renglones y se anuncian %d", i, hay, l->n);
+        if (i == 0) COMPROBAR(vale(l->v[2].texto, "«comillas»") && vale(l->v[3].texto, "y 5 €"), "«%s» «%s»", l->v[2].texto, l->v[3].texto);
+        free(b);
+        free(l);
+    }
+}
+
 static void crear(const uint8_t *pdf, size_t n) {
     kv_err e;
     kv_doc *d = kv_doc_abrir_memoria(pdf, n, &e);
@@ -240,6 +298,9 @@ static void cambiar(const uint8_t *pdf, size_t n) {
     const kv_nota_nueva japones = {.clase = KV_NOTA_TEXTO, .texto = "日本"};
     COMPROBAR(kv_doc_guardar(d, &(kv_edicion){.nuevas = &japones, .n_nuevas = 1}, ruta2, -1) == KV_E_LETRA, "sin letra");
 
+    kv_nota_renglones *l;
+    COMPROBAR(kv_nota_lineas(d, &japones, &l) == KV_E_LETRA && !l, "renglones sin letra");
+
     /* varios a la misma se juntan */
     static const kv_nota_cambio v[] = {{0, 8, false, 0xFF0000, NULL}, {0, 8, false, -1, "nuevo"}, {0, 14, false, 0x00FF00, NULL},
                                        {0, 15, false, 0xFF00FF, NULL}, {0, 17, false, 0xFF8000, ""}, {0, 18, false, 0x00FFFF, "vieja y nueva"},
@@ -333,6 +394,7 @@ int main(void) {
     size_t n;
     uint8_t *pdf = pdf_de(OBJ, N, &n);
     crear(pdf, n);
+    if (!tmp) renglones(pdf, n);
     if (tmp) return fallos != 0; /* para mirar el resultado con otro lector */
     cambiar(pdf, n);
     seguidas(pdf, n);

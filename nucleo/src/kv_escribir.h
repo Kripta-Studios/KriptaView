@@ -34,6 +34,7 @@ typedef struct kv_estilo {
 
 /* UTF-8 a WinAnsiEncoding; lo que no tiene sitio pasa a «?» y lo cuenta en *faltan. free(). */
 uint8_t *kv_winansi(const char *s, size_t *n, int *faltan);
+uint32_t kv_winansi_u(uint8_t c); /* al revés */
 double kv_ancho(const kv_estilo *e, const uint8_t *s, size_t n); /* a cuerpo 1 */
 void kv_leer_da(kv_estilo *e, bp_arena *ar, const char *s, size_t n);
 int kv_leer_color(kv_lector *l, const bp_val *dic, const char *k, double c[4]); /* componentes: 0, 1, 3 o 4 */

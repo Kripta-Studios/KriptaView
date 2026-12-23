@@ -4,6 +4,7 @@
  * Cada una lleva su aspecto (/AP), para que se vea igual en cualquier lector. Se dibuja en el espacio de usuario de la
  * página; solo el texto y el icono van en una caja propia, que se gira con la página para que salgan derechos. */
 #include "kv_escribir.h"
+#include "kv_unicode.h"
 
 #include <time.h>
 
@@ -12,7 +13,8 @@ enum { LADO = 24 };         /* del icono: el que le da PDFKit a cualquiera */
 #define TOPE_COORD 1e6
 enum { TOPE_PUNTOS = 1 << 20 }; /* en un trazo, y en las notas de una página */
 #define RENGLON 1.15        /* alto de un renglón a cuerpo 1 */
-#define MARGEN 2.0
+#define SUBE 0.8            /* de arriba del renglón a su línea base */
+#define MARGEN 2.0          /* puntos de kv.h */
 
 static const char *const SUBTIPOS[] = {
     [KV_NOTA_OTRA] = "", [KV_NOTA_RESALTADO] = "Highlight", [KV_NOTA_SUBRAYADO] = "Underline", [KV_NOTA_TACHADO] = "StrikeOut",
@@ -98,6 +100,7 @@ typedef struct anot {
     double grosor;
     char *texto;
     kv_estilo e;            /* letra, fondo y borde; la caja se calcula al dibujar */
+    double margen;          /* del texto a su borde */
     double dentro[4];       /* /RD: del borde de /Rect a la caja del texto */
     double guia[6];         /* /CL: la línea que señala, desde la punta */
     int n_guia;             /* puntos */
@@ -222,7 +225,7 @@ static bool dibujar_texto(kv_obra *o, anot *a, kv_buf *b, kv_estilo *fuera) {
     uint8_t *s = kv_winansi(a->texto, &n, &faltan);
     kv_renglon *v = NULL;
     medir_caja(a, fuera);
-    double z = a->e.cuerpo, m = MARGEN + a->e.borde;
+    double z = a->e.cuerpo, m = a->margen + a->e.borde;
     int k = s ? kv_partir(&a->e, s, n, fmax(a->e.w - 2.0 * m, 1.0) / z, &v) : -1;
     double falta = k * z * RENGLON + 2.0 * m - a->e.h;
     if (falta > 1e-6 && falta < TOPE_COORD) {
@@ -238,7 +241,7 @@ static bool dibujar_texto(kv_obra *o, anot *a, kv_buf *b, kv_estilo *fuera) {
     kv_poner_color(b, a->color, 3, false);
     kv_dibujar(b, "/KvF # Tf\n", z);
     for (int i = 0; i < k; i++)
-        kv_escribir_renglon(b, &a->e, s + v[i].de, v[i].n, z, m, a->e.h - m - z * (0.8 + i * RENGLON));
+        kv_escribir_renglon(b, &a->e, s + v[i].de, v[i].n, z, m, a->e.h - m - z * (SUBE + i * RENGLON));
     kv_buf_f(b, "ET\nQ\n");
     if (k < 0) o->mal = true;
     free(v);
@@ -454,27 +457,85 @@ static bool nuevo_trazo(const hoja *h, const kv_nota_nueva *q, anot *a) {
     return a->grosor < 1e4;
 }
 
+/* El ancho del renglón más largo, a cuerpo 1. -1 sin memoria. */
+static double mas_largo(const kv_estilo *e, const uint8_t *s, size_t n) {
+    kv_renglon *v = NULL;
+    int k = kv_partir(e, s, n, INFINITY, &v);
+    double w = k < 0 ? -1.0 : 0.0;
+    for (int i = 0; i < k; i++) w = fmax(w, kv_ancho(e, s + v[i].de, v[i].n));
+    free(v);
+    return w;
+}
+
+/* El de una caja de texto sin ancho, en puntos de kv.h: el de su renglón más largo, sin salirse de la página. */
+static double ancho_justo(double largo, double cuerpo, double x0, double ancho_pagina) {
+    return fmin((largo + 0.01) * cuerpo + 2.0 * MARGEN, fmax(ancho_pagina - x0, 4.0 * cuerpo));
+}
+
 static bool nueva_caja_texto(kv_obra *o, const hoja *h, const kv_nota_nueva *q, anot *a) {
     if (!*a->texto || !(q->cuerpo >= 0.0f) || q->cuerpo > 1000.0f) return false;
     a->e.cuerpo = (q->cuerpo > 0.0f ? q->cuerpo : 12.0) / h->u;
+    a->margen = MARGEN / h->u;
     double w = (double)q->caja.x1 - q->caja.x0, alto = (double)q->caja.y1 - q->caja.y0, pw, ph;
-    if (!(w > 0.0)) { /* sin ancho: el del renglón más largo, sin salirse de la página */
+    if (!(w > 0.0)) {
         int nada = 0;
         size_t n;
         uint8_t *s = kv_winansi(a->texto, &n, &nada);
-        kv_renglon *v = NULL;
-        int k = s ? kv_partir(&a->e, s, n, INFINITY, &v) : -1;
-        double largo = 0.0;
-        for (int i = 0; i < k; i++) largo = fmax(largo, kv_ancho(&a->e, s + v[i].de, v[i].n));
-        o->mal |= k < 0;
-        free(v);
+        double largo = s ? mas_largo(&a->e, s, n) : -1.0;
+        o->mal |= largo < 0.0;
         free(s);
-        w = ((largo + 0.01) * a->e.cuerpo + 2.0 * MARGEN) * h->u;
         kv_tamano(&h->p, &pw, &ph);
-        w = fmin(w, fmax(pw - q->caja.x0, 4.0 * a->e.cuerpo * h->u));
+        w = ancho_justo(largo, a->e.cuerpo * h->u, q->caja.x0, pw);
     }
     if (!(alto > 0.0)) alto = h->u;
     return caja_a_rect(h, q->caja.x0, q->caja.y0, q->caja.x0 + w, q->caja.y0 + alto, a->rect);
+}
+
+/* Lo mismo que harán nueva_caja_texto y dibujar_texto, pero visto derecho y en puntos: ni el giro ni la escala de la
+ * página cambian dónde se parte cada renglón. */
+kv_err kv_nota_lineas(kv_doc *d, const kv_nota_nueva *q, kv_nota_renglones **r) {
+    if (r) *r = NULL;
+    if (!d || !q || !r || q->clase != KV_NOTA_TEXTO || q->pagina < 0 || q->pagina >= kv_doc_paginas(d) || !q->texto ||
+        !(q->cuerpo >= 0.0f) || q->cuerpo > 1000.0f || !(fabsf(q->caja.x0) <= TOPE_COORD) || !(fabsf(q->caja.y0) <= TOPE_COORD) ||
+        !(fabsf(q->caja.x1) <= TOPE_COORD) || !(fabsf(q->caja.y1) <= TOPE_COORD))
+        return KV_E_ARGUMENTO;
+    kv_estilo e = {0};
+    kv_renglon *v = NULL;
+    int faltan = 0, k = -1;
+    size_t n = 0;
+    char *t = kv_texto_limpio(q->texto, true);
+    uint8_t *s = t ? kv_winansi(t, &n, &faltan) : NULL;
+    double z = q->cuerpo > 0.0f ? q->cuerpo : 12.0, w = (double)q->caja.x1 - q->caja.x0, alto = (double)q->caja.y1 - q->caja.y0;
+    kv_err err = !s ? KV_E_MEMORIA : n == 0 ? KV_E_ARGUMENTO : faltan ? KV_E_LETRA : KV_OK;
+    if (err == KV_OK && !(w > 0.0)) {
+        float pw, ph;
+        kv_doc_tam(d, q->pagina, &pw, &ph);
+        double largo = mas_largo(&e, s, n);
+        if (largo < 0.0) err = KV_E_MEMORIA;
+        w = ancho_justo(largo, z, q->caja.x0, pw);
+    }
+    if (err == KV_OK && (k = kv_partir(&e, s, n, fmax(w - 2.0 * MARGEN, 1.0) / z, &v)) < 0) err = KV_E_MEMORIA;
+    /* cada letra ocupa como mucho tres bytes en UTF-8 */
+    kv_nota_renglones *x = err == KV_OK ? malloc(sizeof(*x) + (size_t)k * (sizeof(kv_nota_linea) + 1) + 3 * n) : NULL;
+    if (x) {
+        kv_nota_linea *linea = (kv_nota_linea *)(x + 1);
+        char *c = (char *)(linea + k);
+        *x = (kv_nota_renglones){{q->caja.x0, q->caja.y0, (float)(q->caja.x0 + w),
+                          (float)(q->caja.y0 + fmax(alto, k * z * RENGLON + 2.0 * MARGEN))}, linea, k};
+        for (int i = 0; i < k; i++) {
+            linea[i] = (kv_nota_linea){c, (float)(q->caja.x0 + MARGEN), (float)(q->caja.y0 + MARGEN + z * (SUBE + i * RENGLON)),
+                                  (float)(kv_ancho(&e, s + v[i].de, v[i].n) * z)};
+            for (size_t j = 0; j < v[i].n; j++) c += kv_uni_a_utf8(kv_winansi_u(s[v[i].de + j]), c);
+            *c++ = 0;
+        }
+        *r = x;
+    } else if (err == KV_OK) {
+        err = KV_E_MEMORIA;
+    }
+    free(v);
+    free(s);
+    free(t);
+    return err;
 }
 
 static void esc_da(kv_buf *b, const kv_estilo *e, const double c[3]) {
@@ -685,6 +746,7 @@ static kv_err cambiar(taller *t, const hoja *h, int id, int color, const char *t
     anot a = {.clase = clase_de(l, an), .giro = h->giro, .alfa = opacidad(l, an)};
     kv_err err = KV_OK;
     bool libre = a.clase == KV_NOTA_TEXTO;
+    a.margen = MARGEN / h->u;
     a.texto = texto ? kv_texto_limpio(texto, true) : libre ? texto_nota(l, an) : NULL;
     if (libre && !a.texto && !texto) a.texto = calloc(1, 1); /* una caja vacía */
     if ((texto || libre) && !a.texto) o->mal = true;

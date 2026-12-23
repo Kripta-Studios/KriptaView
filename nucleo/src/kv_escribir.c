@@ -143,11 +143,14 @@ static const uint16_t ANCHOS[224] = {
     584, 611, 556, 556, 556, 556, 500, 556, 500,
 };
 
+static const uint16_t ALTO[32] = { /* WinAnsiEncoding, de 128 a 159 */
+    0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+    0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+};
+
+uint32_t kv_winansi_u(uint8_t c) { return c >= 128 && c < 160 ? ALTO[c - 128] : c; }
+
 uint8_t *kv_winansi(const char *s, size_t *n, int *faltan) {
-    static const uint16_t alto[32] = {
-        0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
-        0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
-    };
     const uint8_t *p = (const uint8_t *)s, *fin = p + strlen(s);
     uint8_t *r = malloc((size_t)(fin - p) + 1);
     *n = 0;
@@ -156,7 +159,7 @@ uint8_t *kv_winansi(const char *s, size_t *n, int *faltan) {
         uint8_t c = 0;
         if (u == '\n' || (u >= 32 && u < 127) || (u >= 160 && u < 256)) c = (uint8_t)u;
         for (int i = 0; !c && i < 32; i++)
-            if (alto[i] == u) c = (uint8_t)(128 + i);
+            if (ALTO[i] == u) c = (uint8_t)(128 + i);
         if (!c) {
             c = '?';
             ++*faltan;
