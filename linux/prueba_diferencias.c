@@ -85,6 +85,9 @@ static void comprobar_encuadre(void) {
                   r.x0 <= p.x0 && r.y0 <= p.y0 && r.x1 >= p.x1 && r.y1 >= p.y1,
                   "encuadre del cambio en la posición %d, %d", x, y);
     }
+    kv_rect alargada = ampliar_cambio((kv_rect){.10f, .85f, .49f, .93f});
+    COMPROBAR(alargada.x1-alargada.x0 < .5f && alargada.y1-alargada.y0 < .2f,
+              "previsualizar una firma horizontal sin perder espacio en altura");
     kv_rect r = ampliar_cambio((kv_rect){0, 0, 1, 1});
     COMPROBAR(r.x0 == 0 && r.y0 == 0 && r.x1 == 1 && r.y1 == 1, "conservar la hoja completa");
 }

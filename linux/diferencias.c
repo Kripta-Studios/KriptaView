@@ -15,12 +15,12 @@ static bool comparar_una(kv_doc *a, kv_doc *b, int na, int nb, int i, diferencia
     kv_doc_tam(b, i, &w, &h);
     if (x != w || y != h) { f->clase = OTRO_TAMANO; return true; }
     kv_rect r = {0};
-    if (!kv_doc_comparar(a, i, b, i, &r)) return false;
-    /* La API puede devolver la página entera si falla el dibujo. No
-     * atribuir una modificación al archivo si no se puede distinguir. */
-    if (!(r.x1 > r.x0 && r.y1 > r.y0) ||
-        (r.x0 <= 0 && r.y0 <= 0 && r.x1 >= w && r.y1 >= h)) {
-        f->clase = REVISAR_PAGINA;
+    int resultado = kv_doc_comparar(a, i, b, i, &r);
+    if (!resultado) return false;
+    /* Un fallo no implica que la página haya cambiado. Si el dibujo
+     * completo sí difiere, la zona puede abarcar todo el papel. */
+    if (resultado < 0 || !(r.x1 > r.x0 && r.y1 > r.y0)) {
+        f->clase = SIN_COMPARAR;
         return true;
     }
     f->clase = CAMBIO_VISIBLE;
@@ -46,9 +46,10 @@ void comparar_lote(kv_doc *a, kv_doc *b, int desde, gint *cancelar, lote_diferen
  * incluso para un cambio de un píxel. */
 kv_rect ampliar_cambio(kv_rect zona) {
     float x = (zona.x0 + zona.x1) * .5f, y = (zona.y0 + zona.y1) * .5f;
-    float lado = CLAMP(1.5f * MAX(zona.x1-zona.x0, zona.y1-zona.y0), 1.f/AUMENTO_MAXIMO, 1.f);
-    float izq = CLAMP(x-lado*.5f, 0, 1-lado), arriba = CLAMP(y-lado*.5f, 0, 1-lado);
-    return (kv_rect){izq, arriba, izq+lado, arriba+lado};
+    float w = CLAMP(1.2f*(zona.x1-zona.x0), 1.f/AUMENTO_MAXIMO, 1.f);
+    float h = CLAMP(1.2f*(zona.y1-zona.y0), 1.f/AUMENTO_MAXIMO, 1.f);
+    float izq = CLAMP(x-w*.5f, 0, 1-w), arriba = CLAMP(y-h*.5f, 0, 1-h);
+    return (kv_rect){izq, arriba, izq+w, arriba+h};
 }
 
 /* Tanto el organizador como la comparación piden al motor solo la zona

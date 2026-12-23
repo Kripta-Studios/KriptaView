@@ -174,6 +174,7 @@ void desconectar(ventana *v) {
 
 typedef struct apertura {
     guint id;
+    int pagina;
     documento *nuevo, *aparte;
     char *clave;
     bool con_clave;
@@ -384,15 +385,19 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     gtk_widget_set_sensitive(v->menu, TRUE);
     kv_vista_ventana(d->vista, v->ancho, v->alto, v->densidad);
     if (!recarga) kv_vista_ajustar(d->vista, KV_AJUSTE_AUTO);
+    if (d->version_firmada && a->pagina >= 0 && a->pagina < d->paginas)
+        kv_vista_ir_pagina(d->vista, a->pagina);
     actualizar(v);
     gtk_widget_grab_focus(v->hoja);
     if (d->version_firmada) aviso(v, "Estás viendo la versión firmada, anterior a los cambios del archivo.");
     else recordar(d->ruta);
 }
 
-static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, documento *aparte, int64_t version) {
+static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, documento *aparte,
+                             int64_t version, int pagina) {
     apertura *a = g_new0(apertura, 1);
     a->inicio = g_get_monotonic_time();
+    a->pagina = pagina;
     a->id = ++v->abrir_id;
     a->clave = g_strdup(clave);
     a->aparte = aparte;
@@ -430,7 +435,7 @@ void abrir(ventana *v, const char *ruta, const char *clave) {
         crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), ruta);
         return;
     }
-    iniciar_apertura(v, ruta, clave, NULL, 0);
+    iniciar_apertura(v, ruta, clave, NULL, 0, -1);
 }
 
 /* Una copia de páginas tiene otra numeración. Se abre en su propia
@@ -439,16 +444,16 @@ void abrir_copia_aparte(ventana *v) {
     documento *d = v->doc;
     if (!d || !d->ultima_copia || !d->copia_aparte) return;
     ventana *otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), NULL);
-    iniciar_apertura(otra, d->ultima_copia, NULL, d, 0);
+    iniciar_apertura(otra, d->ultima_copia, NULL, d, 0, -1);
 }
 
 /* El nombre sigue identificando al original para impedir sobreescribirlo.
  * La ventana histórica usa una copia anónima y sus propios marcadores. */
-void ver_version_firmada(ventana *v, int64_t largo) {
+void ver_version_firmada(ventana *v, int64_t largo, int pagina) {
     documento *d = v->doc;
     if (!d || largo < 1 || (d->version_firmada && largo >= d->version_firmada)) return;
     ventana *otra = crear_ventana(gtk_window_get_application(GTK_WINDOW(v->marco)), NULL);
-    iniciar_apertura(otra, d->ruta, NULL, d, largo);
+    iniciar_apertura(otra, d->ruta, NULL, d, largo, pagina);
 }
 
 static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {

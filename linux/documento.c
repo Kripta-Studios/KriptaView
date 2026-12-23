@@ -51,7 +51,6 @@ void fila_de_datos(GtkGrid *g, int i, const char *titulo, const char *texto) {
     GtkWidget *nombre = gtk_label_new(titulo);
     gtk_widget_set_halign(nombre, GTK_ALIGN_END);
     gtk_widget_set_valign(nombre, GTK_ALIGN_START);
-    gtk_style_context_add_class(gtk_widget_get_style_context(nombre), "dim-label");
     GtkWidget *valor = gtk_label_new(texto);
     gtk_label_set_selectable(GTK_LABEL(valor), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(valor), 52);

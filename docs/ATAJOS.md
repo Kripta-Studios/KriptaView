@@ -114,6 +114,14 @@ Usa **Ctrl+Re Pág** y **Ctrl+Av Pág** para recorrer las firmas y los sellos de
 
 La ventana **Versión firmada** conserva esa revisión aunque cambie el archivo del disco. **Ctrl+R** mantiene la copia abierta. Para ver el archivo actual, ábrelo con **Ctrl+O**. Si lo añades desde **Organizar páginas**, ambas versiones aparecen como orígenes distintos.
 
+Si la firma cubre una revisión anterior, pulsa **Comparar páginas** para ver ambas versiones una al lado de la otra. El lector compara cada página con la del mismo número. Una página insertada puede desplazar las siguientes y una segunda firma puede añadir una marca visible.
+
+- En cuanto aparezca la primera diferencia, usa **Ctrl+Re Pág** y **Ctrl+Av Pág** para recorrer las páginas que debes revisar. También puedes escribir una posición en la lista de resultados.
+- Activa **Ampliar zona** para leer el detalle. Desactiva **Mostrar marco** para quitar el contorno en ambas imágenes. Los botones inferiores abren la página en la revisión elegida.
+- **Pausar** interrumpe el recorrido después de la página en curso. Usa **Continuar** para reanudarlo o cierra la ventana para cancelarlo.
+
+**Sin cambios visibles** significa que el lector no encontró diferencias al dibujar las páginas. Los enlaces, adjuntos y datos que no se dibujan pueden haber cambiado. Se usa el estado guardado de las capas. Si alguna página falla al dibujarse, se indica cuántas quedaron sin comparar y se puede ir a ellas para revisarlas.
+
 La comprobación se refiere al archivo abierto. Las anotaciones y los campos que acabas de editar en el lector quedan al margen. Si la firma no coincide o faltan datos para comprobarla, no se atribuye la autoría a la persona indicada en el PDF.
 
 El apartado **Autoridad** indica por separado si la cadena de certificados llega a una autoridad reconocida por este equipo. Cuando hay un sello de tiempo comprobado y su autoridad es de confianza, se evalúa la cadena del firmante en la fecha del sello. En otro caso se usa la fecha actual. Una fecha declarada por el firmante no acredita por sí sola el momento de la firma.

@@ -7,7 +7,7 @@
 #include <glib.h>
 
 typedef enum clase_diferencia {
-    CAMBIO_VISIBLE, OTRO_TAMANO, SOLO_ANTES, SOLO_AHORA, REVISAR_PAGINA
+    CAMBIO_VISIBLE, OTRO_TAMANO, SOLO_ANTES, SOLO_AHORA, SIN_COMPARAR
 } clase_diferencia;
 
 typedef struct diferencia {
