@@ -16,6 +16,8 @@ Lector de PDF ligero para **macOS**, **Android** y **Linux**, de Kripta Studios.
 
 Búsqueda con todos los resultados resaltados, sin distinguir acentos ni mayúsculas · selección y copia que respetan columnas y párrafos · índice, miniaturas, enlaces, notas y etiquetas de página · continuo, página a página y doble página · ajuste al ancho, a la página o a una columna con doble toque · giro · claro, sepia y oscuro · PDF con contraseña · recarga sola si el fichero cambia en disco (macOS) · impresión · ficheros recientes.
 
+En Android y Linux se puede resaltar, subrayar, tachar, comentar, escribir y dibujar a mano, con deshacer y rehacer. Las anotaciones se guardan en el propio PDF, sin tocar lo que ya había, y se ven en cualquier otro lector. En Android, además, se encienden y apagan capas y se abren los ficheros adjuntos.
+
 Los formularios se rellenan y se guardan en las tres plataformas. Abre también PDF con la tabla de referencias dañada. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
 
 ## Compilar
@@ -40,7 +42,7 @@ Pruebas del núcleo: `ctest --test-dir build`. Las de Android, sin teléfono: `a
 | `motor/` | KriptaPDF, como submódulo fijado a una etiqueta |
 | `nucleo/` | documento, texto, enlaces, disposición, teselas y caché (`include/kv.h`) |
 | `mac/`, `android/`, `linux/` | la interfaz de cada plataforma |
-| `docs/` | [arquitectura](docs/ARQUITECTURA.md) y [atajos](docs/ATAJOS.md) |
+| `docs/` | [arquitectura](docs/ARQUITECTURA.md), [atajos](docs/ATAJOS.md) y [rendimiento en Linux](docs/RENDIMIENTO_LINUX.md) |
 
 ## Licencia
 

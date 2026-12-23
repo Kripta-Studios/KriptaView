@@ -16,6 +16,8 @@ A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. 
 
 Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light, sepia and dark · password-protected PDFs · automatic reload when the file changes on disk (macOS) · printing · recent files.
 
+On Android and Linux you can highlight, underline, strike out, comment, type and draw by hand, with undo and redo. Annotations are saved inside the PDF itself, leaving what was already there untouched, and show up in any other reader. On Android you can also switch layers on and off and open attached files.
+
 Forms can be filled in and saved on all three platforms. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
 
 ## Build
@@ -40,7 +42,7 @@ Core tests: `ctest --test-dir build`. Android tests, without a phone: `android/c
 | `motor/` | KriptaPDF, as a submodule pinned to a tag |
 | `nucleo/` | the core: document, text, links, layout, tiles and cache (`include/kv.h`) |
 | `mac/`, `android/`, `linux/` | the interface for each platform |
-| `docs/` | [architecture](docs/ARQUITECTURA.md) and [shortcuts](docs/ATAJOS.md) (in Spanish) |
+| `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md) and [performance on Linux](docs/RENDIMIENTO_LINUX.md) (in Spanish) |
 
 ## License
 
