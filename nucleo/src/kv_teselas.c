@@ -1,16 +1,18 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Un único trabajador entra en el motor. La interfaz solo publica el encuadre más
- * reciente y toma prestadas texturas terminadas. No se dibuja, se libera memoria
- * de la plataforma ni se llama a código ajeno bajo el cerrojo. */
+/* Normalmente se dibuja una sola pieza a la vez. Ante una página lenta se
+ * puede avanzar en otra página visible. La interfaz publica el encuadre más
+ * reciente y toma prestadas texturas terminadas. No se dibuja, se libera
+ * memoria de la plataforma ni se llama a código ajeno bajo el cerrojo. */
 #include "kv.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { MAX_PEDIDOS = 192, MAX_MINIS = 32, MAX_CACHE = 384, SOLAPE = 2 };
-enum { VISIBLE, BORRADOR, ADELANTO, MINIATURA };
+enum { BORRADOR, VISIBLE, ADELANTO, MINIATURA };
 
 typedef struct pedido {
     kv_pintar p;            /* incluye el solape, recortado a los límites de la página */
@@ -27,14 +29,26 @@ typedef struct entrada {
     struct entrada *sig;
 } entrada;
 
+typedef struct trabajador {
+    kv_teselas *t;
+    pthread_t hilo;
+    int pagina;                 /* -1 cuando no está dibujando */
+    struct timespec limite;     /* desde cuándo puede ayudar el compañero */
+} trabajador;
+
 struct kv_teselas {
     kv_doc *doc;
     kv_plataforma plataforma;
     int paginas, hilos;
     pthread_mutex_t mu;
     pthread_cond_t trabajo;
-    pthread_t hilo;
-    bool parar;
+    trabajador equipo[2];
+    bool parar, hay_apoyo;
+    bool rapido, aplazar;
+    int primera;
+    double origen_y;
+    struct timespec reanudar;
+    int visibles;
     pedido cola[MAX_PEDIDOS], minis[MAX_MINIS];
     int n, n_mini;
     /* La cabeza es la más reciente. Al expulsar una textura prestada se sigue
@@ -127,12 +141,16 @@ static bool antes(const pedido *a, const pedido *b) {
 
 /* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
  * el dibujo llega otro encuadre, se coteja su clave con la nueva cola. */
-static pedido siguiente(kv_teselas *t) {
-    if (!t->n) return t->minis[t->n_mini - 1];
-    int mejor = 0;
-    for (int i = 1; i < t->n; i++)
-        if (antes(&t->cola[i], &t->cola[mejor])) mejor = i;
-    return t->cola[mejor];
+static pedido *siguiente(kv_teselas *t, int ocupada) {
+    pedido *mejor = NULL;
+    for (int i = 0; i < t->n; i++) {
+        pedido *p = t->cola + i;
+        if (ocupada >= 0 && (p->p.pagina == ocupada || p->hoja >= t->visibles || p->clase > VISIBLE))
+            continue;
+        if (!mejor || antes(p, mejor)) mejor = p;
+    }
+    if (!mejor && ocupada < 0 && t->n_mini) mejor = t->minis + t->n_mini - 1;
+    return mejor;
 }
 
 static bool terminar(kv_teselas *t, pedido *p) {
@@ -145,6 +163,7 @@ static bool terminar(kv_teselas *t, pedido *p) {
         int i = indice(t->cola, t->n, p);
         if (i < 0) return false;
         p->clase = t->cola[i].clase;
+        p->hoja = t->cola[i].hoja;
         t->cola[i] = t->cola[--t->n];
     }
     return true;
@@ -164,7 +183,7 @@ static void papel(const kv_pintar *p, uint8_t *px, size_t paso) {
         for (int x = 0; x < p->w; x++) memcpy(px + 4 * x, color, 4);
 }
 
-static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope) {
+static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_paralelo) {
     kv_pintar *p = &solicitud->p;
     if (solicitud->clase == MINIATURA) {
         float ancho, alto;
@@ -176,7 +195,9 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope) {
     }
     if ((size_t)p->w > tope / 4 / (size_t)p->h) return NULL;
     p->pixel = t->plataforma.pixel;
-    p->hilos = solicitud->clase == VISIBLE ? t->hilos : minimo(t->hilos, 2);
+    p->hilos = en_paralelo ? minimo(t->hilos, 4) : t->hilos;
+    if (solicitud->clase == MINIATURA) p->hilos = minimo(t->hilos, 2);
+    if (solicitud->clase == BORRADOR) p->hilos = minimo(t->hilos, 4);
     entrada *e = calloc(1, sizeof(*e));
     if (!e) return NULL;
     uint8_t *px = NULL;
@@ -195,12 +216,44 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope) {
     return e;
 }
 
+static bool plazo(struct timespec *fin, long ms) {
+    if (clock_gettime(CLOCK_REALTIME, fin)) return false;
+    fin->tv_nsec += ms * 1000000L;
+    if (fin->tv_nsec >= 1000000000L) {
+        fin->tv_nsec -= 1000000000L;
+        fin->tv_sec++;
+    }
+    return true;
+}
+
+static bool pendiente(const struct timespec *fin) {
+    struct timespec ahora;
+    if (clock_gettime(CLOCK_REALTIME, &ahora)) return false;
+    return ahora.tv_sec < fin->tv_sec || (ahora.tv_sec == fin->tv_sec && ahora.tv_nsec < fin->tv_nsec);
+}
+
+/* La última rueda o el último toque no siempre traen velocidad cero. La
+ * espera solo rige hasta que se mueve el encuadre, transcurren 50 ms o se
+ * pide la imagen definitiva expresamente. Un repintado no la prolonga. */
+static void movimiento(kv_teselas *t, const kv_fotograma *f, int n) {
+    bool rapido = !f->en_gesto && n && f->n_visibles && isfinite(f->velocidad) &&
+                  fabs(f->velocidad) >= 4.0 * f->ventana_h;
+    if (!rapido) t->aplazar = false;
+    else if (!t->rapido || t->primera != f->hojas[0].pagina || t->origen_y != f->hojas[0].y) {
+        t->primera = f->hojas[0].pagina;
+        t->origen_y = f->hojas[0].y;
+        t->aplazar = plazo(&t->reanudar, 50);
+    }
+    t->rapido = rapido;
+    t->visibles = f->n_visibles;
+}
+
 static void *trabajar(void *ctx) {
-    kv_teselas *t = ctx;
+    trabajador *yo = ctx;
+    kv_teselas *t = yo->t;
+    trabajador *otro = t->equipo + (yo == t->equipo);
     pthread_mutex_lock(&t->mu);
     for (;;) {
-        while (!t->parar && !t->libres && !t->n && !t->n_mini)
-            pthread_cond_wait(&t->trabajo, &t->mu);
         if (t->parar) break;
         if (t->libres) {
             entrada *lista = t->libres;
@@ -210,20 +263,48 @@ static void *trabajar(void *ctx) {
             pthread_mutex_lock(&t->mu);
             continue;
         }
-        pedido p = siguiente(t);
+        pedido *candidato = siguiente(t, otro->pagina);
+        if (!candidato) {
+            pthread_cond_wait(&t->trabajo, &t->mu);
+            continue;
+        }
+        /* Una operación del motor puede tardar segundos y no es cancelable.
+         * No duplicar ese coste trabajando en otra zona de la misma página.
+         * Al despertar se vuelven a comprobar tanto la cola como el plazo. */
+        bool en_paralelo = otro->pagina >= 0;
+        if (en_paralelo && pendiente(&otro->limite)) {
+            struct timespec fin = otro->limite;
+            pthread_cond_timedwait(&t->trabajo, &t->mu, &fin);
+            continue;
+        }
+        if (t->aplazar && candidato->clase != BORRADOR) {
+            if (pendiente(&t->reanudar)) {
+                struct timespec fin = t->reanudar;
+                pthread_cond_timedwait(&t->trabajo, &t->mu, &fin);
+                continue;
+            }
+            t->aplazar = false;
+        }
+        pedido p = *candidato;
+        yo->pagina = p.p.pagina;
+        if (!plazo(&yo->limite, 100)) yo->limite = (struct timespec){0};
+        if (!en_paralelo && siguiente(t, yo->pagina)) pthread_cond_signal(&t->trabajo);
         size_t tope = t->tope;
         pthread_mutex_unlock(&t->mu);
-        entrada *e = dibujar(t, &p, tope);
+        entrada *e = dibujar(t, &p, tope, en_paralelo);
         pthread_mutex_lock(&t->mu);
+        yo->pagina = -1;
         bool avisar = false;
-        if (terminar(t, &p) && e && e->bytes && !t->parar &&
-            hacer_hueco(t, e->bytes, p.clase <= BORRADOR)) {
-            e->necesaria = p.clase <= BORRADOR;
+        bool vigente = terminar(t, &p);
+        bool visible = p.clase <= VISIBLE && p.hoja < t->visibles;
+        if (vigente && e && e->bytes && !t->parar && hacer_hueco(t, e->bytes, visible)) {
+            e->necesaria = visible;
             apilar(&t->cache, e);
             t->bytes += e->bytes;
             t->entradas++;
-            avisar = p.clase != ADELANTO;
+            avisar = visible || p.clase == MINIATURA;
         } else if (e) apilar(&t->libres, e);
+        if (t->n || t->n_mini || t->libres) pthread_cond_signal(&t->trabajo);
         if (avisar && t->plataforma.repintar) {
             pthread_mutex_unlock(&t->mu);
             t->plataforma.repintar(t->plataforma.ctx);
@@ -246,7 +327,12 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     t->hilos = n < 2 ? 1 : n > 8 ? 8 : (int)n;
     if (pthread_mutex_init(&t->mu, NULL)) goto error;
     if (pthread_cond_init(&t->trabajo, NULL)) goto error_mu;
-    if (pthread_create(&t->hilo, NULL, trabajar, t)) goto error_cond;
+    for (int i = 0; i < 2; i++) {
+        t->equipo[i].t = t;
+        t->equipo[i].pagina = -1;
+    }
+    if (pthread_create(&t->equipo[0].hilo, NULL, trabajar, t->equipo)) goto error_cond;
+    t->hay_apoyo = !pthread_create(&t->equipo[1].hilo, NULL, trabajar, t->equipo + 1);
     return t;
 error_cond:
     pthread_cond_destroy(&t->trabajo);
@@ -261,9 +347,10 @@ void kv_teselas_liberar(kv_teselas *t) {
     if (!t) return;
     pthread_mutex_lock(&t->mu);
     t->parar = true;
-    pthread_cond_signal(&t->trabajo);
+    pthread_cond_broadcast(&t->trabajo);
     pthread_mutex_unlock(&t->mu);
-    pthread_join(t->hilo, NULL);
+    pthread_join(t->equipo[0].hilo, NULL);
+    if (t->hay_apoyo) pthread_join(t->equipo[1].hilo, NULL);
     soltar(t, t->libres);
     soltar(t, t->retiradas);
     soltar(t, t->cache);
@@ -412,18 +499,29 @@ static int fondo(kv_teselas *t, const kv_fotograma *f, const kv_hoja *h, kv_piez
     return n;
 }
 
-/* Al alejar con la pinza puede entrar una página nueva. Se pide una única
- * escala baja y estable, independiente de la posición actual de los dedos. */
+/* Al alejar con la pinza o recorrer varias pantallas por segundo se pide
+ * una escala baja y estable, independiente de la posición de los dedos. */
 static void borrador(kv_teselas *t, const kv_fotograma *f, int i, size_t *queda) {
     const kv_hoja *a = f->hojas + i;
-    int lado = minimo(512, lado_tesela(t->tope));
-    double r = (double)lado / maximo(a->ancho, a->alto);
+    if (a->pagina < 0 || a->pagina >= t->paginas || a->ancho <= 0 || a->alto <= 0 ||
+        !isfinite(a->x) || !isfinite(a->y) || a->x >= f->ventana_w || a->x + a->ancho <= 0) return;
+    int lado = minimo(t->rapido ? 288 : 512, lado_tesela(t->tope));
+    double r = fmin(1.0, (double)lado / maximo(a->ancho, a->alto));
     int w = maximo(1, (int)(a->ancho * r + .5)), h = maximo(1, (int)(a->alto * r + .5));
     pedido p = { .p = { .pagina = a->pagina, .ancho = w, .alto = h, .w = w, .h = h,
                          .giro = f->giro, .tema = f->tema },
                  .w = w, .h = h, .hoja = i, .clase = BORRADOR, .distancia = i };
+    if (t->rapido) {
+        double centro = a->y + a->alto * .5;
+        double objetivo = (f->velocidad > 0 ? 1.15 : -.15) * f->ventana_h;
+        p.distancia = fabs(centro - objetivo);
+    }
     size_t bytes = (size_t)w * h * 4;
-    if (bytes <= *queda && t->n < MAX_PEDIDOS && !buscar(t, &p) && indice(t->cola, t->n, &p) < 0) {
+    int k = indice(t->cola, t->n, &p);
+    if (k >= 0) {
+        /* Una hoja pequeña ya se había pedido a tamaño definitivo. */
+        t->cola[k] = p;
+    } else if (bytes <= *queda && t->n < MAX_PEDIDOS && !buscar(t, &p)) {
         t->cola[t->n++] = p;
         *queda -= bytes;
     }
@@ -447,6 +545,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     pthread_mutex_lock(&t->mu);
     devolver_prestamos(t);
     t->n = 0;
+    movimiento(t, f, n);
     size_t queda = t->tope;
     int anticipos = 0;
     for (int i = 0; i < n; i++) {
@@ -477,7 +576,22 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
         if (!incompleta[i]) continue;
         int k = fondo(t, f, f->hojas + i, piezas + fondos_n, tope - listas_n - fondos_n);
         fondos_n += k;
-        if (f->en_gesto && !k && !con_imagen[i]) borrador(t, f, i, &queda);
+        if ((f->en_gesto || t->aplazar) && !k && !con_imagen[i]) borrador(t, f, i, &queda);
+    }
+    /* No competir con el texto que ya está delante del lector. A gran
+     * velocidad importa el borde por el que entrará la próxima página. */
+    if (t->aplazar) {
+        for (int i = visibles; i < minimo(f->n, visibles + 4); i++) {
+            const kv_hoja *a = f->hojas + i;
+            if (f->velocidad > 0 ? a->y < f->ventana_h : a->y + a->alto > 0) continue;
+            bool tiene = false;
+            for (entrada *e = t->cache; e; e = e->sig) {
+                const kv_pintar *p = &e->clave.p;
+                if (p->pagina == a->pagina && p->giro == f->giro && p->tema == f->tema &&
+                    p->w == p->ancho && p->h == p->alto) { tiene = true; break; }
+            }
+            if (!tiene) borrador(t, f, i, &queda);
+        }
     }
     if (listas_n) memcpy(piezas + fondos_n, listas, (size_t)listas_n * sizeof(*piezas));
     if (t->n || t->libres) pthread_cond_signal(&t->trabajo);

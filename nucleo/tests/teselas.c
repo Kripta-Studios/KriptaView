@@ -19,6 +19,7 @@ struct kv_doc {
     pthread_t ui;
     kv_pintar dibujos[256];
     int iniciados, listos, avisos, tomados, sueltos;
+    int retenida;
     bool parar_motor, fallo, fallo_paso;
 };
 typedef struct textura {
@@ -93,7 +94,8 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     EXIGIR(d->iniciados < 256);
     d->dibujos[d->iniciados++] = *p;
     pthread_cond_broadcast(&d->cv);
-    while (d->parar_motor) pthread_cond_wait(&d->cv, &d->mu);
+    while (d->parar_motor && (d->retenida < 0 || p->pagina == d->retenida))
+        pthread_cond_wait(&d->cv, &d->mu);
     bool fallo = d->fallo;
     pthread_mutex_unlock(&d->mu);
     px[0] = (uint8_t)p->pagina;
@@ -131,6 +133,7 @@ static void pausa(kv_doc *d, bool parar) {
 static kv_teselas *nuevo(kv_doc *d, size_t presupuesto) {
     memset(d, 0, sizeof(*d));
     d->ui = pthread_self();
+    d->retenida = -1;
     EXIGIR(!pthread_mutex_init(&d->mu, NULL));
     EXIGIR(!pthread_cond_init(&d->cv, NULL));
     kv_plataforma p = { d, tomar, lista, soltar, avisar, KV_BGRA };
@@ -296,11 +299,89 @@ static void al_alejar(void) {
     cerrar(&d, t);
 }
 
+static void desplazamiento(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 32 * MIB);
+    kv_hoja h[] = {{9, 0, -100, 900, 1200}, {8, 0, -1310, 900, 1200},
+                   {10, 0, 1110, 900, 1200}};
+    kv_fotograma f = foto(h);
+    kv_pieza p[8];
+    f.velocidad = 25.0 * f.ventana_h;
+    /* No habrá más eventos de la interfaz tras el frenado. El planificador
+     * ha de entregar, por sí solo, una vista rápida y otra nítida. */
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(d.dibujos[0].alto <= 288 && d.dibujos[0].alto > 0);
+    EXIGIR(d.dibujos[1].alto == 1200 && d.dibujos[1].ancho == 900);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
+    /* Un cambio de sentido retira el trabajo destinado a una página que
+     * ya no va a entrar en pantalla. Ambas versiones conservan tema y giro. */
+    pausa(&d, true);
+    h[0].pagina = 12;
+    f.n = 3;
+    f.tema = KV_SEPIA;
+    f.giro = 180;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.iniciados, 3);
+    f.velocidad = -f.velocidad;
+    h[0] = (kv_hoja){7, 0, -300, 900, 1200};
+    h[1] = (kv_hoja){6, 0, -1510, 900, 1200};
+    h[2] = (kv_hoja){8, 0, 910, 900, 1200};
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 4);
+    EXIGIR(d.dibujos[3].pagina == 7 && d.dibujos[3].alto <= 288);
+    EXIGIR(d.dibujos[4].pagina == 6 && d.dibujos[4].alto <= 288);
+    EXIGIR(d.dibujos[5].pagina == 7 && d.dibujos[5].alto == 1200);
+    EXIGIR(d.dibujos[5].giro == 180 && d.dibujos[5].tema == KV_SEPIA);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
+    cerrar(&d, t);
+}
+
+static void pagina_lenta(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja h[] = {{18, -600, -400, 1800, 2400}, {19, 1220, 0, 600, 800},
+                   {20, 1220, 1200, 600, 800}};
+    kv_fotograma f = foto(h);
+    f.ventana_w = 1820;
+    kv_pieza p[12];
+    pthread_mutex_lock(&d.mu);
+    d.retenida = 18;
+    d.parar_motor = true;
+    pthread_mutex_unlock(&d.mu);
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 12));
+    esperar(&d, &d.iniciados, 1);
+    EXIGIR(d.dibujos[0].pagina == 18);
+    /* A la izquierda faltan otras piezas de la misma página. Solo se puede
+     * ayudar con la página derecha, nunca con el anticipo o la miniatura. */
+    f.n = 3;
+    f.n_visibles = 2;
+    EXIGIR(!kv_teselas_miniatura(t, 22, 100, NULL, NULL));
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 12));
+    esperar(&d, &d.avisos, 1);
+    EXIGIR(d.dibujos[1].pagina == 19 && d.dibujos[1].hilos <= 4);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 12) == 1 && p[0].nitida);
+    /* El encuadre cambia otra vez con la 18 aún retenida. */
+    h[0] = (kv_hoja){25, 0, 0, 600, 800};
+    f.n = f.n_visibles = 1;
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 12));
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(d.dibujos[2].pagina == 25 && leer(&d, &d.iniciados) == 3);
+    pausa(&d, false);
+    esperar(&d, &d.avisos, 3);
+    EXIGIR(d.dibujos[3].pagina == 22 && leer(&d, &d.iniciados) == 4);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 12) == 1 && p[0].nitida);
+    cerrar(&d, t);
+}
+
 int main(void) {
     prioridad();
     zoom();
     extremos();
     al_alejar();
+    desplazamiento();
+    pagina_lenta();
     puts("Teselas: prioridad, descarte, geometría, gestos, préstamos, memoria y errores correctos.");
     return 0;
 }
