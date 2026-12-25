@@ -241,7 +241,7 @@ static void sin_borrador(kv_teselas *t, const pedido *hecho) {
 }
 
 static double mediana(const double *v, int n) {
-    double o[ULTIMAS];
+    double o[ULTIMAS] = {0};
     for (int i = 0; i < n; i++) {
         int j = i;
         for (; j && o[j-1] > v[i]; j--) o[j] = o[j-1];
