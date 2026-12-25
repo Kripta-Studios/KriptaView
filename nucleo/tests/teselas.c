@@ -22,8 +22,8 @@ struct kv_doc {
     kv_pintar dibujos[256];
     int iniciados, listos, avisos, tomados, sueltos;
     int retenida, retener_alto;  /* el motor parado solo para esa página, o solo si mide más de eso */
-    int demora, a_la_vez, a_la_vez_max; /* ms por dibujo; de la misma página, cuántos a un tiempo */
-    int pagina_ultima;
+    int retener_desde;           /* cuántos dibujos pasan antes de pararlo */
+    int demora;                  /* ms por dibujo */
     bool parar_motor, fallo, fallo_paso;
     unsigned version; /* solo la cambia y la mira la interfaz */
 };
@@ -98,20 +98,15 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     EXIGIR(p->x >= 0 && p->x <= p->ancho - p->w && p->y >= 0 && p->y <= p->alto - p->h);
     pthread_mutex_lock(&d->mu);
     EXIGIR(d->iniciados < 256);
-    d->dibujos[d->iniciados++] = *p;
+    const int este = d->iniciados++;
+    d->dibujos[este] = *p;
     pthread_cond_broadcast(&d->cv);
-    while (d->parar_motor && (d->retenida < 0 || p->pagina == d->retenida) && p->alto > d->retener_alto)
+    while (d->parar_motor && este >= d->retener_desde && (d->retenida < 0 || p->pagina == d->retenida) && p->alto > d->retener_alto)
         pthread_cond_wait(&d->cv, &d->mu);
     bool fallo = d->fallo;
-    if (p->pagina != d->pagina_ultima) d->a_la_vez = 0;
-    d->pagina_ultima = p->pagina;
-    if (++d->a_la_vez > d->a_la_vez_max) d->a_la_vez_max = d->a_la_vez;
     const double fin = segundos() + d->demora * 1e-3;
     pthread_mutex_unlock(&d->mu);
     ESPERAR(segundos() >= fin);
-    pthread_mutex_lock(&d->mu);
-    if (p->pagina == d->pagina_ultima && d->a_la_vez) d->a_la_vez--;
-    pthread_mutex_unlock(&d->mu);
     px[0] = (uint8_t)p->pagina;
     px[1] = (uint8_t)p->tema;
     px[paso * (p->h - 1) + 4 * (p->w - 1)] = 123;
@@ -137,6 +132,20 @@ static void esperar(kv_doc *d, const int *contador, int minimo) {
     }
     pthread_mutex_unlock(&d->mu);
 }
+
+/* Los dos hilos empiezan a la vez y pueden llegar aquí en cualquier orden: se cuenta lo pedido, no en qué puesto. */
+static int pedidos(kv_doc *d, int pagina, kv_tema tema, int alto_min, int alto_max) {
+    int n = 0;
+    pthread_mutex_lock(&d->mu);
+    for (int i = 0; i < d->iniciados; i++) {
+        const kv_pintar *p = &d->dibujos[i];
+        n += p->pagina == pagina && p->tema == tema && p->alto >= alto_min && p->alto <= alto_max;
+    }
+    pthread_mutex_unlock(&d->mu);
+    return n;
+}
+
+static int pequenas(kv_doc *d, int pagina, kv_tema tema) { return pedidos(d, pagina, tema, 1, 512); }
 
 static void pausa(kv_doc *d, bool parar) {
     pthread_mutex_lock(&d->mu);
@@ -378,8 +387,7 @@ static void desplazamiento(void) {
      * ha de entregar, por sí solo, una vista rápida y otra nítida. */
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
     esperar(&d, &d.avisos, 2);
-    EXIGIR(d.dibujos[0].alto <= 288 && d.dibujos[0].alto > 0);
-    EXIGIR(d.dibujos[1].alto == 1200 && d.dibujos[1].ancho == 900);
+    EXIGIR(pedidos(&d, 9, KV_CLARO, 1, 288) == 1 && pedidos(&d, 9, KV_CLARO, 1200, 1200) == 1);
     EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
     /* Un cambio de sentido retira el trabajo destinado a una página que
      * ya no va a entrar en pantalla. Ambas versiones conservan tema y giro. */
@@ -397,10 +405,8 @@ static void desplazamiento(void) {
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
     pausa(&d, false);
     esperar(&d, &d.avisos, 4);
-    EXIGIR(d.dibujos[3].pagina == 7 && d.dibujos[3].alto <= 288);
-    EXIGIR(d.dibujos[4].pagina == 6 && d.dibujos[4].alto <= 288);
-    EXIGIR(d.dibujos[5].pagina == 7 && d.dibujos[5].alto == 1200);
-    EXIGIR(d.dibujos[5].giro == 180 && d.dibujos[5].tema == KV_SEPIA);
+    ESPERAR(pedidos(&d, 7, KV_SEPIA, 1, 288) == 1 && pedidos(&d, 6, KV_SEPIA, 1, 288) == 1 && pedidos(&d, 7, KV_SEPIA, 1200, 1200) == 1);
+    for (int i = 2; i < 6; i++) EXIGIR(d.dibujos[i].giro == 180);
     EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
     cerrar(&d, t);
 }
@@ -479,7 +485,8 @@ static void vista_rapida(void) {
     pthread_mutex_unlock(&d.mu);
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
     esperar(&d, &d.avisos, 1);
-    EXIGIR(d.dibujos[0].alto == 1000 && d.dibujos[1].pagina == 4 && d.dibujos[1].alto == 512 && d.dibujos[1].ancho == 384);
+    ESPERAR(pedidos(&d, 4, KV_CLARO, 1000, 1000) == 1 && pedidos(&d, 4, KV_CLARO, 512, 512) == 1);
+    for (int i = 0; i < 2; i++) EXIGIR(d.dibujos[i].ancho * 4 == d.dibujos[i].alto * 3);
     for (int i = 0; i < 50; i++) EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida && p[0].h == 1000);
     EXIGIR(leer(&d, &d.iniciados) == 2);
     pausa(&d, false);
@@ -523,14 +530,6 @@ static void vecinas(void) {
     cerrar(&d, t);
 }
 
-static int pequenas(kv_doc *d, int pagina, kv_tema tema) {
-    int n = 0;
-    pthread_mutex_lock(&d->mu);
-    for (int i = 0; i < d->iniciados; i++) n += d->dibujos[i].pagina == pagina && d->dibujos[i].tema == tema && d->dibujos[i].alto <= 512;
-    pthread_mutex_unlock(&d->mu);
-    return n;
-}
-
 static void retener(kv_doc *d, int pagina, int alto) {
     pthread_mutex_lock(&d->mu);
     d->retenida = pagina;
@@ -570,8 +569,7 @@ static void al_frenar(void) {
     f.velocidad = 10.0 * f.ventana_h;
     retener(&d, -1, 0);
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
-    esperar(&d, &d.iniciados, 1);
-    EXIGIR(d.dibujos[0].alto == 288);
+    ESPERAR(pedidos(&d, 4, KV_CLARO, 288, 288) == 1);
     f.velocidad = 0;
     h.y = -310;
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
@@ -612,26 +610,18 @@ static void entre_dos(void) {
     if (sysconf(_SC_NPROCESSORS_ONLN) < 4) return;
     kv_doc d;
     kv_teselas *t = nuevo(&d, 64 * MIB);
-    d.demora = 10;
+    d.retener_desde = 1;
+    pausa(&d, true);
     kv_hoja h = {4, 0, 0, 1800, 2400};
     kv_fotograma f = foto(&h);
     f.ventana_w = 1800;
     f.ventana_h = 2400;
     kv_pieza p[24];
     kv_teselas_fotograma(t, &f, p, 24);
+    ESPERAR(leer(&d, &d.iniciados) == 3 && leer(&d, &d.listos) == 1);
+    pausa(&d, false);
     ESPERAR(kv_teselas_fotograma(t, &f, p, 24) == 6 && p[0].nitida);
-    pthread_mutex_lock(&d.mu);
-    EXIGIR(d.a_la_vez_max == 2);
-    pthread_mutex_unlock(&d.mu);
     cerrar(&d, t);
-}
-
-static int grandes(kv_doc *d, int desde) {
-    int n = 0;
-    pthread_mutex_lock(&d->mu);
-    for (int i = 0; i < d->iniciados; i++) n += d->dibujos[i].pagina >= desde && d->dibujos[i].alto > 512;
-    pthread_mutex_unlock(&d->mu);
-    return n;
 }
 
 /* Yendo algo más deprisa de lo que da tiempo, se afina de una en una. Si se para sin que llegue otro fotograma, el segundo
@@ -649,8 +639,8 @@ static void parar_de_paso(void) {
     h[0].pagina = 40;
     h[1].pagina = 41;
     f.velocidad = 3.9 * f.ventana_h;
-    ESPERAR((h[0].y -= .01, h[1].y -= .01, kv_teselas_fotograma(t, &f, p, 8), grandes(&d, 40) > 0));
-    ESPERAR(grandes(&d, 40) == 2);
+    ESPERAR((h[0].y -= .01, h[1].y -= .01, kv_teselas_fotograma(t, &f, p, 8), pedidos(&d, 40, KV_CLARO, 513, INT_MAX) + pedidos(&d, 41, KV_CLARO, 513, INT_MAX) > 0));
+    ESPERAR(pedidos(&d, 40, KV_CLARO, 513, INT_MAX) == 1 && pedidos(&d, 41, KV_CLARO, 513, INT_MAX) == 1);
     pausa(&d, false);
     ESPERAR(kv_teselas_fotograma(t, &f, p, 8) == 2 && p[0].nitida && p[1].nitida);
     cerrar(&d, t);
