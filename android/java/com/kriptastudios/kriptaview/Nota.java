@@ -105,7 +105,8 @@ final class Nota extends Caja {
 
     boolean conTexto() { return texto != null && !texto.isEmpty(); }
 
-    boolean cambiable() { return id > 0 || (clase != OTRA && completa()); }
+    /** Una nueva no tiene tipo todavía; las del documento sin `id` están bloqueadas. */
+    boolean cambiable() { return id > 0 || (tipo == null && clase != OTRA && completa()); }
 
     /** Si hay algo que enseñar o que hacer al tocarla. */
     boolean tocable(boolean seGuarda) { return (conTexto() || (seGuarda && cambiable())) && x1 > x0 && y1 > y0; }

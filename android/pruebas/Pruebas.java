@@ -413,6 +413,14 @@ final class Pruebas {
         a.deshacer();
         comprobar(!a.hay(), "ya no está en el fichero y no se puede rehacer su dibujo");
 
+        Nota fija = new Nota();
+        fija.clase = Nota.ICONO;
+        fija.tipo = "Text";
+        fija.poner(0, 0, 20, 20);
+        comprobar(!fija.cambiable() && !fija.tocable(true), "una bloqueada no se cambia");
+        fija.id = 6;
+        comprobar(fija.cambiable(), "con id, sí");
+
         /* a mano */
         Trazo z = new Trazo(1, 3, 100, 100);
         z.punto(10, 10);
