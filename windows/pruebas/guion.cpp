@@ -239,6 +239,7 @@ static void hacer(wchar_t *s) {
         if (p->marcas & P_APAGADA) falla(L"está apagado", a);
         x = (p->c.left + p->c.right) / 2;
         y = (p->c.top + p->c.bottom) / 2;
+        if (p->recortada && (x < p->ventanilla.left || x > p->ventanilla.right || y < p->ventanilla.top || y > p->ventanilla.bottom)) falla(L"no se ve", a);
         if (es(L"derecho")) raton(1, x, y), raton(3, x, y);
         else clic(x, y);
         esperar(TOPE);

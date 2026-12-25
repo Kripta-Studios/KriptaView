@@ -264,7 +264,21 @@ static void montar_dialogo() {
     float w = menor(vt.w - 32, 440.f), m = 24, ancho = w - 2 * m;
     float ht = medir(dlg.titulo, 20, true, ancho).height, hx = dlg.texto.vacio() ? 0 : medir(dlg.texto, 15, false, ancho).height + 12;
     float hc = dlg.campo ? dlg.alto_campo + 16 : 0, he = dlg.error.vacio() ? 0 : medir(dlg.error, 13, false, ancho).height + 6;
-    float alto = m + ht + hx + hc + he + 20 + 44 + 16, x = floorf((vt.w - w) / 2);
+    /* de derecha a izquierda, y los que no caben en una fila, debajo */
+    float bw[3] = {}, bx[3] = {}, filas = 1, sitio = w - 16;
+    int fila[3] = {};
+    for (int i = 0; i < 3; i++) {
+        if (!dlg.b[i]) continue;
+        bw[i] = mayor(72.f, medir(t(dlg.b[i]), 15, true, 0).width + 32);
+        if (sitio < w - 16 && sitio - bw[i] < 8) {
+            filas++;
+            sitio = w - 16;
+        }
+        fila[i] = int(filas) - 1;
+        bx[i] = sitio - bw[i];
+        sitio = bx[i] - 4;
+    }
+    float alto = m + ht + hx + hc + he + 20 + 44 * filas + 16, x = floorf((vt.w - w) / 2);
     float ve = menor(alto, vt.h_ - 32), y = floorf((vt.h_ - ve) * (dlg.campo ? 0.35f : 0.45f));
     Pieza &f = pieza(N_DIALOGO, R_NADA, caja(x, y, w, ve));
     f.marcas = P_COGIBLE | P_SOMBRA;
@@ -293,21 +307,9 @@ static void montar_dialogo() {
         y += he;
     }
     y += 20;
-    float dx = x + w - 16;
-    /* de derecha a izquierda: el que se propone, a la derecha; pero en la lista y para el tabulador, el primero */
-    for (int i = 0; i < 3; i++) {
-        if (!dlg.b[i]) continue;
-        const wchar_t *s = t(dlg.b[i]);
-        float bw = mayor(72.f, medir(s, 15, true, 0).width + 32);
-        dx -= bw;
-        if (dx < x + 8) { /* no caben en una fila: debajo */
-            y += 44;
-            dx = x + w - 16 - bw;
-            alto += 44;
-        }
-        p_boton(N_DIALOGO + 1 + unsigned(i), caja(dx, y, bw, 40), s, O_DIALOGO, i, false);
-        dx -= 4;
-    }
+    /* el que se propone, a la derecha; pero en la lista y para el tabulador, el primero */
+    for (int i = 0; i < 3; i++)
+        if (dlg.b[i]) p_boton(N_DIALOGO + 1 + unsigned(i), caja(x + bx[i], y + 44 * float(fila[i]), bw[i], 40), t(dlg.b[i]), O_DIALOGO, i, false);
     zona_cerrar();
 }
 
