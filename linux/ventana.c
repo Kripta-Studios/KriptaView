@@ -442,7 +442,8 @@ static void soltar_archivo(GtkWidget *w, GdkDragContext *ctx, int x, int y, GtkS
 }
 
 static void al_cerrar(GtkWidget *w, ventana *v) {
-    (void)w;
+    g_object_set_data(G_OBJECT(w), "kv-ventana", NULL);
+    bool leia = v->doc != NULL;
     permitir_reposo(v);
     /* Al desmontar la cabecera el foco de la entrada puede cambiar después
      * de que se haya liberado la última referencia de la ventana. */
@@ -463,6 +464,7 @@ static void al_cerrar(GtkWidget *w, ventana *v) {
     g_clear_object(&v->toque);
     g_clear_object(&v->deslizar);
     g_clear_object(&v->dedo.larga);
+    if (leia) en_los_inicios(v, cargar_recientes); /* por dónde se ha quedado */
     dejar_ventana(v);
 }
 
@@ -474,6 +476,7 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     v->escala = 1;
     v->densidad = 96.f/72.f;
     v->marco = gtk_application_window_new(app);
+    g_object_set_data(G_OBJECT(v->marco), "kv-ventana", v);
     gtk_window_set_title(GTK_WINDOW(v->marco), "KriptaView");
     gtk_window_set_default_size(GTK_WINDOW(v->marco), v->ancho, v->alto);
     dar_clase(v->marco, "kv");
@@ -521,6 +524,21 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     return v;
 }
 
+/* Lo que se abre desde fuera ocupa la ventana que esté en el inicio, si no espera ya otra cosa. */
+static void abrir_archivos(GApplication *app, GFile **archivos, int n, const char *pista, gpointer ctx) {
+    (void)pista; (void)ctx;
+    for (int i = 0; i < n; i++) {
+        char *ruta = g_file_get_path(archivos[i]);
+        ventana *v = ruta ? inicio_libre(GTK_APPLICATION(app)) : NULL;
+        if (v) {
+            abrir(v, ruta, NULL);
+            gtk_window_present(GTK_WINDOW(v->marco));
+        } else v = crear_ventana(GTK_APPLICATION(app), ruta);
+        if (!ruta) aviso(v, T("Selecciona un documento local."));
+        g_free(ruta);
+    }
+}
+
 static void iniciar(GtkApplication *app, gpointer ctx) {
     (void)ctx;
     iniciar_colores(app);
@@ -558,5 +576,6 @@ GtkApplication *nueva_aplicacion(void) {
     GtkApplication *app = gtk_application_new(KV_ID, G_APPLICATION_HANDLES_OPEN);
     g_signal_connect(app, "startup", G_CALLBACK(iniciar), NULL);
     g_signal_connect(app, "shutdown", G_CALLBACK(finalizar), NULL);
+    g_signal_connect(app, "open", G_CALLBACK(abrir_archivos), NULL);
     return app;
 }

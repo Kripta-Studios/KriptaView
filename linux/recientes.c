@@ -315,6 +315,7 @@ void apuntar_lectura(ventana *v, bool recien_abierto) {
     poner_reciente(r, antes, recien_abierto);
     if (antes) borrar_portada(antes);
     g_free(antes);
+    if (recien_abierto) en_los_inicios(v, cargar_recientes);
 }
 
 /* El mismo punto de la página queda arriba, aunque la ventana tenga ahora otro tamaño. */
@@ -403,10 +404,11 @@ static void hacer_portada(documento *d, gpointer datos) {
     if (del_fichero) kv_doc_cerrar(pdf);
 }
 
-/* Si ya se ha vuelto al inicio, la portada recién hecha se ve en su tarjeta. */
+/* La portada recién hecha se ve en su tarjeta, también en las otras ventanas que estén en el inicio. */
 static void soltar_portada(gpointer datos) {
     portada *p = datos;
     if (p->v->marco && !p->v->doc) refrescar_portadas(p->v);
+    en_los_inicios(p->v, refrescar_portadas);
     dejar_ventana(p->v);
     g_free(p);
 }

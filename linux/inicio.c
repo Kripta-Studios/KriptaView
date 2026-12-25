@@ -201,6 +201,7 @@ static void quitar(GtkWidget *b, tarjeta *t) {
     g_free(uri);
     /* El menú que se está pulsando cuelga de la fila: se quita cuando ya se haya cerrado. */
     g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, retirar_fila, g_object_ref(t->fila), g_object_unref);
+    en_los_inicios(v, cargar_recientes);
     anunciar(v->marco, T("Quitado de recientes"));
 }
 
@@ -587,6 +588,37 @@ void mostrar_inicio(ventana *v) {
     cargar_recientes(v);
 }
 
+static ventana *en_inicio(gpointer marco) {
+    ventana *v = g_object_get_data(G_OBJECT(marco), "kv-ventana");
+    return v && !v->doc && !g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(v->pila)), "inicio") ? v : NULL;
+}
+
+/* La lista es de todas las ventanas: lo que cambia en una se ve en las demás que estén en el inicio. */
+void en_los_inicios(const ventana *menos, void (*hacer)(ventana *)) {
+    GApplication *app = g_application_get_default();
+    for (GList *l = app ? gtk_application_get_windows(GTK_APPLICATION(app)) : NULL; l; l = l->next) {
+        ventana *v = en_inicio(l->data);
+        if (v && v != menos) hacer(v);
+    }
+}
+
+/* Una ventana en el inicio que no esté abriendo nada ni preguntando la contraseña o qué abrir. */
+ventana *inicio_libre(GtkApplication *app) {
+    GList *todas = gtk_window_list_toplevels();
+    ventana *libre = NULL;
+    for (GList *l = gtk_application_get_windows(app); l && !libre; l = l->next) {
+        ventana *v = en_inicio(l->data);
+        if (!v || gtk_widget_get_visible(v->espera)) continue;
+        bool pregunta = false;
+        for (GList *p = todas; p; p = p->next)
+            pregunta |= gtk_window_get_modal(p->data) && gtk_widget_get_visible(p->data) &&
+                        gtk_window_get_transient_for(p->data) == l->data;
+        if (!pregunta) libre = v;
+    }
+    g_list_free(todas);
+    return libre;
+}
+
 /* Con un documento a la vista, el error se cuenta en un aviso y el documento sigue. Sin él, ocupa la ventana. */
 void mostrar_error(ventana *v, const char *razon) {
     if (v->doc) { aviso(v, razon); return; }
@@ -608,5 +640,6 @@ void volver_al_inicio(ventana *v) {
     gtk_widget_hide(v->aviso);
     gtk_window_set_focus(GTK_WINDOW(v->marco), NULL);
     desconectar(v);
+    en_los_inicios(v, cargar_recientes);
     mostrar_inicio(v);
 }

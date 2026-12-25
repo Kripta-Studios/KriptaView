@@ -110,6 +110,15 @@ if(KV_PRUEBAS)
     add_test(NAME gtk_largo COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_largo>)
     set_tests_properties(gtk_largo PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
+    add_executable(kv_prueba_ventanas prueba_ventanas.c)
+    target_include_directories(kv_prueba_ventanas PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_link_libraries(kv_prueba_ventanas PRIVATE kv_linux)
+    target_compile_definitions(kv_prueba_ventanas PRIVATE
+        KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf"
+        KV_PDF_PROTEGIDO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256.pdf")
+    add_test(NAME gtk_ventanas COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_ventanas>)
+    set_tests_properties(gtk_ventanas PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+
     # Ventanas del visor sobre el cuaderno de ejemplo, en una pantalla aislada.
     add_executable(kv_capturas EXCLUDE_FROM_ALL capturas.c)
     target_compile_definitions(kv_capturas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
