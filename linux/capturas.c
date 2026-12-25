@@ -168,6 +168,9 @@ static void comenzar(GtkApplication *app, recorrido *r) {
     r->inicio = g_get_monotonic_time();
     r->v = crear_ventana(app, KV_CUADERNO);
     gtk_window_resize(GTK_WINDOW(r->v->marco), 1080, 786);
+    /* El puntero, a una esquina: si no, una ayuda emergente puede salir en la imagen a medio pintar. */
+    GdkDisplay *d = gdk_display_get_default();
+    gdk_device_warp(gdk_seat_get_pointer(gdk_display_get_default_seat(d)), gdk_display_get_default_screen(d), 1279, 959);
     g_timeout_add(65, avanzar, r);
 }
 

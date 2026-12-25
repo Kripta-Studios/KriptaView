@@ -479,6 +479,17 @@ static void elegir_destino(GtkDialog *dlg, int respuesta, ventana *v) {
     cerrar_selector(dlg);
 }
 
+/* Un nombre de fichero no pasa de 255 bytes: si el propuesto no cabe entero, se recorta por el final de una letra. */
+char *nombre_copia(const char *ruta, const char *sufijo) {
+    char *nombre = g_filename_display_basename(ruta), *ext = strrchr(nombre, '.');
+    if (ext && !g_ascii_strcasecmp(ext, ".pdf")) *ext = 0;
+    gsize cabe = 255-strlen(" - .pdf")-strlen(sufijo);
+    if (strlen(nombre) > cabe) *g_utf8_find_prev_char(nombre, nombre+cabe+1) = 0;
+    char *destino = g_strdup_printf("%s - %s.pdf", nombre, sufijo);
+    g_free(nombre);
+    return destino;
+}
+
 GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo, const char *sufijo) {
     GtkWidget *dlg = gtk_file_chooser_dialog_new(titulo, padre,
         GTK_FILE_CHOOSER_ACTION_SAVE, T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Guardar"), GTK_RESPONSE_ACCEPT, NULL);
@@ -489,13 +500,9 @@ GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo
     gtk_file_chooser_set_do_overwrite_confirmation(selector, TRUE);
     char *directorio = g_path_get_dirname(ruta);
     gtk_file_chooser_set_current_folder(selector, directorio);
-    char *nombre = g_filename_display_basename(ruta);
-    char *ext = strrchr(nombre, '.');
-    if (ext && !g_ascii_strcasecmp(ext, ".pdf")) *ext = 0;
-    char *destino = g_strdup_printf("%s - %s.pdf", nombre, sufijo);
+    char *destino = nombre_copia(ruta, sufijo);
     gtk_file_chooser_set_current_name(selector, destino);
     g_free(directorio);
-    g_free(nombre);
     g_free(destino);
     return dlg;
 }
