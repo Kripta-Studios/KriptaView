@@ -11,11 +11,13 @@
 #include <fcntl.h>
 #include <objc/runtime.h>
 #include <stdatomic.h>
+#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+extern char **environ;
 static kv_punto en_punto(float x, float y) { return (kv_punto){x, y}; }
 static NSURL *carpeta;
 static NSURL *en(NSString *n) { return [carpeta URLByAppendingPathComponent:n]; }
@@ -436,22 +438,25 @@ static void fallosAlGuardar(NSURL *volumen, KVAlmacen *a) {
 }
 
 /* Un corte a mitad, en otro proceso: matado al llevar escritos `tras` bytes encima del original. */
+/* 7: se ha cortado donde se pedía. Con posix_spawn y no fork: en el hijo de fork, los cerrojos que tuviera otro hilo (los de
+ * ASan, por ejemplo) se quedan cerrados. */
+static int cortado(const char *yo, NSURL *n, NSURL *u, NSURL *diario, int tras) {
+    char t[16];
+    snprintf(t, sizeof(t), "%d", tras);
+    char *v[] = {(char *)(uintptr_t)yo, "corte", (char *)(uintptr_t)n.fileSystemRepresentation, (char *)(uintptr_t)u.fileSystemRepresentation, (char *)(uintptr_t)diario.fileSystemRepresentation, t, NULL};
+    pid_t h;
+    int st = 0;
+    if (posix_spawn(&h, yo, NULL, NULL, v, environ) != 0 || waitpid(h, &st, 0) != h) return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
 static void cortes(const char *yo) {
     NSURL *u = en(@"corte.pdf"), *n = en(@"corte-nuevo.pdf"), *diario = en(@"diario");
     for (int i = 0; i < 4; i++) {
         NSData *antes = documento(900000), *despues = documento(i % 2 ? 600000 : 1200000);
         [antes writeToURL:u atomically:NO];
         [despues writeToURL:n atomically:YES];
-        char tras[16];
-        snprintf(tras, sizeof(tras), "%d", i * 150000);
-        pid_t h = fork();
-        if (h == 0) {
-            execl(yo, yo, "corte", n.fileSystemRepresentation, u.fileSystemRepresentation, diario.fileSystemRepresentation, tras, (char *)NULL);
-            _exit(9);
-        }
-        int st = 0;
-        waitpid(h, &st, 0);
-        COMPROBAR(WIFEXITED(st) && WEXITSTATUS(st) == 7, "se corta donde toca: %d", WEXITSTATUS(st));
+        int c = cortado(yo, n, u, diario, i * 150000);
+        COMPROBAR(c == 7, "se corta donde toca: %d", c);
         NSData *hay = [NSData dataWithContentsOfURL:u];
         COMPROBAR(![hay isEqual:antes] && ![hay isEqual:despues], "ha quedado a medias");
         COMPROBAR(KVAcabarPendientes(diario, en(@"rescate"), nil) == 1 && [[NSData dataWithContentsOfURL:u] isEqual:despues], "al arrancar, se acaba");
@@ -459,18 +464,6 @@ static void cortes(const char *yo) {
     }
 }
 
-static int cortado(const char *yo, NSURL *n, NSURL *u, NSURL *diario, int tras) { /* 7: se ha cortado donde se pedía */
-    char t[16];
-    snprintf(t, sizeof(t), "%d", tras);
-    pid_t h = fork();
-    if (h == 0) {
-        execl(yo, yo, "corte", n.fileSystemRepresentation, u.fileSystemRepresentation, diario.fileSystemRepresentation, t, (char *)NULL);
-        _exit(9);
-    }
-    int st = 0;
-    waitpid(h, &st, 0);
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-}
 static NSUInteger apuntados(NSURL *diario) { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:diario.path error:NULL].count; }
 /* Lo que pasa entre un corte y el arranque siguiente: que no se pise nada más nuevo ni se pierda lo que se guardaba. */
 static void despuesDelCorte(const char *yo) {
@@ -543,6 +536,7 @@ static void diario(const char *yo) {
     [antes writeToURL:u atomically:NO];
     COMPROBAR(cortado(yo, n, u, diario, 300000) == 7, "cortado");
     NSURL *c = [f contentsOfDirectoryAtURL:diario includingPropertiesForKeys:nil options:0 error:NULL].firstObject, *w = [c URLByAppendingPathComponent:@"antes"], *z = en(@"e-antes");
+    if (!c) return; /* ya se ha dicho */
     [f moveItemAtURL:w toURL:z error:NULL];
     [f createDirectoryAtURL:w withIntermediateDirectories:NO attributes:nil error:NULL]; /* se abre, y leerla da error */
     COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && apuntados(diario) == 1 && !v.count, "si no se puede leer, se espera");
