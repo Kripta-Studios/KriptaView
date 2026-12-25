@@ -118,8 +118,53 @@ static void cerrar_a_medias(void) {
     free(foto);
 }
 
+/* ---------- avisos de poca memoria mientras se dibuja ---------- */
+
+/* El motor guarda el dibujo de un grupo que se repite, y soltarlo mientras otro hilo lo usa es leer memoria ajena. */
+static void *repetir(void *arg) {
+    (void)arg;
+    enum { L = 400 };
+    uint8_t *px = malloc(L * L * 4);
+    for (int i = 0; i < 60; i += SALTO > 1 ? 2 : 1) {
+        kv_pintar q = {.pagina = 0, .ancho = L, .alto = L, .w = L, .h = L, .hilos = 1};
+        if (!px || kv_doc_pintar(doc, &q, px, L * 4) != 0) atomic_fetch_add(&malas, 1);
+    }
+    free(px);
+    return NULL;
+}
+
+static void recortar_a_medias(void) {
+    char pagina[2000], grupo[500];
+    size_t k = 0;
+    for (int i = 0; i < 24; i++) pon(pagina, sizeof(pagina), &k, "q 1 0 0 1 %d %d cm /T gs /F Do Q\n", i % 6 * 5, i / 6 * 5);
+    static const char *const dibujo = "0.5 g 0 0 50 50 re f 1 0 0 rg 25 25 50 50 re f 0 0 1 rg 10 40 40 20 re f";
+    snprintf(grupo, sizeof(grupo), "<< /Type /XObject /Subtype /Form /BBox [0 0 75 75] /Group << /S /Transparency /I true >> /Length %zu >>\nstream\n%s\nendstream",
+             strlen(dibujo), dibujo);
+    char contenido[2100];
+    snprintf(contenido, sizeof(contenido), "<< /Length %zu >>\nstream\n%s\nendstream", k, pagina);
+    const char *obj[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+                         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << /F 5 0 R >> "
+                         "/ExtGState << /T << /ca 0.5 >> >> >> >>",
+                         contenido, grupo};
+    size_t n;
+    uint8_t *pdf = pdf_de(obj, 5, &n);
+    doc = kv_doc_abrir_memoria(pdf, n, NULL);
+    COMPROBAR(doc != NULL, "abrir el de los grupos");
+    if (doc) {
+        pthread_t h[3];
+        atomic_store(&parar, false);
+        for (int i = 0; i < 3; i++) pthread_create(&h[i], NULL, i < 2 ? repetir : recortar, NULL);
+        for (int i = 0; i < 2; i++) pthread_join(h[i], NULL);
+        atomic_store(&parar, true);
+        pthread_join(h[2], NULL);
+        kv_doc_cerrar(doc);
+    }
+    free(pdf);
+}
+
 int main(void) {
     cerrar_a_medias();
+    recortar_a_medias();
     char **obj = calloc(N + 6, sizeof(*obj)), *kids = malloc(N * 12 + 64);
     size_t k = (size_t)snprintf(kids, 64, "<< /Type /Pages /Count %d /Kids [", N);
     for (int i = 0; i < N; i++) k += (size_t)snprintf(kids + k, 12, "%d 0 R ", i + 7);
