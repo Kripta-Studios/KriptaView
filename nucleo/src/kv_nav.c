@@ -74,14 +74,31 @@ static double ahora_ms(void) {
     return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
 }
 
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CON_SANEADOR 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define CON_SANEADOR 1
+#endif
+
+/* El único sitio que recicla memoria del motor: se queda el bloque y lo demás empieza de cero con bp_arena_init, porque la
+ * arena puede guardar otros punteros a lo que había dentro. Con el saneador se ensucia, para que uno viejo falle siempre. */
 static void vaciar(bp_arena *a) {
-    if (a->head && !a->head->next && a->head->cap == a->default_cap) {
-        a->head->used = 0;
-    } else {
-        size_t cap = a->default_cap;
+    size_t cap = a->default_cap;
+    bp_arena_block *b = a->head;
+    if (b && (b->next || b->cap != cap)) {
         bp_arena_free(a);
-        bp_arena_init(a, cap);
+        b = NULL;
     }
+    bp_arena_init(a, cap);
+    if (!b) return;
+#ifdef CON_SANEADOR
+    memset(b->data, 0xA5, b->cap);
+#endif
+    b->used = 0;
+    a->head = b;
 }
 
 bp_val *kv_res(kv_lector *l, bp_arena *ar, const bp_val *ref) {

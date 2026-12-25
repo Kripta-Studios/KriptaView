@@ -45,6 +45,7 @@ list(FILTER cifrados EXCLUDE REGEX "vacia_")
 kv_prueba(reparar ${cifrados})
 kv_prueba(copiar)
 kv_prueba(paginas)
+kv_prueba(reciclar)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 kv_prueba(firmas "${CMAKE_CURRENT_SOURCE_DIR}/datos/firmas")
 
