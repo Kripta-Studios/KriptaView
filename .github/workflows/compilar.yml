@@ -62,12 +62,13 @@ jobs:
             export LOCPATH="$RUNNER_TEMP/idiomas" KV_IDIOMA_PRUEBA=es_ES.UTF-8
             if [ "${{ matrix.modo }}" = saneadores ]; then
               export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+              ventana='^gtk(_interfaz|_cierre|_largo)?$'
               ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
-                ctest --test-dir build --no-tests=error --output-on-failure --parallel 4 -E '^gtk$'
+                ctest --test-dir build --no-tests=error --output-on-failure --parallel 4 -E "$ventana"
               # GTK mantiene objetos globales tras cerrar la última ventana.
-              # Solo en la prueba con pantalla se omite la búsqueda de fugas.
+              # Solo en las pruebas con pantalla se omite la búsqueda de fugas.
               ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 KV_TRAZA_GTK=1 \
-                ctest --test-dir build --no-tests=error --output-on-failure -R '^gtk$' --repeat until-fail:2
+                ctest --test-dir build --no-tests=error --output-on-failure -R "$ventana" --repeat until-fail:2
             else
               ctest --test-dir build --no-tests=error --output-on-failure --parallel 4
               bash .github/sin-fuentes.sh
