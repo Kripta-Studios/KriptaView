@@ -8,6 +8,7 @@
 
 #include <time.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <sys/clonefile.h>
 #include <sys/mount.h>
 #elif defined(__linux__) || defined(__EMSCRIPTEN__)
@@ -201,13 +202,14 @@ void kv_fuentes(const char *carpeta) {
 unsigned kv_doc_sin_letra(const kv_doc *d) { return d ? atomic_load(&d->sin_letra) : 0; }
 
 /* Las letras sirven para dibujar y para medir el texto, que tienen que coincidir. En macOS no se ponen: el motor buscaría
- * ahí las del sistema, con otros nombres, y al no hallarlas no dibujaría nada. */
+ * ahí las del sistema, con otros nombres, y al no hallarlas no dibujaría nada. En iOS tampoco están las del sistema, y las
+ * nuestras van en la aplicación con esos nombres. */
 static void a_punto(bp_doc *b) {
 #if KV_IMAGENES_MB > 0
     /* Las fotos ya descomprimidas las vuelven a pedir la vista rápida, la nítida y cada trozo de la página. */
     bp_set_image_cache(b, (size_t)KV_IMAGENES_MB << 20);
 #endif
-#ifdef __APPLE__
+#if defined(__APPLE__) && TARGET_OS_OSX
     (void)b;
 #else
     const char *c = atomic_load(&la_carpeta);

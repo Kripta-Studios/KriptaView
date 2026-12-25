@@ -1,0 +1,15 @@
+# Copia en `carpeta` las letras de nucleo/fuentes con los nombres que el motor busca en los sistemas de Apple. En macOS están
+# las del sistema; en iOS no, y la aplicación lleva estas, que miden lo mismo.
+function(kv_fuentes_ios carpeta)
+    foreach(par IN ITEMS "Arimo|Arial" "Tinos|Times New Roman" "Cousine|Courier New")
+        string(REPLACE "|" ";" par "${par}")
+        list(GET par 0 de)
+        list(GET par 1 a)
+        foreach(corte IN ITEMS "Regular|" "Bold| Bold" "Italic| Italic" "BoldItalic| Bold Italic")
+            string(REPLACE "|" ";" corte "${corte}")
+            list(GET corte 0 c)
+            list(GET corte 1 n)
+            configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../nucleo/fuentes/${de}-${c}.ttf" "${carpeta}/${a}${n}.ttf" COPYONLY)
+        endforeach()
+    endforeach()
+endfunction()
