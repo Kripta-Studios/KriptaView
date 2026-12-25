@@ -40,6 +40,8 @@ final class Guardado {
     boolean enMarcha;
     /** Ha fallado al escribir encima del original: puede haber quedado cortado. */
     boolean cortado;
+    /** Se puede escribir en él sin preguntar: no está firmado, se ha aceptado, o ya lleva cambios. */
+    boolean firmaVista;
     /** El documento que se ve, con todo aplicado, que no se ha podido llevar a su sitio. */
     private File temporal;
     private final Handler interfaz = new Handler(Looper.getMainLooper());
@@ -124,7 +126,10 @@ final class Guardado {
         }
         int r = error;
         interfaz.post(() -> {
-            if (r == Nucleo.OK) cortado = false;
+            if (r == Nucleo.OK) {
+                cortado = false;
+                firmaVista = true;
+            }
             else if (!recien) cortado = true;
             if (r == Nucleo.OK || pantalla == null) {
                 borrar(temporal);

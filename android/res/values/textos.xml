@@ -127,6 +127,9 @@
     <string name="sin_cambios">Continue without them</string>
     <string name="guardar_titulo">Save your changes?</string>
     <string name="guardar_texto">“%s” has changes that aren’t saved yet.</string>
+    <string name="firmado_titulo">This document is signed</string>
+    <string name="firmado_texto">The signature only covers the document as it was when it was signed. If you save your changes to it, the signature may no longer be valid for anyone who checks it.</string>
+    <string name="guardar_igual">Save anyway</string>
     <string name="no_guardado">Not saved</string>
     <string name="no_guardado_sitio">The app that stores this file did not let us write all of it. Your changes are still here: you can save a copy somewhere else.</string>
     <string name="no_guardado_campos">Part of the document is damaged and the changes couldn’t be applied.</string>

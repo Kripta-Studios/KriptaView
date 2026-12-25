@@ -321,6 +321,7 @@ static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, j
 }
 
 static jint f_guardable(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_guardable(S(p)->d); }
+static jboolean f_firmado(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return (kv_doc_rasgos(S(p)->d) & KV_DOC_FIRMADO) != 0; }
 
 /* Todo lo que se pide de más al leer una edición de Java, para soltarlo junto. */
 typedef struct bolsa { void **v; int n, cap; bool mal; } bolsa;
@@ -884,6 +885,7 @@ static const JNINativeMethod g_metodos[] = {
     {"anchoLetra", "(IZ)I", (void *)f_ancho_letra},
     {"cuerpo", "(IIIZ[F[B)F", (void *)f_cuerpo},
     {"guardable", "(J)I", (void *)f_guardable},
+    {"firmado", "(J)Z", (void *)f_firmado},
     {"guardar", "(J[I[[B[I[F[[B[[F[[I[I[[B[I[B)I", (void *)f_guardar},
     {"capas", "(J)[Ljava/lang/Object;", (void *)f_capas},
     {"capaPoner", "(JIZ)I", (void *)f_capa_poner},

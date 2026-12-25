@@ -46,6 +46,8 @@ final class Nucleo {
     static native Object[] campos(long s, int pagina);
     /** Si se le pueden guardar cambios: OK, o por qué no. */
     static native int guardable(long s);
+    /** Si lleva alguna firma digital puesta. */
+    static native boolean firmado(long s);
     /** Escribe en `ruta` el documento con los cambios. Solo la llama Edicion. */
     static native int guardar(long s, int[] campos, byte[][] valores, int[] que, float[] medidas, byte[][] texto, float[][] puntos,
             int[][] tramos, int[] cual, byte[][] otro, int[] ids, byte[] ruta);

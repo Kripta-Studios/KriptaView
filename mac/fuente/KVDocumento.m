@@ -52,6 +52,7 @@ void KVAbrir(NSURL *u) {
     NSMutableIndexSet *_marcadores;
     KVFichero *_paraImprimir;        /* una copia con lo que aún no se ha guardado */
     BOOL _conClave;                  /* de lo protegido no queda ninguna imagen fuera del documento */
+    BOOL _sinPreguntarFirma;         /* no está firmado, o ya se ha aceptado */
 }
 
 + (BOOL)autosavesInPlace { return NO; }
@@ -154,6 +155,42 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     return [super validateUserInterfaceItem:i];
 }
 
+/* Guardar encima de lo firmado, solo si se acepta. Se pregunta una vez por documento, también al guardar para cerrar. */
+- (void)saveDocumentWithDelegate:(id)d didSaveSelector:(SEL)s contextInfo:(void *)x {
+    KVFichero *f = _fichero;
+    if (_sinPreguntarFirma || !f) {
+        [super saveDocumentWithDelegate:d didSaveSelector:s contextInfo:x];
+        return;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL firmado = (kv_doc_rasgos(f.doc) & KV_DOC_FIRMADO) != 0;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!firmado) {
+                self->_sinPreguntarFirma = YES;
+                [super saveDocumentWithDelegate:d didSaveSelector:s contextInfo:x];
+                return;
+            }
+            NSAlert *a = [NSAlert new];
+            a.messageText = L(@"Este documento está firmado");
+            a.informativeText = L(@"La firma solo cubre el documento tal como estaba al firmarlo. Si guardas tus cambios en él, puede dejar de ser válida para quien la compruebe.");
+            [a addButtonWithTitle:L(@"Guardar una copia…")];
+            [a addButtonWithTitle:L(@"Guardar de todos modos")];
+            [a addButtonWithTitle:L(@"Cancelar")].keyEquivalent = @"\e";
+            [self avisar:a hacer:^(NSModalResponse r) {
+                [a.window orderOut:nil]; /* el panel de guardar no cabe encima */
+                if (r == NSAlertFirstButtonReturn) {
+                    [self runModalSavePanelForSaveOperation:NSSaveAsOperation delegate:d didSaveSelector:s contextInfo:x];
+                } else if (r == NSAlertSecondButtonReturn) {
+                    self->_sinPreguntarFirma = YES;
+                    [super saveDocumentWithDelegate:d didSaveSelector:s contextInfo:x];
+                } else if (d && s) {
+                    ((void (*)(id, SEL, NSDocument *, BOOL, void *))[d methodForSelector:s])(d, s, self, NO, x);
+                }
+            }];
+        });
+    });
+}
+
 - (BOOL)canAsynchronouslyWriteToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o { return YES; }
 
 - (void)saveToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o completionHandler:(void (^)(NSError *))fin {
@@ -164,7 +201,10 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         [self->_vigia reanudar];
         /* se vuelve a abrir para que dibujo, texto y búsqueda sean los de lo guardado */
         BOOL aqui = !e && (o == NSSaveOperation || o == NSSaveAsOperation);
-        if (aqui && v && !v.vacia) [self recargarCon:v];
+        if (aqui && v && !v.vacia) {
+            self->_sinPreguntarFirma = YES; /* este ya lleva cambios */
+            [self recargarCon:v];
+        }
         if (aqui) [self.ventana decir:L(@"Guardado")];
         fin(e ? [self noGuardado:e] : nil);
     }];

@@ -245,6 +245,9 @@
 "Deshacer y rehacer" = "Undo and redo";
 "Guardado" = "Saved";
 "No se ha guardado" = "Not saved";
+"Este documento está firmado" = "This document is signed";
+"La firma solo cubre el documento tal como estaba al firmarlo. Si guardas tus cambios en él, puede dejar de ser válida para quien la compruebe." = "The signature only covers the document as it was when it was signed. If you save your changes to it, the signature may no longer be valid for anyone who checks it.";
+"Guardar de todos modos" = "Save Anyway";
 "No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio." = "That location couldn’t be written to. Your changes are still here: you can save a copy somewhere else.";
 /* Anotar */
 "Resaltar en %@" = "Highlight in %@";

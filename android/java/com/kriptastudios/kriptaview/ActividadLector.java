@@ -1800,8 +1800,33 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private void pedirGuardar() {
         if (ses == null) return;
         acabarCampo();
-        if (ses.ap.escribible && !ses.guardado.cortado) guardarEn(ses.ap.uri, false);
-        else guardarCopia();
+        if (!ses.ap.escribible || ses.guardado.cortado) guardarCopia();
+        else if (ses.guardado.firmaVista || !ses.ap.doc.tomar()) guardarEn(ses.ap.uri, false);
+        else mirarFirma(ses, ses.ap.doc);
+    }
+
+    /** Guardar encima de lo firmado, solo si se acepta. Una vez por documento. */
+    private void mirarFirma(Sesion s, Documento d) {
+        Hilos.fondo(() -> {
+            boolean firmado = Nucleo.firmado(d.s);
+            d.dejar();
+            runOnUiThread(() -> {
+                if (acabada || ses != s) return;
+                Runnable encima = () -> {
+                    s.guardado.firmaVista = true;
+                    guardarEn(s.ap.uri, false);
+                };
+                if (!firmado) {
+                    encima.run();
+                    return;
+                }
+                new AlertDialog.Builder(this).setTitle(R.string.firmado_titulo).setMessage(R.string.firmado_texto)
+                        .setPositiveButton(R.string.guardar_copia, (q, k) -> guardarCopia())
+                        .setNegativeButton(R.string.guardar_igual, (q, k) -> encima.run())
+                        .setNeutralButton(R.string.cancelar, (q, k) -> trasGuardar = null)
+                        .setOnCancelListener(q -> trasGuardar = null).show();
+            });
+        });
     }
 
     private void guardarCopia() {

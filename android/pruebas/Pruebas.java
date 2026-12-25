@@ -1011,6 +1011,11 @@ final class Pruebas {
         Formulario.Campo[] v = Formulario.leer(d.s, 0);
         comprobar(v.length == 6 && Formulario.leer(d.s, 1).length == 0, "campos: %d", v.length);
         comprobar(d.guardable, "se puede rellenar");
+        comprobar(!Nucleo.firmado(d.s), "sin firmar");
+        Memoria mf = new Memoria();
+        Documento firmado = abrir(new File(raiz, "nucleo/tests/datos/firmas/dos.pdf"), null, mf);
+        comprobar(Nucleo.firmado(firmado.s), "firmado: se pregunta antes de guardar encima");
+        firmado.cerrar();
         Formulario.Campo nombre = campo(v, "nombre", 0), acepto = campo(v, "acepto", 0), color = campo(v, "color", 0),
                 pais = campo(v, "pais", 0), notas = campo(v, "notas", 0), fijo = campo(v, "fijo", 0);
         comprobar(nombre.etiqueta().equals("Tu nombre") && nombre.largo == 20 && "Ana".equals(nombre.valor), "texto");

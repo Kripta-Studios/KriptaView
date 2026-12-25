@@ -126,6 +126,9 @@
     <string name="sin_cambios">Seguir sin ellos</string>
     <string name="guardar_titulo">¿Guardar los cambios?</string>
     <string name="guardar_texto">Hay cambios en «%s» que aún no están guardados.</string>
+    <string name="firmado_titulo">Este documento está firmado</string>
+    <string name="firmado_texto">La firma solo cubre el documento tal como estaba al firmarlo. Si guardas tus cambios en él, puede dejar de ser válida para quien la compruebe.</string>
+    <string name="guardar_igual">Guardar de todos modos</string>
     <string name="no_guardado">No se ha guardado</string>
     <string name="no_guardado_sitio">La aplicación que guarda este fichero no ha dejado escribirlo entero. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.</string>
     <string name="no_guardado_campos">El documento está dañado en alguna parte y no se han podido aplicar los cambios.</string>

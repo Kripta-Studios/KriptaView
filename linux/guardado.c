@@ -105,9 +105,9 @@ static void al_decidir_firma(GtkDialog *dlg, int respuesta, ventana *v) {
 /* Lo firmado no se pierde, pero deja de ser la última versión del fichero. Se pregunta una vez por documento. */
 static void preguntar_por_firma(ventana *v, tras_guardar luego) {
     GtkWidget *dlg = pregunta(v, GTK_MESSAGE_WARNING, T("Este documento está firmado"),
-        T("Las firmas existentes solo cubren el documento original. Si guardas los cambios en él, otros programas "
-          "avisarán de que se ha modificado después de firmarlo."), luego);
-    gtk_dialog_add_buttons(GTK_DIALOG(dlg), T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Guardar"), GTK_RESPONSE_APPLY,
+        T("La firma solo cubre el documento tal como estaba al firmarlo. Si guardas tus cambios en él, puede dejar de ser "
+          "válida para quien la compruebe."), luego);
+    gtk_dialog_add_buttons(GTK_DIALOG(dlg), T("_Cancelar"), GTK_RESPONSE_CANCEL, T("Guardar de _todos modos"), GTK_RESPONSE_APPLY,
                            T("_Guardar una copia…"), GTK_RESPONSE_ACCEPT, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     g_signal_connect(dlg, "response", G_CALLBACK(al_decidir_firma), v);
