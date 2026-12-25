@@ -132,7 +132,7 @@ orden GUARDAR
 hay Este documento está firmado
 pulsa Cancelar
 hay Guardar
-tecla ctrl+s
+orden GUARDAR
 pulsa Guardar de todos modos
 falta Guardar
 orden TODA_PAGINA
