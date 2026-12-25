@@ -28,6 +28,18 @@ static double densidad(NSScreen *s, double escala) {
 
 @interface KVVisor ()
 - (NSRect)limitar:(NSRect)r;
+- (void)tirando:(BOOL)si;
+@end
+
+/* Mientras se arrastra, la ventana dice por qué página se va. */
+@interface KVTirador : NSScroller { @public __weak KVVisor *visor; } @end
+@implementation KVTirador
++ (BOOL)isCompatibleWithOverlayScrollers { return YES; }
+- (void)trackKnob:(NSEvent *)e {
+    [visor tirando:YES];
+    [super trackKnob:e];
+    [visor tirando:NO];
+}
 @end
 
 /* Las filas más anchas que la ventana se pueden recorrer de lado; las demás no, aunque el lienzo sea tan ancho como la mayor. */
@@ -65,7 +77,8 @@ static double densidad(NSScreen *s, double escala) {
     NSPoint _zc, _zd, _zp;     /* un punto en la ventana, a dónde va a parar y por dónde va */
     kv_ajuste _zAjuste;
     double _pasado;            /* desplazamiento de más en modo página, para pasar a la siguiente */
-    BOOL _yaPaso;
+    BOOL _yaPaso, _tirando;
+    int _enFila;
 
     int _dichaPagina;
     float _dichoZoom;
@@ -76,7 +89,7 @@ static double densidad(NSScreen *s, double escala) {
     _teselas = [NSMutableArray new];
     _papeles = [NSMutableDictionary new];
     _piezas = calloc(PIEZAS, sizeof(kv_pieza));
-    _columnas = 1;
+    _columnas = _enFila = 1;
     _portada = YES;
     _dichaPagina = -1;
 
@@ -91,6 +104,9 @@ static double densidad(NSScreen *s, double escala) {
     [_lienzo.layer addSublayer:_capaPapel];
     [_lienzo.layer addSublayer:_capaTeselas];
 
+    KVTirador *t = [[KVTirador alloc] initWithFrame:NSMakeRect(0, 0, 16, 100)];
+    t->visor = self;
+    self.verticalScroller = t;
     self.hasVerticalScroller = YES;
     self.hasHorizontalScroller = YES;
     self.autohidesScrollers = YES;
@@ -172,6 +188,12 @@ static double densidad(NSScreen *s, double escala) {
     [self esperarTamanos:12];
 }
 
+- (void)capasCambiadas {
+    _nueva = YES;
+    [_lienzo documentoCambiado:YES];
+    [self fotograma];
+}
+
 - (void)cerrar {
     [self pararAnimacion];
     [_pintor cerrar];
@@ -215,7 +237,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     _modo = num(e, @"modo", 0) == KV_PAGINA ? KV_PAGINA : KV_CONTINUO;
     _columnas = num(e, @"columnas", 1) == 2 ? 2 : 1;
     _portada = num(e, @"portada", 1) != 0;
-    kv_vista_modo(_vista, _modo, _columnas, _portada);
+    kv_vista_modo(_vista, _modo, _enFila = [self caben], _portada);
     kv_vista_giro(_vista, (int)num(e, @"giro", 0));
     int a = (int)num(e, @"ajuste", KV_AJUSTE_AUTO);
     if (a > KV_LIBRE && a <= KV_AJUSTE_AUTO) kv_vista_ajustar(_vista, (kv_ajuste)a);
@@ -265,7 +287,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     kv_vista_ventana(_vista, w, h, (float)densidad(self.window.screen ?: NSScreen.mainScreen, _escala));
     if (primera) {
         if (_pendiente) [self aplicarEstado:_pendiente];
-        else kv_vista_modo(_vista, _modo, _columnas, _portada);
+        else kv_vista_modo(_vista, _modo, _enFila = [self caben], _portada);
         _pendiente = nil;
     } else { /* mientras cambia (o se pliega la barra lateral) se estira lo que hay */
         double ahora = _movida = CACurrentMediaTime();
@@ -274,9 +296,29 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
             KVVisor *y = yo;
             if (y && y->_movida == ahora) { y->_movida = 0; [y fotograma]; }
         });
+        [self repartir];
     }
     [self ajustarTope];
     [self vistaCambio];
+}
+
+/* Cuántas páginas van en cada fila. */
+- (int)caben {
+    BOOL ancha = _dobleAncha && !_presentacion && _fichero.paginas > 1 && _vw > _vh * 1.2 && _vw / _escala >= 560;
+    return _columnas == 2 || ancha ? 2 : 1;
+}
+
+- (void)repartir {
+    if (_vista && _vw > 0 && _enFila != [self caben]) kv_vista_modo(_vista, _modo, _enFila = [self caben], _portada);
+}
+
+- (void)setDobleAncha:(BOOL)si {
+    if (si == _dobleAncha) return;
+    _dobleAncha = si;
+    int era = _enFila;
+    [self pararAnimacion];
+    [self repartir];
+    if (era != _enFila) [self vistaCambio];
 }
 
 /* Lo que cabe en unas seis pantallas; si no se ve, casi nada. */
@@ -386,6 +428,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     [self medirLado];
     double ahora = CACurrentMediaTime(), dt = ahora - _antesT;
     kv_vista_posicion(_vista, NULL, &y, NULL, NULL);
+    if (_tirando) [self dondeVa];
     if (dt > 0.0) _velocidad = dt < 0.1 ? _velocidad * 0.6 + (y - _antesY) / dt * 0.4 : 0.0;
     _antesY = y;
     _antesT = ahora;
@@ -604,8 +647,20 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
 - (void)irA:(const kv_destino *)d {
     if (!_vista) return;
     [self pararAnimacion];
+    int p = self.pagina;
     kv_vista_ir(_vista, d);
     [self vistaCambio];
+    if (_vw > 0 && p != self.pagina) [_delegado visor:self saltoDesde:p];
+}
+
+- (void)tirando:(BOOL)si {
+    _tirando = si;
+    [self dondeVa];
+}
+
+- (void)dondeVa {
+    NSScroller *t = self.verticalScroller;
+    [_delegado visor:self tirando:_tirando ? [t convertRect:[t rectForPart:NSScrollerKnob] toView:nil] : NSZeroRect];
 }
 
 - (void)irAPagina:(int)p {
@@ -637,7 +692,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
 - (void)pasarPagina:(int)n {
     if (!_vista) return;
     [self pararAnimacion];
-    int p = self.pagina, paso = _columnas;
+    int p = self.pagina, paso = _enFila;
     if (paso == 2 && _portada && p == 0 && n > 0) paso = 1;
     p = MIN(MAX(p + n * paso, 0), _fichero.paginas - 1);
     kv_vista_ir_pagina(_vista, p);
@@ -661,7 +716,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     _columnas = c;
     _portada = p;
     if (!_vista) return;
-    kv_vista_modo(_vista, m, c, p);
+    kv_vista_modo(_vista, m, _enFila = [self caben], p);
     [self vistaCambio];
     [_delegado visorCambio:self];
 }

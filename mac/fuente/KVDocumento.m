@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVDocumento.h"
-#import "KVBienvenida.h"
+#import "KVExtras.h"
 #import "KVFormulario.h"
 #import "KVImpresion.h"
+#import "KVInicio.h"
+#import "KVOrdenes.h"
+#import "KVRecientes.h"
 #import "KVVentana.h"
-
-static NSString *const KVPosiciones = @"posiciones";
-enum { MAX_POSICIONES = 400 };
 
 @implementation KVControlador
 
@@ -15,16 +15,33 @@ enum { MAX_POSICIONES = 400 };
 - (Class)documentClassForType:(NSString *)t { (void)t; return KVDocumento.class; }
 /* La ventana se hace mientras el fichero se lee en otro hilo. */
 - (void)openDocumentWithContentsOfURL:(NSURL *)u display:(BOOL)si completionHandler:(void (^)(NSDocument *, BOOL, NSError *))fin {
-    [super openDocumentWithContentsOfURL:u display:si completionHandler:fin];
+    KVInicioEspera(YES);
+    [super openDocumentWithContentsOfURL:u display:si completionHandler:^(NSDocument *d, BOOL ya, NSError *e) {
+        KVInicioEspera(NO);
+        fin(d, ya, e);
+    }];
     if (si && ![self documentForURL:u]) [KVVentana adelantar];
 }
+- (void)openDocument:(id)s { [self beginOpenPanelWithCompletionHandler:^(NSArray<NSURL *> *v) { for (NSURL *u in v) KVAbrir(u); }]; }
 - (void)noteNewRecentDocumentURL:(NSURL *)u { if (!KVEnPrueba()) [super noteNewRecentDocumentURL:u]; }
 
 @end
 
+static void noSePuede(NSError *e, NSURL *u) {
+    if ([e.domain isEqual:NSCocoaErrorDomain] && e.code == NSUserCancelledError) return;
+    KVInicioSiNoQuedaNada();
+    NSAlert *a = [NSAlert new];
+    a.messageText = L(@"No se puede abrir el documento");
+    a.informativeText = [NSString stringWithFormat:@"%@\n\n%@", u.lastPathComponent,
+        [e.domain isEqual:@"KriptaView"] ? e.localizedRecoverySuggestion : L(@"El fichero ya no existe, o no se puede leer.")];
+    [a addButtonWithTitle:L(@"Abrir otro documento")];
+    [a addButtonWithTitle:L(@"Cerrar")].keyEquivalent = @"\e";
+    if ([a runModal] == NSAlertFirstButtonReturn) [NSDocumentController.sharedDocumentController openDocument:nil];
+}
+
 void KVAbrir(NSURL *u) {
     [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:u display:YES
-        completionHandler:^(NSDocument *d, BOOL ya, NSError *e) { if (e) [NSApp presentError:e]; }];
+        completionHandler:^(NSDocument *d, BOOL ya, NSError *e) { if (e) dispatch_async(dispatch_get_main_queue(), ^{ noSePuede(e, u); }); }];
 }
 
 @implementation KVDocumento {
@@ -33,6 +50,7 @@ void KVAbrir(NSURL *u) {
     NSArray<KVCambio *> *_guardando; /* los cambios que se están escribiendo */
     NSMutableIndexSet *_marcadores;
     KVFichero *_paraImprimir;        /* una copia con lo que aún no se ha guardado */
+    BOOL _conClave;                  /* de lo protegido no queda ninguna imagen fuera del documento */
 }
 
 + (BOOL)autosavesInPlace { return NO; }
@@ -41,12 +59,21 @@ void KVAbrir(NSURL *u) {
 + (NSArray *)writableTypes { return @[@"com.adobe.pdf"]; }
 - (NSString *)fileNameExtensionForType:(NSString *)t saveOperation:(NSSaveOperationType)o { (void)t; (void)o; return @"pdf"; }
 
+- (void)updateChangeCount:(NSDocumentChangeType)c {
+    [super updateChangeCount:c];
+    [self.ventana cambios];
+}
+- (void)updateChangeCountWithToken:(id)t forSaveOperation:(NSSaveOperationType)o {
+    [super updateChangeCountWithToken:t forSaveOperation:o];
+    [self.ventana cambios];
+}
+
 - (KVFormulario *)formulario { return self.ventana.visor.lienzo.formulario; }
 
 static NSError *errorDe(kv_err e, NSURL *u) {
-    NSString *por = e == KV_E_FICHERO ? L(@"No se puede leer el fichero.")
-                  : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente.")
-                  : L(@"No es un PDF o está demasiado dañado.");
+    NSString *por = e == KV_E_FICHERO ? L(@"El fichero ya no existe, o no se puede leer.")
+                  : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente para abrirlo.")
+                  : L(@"No es un PDF, o está demasiado dañado para leerlo.");
     return [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:L(@"No se ha podido abrir «%@»."), u.lastPathComponent],
         NSLocalizedRecoverySuggestionErrorKey: por,
@@ -69,9 +96,10 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     KVMarca("KVVentana");
     [self addWindowController:v];
     [v prepararPara:self];
-    if (_fichero) [v.visor ponerFichero:_fichero estado:self.posicionGuardada];
+    if (_fichero) [v.visor ponerFichero:_fichero estado:self.estadoInicial];
     KVMarca("fichero puesto");
     [self vigilar];
+    if (_fichero) [self apuntarAbierto];
 }
 
 - (void)showWindows { [self.ventana ensenar]; }
@@ -87,9 +115,12 @@ static NSError *errorDe(kv_err e, NSURL *u) {
             if (f) {
                 BOOL otra = self->_fichero != nil;
                 self->_fichero = f;
+                self->_conClave = YES;
+                [KVRecientes sinPortada:u];
                 if (otra) [self.ventana.visor recargar:f];
-                else [self.ventana.visor ponerFichero:f estado:self.posicionGuardada];
+                else [self.ventana.visor ponerFichero:f estado:self.estadoInicial];
                 [self.ventana documentoListo:otra];
+                [self apuntarAbierto];
             }
             listo(f != nil);
         });
@@ -98,6 +129,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 
 - (void)close {
     [self guardarPosicion];
+    [self portada:NO]; /* si se cierra antes de que le toque */
     [_vigia parar];
     _vigia = nil;
     [super close];
@@ -122,8 +154,27 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         [self->_vigia reanudar];
         /* se vuelve a abrir para que dibujo, texto y búsqueda sean los de lo guardado */
         if (!e && v.count && (o == NSSaveOperation || o == NSSaveAsOperation)) [self recargarCon:v];
-        fin(e);
+        if (!e && (o == NSSaveOperation || o == NSSaveAsOperation)) [self.ventana decir:L(@"Guardado")];
+        fin(e ? [self noGuardado:e] : nil);
     }];
+}
+
+/* Lo que ha cambiado sigue en la ventana, y se ofrece llevarlo a otro sitio. */
+- (NSError *)noGuardado:(NSError *)e {
+    if ([e.domain isEqual:NSCocoaErrorDomain] && e.code == NSUserCancelledError) return e;
+    NSString *por = [e.domain isEqual:@"KriptaView"] ? e.localizedRecoverySuggestion : L(@"No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.");
+    return [NSError errorWithDomain:@"KriptaView" code:e.code userInfo:@{
+        NSLocalizedDescriptionKey: L(@"No se ha guardado"), NSLocalizedRecoverySuggestionErrorKey: por, NSUnderlyingErrorKey: e,
+        NSLocalizedRecoveryOptionsErrorKey: @[L(@"Guardar una copia…"), L(@"Cerrar")], NSRecoveryAttempterErrorKey: self}];
+}
+/* Después de que se vaya el aviso: el panel no cabe encima. Siempre NO: lo que se intentaba no se ha hecho. */
+- (void)attemptRecoveryFromError:(NSError *)e optionIndex:(NSUInteger)i delegate:(id)d didRecoverSelector:(SEL)s contextInfo:(void *)x {
+    if (d && s) ((void (*)(id, SEL, BOOL, void *))[d methodForSelector:s])(d, s, NO, x);
+    if (i == 0) dispatch_async(dispatch_get_main_queue(), ^{ [self saveDocumentAs:nil]; });
+}
+- (BOOL)attemptRecoveryFromError:(NSError *)e optionIndex:(NSUInteger)i {
+    if (i == 0) dispatch_async(dispatch_get_main_queue(), ^{ [self saveDocumentAs:nil]; });
+    return NO;
 }
 
 - (BOOL)writeToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o originalContentsURL:(NSURL *)de error:(NSError **)err { /* fuera del hilo principal */
@@ -134,13 +185,12 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     if (!v.count && de) return [NSFileManager.defaultManager copyItemAtURL:de toURL:u error:err];
     kv_err e = [f guardar:v en:u];
     if (e == KV_OK) return YES;
-    NSString *por = e == KV_E_FICHERO ? L(@"No se puede escribir en ese sitio.")
+    NSString *por = e == KV_E_FICHERO ? L(@"No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.")
                   : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente.")
-                  : e == KV_E_CONTRASENA ? L(@"Está protegido de una forma que no se sabe escribir.")
-                  : L(@"El formulario está dañado o no admite uno de los valores.");
-    if (err) *err = [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{
-        NSLocalizedDescriptionKey: [NSString stringWithFormat:L(@"No se ha podido guardar «%@»."), self.displayName],
-        NSLocalizedRecoverySuggestionErrorKey: por}];
+                  : e == KV_E_CONTRASENA ? L(@"Este documento está protegido y no se puede modificar.")
+                  : e == KV_E_LETRA ? L(@"Algún texto lleva caracteres que no se pueden escribir en este documento.")
+                  : L(@"El documento está dañado en alguna parte y no se han podido aplicar los cambios.");
+    if (err) *err = [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{NSLocalizedRecoverySuggestionErrorKey: por}];
     return NO;
 }
 
@@ -185,6 +235,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         kv_err e;
         KVFichero *f = [KVFichero abrir:u como:antes error:&e];
+        if (f) KVLlevarCapas(antes, f);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_recargando = NO;
             if (!self->_vigia) return; /* cerrado entre tanto */
@@ -197,6 +248,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
                 if (!guardados && [u getResourceValue:&fecha forKey:NSURLContentModificationDateKey error:NULL]) self.fileModificationDate = fecha;
                 [self.ventana.visor recargar:f];
                 [self.ventana documentoListo:YES];
+                [self portada:YES];
             } else if (e == KV_E_CONTRASENA) {
                 [self.ventana pedirClave];
             } else {
@@ -211,7 +263,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 - (NSIndexSet *)marcadores {
     if (_marcadores) return _marcadores;
     _marcadores = [NSMutableIndexSet new];
-    id v = self.posicionGuardada[@"marcadores"];
+    id v = [KVRecientes de:self.fileURL][@"marcadores"];
     for (id p in [v isKindOfClass:NSArray.class] ? v : @[])
         if ([p isKindOfClass:NSNumber.class] && [p integerValue] >= 0 && [p integerValue] < INT_MAX) [_marcadores addIndex:[p unsignedIntegerValue]];
     return _marcadores;
@@ -224,32 +276,31 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     [self guardarPosicion];
 }
 
-- (NSDictionary *)posicionGuardada {
-    if (KVSinGuardar() || !self.fileURL.path) return nil;
-    NSDictionary *d = [NSUserDefaults.standardUserDefaults dictionaryForKey:KVPosiciones][self.fileURL.path];
-    return [d isKindOfClass:NSDictionary.class] ? d : nil;
+- (NSDictionary *)estadoInicial {
+    NSDictionary *d = [KVRecientes de:self.fileURL];
+    /* el que no se ha abierto nunca, con la última disposición que se eligió */
+    return d[@"pagina"] ? d : KVSinGuardar() ? nil : [NSUserDefaults.standardUserDefaults dictionaryForKey:@"disposicion"];
 }
 
 - (void)guardarPosicion {
     NSMutableDictionary *e = [self.ventana.estado mutableCopy];
-    NSString *ruta = self.fileURL.path;
-    if (!e || !ruta || KVSinGuardar()) return;
-    e[@"fecha"] = NSDate.date;
+    if (!e || !_fichero) return;
     NSMutableArray *m = [NSMutableArray new];
     [self.marcadores enumerateIndexesUsingBlock:^(NSUInteger p, BOOL *no) { (void)no; [m addObject:@(p)]; }];
-    if (m.count) e[@"marcadores"] = m;
-    NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
-    NSMutableDictionary *t = [[u dictionaryForKey:KVPosiciones] mutableCopy] ?: [NSMutableDictionary new];
-    t[ruta] = e;
-    if (t.count > MAX_POSICIONES) {
-        /* primero los que no tienen marcadores: esos no se pierden por abrir otros */
-        NSArray *k = [t keysSortedByValueUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-            BOOL ma = a[@"marcadores"] != nil, mb = b[@"marcadores"] != nil;
-            return ma != mb ? (ma ? NSOrderedDescending : NSOrderedAscending) : [a[@"fecha"] compare:b[@"fecha"]];
-        }];
-        [t removeObjectsForKeys:[k subarrayWithRange:NSMakeRange(0, t.count - MAX_POSICIONES)]];
-    }
-    [u setObject:t forKey:KVPosiciones];
+    e[@"marcadores"] = m;
+    e[@"paginas"] = @(_fichero.paginas);
+    [KVRecientes apuntar:e de:self.fileURL];
+}
+
+- (void)portada:(BOOL)otra { if (_fichero && !_conClave && self.fileURL) [KVRecientes portada:_fichero de:self.fileURL otra:otra]; }
+
+/* Un momento después, para no estorbar a la primera página. */
+- (void)apuntarAbierto {
+    __weak KVDocumento *yo = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [yo guardarPosicion];
+        [yo portada:NO];
+    });
 }
 
 /* ---------- impresión ---------- */

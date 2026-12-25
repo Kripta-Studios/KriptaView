@@ -21,6 +21,9 @@
         d->_ca = NULL;
         d->_nCampos = 0;
     }
+    NSMutableArray *v = [NSMutableArray new];
+    for (KVAdjunto *a in [KVAdjunto de:f pagina:p]) if (a.caja.x1 > a.caja.x0 && a.caja.y1 > a.caja.y0) [v addObject:a];
+    d->_adjuntos = v;
     return d;
 }
 - (const kv_campo *)campos { return _ca; }
@@ -36,7 +39,7 @@
 
 /* ---------- marcas de una hoja ---------- */
 
-@interface KVMarcas : NSObject { @public CAShapeLayer *seleccion, *hallazgos, *actual; NSUInteger version; CGSize tam; int giro; BOOL usada; } @end
+@interface KVMarcas : NSObject { @public CAShapeLayer *seleccion, *hallazgos, *actual, *clips; NSUInteger version; CGSize tam; int giro; BOOL usada; } @end
 @implementation KVMarcas @end
 
 typedef struct lugar { int p, i; } lugar;
@@ -183,6 +186,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     [m->seleccion removeFromSuperlayer];
     [m->hallazgos removeFromSuperlayer];
     [m->actual removeFromSuperlayer];
+    [m->clips removeFromSuperlayer];
     [_marcas removeObjectForKey:k];
 }
 
@@ -229,7 +233,9 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
 - (void)colocarMarcas {
     [self pedirVisibles];
     [_formulario colocar];
-    if (!_hay && !_hallazgos && _marcas.count == 0) return;
+    BOOL clips = NO;
+    for (int i = 0; i < _visor.nHojas && !clips; i++) clips = _datos[@(_visor.hojas[i].pagina)].adjuntos.count > 0;
+    if (!_hay && !_hallazgos && !clips && _marcas.count == 0) return;
     int giro = _visor.vista ? kv_vista_giro_actual(_visor.vista) : 0;
     for (KVMarcas *m in _marcas.objectEnumerator) m->usada = NO;
     for (int i = 0; i < _visor.nHojas; i++) {
@@ -237,7 +243,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
         NSNumber *k = @(h->pagina);
         KVMarcas *m = _marcas[k];
         if (!m) {
-            if (!_hay && !_hallazgos) continue;
+            if (!_hay && !_hallazgos && !_datos[k].adjuntos.count) continue;
             _marcas[k] = m = [KVMarcas new];
             m->version = NSUIntegerMax;
         }
@@ -246,12 +252,13 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
             if (m->seleccion && !CGRectEqualToRect(m->seleccion.frame, h->caja)) m->seleccion.frame = h->caja;
             if (m->hallazgos && !CGRectEqualToRect(m->hallazgos.frame, h->caja)) m->hallazgos.frame = h->caja;
             if (m->actual && !CGRectEqualToRect(m->actual.frame, h->caja)) m->actual.frame = h->caja;
+            if (m->clips && !CGRectEqualToRect(m->clips.frame, h->caja)) m->clips.frame = h->caja;
             continue;
         }
         m->version = _version;
         m->tam = h->caja.size;
         m->giro = giro;
-        CGMutablePathRef s = CGPathCreateMutable(), t = CGPathCreateMutable(), u = CGPathCreateMutable();
+        CGMutablePathRef s = CGPathCreateMutable(), t = CGPathCreateMutable(), u = CGPathCreateMutable(), w = CGPathCreateMutable();
         const kv_texto *texto = _datos[k].texto;
         int a, b;
         if (texto && [self seleccionEn:h->pagina de:kv_texto_n(texto) desde:&a hasta:&b]) [self tramo:texto desde:a hasta:b hoja:h en:s];
@@ -261,6 +268,11 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
             while (lo < hi) { int c = (lo + hi) / 2; if (v[c].pagina < h->pagina) lo = c + 1; else hi = c; }
             for (; lo < n && v[lo].pagina == h->pagina; lo++) [self tramo:texto desde:v[lo].desde hasta:v[lo].hasta hoja:h en:lo == _actual ? u : t];
         }
+        for (KVAdjunto *x in _datos[k].adjuntos) { /* puede no traer dibujo: se marca como un campo, que también se pulsa */
+            CGPoint p = [_visor puntoX:x.caja.x0 y:x.caja.y0 enHoja:h], q = [_visor puntoX:x.caja.x1 y:x.caja.y1 enHoja:h];
+            CGPathAddRect(w, NULL, CGRectMake(fmin(p.x, q.x) - h->caja.origin.x, fmin(p.y, q.y) - h->caja.origin.y, fabs(p.x - q.x), fabs(p.y - q.y)));
+        }
+        m->clips = [self marca:m->clips camino:w color:[NSColor.controlAccentColor colorWithAlphaComponent:.12] hoja:h];
         m->seleccion = [self marca:m->seleccion camino:s color:[NSColor.controlAccentColor colorWithAlphaComponent:.30] hoja:h];
         m->hallazgos = [self marca:m->hallazgos camino:t color:[NSColor.systemYellowColor colorWithAlphaComponent:.42] hoja:h];
         m->actual = [self marca:m->actual camino:u color:[NSColor.systemOrangeColor colorWithAlphaComponent:.38] hoja:h];
@@ -271,6 +283,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
         CGPathRelease(s);
         CGPathRelease(t);
         CGPathRelease(u);
+        CGPathRelease(w);
     }
     for (NSNumber *k in _marcas.allKeys) if (!_marcas[k]->usada) [self quitarMarcas:k];
 }
@@ -435,6 +448,20 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     return NULL;
 }
 
+- (KVAdjunto *)adjuntoEn:(NSPoint)p {
+    float x, y;
+    int pag;
+    if (![_visor punto:p enPagina:&pag x:&x y:&y]) return nil;
+    for (KVAdjunto *a in _datos[@(pag)].adjuntos.reverseObjectEnumerator)
+        if (x >= a.caja.x0 && x <= a.caja.x1 && y >= a.caja.y0 && y <= a.caja.y1) return a;
+    return nil;
+}
+
+- (void)guardarAdjunto:(KVAdjunto *)a {
+    __weak KVLienzo *yo = self;
+    [a guardarDe:_visor.fichero junto:self.window listo:^(NSString *s) { [yo.visor.delegado visor:yo.visor decir:s]; }];
+}
+
 - (void)mouseDown:(NSEvent *)e {
     [self.window makeFirstResponder:self];
     [self cerrarGlobo];
@@ -445,7 +472,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     if (e.modifierFlags & NSEventModifierFlagShift && _hay) {
         _arrastrando = YES;
         [self seguir];
-    } else if (![self enlaceEn:p pagina:NULL] || e.clickCount > 1) {
+    } else if ((![self enlaceEn:p pagina:NULL] && ![self adjuntoEn:p]) || e.clickCount > 1) {
         [self empezar:p veces:(int)e.clickCount];
     } else {
         [self quitarSeleccion];
@@ -489,8 +516,11 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     [_rodar invalidate];
     _rodar = nil;
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
-    const kv_enlace *l = clic && e.clickCount == 1 && !(e.modifierFlags & NSEventModifierFlagShift) ? [self enlaceEn:p pagina:NULL] : NULL;
+    if (!clic || e.clickCount != 1 || e.modifierFlags & NSEventModifierFlagShift) return;
+    const kv_enlace *l = [self enlaceEn:p pagina:NULL];
+    KVAdjunto *a = l ? nil : [self adjuntoEn:p];
     if (l) [self seguirEnlace:l];
+    else if (a) [self guardarAdjunto:a];
 }
 
 - (void)seguirEnlace:(const kv_enlace *)l {
@@ -501,8 +531,26 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     NSURL *u = [NSURL URLWithString:@(l->uri) ?: @""];
     NSString *esq = u.scheme.lowercaseString;
     /* nada de file: ni de esquemas de otras aplicaciones: el PDF puede venir de cualquiera */
-    if ([@[@"http", @"https", @"ftp", @"mailto", @"tel"] containsObject:esq ?: @""]) [NSWorkspace.sharedWorkspace openURL:u];
+    if ([@[@"http", @"https", @"ftp", @"mailto", @"tel"] containsObject:esq ?: @""]) [self preguntar:u];
     else [_visor.delegado visor:_visor aviso:L(@"Este enlace no se puede abrir")];
+}
+
+/* La dirección entera: lo que dice el texto del enlace puede no ser verdad. */
+- (void)preguntar:(NSURL *)u {
+    NSAlert *a = [NSAlert new];
+    a.messageText = L(@"¿Abrir el enlace?");
+    a.informativeText = u.absoluteString;
+    [a addButtonWithTitle:L(@"Abrir")];
+    [a addButtonWithTitle:L(@"Cancelar")];
+    [a addButtonWithTitle:L(@"Copiar el enlace")];
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+        if (r == NSAlertFirstButtonReturn) {
+            if (![NSWorkspace.sharedWorkspace openURL:u]) [self.visor.delegado visor:self.visor aviso:L(@"Ninguna aplicación puede abrirlo")];
+        } else if (r == NSAlertThirdButtonReturn) {
+            [NSPasteboard.generalPasteboard clearContents];
+            [NSPasteboard.generalPasteboard writeObjects:@[u.absoluteString]];
+        }
+    }];
 }
 
 - (void)mouseMoved:(NSEvent *)e { [self apuntar:e.locationInWindow]; }
@@ -541,6 +589,13 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
             s = [NSString stringWithFormat:L(@"Ir a la página %@"), et ?: @(l->destino.pagina + 1)];
         }
         [self avisar:s];
+        [self cerrarGlobo];
+        return;
+    }
+    KVAdjunto *a = [self adjuntoEn:p];
+    if (a) {
+        [NSCursor.pointingHandCursor set];
+        [self avisar:[NSString stringWithFormat:L(@"Adjunto: %@"), a.nombre]];
         [self cerrarGlobo];
         return;
     }
@@ -625,7 +680,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     const kv_enlace *l = [self enlaceEn:p pagina:NULL];
     if (l && l->uri) {
-        NSMenuItem *i = [m addItemWithTitle:L(@"Copiar enlace") action:@selector(copiarEnlace:) keyEquivalent:@""];
+        NSMenuItem *i = [m addItemWithTitle:L(@"Copiar el enlace") action:@selector(copiarEnlace:) keyEquivalent:@""];
         i.representedObject = @(l->uri);
         [m addItem:NSMenuItem.separatorItem];
     }

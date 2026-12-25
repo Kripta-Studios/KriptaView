@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVVentana.h"
-#import "KVBienvenida.h"
+#import "KVAjustes.h"
 #import "KVBuscador.h"
 #import "KVDocumento.h"
+#import "KVEstilo.h"
 #import "KVIndicador.h"
+#import "KVInicio.h"
 #import "KVLateral.h"
 #import "KVMenus.h"
 #import "KVLienzo.h"
@@ -39,14 +41,15 @@ NSView *KVCristal(NSView *dentro, CGFloat radio) {
 
 static const double MIN_LATERAL = 170, MAX_LATERAL = 460;
 static KVVentana *adelantada;
-static NSToolbarItemIdentifier const BarraZoom = @"zoom", BarraAspecto = @"aspecto", BarraBuscar = @"buscar", BarraCompartir = @"compartir";
+static NSToolbarItemIdentifier const BarraInicio = @"inicio", BarraGuardar = @"guardar", BarraMarcador = @"marcador",
+    BarraZoom = @"zoom", BarraAjustes = @"ajustes", BarraBuscar = @"buscar", BarraCompartir = @"compartir", BarraMas = @"mas";
 
 static kv_tema temaElegido(void) {
     NSInteger t = [NSUserDefaults.standardUserDefaults integerForKey:@"tema"];
     return t > KV_INVERTIR ? kv_tema_fondo_propio((uint32_t)t) : (kv_tema)MAX(t, KV_CLARO);
 }
 
-@interface KVVentana () <NSSharingServicePickerToolbarItemDelegate, NSMenuDelegate>
+@interface KVVentana () <NSMenuDelegate, NSPopoverDelegate>
 @end
 
 @implementation KVVentana {
@@ -57,7 +60,13 @@ static kv_tema temaElegido(void) {
     KVIndicador *_indicador;
     NSView *_aviso;
     NSTextField *_avisoTexto;
-    NSUInteger _turnoAviso, _turnoTapada, _turnoSubtitulo, _turnoAncho;
+    NSLayoutConstraint *_avisoAbajo;
+    KVBoton *_volver;            /* «Volver a la página 12», un momento después de un salto */
+    NSView *_burbuja;            /* junto a la barra de desplazamiento, mientras se arrastra */
+    NSTextField *_burbujaTexto;
+    NSPopover *_ajustes;
+    int _marcada;                /* lo que enseña el botón del marcador; -1, nada aún */
+    NSUInteger _turnoVolver, _turnoAviso, _turnoTapada, _turnoSubtitulo, _turnoAncho;
     NSUndoManager *_otros;
     BOOL _numerosPedidos;
     int _dichaPagina;            /* lo último que enseñó el indicador: al recargar no hay nada nuevo que decir */
@@ -106,6 +115,8 @@ static kv_tema temaElegido(void) {
     _visor = [[KVVisor alloc] initWithFrame:NSMakeRect(0, 0, ancho, alto - 28)];
     _visor.delegado = self;
     _visor.tema = temaElegido();
+    _visor.dobleAncha = !KVSinGuardar() && [NSUserDefaults.standardUserDefaults boolForKey:@"dobleAncha"];
+    _marcada = -1;
     _visor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _contenido = [[NSView alloc] initWithFrame:_visor.frame];
     [_contenido addSubview:_visor];
@@ -143,7 +154,7 @@ static kv_tema temaElegido(void) {
     if (foco == _visor.lienzo) [w makeFirstResponder:foco];
 
     KVMarca("lateral y partes");
-    NSToolbar *b = [[NSToolbar alloc] initWithIdentifier:@"documento"];
+    NSToolbar *b = [[NSToolbar alloc] initWithIdentifier:@"lectura"];
     b.delegate = self;
     b.displayMode = NSToolbarDisplayModeIconOnly;
     b.allowsUserCustomization = YES;
@@ -156,8 +167,15 @@ static kv_tema temaElegido(void) {
     __weak KVVentana *yo = self;
     _lateral.alElegir = ^{ [yo anchoLateral]; };
     _lateral.alQuitar = ^(int pagina) { [yo marcador:pagina]; };
+    _lateral.alCambiarCapas = ^{ KVVentana *y = yo; [y->_buscador repetir]; };
+    _lateral.alGuardarAdjunto = ^(NSString *s) { [yo decir:s]; };
     _lateral.marcadores = _doc.marcadores;
     [self anchoLateral];
+    [self cambios];
+    [self marca];
+    /* la barra de abajo sale al acercar el ratón */
+    [_contenido addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil]];
     if (!KVSinGuardar() && [NSUserDefaults.standardUserDefaults boolForKey:@"lateral"]) _parteLateral.collapsed = NO;
     KVMarca("vestida");
 }
@@ -179,7 +197,7 @@ static kv_tema temaElegido(void) {
 - (void)sacar {
     if (!_porEnsenar || !_doc) return;
     _porEnsenar = NO;
-    KVQuitarBienvenida();
+    KVQuitarInicio();
     if (KVEnPrueba()) [self.window orderBack:nil];
     else [self showWindow:nil];
     KVMarca("ventana en pantalla");
@@ -192,7 +210,7 @@ static kv_tema temaElegido(void) {
 }
 
 /* Los títulos del índice piden más sitio que las miniaturas: cada uno recuerda su ancho. */
-static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice" : p == KVMarcadores ? @"anchoMarcadores" : @"anchoMiniaturas"; }
+static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice" : p == KVMiniaturas ? @"anchoMiniaturas" : @"anchoMarcadores"; }
 
 - (void)anchoLateral {
     KVPestana p = _lateral.pestana;
@@ -241,11 +259,13 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         self->_listo = YES;
         [self numeros:NO]; /* deja hecho el indicador: su cristal cuesta unos milisegundos la primera vez */
+        [self->_lateral leerExtras];
     });
 }
 
 - (void)documentoListo:(BOOL)recarga {
     [_lateral documentoCambiado];
+    [_lateral leerExtras];
     if (recarga) [_buscador repetir];
     else [self despuesDelPrimero];
 }
@@ -260,8 +280,9 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     if (self.window.attachedSheet) return;
     NSAlert *a = [NSAlert new];
     a.icon = [NSImage imageWithSystemSymbolName:@"lock.doc" accessibilityDescription:nil];
-    a.messageText = [NSString stringWithFormat:L(@"«%@» está protegido con contraseña"), _doc.displayName];
-    a.informativeText = mal ? L(@"No se ha podido abrir con esa contraseña. Prueba otra vez.") : L(@"Escribe la contraseña para abrirlo. No se guardará.");
+    a.messageText = L(@"Hace falta la contraseña");
+    a.informativeText = [NSString stringWithFormat:L(@"«%@» está protegido. La contraseña no se guarda en ningún sitio."), _doc.displayName];
+    if (mal) a.informativeText = [NSString stringWithFormat:@"%@\n\n%@", a.informativeText, L(@"La contraseña no es correcta")];
     NSSecureTextField *t = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 230, 24)];
     t.placeholderString = L(@"Contraseña");
     t.accessibilityLabel = L(@"Contraseña");
@@ -329,10 +350,88 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
         dispatch_async(dispatch_get_main_queue(), ^{
             KVVentana *v = yo;
             if (!v || v.visor.fichero != f) return;
-            if (p < 0) { NSBeep(); [v visor:v.visor aviso:[NSString stringWithFormat:L(@"No hay página «%@»"), s]]; }
+            if (p < 0) { NSBeep(); [v decir:L(@"No existe esa página")]; }
             else [v.visor irAPagina:p];
         });
     });
+}
+
+- (void)visor:(KVVisor *)v decir:(NSString *)s { (void)v; [self decir:s]; }
+- (void)decir:(NSString *)s {
+    [self visor:_visor aviso:s];
+    KVAnunciar(s);
+    NSUInteger t = _turnoAviso;
+    __weak KVVentana *yo = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        KVVentana *y = yo;
+        if (y && y->_turnoAviso == t) [y visor:y.visor aviso:nil];
+    });
+}
+
+/* Tras un salto se ofrece volver, seis segundos. */
+- (void)visor:(KVVisor *)v saltoDesde:(int)p {
+    if (_presentando) return;
+    __weak KVVentana *yo = self;
+    if (!_volver) {
+        _volver = [KVBoton titulo:@" " simbolo:@"arrow.uturn.backward" al:^{ [yo irAtras:nil]; }];
+        _volver.fondo = TonoAcentoSuave;
+        _volver.tinta = TonoSobreAcentoSuave;
+        _volver.alto = 36;
+        _volver.radio = 18;
+        _volver.lados = 16;
+        _volver.alphaValue = 0;
+        _volver.hidden = YES;
+        [_contenido addSubview:_volver];
+        [NSLayoutConstraint activateConstraints:@[
+            [_volver.centerXAnchor constraintEqualToAnchor:_contenido.centerXAnchor], [_volver.bottomAnchor constraintEqualToAnchor:self.indicador.topAnchor constant:-10]]];
+    }
+    NSString *s = [NSString stringWithFormat:L(@"Volver a la página %@"), [v.fichero etiqueta:p] ?: @(p + 1).stringValue];
+    _volver.title = [@"\u2002" stringByAppendingString:s];
+    _volver.accessibilityLabel = s;
+    [self ofrecerVolver:YES];
+    NSUInteger t = _turnoVolver;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        KVVentana *y = yo;
+        if (y && y->_turnoVolver == t) [y ofrecerVolver:NO];
+    });
+}
+
+- (void)ofrecerVolver:(BOOL)si {
+    NSUInteger t = ++_turnoVolver;
+    if (!_volver || (!si && _volver.hidden)) return;
+    _volver.hidden = NO;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+        c.duration = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0 : si ? 0.16 : 0.2;
+        self->_volver.animator.alphaValue = si;
+    } completionHandler:^{ if (!si && self->_turnoVolver == t) self->_volver.hidden = YES; }];
+}
+
+- (void)visor:(KVVisor *)v tirando:(NSRect)r {
+    if (NSIsEmptyRect(r) || !v.fichero) { _burbuja.hidden = YES; return; }
+    if (!_burbuja) {
+        _burbujaTexto = KVRotulo(@"", 14, TonoSobreAcento, YES);
+        _burbujaTexto.alignment = NSTextAlignmentCenter;
+        _burbujaTexto.autoresizingMask = NSViewWidthSizable;
+        _burbuja = [NSView new];
+        _burbuja.wantsLayer = YES;
+        _burbuja.layer.cornerRadius = 17;
+        [_burbuja addSubview:_burbujaTexto];
+        [_contenido addSubview:_burbuja];
+    }
+    [_contenido.effectiveAppearance performAsCurrentDrawingAppearance:^{ self->_burbuja.layer.backgroundColor = KVTono(TonoAcento).CGColor; }];
+    _burbujaTexto.stringValue = [NSString stringWithFormat:L(@"Página %@"), [v.fichero etiqueta:v.pagina] ?: @(v.pagina + 1).stringValue];
+    NSSize t = _burbujaTexto.intrinsicContentSize;
+    double w = ceil(t.width) + 30;
+    r = [_contenido convertRect:r fromView:nil];
+    _burbuja.frame = NSMakeRect(NSMinX(r) - w - 10, round(NSMidY(r) - 17), w, 34);
+    _burbujaTexto.frame = NSMakeRect(0, round((34 - t.height) / 2), w, t.height);
+    _burbuja.hidden = NO;
+}
+
+- (void)mouseMoved:(NSEvent *)e {
+    if (!_listo || _presentando || !_visor.fichero) return;
+    NSPoint p = [_contenido convertPoint:e.locationInWindow fromView:nil];
+    if (p.y < 90 && p.y >= 0 && fabs(p.x - NSMidX(_contenido.bounds)) < 260) [self.indicador cerca:YES];
 }
 
 - (void)visor:(KVVisor *)v aviso:(NSString *)s {
@@ -359,8 +458,9 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
             [_avisoTexto.topAnchor constraintEqualToAnchor:c.topAnchor constant:4], [_avisoTexto.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-4],
             [_aviso.leadingAnchor constraintEqualToAnchor:_contenido.leadingAnchor constant:14],
             [_aviso.trailingAnchor constraintLessThanOrEqualToAnchor:_contenido.trailingAnchor constant:-14],
-            [_aviso.bottomAnchor constraintEqualToAnchor:_contenido.bottomAnchor constant:-18]]];
+            _avisoAbajo = [_aviso.bottomAnchor constraintEqualToAnchor:_contenido.bottomAnchor constant:-18]]];
     }
+    _avisoAbajo.constant = _contenido.bounds.size.width < 1000 ? -70 : -18; /* en una ventana estrecha, encima de la barra */
     _avisoTexto.stringValue = s;
     [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = 0.12; self->_aviso.animator.alphaValue = 1; }];
     __weak KVVentana *yo = self;
@@ -406,9 +506,10 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     int n = v.fichero.paginas, p = v.pagina;
     if (_listo && v.vista) {
         NSString *et = [v.fichero etiqueta:p], *num = @(p + 1).stringValue;
-        if (et && ![et isEqualToString:num]) num = [NSString stringWithFormat:@"%@ (%@)", et, num];
+        if (et && ![et isEqualToString:num]) num = [NSString stringWithFormat:@"%@ · %@", et, num];
         float z = kv_vista_zoom_actual(v.vista);
         [self.indicador pagina:num de:n zoom:z enseñar:si && (p != _dichaPagina || z != _dichoZoom)];
+        [self marca];
         /* sin ver la página, pasar a otra no se nota */
         if (p != _dichaPagina && si && NSWorkspace.sharedWorkspace.voiceOverEnabled)
             NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification,
@@ -474,10 +575,12 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 - (void)windowWillClose:(NSNotification *)n {
     (void)n;
     [_buscador cerrar];
+    [_ajustes close];
     [_doc guardarPosicion];
     [_escondeCursor invalidate];
     [self dormir];
     [_visor cerrar];
+    KVInicioSiNoQuedaNada();
 }
 
 /* El del documento es solo para lo que lo cambia (KVLienzo): escribir en la barra de búsqueda no es editar el PDF. */
@@ -489,11 +592,11 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)t {
     (void)t;
-    return @[NSToolbarToggleSidebarItemIdentifier, NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier,
-             BarraZoom, BarraAspecto, BarraCompartir, BarraBuscar];
+    return @[NSToolbarToggleSidebarItemIdentifier, NSToolbarSidebarTrackingSeparatorItemIdentifier, BarraInicio, NSToolbarFlexibleSpaceItemIdentifier,
+             BarraMarcador, BarraBuscar, BarraAjustes, BarraMas];
 }
 - (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)t {
-    return [[self toolbarDefaultItemIdentifiers:t] arrayByAddingObjectsFromArray:@[NSToolbarSpaceItemIdentifier, NSToolbarPrintItemIdentifier]];
+    return [[self toolbarDefaultItemIdentifiers:t] arrayByAddingObjectsFromArray:@[BarraGuardar, BarraZoom, BarraCompartir, NSToolbarSpaceItemIdentifier, NSToolbarPrintItemIdentifier]];
 }
 
 static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSystemSymbolName:n accessibilityDescription:d]; }
@@ -507,49 +610,82 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
         g.label = L(@"Zoom");
         return g;
     }
-    if ([k isEqual:BarraAspecto]) {
+    if ([k isEqual:BarraMas]) {
         NSMenuToolbarItem *i = [[NSMenuToolbarItem alloc] initWithItemIdentifier:k];
-        i.image = simbolo(@"textformat.size", L(@"Aspecto"));
-        i.label = i.toolTip = L(@"Aspecto");
+        i.image = simbolo(@"ellipsis.circle", L(@"Más opciones"));
+        i.label = i.toolTip = L(@"Más opciones");
         i.showsIndicator = NO;
         NSMenu *m = [NSMenu new];
         m.delegate = self;
         i.menu = m;
         return i;
     }
-    if ([k isEqual:BarraCompartir]) {
-        NSSharingServicePickerToolbarItem *i = [[NSSharingServicePickerToolbarItem alloc] initWithItemIdentifier:k];
-        i.delegate = self;
-        i.label = i.toolTip = L(@"Compartir");
-        return i;
-    }
-    if ([k isEqual:BarraBuscar]) {
-        NSToolbarItem *i = [[NSToolbarItem alloc] initWithItemIdentifier:k];
-        i.image = simbolo(@"magnifyingglass", L(@"Buscar"));
-        i.label = i.toolTip = L(@"Buscar");
-        i.target = self;
-        i.action = @selector(alternarBusqueda:);
-        i.bordered = YES;
-        return i;
-    }
+    NSDictionary *d = @{
+        BarraInicio: @[@"chevron.backward", L(@"Volver al inicio"), NSStringFromSelector(@selector(alInicio:))],
+        BarraGuardar: @[@"square.and.arrow.down", L(@"Guardar"), NSStringFromSelector(@selector(guardarYa:))],
+        BarraMarcador: @[@"bookmark", L(@"Añadir marcador"), NSStringFromSelector(@selector(marcar:))],
+        BarraAjustes: @[@"slider.horizontal.3", L(@"Ajustes de lectura"), NSStringFromSelector(@selector(ajustes:))],
+        BarraCompartir: @[@"square.and.arrow.up", L(@"Compartir"), NSStringFromSelector(@selector(compartir:))],
+        BarraBuscar: @[@"magnifyingglass", L(@"Buscar"), NSStringFromSelector(@selector(alternarBusqueda:))]};
+    NSArray<NSString *> *x = d[k];
+    if (!x) return nil;
+    NSToolbarItem *i = [[NSToolbarItem alloc] initWithItemIdentifier:k];
+    i.image = simbolo(x[0], x[1]);
+    i.label = i.toolTip = x[1];
+    i.target = self;
+    i.action = NSSelectorFromString(x[2]);
+    i.bordered = YES;
+    i.navigational = [k isEqual:BarraInicio];
+    return i;
+}
+
+- (NSToolbarItem *)delaBarra:(NSToolbarItemIdentifier)k {
+    for (NSToolbarItem *i in self.window.toolbar.items) if ([i.itemIdentifier isEqual:k]) return i;
     return nil;
 }
 
-- (NSArray *)itemsForSharingServicePickerToolbarItem:(NSSharingServicePickerToolbarItem *)i { (void)i; return _doc.fileURL ? @[_doc.fileURL] : @[]; }
+/* «Guardar» solo está mientras haya algo que guardar. */
+- (void)cambios {
+    NSToolbar *b = self.window.toolbar;
+    if (!_vestida || !b.items.count) return;
+    NSToolbarItem *i = [self delaBarra:BarraGuardar];
+    if (_doc.documentEdited && !i) {
+        NSToolbarItem *m = [self delaBarra:BarraMarcador] ?: [self delaBarra:BarraBuscar];
+        [b insertItemWithItemIdentifier:BarraGuardar atIndex:m ? (NSInteger)[b.items indexOfObject:m] : (NSInteger)b.items.count];
+    } else if (!_doc.documentEdited && i) {
+        [b removeItemAtIndex:(NSInteger)[b.items indexOfObject:i]];
+    }
+}
 
-/* El menú de aspecto se monta al abrirlo. */
+/* La cinta de la página en la que se está. */
+- (void)marca {
+    NSToolbarItem *i = [self delaBarra:BarraMarcador];
+    int si = _visor.fichero && [_doc.marcadores containsIndex:(NSUInteger)_visor.pagina];
+    if (!i || _marcada == si) return;
+    _marcada = si;
+    NSString *t = si ? L(@"Quitar marcador") : L(@"Añadir marcador");
+    NSImage *im = simbolo(si ? @"bookmark.fill" : @"bookmark", t);
+    i.image = si ? [im imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[KVTono(TonoAcento)]]] : im;
+    i.label = i.toolTip = t;
+}
+
+/* «Más opciones»: se monta al abrirlo. */
 - (void)menuNeedsUpdate:(NSMenu *)m {
     [m removeAllItems];
-    [m addItemWithTitle:L(@"Continuo") action:@selector(modoContinuo:) keyEquivalent:@""].image = simbolo(@"scroll", nil);
-    [m addItemWithTitle:L(@"Página a página") action:@selector(modoPagina:) keyEquivalent:@""].image = simbolo(@"doc", nil);
-    [m addItemWithTitle:L(@"Dos páginas") action:@selector(dosPaginas:) keyEquivalent:@""].image = simbolo(@"book", nil);
-    [m addItemWithTitle:L(@"Portada aparte") action:@selector(portada:) keyEquivalent:@""];
+    void (^mas)(NSString *, NSString *, SEL, id) = ^(NSString *t, NSString *s, SEL a, id quien) {
+        NSMenuItem *i = [m addItemWithTitle:t action:a keyEquivalent:@""];
+        i.image = simbolo(s, nil);
+        i.target = quien;
+    };
+    mas(L(@"Compartir…"), @"square.and.arrow.up", @selector(compartir:), self);
+    mas(L(@"Imprimir…"), @"printer", @selector(printDocument:), _doc);
+    if (_lateral.hayCapas) mas(L(@"Capas"), @"square.3.layers.3d", @selector(verCapas:), self);
+    if (_lateral.hayAdjuntos) mas(L(@"Adjuntos"), @"paperclip", @selector(verAdjuntos:), self);
+    mas(L(@"Propiedades"), @"info.circle", @selector(propiedades:), self);
+    mas(L(@"Pantalla completa"), @"arrow.up.left.and.arrow.down.right", @selector(toggleFullScreen:), self.window);
+    mas(L(@"Presentación"), @"play.rectangle", @selector(presentar:), self);
     [m addItem:NSMenuItem.separatorItem];
-    KVMenusDeColor(m);
-    [m addItem:NSMenuItem.separatorItem];
-    [m addItemWithTitle:L(@"Ajustar al ancho") action:@selector(ajustarAncho:) keyEquivalent:@""].image = simbolo(@"arrow.left.and.right", nil);
-    [m addItemWithTitle:L(@"Ajustar a la página") action:@selector(ajustarPagina:) keyEquivalent:@""].image = simbolo(@"arrow.up.left.and.arrow.down.right", nil);
-    [m addItemWithTitle:L(@"Girar a la derecha") action:@selector(girarDerecha:) keyEquivalent:@""].image = simbolo(@"rotate.right", nil);
+    mas(L(@"Abrir otro documento"), @"folder.badge.plus", @selector(openDocument:), nil);
 }
 
 /* ---------- órdenes ---------- */
@@ -573,10 +709,50 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
 - (void)ajustarPagina:(id)s { (void)s; [_visor ajustar:KV_AJUSTE_PAGINA]; }
 - (void)girarDerecha:(id)s { (void)s; [_visor girar:90]; }
 - (void)girarIzquierda:(id)s { (void)s; [_visor girar:-90]; }
-- (void)modoContinuo:(id)s { (void)s; [_visor modo:KV_CONTINUO columnas:_visor.columnas portada:_visor.portada]; }
-- (void)modoPagina:(id)s { (void)s; [_visor modo:KV_PAGINA columnas:_visor.columnas portada:_visor.portada]; }
-- (void)dosPaginas:(id)s { (void)s; [_visor modo:_visor.modo columnas:3 - _visor.columnas portada:_visor.portada]; }
-- (void)portada:(id)s { (void)s; [_visor modo:_visor.modo columnas:2 portada:!_visor.portada]; }
+/* La última disposición elegida es la de los documentos que aún no se han abierto nunca. */
+- (void)disponer:(kv_modo)m columnas:(int)c portada:(BOOL)p {
+    [_visor modo:m columnas:c portada:p];
+    if (!KVSinGuardar()) [NSUserDefaults.standardUserDefaults setObject:@{@"modo": @(m), @"columnas": @(c), @"portada": @(p)} forKey:@"disposicion"];
+}
+- (void)dobleAncha:(BOOL)si {
+    if (!KVSinGuardar()) [NSUserDefaults.standardUserDefaults setBool:si forKey:@"dobleAncha"];
+    for (NSDocument *d in NSDocumentController.sharedDocumentController.documents)
+        for (KVVentana *v in d.windowControllers) v.visor.dobleAncha = si;
+}
+- (void)modoContinuo:(id)s { (void)s; [self disponer:KV_CONTINUO columnas:_visor.columnas portada:_visor.portada]; }
+- (void)modoPagina:(id)s { (void)s; [self disponer:KV_PAGINA columnas:_visor.columnas portada:_visor.portada]; }
+- (void)dosPaginas:(id)s { (void)s; [self disponer:_visor.modo columnas:3 - _visor.columnas portada:_visor.portada]; }
+- (void)portada:(id)s { (void)s; [self disponer:_visor.modo columnas:_visor.columnas portada:!_visor.portada]; }
+
+/* Colgado del botón de la barra o, si no está, de la esquina. */
+- (void)ajustes:(id)s {
+    [self vestir];
+    if (!_visor.fichero) return;
+    if (_ajustes.shown) { [_ajustes close]; return; }
+    _ajustes = [NSPopover new];
+    _ajustes.behavior = NSPopoverBehaviorTransient;
+    _ajustes.contentViewController = [[KVAjustes alloc] initConVentana:self];
+    NSToolbarItem *i = [self delaBarra:BarraAjustes];
+    if ([s isKindOfClass:NSView.class] && [s window] == self.window) { [_ajustes showRelativeToRect:[(NSView *)s bounds] ofView:s preferredEdge:NSMaxYEdge]; return; }
+    if (@available(macOS 14.0, *)) if (i && self.window.toolbar.visible) { [_ajustes showRelativeToToolbarItem:i]; return; }
+    [_ajustes showRelativeToRect:self.esquina ofView:_contenido preferredEdge:NSMinYEdge];
+}
+- (NSRect)esquina {
+    NSRect r = _contenido.bounds;
+    return NSMakeRect(NSMaxX(r) - 90, NSMaxY(r) - self.window.contentView.safeAreaInsets.top, 1, 1);
+}
+- (void)panel:(id)s { [self vestir]; [_partes toggleSidebar:s]; }
+- (void)zoomDeMenu:(NSMenuItem *)i { [_visor zoomA:i.tag / 100.0]; }
+- (void)guardarYa:(id)s { [_doc saveDocument:s]; }
+
+/* Como en el teléfono: se deja el documento y se ve la lista. Si hay cambios, antes pregunta. */
+- (void)alInicio:(id)s { (void)s; [_doc canCloseDocumentWithDelegate:self shouldCloseSelector:@selector(documento:cerrar:contexto:) contextInfo:NULL]; }
+- (void)documento:(NSDocument *)d cerrar:(BOOL)si contexto:(void *)x {
+    (void)x;
+    if (!si) return;
+    [d close];
+    KVEnsenarInicio();
+}
 
 - (void)ponerTema:(NSMenuItem *)i { [self tema:(kv_tema)i.tag]; }
 - (void)otroTema:(id)s { (void)s; [self tema:_visor.tema < KV_INVERTIR ? _visor.tema + 1 : KV_CLARO]; }
@@ -591,28 +767,19 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
         NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:@"fondo"];
         [self tema:kv_tema_fondo_propio(n ? n.unsignedIntValue : 0xC7EDCC)];
     }
-    NSColorPanel *p = NSColorPanel.sharedColorPanel;
-    p.color = KVColor(kv_tema_color(_visor.tema, 0xFFFFFF));
-    [p orderFront:nil];
-}
-- (void)changeColor:(NSColorPanel *)p { /* la envía el panel a la ventana principal */
-    NSColor *c = [p.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-    if (!c || _visor.tema < KV_FONDO_PROPIO) return;
-    uint32_t rgb = (uint32_t)lround(c.redComponent * 255) << 16 | (uint32_t)lround(c.greenComponent * 255) << 8 | (uint32_t)lround(c.blueComponent * 255);
-    if (!KVEnPrueba()) [NSUserDefaults.standardUserDefaults setInteger:rgb forKey:@"fondo"];
-    [self tema:kv_tema_fondo_propio(rgb)];
+    if (!_ajustes.shown) [self ajustes:nil];
 }
 
 - (void)paginaSiguiente:(id)s { (void)s; [_visor pasarPagina:1]; }
 - (void)paginaAnterior:(id)s { (void)s; [_visor pasarPagina:-1]; }
 - (void)primeraPagina:(id)s { (void)s; [_visor irAlPrincipio:YES]; }
 - (void)ultimaPagina:(id)s { (void)s; [_visor irAlPrincipio:NO]; }
-- (void)irAtras:(id)s { (void)s; [_visor atras]; }
+- (void)irAtras:(id)s { (void)s; [self ofrecerVolver:NO]; [_visor atras]; }
 - (void)irAdelante:(id)s { (void)s; [_visor adelante]; }
 - (void)pedirPagina:(id)s {
     (void)s;
     if (!_visor.fichero) return;
-    [self.indicador pagina:@(_visor.pagina + 1).stringValue de:_visor.fichero.paginas zoom:kv_vista_zoom_actual(_visor.vista) enseñar:NO];
+    [self.indicador pagina:[_visor.fichero etiqueta:_visor.pagina] ?: @(_visor.pagina + 1).stringValue de:_visor.fichero.paginas zoom:kv_vista_zoom_actual(_visor.vista) enseñar:NO];
     [self.indicador escribir];
 }
 
@@ -629,30 +796,36 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     if (!_visor.fichero) return;
     [_doc alternarMarcador:p];
     _lateral.marcadores = _doc.marcadores;
+    [self marca];
     BOOL si = [_doc.marcadores containsIndex:(NSUInteger)p];
-    NSString *s = [NSString stringWithFormat:si ? L(@"Marcador en la página %d") : L(@"Página %d sin marcador"), p + 1];
-    if (!self.lateralAbierto) {
-        [self visor:_visor aviso:s];
-        NSUInteger t = _turnoAviso;
-        __weak KVVentana *yo = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            KVVentana *y = yo;
-            if (y && y->_turnoAviso == t) [y visor:y.visor aviso:nil];
-        });
-    }
-    if (NSWorkspace.sharedWorkspace.voiceOverEnabled)
-        NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification,
-            @{NSAccessibilityAnnouncementKey: s, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
+    NSString *s = [NSString stringWithFormat:si ? L(@"Página %@ marcada") : L(@"Página %@ sin marcador"), [_visor.fichero etiqueta:p] ?: @(p + 1).stringValue];
+    if (!self.lateralAbierto && ![self delaBarra:BarraMarcador]) [self decir:s]; /* donde no se ve ni la cinta ni la lista */
+    else KVAnunciar(s);
 }
+- (void)verCapas:(id)s { (void)s; if (_lateral.hayCapas) [self ver:KVPestanaCapas]; }
+- (void)verAdjuntos:(id)s { (void)s; if (_lateral.hayAdjuntos) [self ver:KVPestanaAdjuntos]; }
 - (void)ocultarLateral:(id)s { (void)s; if (!_parteLateral.collapsed) [_partes toggleSidebar:nil]; }
 
-- (void)propiedades:(id)s { (void)s; if (_visor.fichero) KVEnsenarPropiedades(_visor.fichero, _doc.fileURL, self.window); }
+- (void)propiedades:(id)s { (void)s; if (_visor.fichero) KVEnsenarPropiedades(_visor.fichero, _visor.pagina, _doc.fileURL, self.window); }
 - (void)enFinder:(id)s { (void)s; if (_doc.fileURL) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[_doc.fileURL]]; }
+/* Se comparte el fichero: sin guardar, iría sin los cambios. */
 - (void)compartir:(id)s {
     if (!_doc.fileURL) return;
-    NSRect r = _contenido.bounds;
-    NSSharingServicePicker *p = [[NSSharingServicePicker alloc] initWithItems:@[_doc.fileURL]];
-    [p showRelativeToRect:NSMakeRect(NSMaxX(r) - 60, NSMaxY(r) - self.window.contentView.safeAreaInsets.top, 1, 1) ofView:_contenido preferredEdge:NSMinYEdge];
+    if (!_doc.documentEdited) { [self compartirYa]; return; }
+    NSAlert *a = [NSAlert new];
+    a.messageText = L(@"¿Guardar los cambios?");
+    a.informativeText = [NSString stringWithFormat:L(@"Hay cambios en «%@» que aún no están guardados."), _doc.displayName];
+    [a addButtonWithTitle:L(@"Guardar")];
+    [a addButtonWithTitle:L(@"Cancelar")];
+    [a addButtonWithTitle:L(@"Seguir sin ellos")];
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+        if (r == NSAlertFirstButtonReturn) [self->_doc saveDocumentWithDelegate:self didSaveSelector:@selector(documento:guardado:contexto:) contextInfo:NULL];
+        else if (r == NSAlertThirdButtonReturn) [self compartirYa];
+    }];
+}
+- (void)documento:(NSDocument *)d guardado:(BOOL)si contexto:(void *)x { (void)d; (void)x; if (si) [self compartirYa]; }
+- (void)compartirYa {
+    [[[NSSharingServicePicker alloc] initWithItems:@[_doc.fileURL]] showRelativeToRect:self.esquina ofView:_contenido preferredEdge:NSMinYEdge];
 }
 - (void)presentar:(id)s { (void)s; [self alternarPresentacion]; }
 
@@ -662,7 +835,7 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     if (a == @selector(modoContinuo:)) i.state = _visor.modo == KV_CONTINUO;
     else if (a == @selector(modoPagina:)) i.state = _visor.modo == KV_PAGINA;
     else if (a == @selector(dosPaginas:)) i.state = _visor.columnas == 2;
-    else if (a == @selector(portada:)) { i.state = _visor.portada; return _visor.columnas == 2; }
+    else if (a == @selector(portada:)) i.state = _visor.portada;
     else if (a == @selector(ponerTema:)) i.state = i.tag == (NSInteger)_visor.tema;
     else if (a == @selector(otroFondo:)) i.state = _visor.tema >= KV_FONDO_PROPIO;
     else if (a == @selector(ajustarAncho:)) i.state = kv_vista_ajuste_actual(_visor.vista) == KV_AJUSTE_ANCHO;
@@ -671,6 +844,8 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     else if (a == @selector(verIndice:)) i.state = !_parteLateral.collapsed && _lateral.pestana == KVIndice;
     else if (a == @selector(verMarcadores:)) i.state = !_parteLateral.collapsed && _lateral.pestana == KVMarcadores;
     else if (a == @selector(marcar:)) i.title = [_doc.marcadores containsIndex:(NSUInteger)_visor.pagina] ? L(@"Quitar marcador") : L(@"Añadir marcador");
+    else if (a == @selector(verCapas:)) { i.state = self.lateralAbierto && _lateral.pestana == KVPestanaCapas; return _lateral.hayCapas; }
+    else if (a == @selector(verAdjuntos:)) { i.state = self.lateralAbierto && _lateral.pestana == KVPestanaAdjuntos; return _lateral.hayAdjuntos; }
     else if (a == @selector(ocultarLateral:)) return !_parteLateral.collapsed;
     else if (a == @selector(usarSeleccion:)) return _visor.lienzo.haySeleccion;
     else if (a == @selector(presentar:)) i.title = _presentando ? L(@"Salir de la presentación") : L(@"Presentación");

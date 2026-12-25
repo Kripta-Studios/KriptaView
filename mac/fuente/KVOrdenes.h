@@ -36,10 +36,19 @@
 - (void)irAtras:(id)s;
 - (void)irAdelante:(id)s;
 - (void)marcar:(id)s;
+- (void)alInicio:(id)s;      /* cierra el documento y vuelve a la pantalla de inicio */
+- (void)panel:(id)s;
+- (void)ajustes:(id)s;
+- (void)zoomDeMenu:(id)s;    /* `tag`: en tanto por ciento */
+- (void)verCapas:(id)s;
+- (void)verAdjuntos:(id)s;
 @end
 
 @protocol KVOrdenesAplicacion
 - (void)ponerAspecto:(id)s;
+- (void)acercaDe:(id)s;
+- (void)inicio:(id)s;
+- (void)atajos:(id)s;
 @end
 
 @protocol KVOrdenesLienzo

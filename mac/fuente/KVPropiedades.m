@@ -24,7 +24,7 @@ static NSString *tamano(float w, float h) {
     return s;
 }
 
-void KVEnsenarPropiedades(KVFichero *f, NSURL *url, NSWindow *junto) {
+void KVEnsenarPropiedades(KVFichero *f, int pagina, NSURL *url, NSWindow *junto) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableArray<NSArray *> *v = [NSMutableArray new];
         void (^mas)(NSString *, NSString *) = ^(NSString *k, NSString *x) {
@@ -33,20 +33,20 @@ void KVEnsenarPropiedades(KVFichero *f, NSURL *url, NSWindow *junto) {
         };
         NSString *(^meta)(const char *) = ^(const char *k) { return KVTexto(kv_doc_meta(f.doc, k)); };
         float w, h;
-        kv_doc_tam(f.doc, 0, &w, &h);
+        kv_doc_tam(f.doc, pagina, &w, &h);
         NSNumber *n = [NSFileManager.defaultManager attributesOfItemAtPath:url.path error:NULL][NSFileSize];
         mas(L(@"Fichero"), url.lastPathComponent);
+        mas(L(@"Tamaño del fichero"), n ? [NSByteCountFormatter stringFromByteCount:n.longLongValue countStyle:NSByteCountFormatterCountStyleFile] : nil);
+        mas(L(@"Páginas"), [NSString localizedStringWithFormat:@"%d", f.paginas]);
+        mas(L(@"Tamaño de página"), tamano(w, h));
         mas(L(@"Título"), meta("Title"));
         mas(L(@"Autor"), meta("Author"));
         mas(L(@"Asunto"), meta("Subject"));
         mas(L(@"Palabras clave"), meta("Keywords"));
-        mas(L(@"Páginas"), [NSString localizedStringWithFormat:@"%d", f.paginas]);
-        mas(L(@"Tamaño de página"), tamano(w, h));
-        mas(L(@"Tamaño del fichero"), n ? [NSByteCountFormatter stringFromByteCount:n.longLongValue countStyle:NSByteCountFormatterCountStyleFile] : nil);
-        mas(L(@"Creado"), fecha(meta("CreationDate")));
-        mas(L(@"Modificado"), fecha(meta("ModDate")));
-        mas(L(@"Programa"), meta("Creator"));
-        mas(L(@"Generado con"), meta("Producer"));
+        mas(L(@"Creado con"), meta("Creator"));
+        mas(L(@"Generador del PDF"), meta("Producer"));
+        mas(L(@"Creación"), fecha(meta("CreationDate")));
+        mas(L(@"Modificación"), fecha(meta("ModDate")));
         mas(L(@"Versión de PDF"), meta("Version"));
         mas(L(@"Carpeta"), url.path.stringByDeletingLastPathComponent.stringByAbbreviatingWithTildeInPath);
         dispatch_async(dispatch_get_main_queue(), ^{

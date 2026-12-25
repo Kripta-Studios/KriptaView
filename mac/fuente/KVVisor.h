@@ -5,8 +5,11 @@
 
 @protocol KVVisorDelegado <NSObject>
 - (void)visorCambio:(KVVisor *)v;                    /* página, zoom, modo, giro o tema */
+- (void)visor:(KVVisor *)v saltoDesde:(int)pagina;   /* por un enlace, el índice o un número de página */
+- (void)visor:(KVVisor *)v tirando:(NSRect)tirador;  /* de la barra de desplazamiento; NSZeroRect al soltarla */
 - (void)visorHayDibujo:(KVVisor *)v;                 /* el motor ha terminado algo: quizá una miniatura */
 - (void)visor:(KVVisor *)v aviso:(NSString *)texto;  /* lo que hay bajo el ratón; nil, nada */
+- (void)visor:(KVVisor *)v decir:(NSString *)texto;  /* algo que ha pasado: un aviso que se va solo */
 - (void)visor:(KVVisor *)v buscar:(NSString *)texto; /* desde el menú contextual */
 - (BOOL)visor:(KVVisor *)v tecla:(NSEvent *)e;       /* YES: ya está atendida */
 @end
@@ -33,7 +36,8 @@ typedef struct KVHoja { int pagina; CGRect caja; } KVHoja;
 @property (nonatomic, readonly) BOOL enMovimiento;           /* se está desplazando, aunque sea por animación */
 @property (nonatomic) BOOL dormido;                  /* no se ve: suelta la memoria */
 @property (nonatomic, readonly) kv_modo modo;
-@property (nonatomic, readonly) int columnas;
+@property (nonatomic, readonly) int columnas;        /* las elegidas */
+@property (nonatomic) BOOL dobleAncha;               /* de dos en dos si la ventana es apaisada, aunque se haya elegido una */
 @property (nonatomic, readonly) BOOL portada;
 @property (nonatomic, readonly) int pagina;
 @property (nonatomic, readonly) const KVHoja *hojas; /* las visibles */
@@ -43,6 +47,7 @@ typedef struct KVHoja { int pagina; CGRect caja; } KVHoja;
 - (void)ponerFichero:(KVFichero *)f estado:(NSDictionary *)estado;
 - (void)recargar:(KVFichero *)f;           /* el mismo documento, que ha cambiado: no se mueve de sitio */
 - (NSDictionary *)estado;
+- (void)capasCambiadas;                    /* se han encendido o apagado: todo se vuelve a pedir */
 - (void)cerrar;
 
 - (void)irAPagina:(int)p;                  /* apunta en el historial */

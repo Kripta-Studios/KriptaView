@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVLateral.h"
+#import "KVEstilo.h"
+#import "KVExtras.h"
 
 /* ---------- miniaturas ---------- */
 
-@interface KVCelda : NSTableCellView { @public CALayer *imagen; NSTextField *numero; NSImageView *cinta; int pagina; CGSize puesto; int giro; } @end
+@interface KVCelda : NSTableCellView { @public CALayer *imagen; NSTextField *numero; NSImageView *cinta; int pagina; CGSize puesto; int giro; BOOL actual; } - (void)senalar:(BOOL)si; @end
 @implementation KVCelda
 - (instancetype)initWithFrame:(NSRect)r {
     if (!(self = [super initWithFrame:r])) return nil;
@@ -22,7 +24,7 @@
     [self addSubview:numero];
     cinta = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"bookmark.fill" accessibilityDescription:nil]];
     cinta.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightRegular];
-    cinta.contentTintColor = NSColor.systemRedColor;
+    cinta.contentTintColor = KVTono(TonoAcento);
     cinta.hidden = YES;
     [self addSubview:cinta];
     return self;
@@ -31,6 +33,19 @@
     [super layout];
     [self encajar];
 }
+/* La página en la que se está: borde y número del color de acento. */
+- (void)senalar:(BOOL)si {
+    actual = si;
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self->imagen.borderWidth = si ? 3 : 0;
+        self->imagen.borderColor = KVTono(TonoAcento).CGColor;
+        [CATransaction commit];
+    }];
+    numero.textColor = KVTono(si ? TonoAcento : TonoTextoSuave);
+}
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; [self senalar:actual]; }
 - (void)encajar {
     CGSize b = self.bounds.size;
     double w = b.width - 24, h = b.height - 30;
@@ -58,13 +73,35 @@
 @interface KVNodo : NSObject { @public NSString *titulo; NSMutableArray<KVNodo *> *hijos; kv_destino destino; BOOL abierto; int orden; } @end
 @implementation KVNodo @end
 
-/* En la lista, la tecla de borrar quita el marcador. */
-@interface KVTablaMarcas : NSTableView @end
-@implementation KVTablaMarcas
-- (void)keyDown:(NSEvent *)e {
-    unichar c = KVTecla(e);
-    if ((c == NSDeleteCharacter || c == NSDeleteFunctionKey || c == NSBackspaceCharacter) && self.selectedRow >= 0) [self tryToPerform:@selector(delete:) with:self];
-    else [super keyDown:e];
+/* Un marcador: la página, su apartado y la papelera. */
+@interface KVFilaMarca : NSTableCellView { @public NSTextField *cual, *donde; int pagina; void (^alQuitar)(int); } @end
+@implementation KVFilaMarca
+- (instancetype)initWithFrame:(NSRect)r {
+    if (!(self = [super initWithFrame:r])) return nil;
+    cual = KVRotulo(@"", 13, TonoTexto, NO);
+    donde = KVRotulo(@"", 11.5, TonoTextoSuave, NO);
+    __weak KVFilaMarca *yo = self;
+    KVBoton *b = [KVBoton icono:@"trash" texto:L(@"Quitar marcador") al:^{ KVFilaMarca *y = yo; if (y && y->alQuitar) y->alQuitar(y->pagina); }];
+    b.image = KVSimbolo(@"trash", L(@"Quitar marcador"), 13);
+    b.tinta = TonoTextoSuave;
+    b.alto = 28;
+    NSStackView *v = [NSStackView stackViewWithViews:@[cual, donde]];
+    v.orientation = NSUserInterfaceLayoutOrientationVertical;
+    v.alignment = NSLayoutAttributeLeading;
+    v.spacing = 1;
+    for (NSTextField *t in @[cual, donde]) {
+        t.lineBreakMode = NSLineBreakByTruncatingTail;
+        [t setContentCompressionResistancePriority:100 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    }
+    v.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:v];
+    [self addSubview:b];
+    self.textField = cual;
+    [NSLayoutConstraint activateConstraints:@[
+        [v.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2], [v.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [v.trailingAnchor constraintLessThanOrEqualToAnchor:b.leadingAnchor constant:-4],
+        [b.trailingAnchor constraintEqualToAnchor:self.trailingAnchor], [b.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]]];
+    return self;
 }
 @end
 
@@ -74,7 +111,11 @@
     KVFichero *_f;                /* para el que se ha rellenado */
     NSSegmentedControl *_elige;
     NSScrollView *_rolloMini, *_rolloIndice, *_rolloMarcas;
-    KVTablaMarcas *_marcas;
+    KVTabla *_marcas;
+    KVCapas *_capas;
+    KVAdjuntos *_adjuntos;
+    NSArray<KVAdjunto *> *_vAdjuntos;
+    KVFichero *_deExtras;         /* de quién son las capas y los adjuntos */
     NSTableView *_mini;
     NSOutlineView *_indice;
     NSTextField *_vacio;
@@ -86,46 +127,35 @@
 }
 
 - (instancetype)initConVisor:(KVVisor *)v {
-    if ((self = [super initWithNibName:nil bundle:nil])) _visor = v;
+    if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
+    _visor = v;
+    if (!KVSinGuardar()) _pestana = (KVPestana)fmin(fmax([NSUserDefaults.standardUserDefaults integerForKey:@"pestana"], 0), KVMarcadores);
     return self;
 }
 
 - (void)loadView { self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 190, 400)]; }
 
 - (NSScrollView *)rollo:(NSTableView *)t {
-    NSScrollView *s = [[NSScrollView alloc] initWithFrame:self.view.bounds];
-    s.documentView = t;
-    s.drawsBackground = NO;
-    s.hasVerticalScroller = YES;
-    s.autohidesScrollers = YES;
-    s.translatesAutoresizingMaskIntoConstraints = NO;
+    NSScrollView *s = KVRollo(t);
+    [self colocar:s];
+    t.delegate = self;
+    t.dataSource = self;
+    return s;
+}
+
+- (void)colocar:(NSScrollView *)s {
     [self.view addSubview:s];
     [NSLayoutConstraint activateConstraints:@[
         [s.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [s.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [s.topAnchor constraintEqualToAnchor:_elige.bottomAnchor constant:8], [s.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]]];
-    t.headerView = nil;
-    t.backgroundColor = NSColor.clearColor;
-    t.style = NSTableViewStyleSourceList;
-    t.delegate = self;
-    t.dataSource = self;
-    t.allowsEmptySelection = YES;
-    NSTableColumn *c = [[NSTableColumn alloc] initWithIdentifier:@"c"];
-    c.resizingMask = NSTableColumnAutoresizingMask;
-    c.width = self.view.bounds.size.width - 20;
-    [t addTableColumn:c];
-    t.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-    return s;
 }
 
 - (void)crear {
     if (_elige) return;
-    NSImage *a = [NSImage imageWithSystemSymbolName:@"square.grid.2x2" accessibilityDescription:L(@"Miniaturas")];
-    NSImage *b = [NSImage imageWithSystemSymbolName:@"list.bullet.indent" accessibilityDescription:L(@"Índice")];
-    NSImage *c = [NSImage imageWithSystemSymbolName:@"bookmark" accessibilityDescription:L(@"Marcadores")];
-    _elige = [NSSegmentedControl segmentedControlWithImages:@[a, b, c] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(elegir:)];
-    [_elige setToolTip:L(@"Miniaturas") forSegment:0];
-    [_elige setToolTip:L(@"Índice") forSegment:1];
-    [_elige setToolTip:L(@"Marcadores") forSegment:2];
+    _elige = [NSSegmentedControl new];
+    _elige.trackingMode = NSSegmentSwitchTrackingSelectOne;
+    _elige.target = self;
+    _elige.action = @selector(elegir:);
     _elige.segmentDistribution = NSSegmentDistributionFillEqually;
     _elige.accessibilityLabel = L(@"Panel lateral");
     _elige.translatesAutoresizingMaskIntoConstraints = NO;
@@ -136,11 +166,75 @@
         [_elige.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14]]];
 }
 
-- (void)elegir:(NSSegmentedControl *)s { self.pestana = (KVPestana)s.selectedSegment; }
+- (void)elegir:(NSSegmentedControl *)s { self.pestana = (KVPestana)[s tagForSegment:s.selectedSegment]; }
+
+/* Solo las pestañas que tienen algo que enseñar. */
+- (void)pestanas {
+    NSArray *t = @[L(@"Páginas"), L(@"Índice"), L(@"Marcadores"), L(@"Capas"), L(@"Adjuntos")];
+    NSArray *s = @[@"square.grid.2x2", @"list.bullet.indent", @"bookmark", @"square.3.layers.3d", @"paperclip"];
+    int hay[5] = {KVMiniaturas, KVIndice, KVMarcadores}, n = 3;
+    if (_hayCapas) hay[n++] = KVPestanaCapas;
+    if (_hayAdjuntos) hay[n++] = KVPestanaAdjuntos;
+    _elige.segmentCount = n;
+    for (int i = 0; i < n; i++) {
+        NSUInteger k = (NSUInteger)hay[i];
+        [_elige setImage:[NSImage imageWithSystemSymbolName:s[k] accessibilityDescription:t[k]] forSegment:i];
+        [_elige setToolTip:t[k] forSegment:i];
+        [_elige setTag:hay[i] forSegment:i];
+        [_elige setSelected:hay[i] == (int)_pestana forSegment:i];
+    }
+}
+
+- (void)leerExtras {
+    KVFichero *f = _visor.fichero;
+    if (!f || f == _deExtras) return;
+    _deExtras = f;
+    __weak KVLateral *yo = self;
+    dispatch_async(KVFondo(), ^{
+        BOOL capas = KVCuantasCapas(f) > 0;
+        NSArray *a = [KVAdjunto de:f pagina:-1];
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo capas:capas adjuntos:a de:f]; });
+    });
+}
+
+- (void)capas:(BOOL)capas adjuntos:(NSArray<KVAdjunto *> *)a de:(KVFichero *)f {
+    if (_deExtras != f) return;
+    [_capas.vista removeFromSuperview];
+    [_adjuntos.vista removeFromSuperview];
+    _capas = nil;
+    _adjuntos = nil;
+    _vAdjuntos = a;
+    _hayCapas = capas;
+    _hayAdjuntos = a.count > 0;
+    if ((_pestana == KVPestanaCapas && !_hayCapas) || (_pestana == KVPestanaAdjuntos && !_hayAdjuntos)) _pestana = KVMiniaturas;
+    if (_visible) [self mostrar];
+}
+
+- (void)crearCapas {
+    __weak KVLateral *yo = self;
+    _capas = [[KVCapas alloc] initDe:_f alCambiar:^{ [yo capasCambiadas]; }];
+    [self colocar:_capas.vista];
+}
+
+- (void)capasCambiadas {
+    [_visor capasCambiadas];
+    if (_alCambiarCapas) _alCambiarCapas();
+    [_mini reloadData]; /* las miniaturas también son otras */
+}
+
+- (void)crearAdjuntos {
+    KVFichero *f = _f;
+    __weak KVLateral *yo = self;
+    _adjuntos = [[KVAdjuntos alloc] initCon:_vAdjuntos alPulsar:^(KVAdjunto *a) {
+        [a guardarDe:f junto:yo.view.window listo:^(NSString *s) { KVLateral *y = yo; if (y && y->_alGuardarAdjunto) y->_alGuardarAdjunto(s); }];
+    }];
+    [self colocar:_adjuntos.vista];
+}
 
 - (void)setPestana:(KVPestana)p {
     BOOL otra = p != _pestana;
     _pestana = p;
+    if (otra && p <= KVMarcadores && !KVSinGuardar()) [NSUserDefaults.standardUserDefaults setInteger:p forKey:@"pestana"];
     if (otra && _alElegir) _alElegir();
     if (_visible) [self mostrar];
 }
@@ -149,17 +243,22 @@
     _visible = YES;
     if (!_visor.fichero) return;
     [self crear];
-    _elige.selectedSegment = _pestana;
     if (_f != _visor.fichero) [self vaciar];
     _f = _visor.fichero;
+    [self leerExtras];
+    [self pestanas];
     if (_pestana == KVMiniaturas && !_rolloMini) [self crearMiniaturas];
     if (_pestana == KVIndice && !_rolloIndice) [self crearIndice];
     if (_pestana == KVMarcadores && !_marcas) [self crearMarcas];
+    if (_pestana == KVPestanaCapas && !_capas && _hayCapas) [self crearCapas];
+    if (_pestana == KVPestanaAdjuntos && !_adjuntos && _hayAdjuntos) [self crearAdjuntos];
     if (_pestana != KVMiniaturas && !_raiz) [self leerIndice]; /* los marcadores dicen en qué capítulo están */
     [self.view layoutSubtreeIfNeeded];
     [_mini sizeLastColumnToFit];
     [_indice sizeLastColumnToFit];
     [_marcas sizeLastColumnToFit];
+    _capas.vista.hidden = _pestana != KVPestanaCapas;
+    _adjuntos.vista.hidden = _pestana != KVPestanaAdjuntos;
     _rolloMarcas.hidden = _pestana != KVMarcadores;
     _rolloMini.hidden = _pestana != KVMiniaturas;
     _rolloIndice.hidden = _pestana != KVIndice;
@@ -196,7 +295,7 @@
             [_vacio.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18], [_vacio.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-18]]];
     }
     if (indice) _vacio.stringValue = L(@"Este documento no tiene índice");
-    if (marcas) _vacio.stringValue = L(@"Con ⌘D se marca la página en la que estás");
+    if (marcas) _vacio.stringValue = L(@"Aquí aparecerán las páginas que marques con el botón de la barra de arriba");
     _vacio.hidden = !indice && !marcas;
 }
 
@@ -216,10 +315,11 @@
 
 - (void)crearMiniaturas {
     _mini = [[NSTableView alloc] initWithFrame:self.view.bounds];
-    _mini.accessibilityLabel = L(@"Miniaturas");
+    _mini.accessibilityLabel = L(@"Páginas");
     _mini.intercellSpacing = NSMakeSize(0, 4);
     _yo = YES;
     _rolloMini = [self rollo:_mini];
+    _mini.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone; /* se señala en la propia miniatura */
     [self altura];
     [_mini reloadData];
     _yo = NO;
@@ -267,7 +367,19 @@
     if (t == _marcas) {
         int m = [self marca:i];
         KVNodo *c = [self capitulo:m];
-        return [self entradaEn:t titulo:c ? c->titulo : [NSString stringWithFormat:L(@"Página %@"), [_f etiqueta:m] ?: @(m + 1).stringValue] pagina:m];
+        KVFilaMarca *x = [t makeViewWithIdentifier:@"marca" owner:nil];
+        if (!x) {
+            x = [[KVFilaMarca alloc] initWithFrame:NSMakeRect(0, 0, 200, 44)];
+            x.identifier = @"marca";
+            __weak KVLateral *yo = self;
+            x->alQuitar = ^(int q) { KVLateral *y = yo; if (y && y->_alQuitar) y->_alQuitar(q); };
+        }
+        x->pagina = m;
+        x->cual.stringValue = [NSString stringWithFormat:L(@"Página %@"), [_f etiqueta:m] ?: @(m + 1).stringValue];
+        x->donde.stringValue = c ? c->titulo : @"";
+        x->donde.hidden = !x->donde.stringValue.length;
+        x.toolTip = c ? c->titulo : nil;
+        return x;
     }
     KVCelda *c = [t makeViewWithIdentifier:@"mini" owner:nil];
     if (!c) {
@@ -290,6 +402,7 @@
     c->cinta.hidden = ![_marcadores containsIndex:(NSUInteger)p];
     c.accessibilityLabel = [NSString stringWithFormat:c->cinta.hidden ? L(@"Página %@") : L(@"Página %@, con marcador"), c->numero.stringValue];
     [c encajar];
+    [c senalar:p == _visor.pagina];
     [self rellenar:c];
     return c;
 }
@@ -394,9 +507,11 @@
 /* ---------- marcadores ---------- */
 
 - (void)crearMarcas {
-    _marcas = [[KVTablaMarcas alloc] initWithFrame:self.view.bounds];
+    _marcas = [[KVTabla alloc] initWithFrame:self.view.bounds];
+    __weak KVLateral *yo = self;
+    _marcas.alPulsar = ^(NSInteger i, BOOL borrar) { if (borrar) [yo delete:nil]; };
     _marcas.accessibilityLabel = L(@"Marcadores");
-    _marcas.rowHeight = 24;
+    _marcas.rowHeight = 44;
     NSMenu *m = [NSMenu new];
     [m addItemWithTitle:L(@"Quitar marcador") action:@selector(delete:) keyEquivalent:@""].target = self;
     _marcas.menu = m;
@@ -454,6 +569,15 @@
     [_visor irA:&d];
 }
 
+- (void)senalar {
+    if (_pestana != KVMiniaturas) return;
+    int p = _visor.pagina;
+    [_mini enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *f, NSInteger i) {
+        KVCelda *c = [f viewAtColumn:0];
+        if ([c isKindOfClass:KVCelda.class] && c->actual != (c->pagina == p)) [c senalar:c->pagina == p];
+    }];
+}
+
 - (void)paginaCambiada {
     if (!_visible || !_visor.vista) return;
     if (_mini && _giro != kv_vista_giro_actual(_visor.vista)) {
@@ -464,6 +588,7 @@
         _yo = NO;
     }
     int p = _visor.pagina;
+    [self senalar];
     if (_pestana == KVMiniaturas && _mini && _mini.selectedRow != p && p < _mini.numberOfRows) {
         _yo = YES;
         [_mini selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)p] byExtendingSelection:NO];

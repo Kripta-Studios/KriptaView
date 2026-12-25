@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVExtras.h"
 #import "KVOrdenes.h"
 #import "KVVisor.h"
 
@@ -11,6 +12,7 @@
 @property (nonatomic, readonly) int nNotas;
 @property (nonatomic, readonly) const kv_campo *campos; /* los que se pueden rellenar están entre estos */
 @property (nonatomic, readonly) int nCampos;
+@property (nonatomic, readonly) NSArray<KVAdjunto *> *adjuntos; /* los que se ven en la página */
 @end
 
 @class KVFormulario;
@@ -29,6 +31,7 @@
 @property (nonatomic, readonly) BOOL haySeleccion;
 - (void)quitarSeleccion;
 - (void)seguirEnlace:(const kv_enlace *)l;
+- (void)guardarAdjunto:(KVAdjunto *)a;
 - (void)dobleToque:(NSPoint)p; /* en el lienzo */
 - (void)textoSeleccionado:(void (^)(NSString *))listo;
 - (NSString *)textoSeleccionadoYa; /* solo de las páginas que ya tienen su texto */

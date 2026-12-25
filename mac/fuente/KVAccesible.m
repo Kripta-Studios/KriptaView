@@ -165,6 +165,7 @@
     KVDatos *datos; /* dueño de lo que se señala */
     const kv_enlace *enlace;
     const kv_nota *nota;
+    KVAdjunto *adjunto;
 }
 @end
 
@@ -184,11 +185,12 @@ static NSString *textoEn(const kv_texto *t, kv_rect r) {
 
 @implementation KVCosaAccesible
 - (BOOL)isAccessibilityElement { return YES; }
-- (NSAccessibilityRole)accessibilityRole { return enlace ? NSAccessibilityLinkRole : NSAccessibilityStaticTextRole; }
+- (NSAccessibilityRole)accessibilityRole { return adjunto ? NSAccessibilityButtonRole : enlace ? NSAccessibilityLinkRole : NSAccessibilityStaticTextRole; }
 - (id)accessibilityParent { return en->lienzo; }
 - (id)accessibilityWindow { return en->lienzo.window; }
 - (id)accessibilityTopLevelUIElement { return en->lienzo.window; }
 - (NSString *)accessibilityLabel {
+    if (adjunto) return [NSString stringWithFormat:L(@"Adjunto: %@"), adjunto.nombre];
     if (nota) return nota->autor && *nota->autor ? [NSString stringWithFormat:L(@"Nota de %@"), @(nota->autor)] : L(@"Nota");
     NSString *s = textoEn(datos.texto, enlace->caja);
     if (s.length) return s;
@@ -196,19 +198,21 @@ static NSString *textoEn(const kv_texto *t, kv_rect r) {
 }
 - (id)accessibilityValue { return nota ? @(nota->texto ?: "") : nil; }
 - (NSString *)accessibilityHelp {
+    if (adjunto) return L(@"Guardar el adjunto…");
     if (!enlace) return nil;
     return enlace->uri ? @(enlace->uri) : [NSString stringWithFormat:L(@"Ir a la página %@"), @(enlace->destino.pagina + 1)];
 }
 - (NSRect)accessibilityFrame {
     KVPaginaAccesible *p = en;
     KVVisor *v = p->lienzo.visor;
-    kv_rect c = enlace ? enlace->caja : nota->caja;
+    kv_rect c = adjunto ? adjunto.caja : enlace ? enlace->caja : nota->caja;
     if (!v.vista) return NSZeroRect;
     KVHoja h = p.hoja;
     CGPoint a = [v puntoX:c.x0 y:c.y0 enHoja:&h], b = [v puntoX:c.x1 y:c.y1 enHoja:&h];
     return [p enPantalla:CGRectMake(fmin(a.x, b.x), fmin(a.y, b.y), fabs(a.x - b.x), fabs(a.y - b.y))];
 }
 - (BOOL)accessibilityPerformPress {
+    if (adjunto) { [en->lienzo guardarAdjunto:adjunto]; return YES; }
     if (!enlace) return NO;
     [en->lienzo seguirEnlace:enlace];
     return YES;
@@ -228,6 +232,13 @@ static NSString *textoEn(const kv_texto *t, kv_rect r) {
         c->datos = d;
         if (i < d.nEnlaces) c->enlace = &d.enlaces[i];
         else c->nota = &d.notas[i - d.nEnlaces];
+        [v addObject:c];
+    }
+    for (KVAdjunto *a in d.adjuntos) {
+        KVCosaAccesible *c = [KVCosaAccesible new];
+        c->en = self;
+        c->datos = d;
+        c->adjunto = a;
         [v addObject:c];
     }
     return _cosas = v;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-#import "KVBienvenida.h"
+#import "KVAcerca.h"
 #import "KVDocumento.h"
+#import "KVInicio.h"
 #ifdef KV_GUION
 #import "KVGuion.h"
 #endif
@@ -9,7 +10,9 @@
 #import "KVVentana.h"
 
 static NSMutableArray<void (^)(void)> *esperan;
-static BOOL yaHay;
+static BOOL yaHay, saliendo;
+
+BOOL KVSaliendo(void) { return saliendo; }
 
 void KVTrasPrimerFotograma(void (^hacer)(void)) {
     if (yaHay) hacer();
@@ -28,6 +31,11 @@ void KVPrimerFotogramaListo(void) {
 @implementation KVApp
 /* Sin ventanas no hay nada que poner al día, y la primera vez carga el dictado y las herramientas de escritura. */
 - (void)updateWindows { if (yaHay) [super updateWindows]; }
+- (void)terminate:(id)s {
+    saliendo = YES;
+    [super terminate:s];
+    saliendo = NO; /* se ha cancelado */
+}
 @end
 
 @interface KVAplicacion : NSObject <NSApplicationDelegate, NSMenuItemValidation, KVOrdenesAplicacion>
@@ -77,6 +85,10 @@ void KVPrimerFotogramaListo(void) {
     [self vestir];
 }
 
+- (void)inicio:(id)s { KVEnsenarInicio(); }
+- (void)acercaDe:(id)s { KVEnsenarAcerca(); }
+- (void)atajos:(id)s { KVEnsenarAtajos(); }
+
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
     if (i.action == @selector(ponerAspecto:)) i.state = i.tag == [NSUserDefaults.standardUserDefaults integerForKey:@"aspecto"];
     return YES;
@@ -90,7 +102,7 @@ void KVPrimerFotogramaListo(void) {
 
 - (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)a { return YES; }
 - (BOOL)applicationShouldOpenUntitledFile:(NSApplication *)a { return !KVEnPrueba(); }
-- (BOOL)applicationOpenUntitledFile:(NSApplication *)a { KVEnsenarBienvenida(); dispatch_async(dispatch_get_main_queue(), ^{ KVPrimerFotogramaListo(); }); return YES; }
+- (BOOL)applicationOpenUntitledFile:(NSApplication *)a { KVEnsenarInicio(); dispatch_async(dispatch_get_main_queue(), ^{ KVPrimerFotogramaListo(); }); return YES; }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)si { return !si; }
 
 - (void)applicationWillTerminate:(NSNotification *)n {

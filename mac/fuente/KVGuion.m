@@ -2,11 +2,12 @@
 /* Prueba sin interacción: KV_GUION=«orden; orden; ...» (o la ruta de un fichero con una por línea).
  * Solo se compila con -DKV_GUION=ON. La aplicación no se activa ni sale en el Dock, la ventana queda detrás de todas y no se guarda nada. */
 #import "KVGuion.h"
-#import "KVBienvenida.h"
 #import "KVBuscador.h"
 #import "KVDocumento.h"
+#import "KVExtras.h"
 #import "KVFormulario.h"
 #import "KVImpresion.h"
+#import "KVInicio.h"
 #import "KVLienzo.h"
 #import "KVVentana.h"
 
@@ -47,12 +48,23 @@ void KVMarca(const char *que) {
 - (NSEventPhase)phase { return fase; }
 @end
 
+/* Y tampoco un arrastre desde otra aplicación: esto es lo único que se le pide. */
+@interface KVSuelta : NSObject { @public NSPasteboard *tabla; } @end
+@implementation KVSuelta
+- (NSPasteboard *)draggingPasteboard { return tabla; }
+@end
+
 static NSMutableArray<NSString *> *ordenes;
 static KVDocumento *doc;
 
 static KVVentana *v(void) { return doc.ventana; }
 static KVVisor *visor(void) { return v().visor; }
 static void decir(NSString *s) { printf("%s\n", s.UTF8String); fflush(stdout); }
+static NSWindow *ventana(void) { /* la del documento o, sin él, la que haya */
+    if (doc) return doc.ventana.window;
+    for (NSWindow *w in NSApp.windows) if (w.visible) return w;
+    return nil;
+}
 
 static void png(NSWindow *w, NSString *ruta) {
     [CATransaction flush];
@@ -96,7 +108,7 @@ __attribute__((constructor)) static void empezarFotos(void) {
 }
 
 static NSEvent *raton(NSEventType t, double x, double y, NSInteger clics, NSEventModifierFlags m) {
-    NSWindow *w = v().window;
+    NSWindow *w = ventana();
     return [NSEvent mouseEventWithType:t location:NSMakePoint(x, w.frame.size.height - y) modifierFlags:m timestamp:NSProcessInfo.processInfo.systemUptime
                           windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:clics pressure:1];
 }
@@ -113,7 +125,7 @@ static void tecla(NSString *s) {
     unichar c = n[s] ? [n[s] unsignedShortValue] : [s characterAtIndex:0];
     if (s.length == 1 && c >= 'A' && c <= 'Z') m |= NSEventModifierFlagShift;
     NSString *t = [NSString stringWithCharacters:&c length:1];
-    NSWindow *w = v().window;
+    NSWindow *w = ventana();
     [w sendEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:m timestamp:NSProcessInfo.processInfo.systemUptime
                               windowNumber:w.windowNumber context:nil characters:t charactersIgnoringModifiers:t isARepeat:NO keyCode:0]];
 }
@@ -177,10 +189,24 @@ static void arbol(id e, int nivel) {
     if ([e respondsToSelector:@selector(accessibilityChildren)]) for (id h in [e accessibilityChildren]) arbol(h, nivel + 1);
 }
 
+/* El primero que se llame así, en cualquier ventana. */
+static id nombrado(id e, NSString *s, int nivel) {
+    if (nivel > 14) return nil;
+    for (NSString *m in @[@"accessibilityLabel", @"accessibilityTitle"]) {
+        SEL q = NSSelectorFromString(m);
+        NSString *t = [e respondsToSelector:q] ? ((id(*)(id, SEL))[e methodForSelector:q])(e, q) : nil;
+        if ([t isKindOfClass:NSString.class] && [t hasPrefix:s] && [e respondsToSelector:@selector(accessibilityPerformPress)]) return e;
+    }
+    if ([e respondsToSelector:@selector(accessibilityChildren)])
+        for (id h in [e accessibilityChildren]) { id x = nombrado(h, s, nivel + 1); if (x) return x; }
+    return nil;
+}
+
 static void seguir(void);
 static void dentroDe(double s) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(s * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ seguir(); }); }
 
 static void seguir(void) {
+    if (doc && ![NSDocumentController.sharedDocumentController.documents containsObject:doc]) doc = nil; /* se cerró */
     if (!doc) doc = NSDocumentController.sharedDocumentController.documents.firstObject;
     if (!ordenes.count) { fflush(stdout); exit(0); }
     NSString *o = [ordenes[0] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -203,7 +229,7 @@ static void seguir(void) {
     else if ([k isEqual:@"nitida"]) { /* hasta que no quede nada por pintar */
         if (!visor().completo && n(1) < 200) { [ordenes insertObject:[NSString stringWithFormat:@"nitida %g", n(1) + 1] atIndex:0]; espera = 0.02; }
     }
-    else if ([k isEqual:@"tamano"]) [v().window setFrame:NSMakeRect(60, 60, n(1), n(2)) display:YES];
+    else if ([k isEqual:@"tamano"]) [ventana() setFrame:NSMakeRect(60, 60, n(1), n(2)) display:YES];
     else if ([k isEqual:@"menus"])
         for (NSMenuItem *m in NSApp.mainMenu.itemArray) {
             [m.submenu update];
@@ -216,14 +242,14 @@ static void seguir(void) {
     }
     else if ([k isEqual:@"ventanas"])
         for (NSWindow *w in NSApp.windows) decir([NSString stringWithFormat:@"%@ «%@» visible %d barra %lu pestañas %lu marco %@", w.className, w.title, w.visible, w.toolbar.items.count, w.tabbedWindows.count, NSStringFromRect(w.frame)]);
-    else if ([k isEqual:@"subtitulo"]) decir([NSString stringWithFormat:@"%@: página %d, «%@»%@", resto, visor().pagina + 1, v().window.subtitle,
-        [v().window.subtitle hasPrefix:[NSString stringWithFormat:@"Página %d de", visor().pagina + 1]] ? @"" : @"  MAL"]);
-    else if ([k isEqual:@"captura"]) png(v().window, resto);
+    else if ([k isEqual:@"subtitulo"]) decir([NSString stringWithFormat:@"%@: página %d, «%@»%@", resto, visor().pagina + 1, ventana().subtitle,
+        [ventana().subtitle hasPrefix:[NSString stringWithFormat:@"Página %d de", visor().pagina + 1]] ? @"" : @"  MAL"]);
+    else if ([k isEqual:@"captura"]) png(ventana(), resto);
     else if ([k isEqual:@"capturas"]) { /* todas: hojas, globos y paneles */
         int i = 0;
         for (NSWindow *w in NSApp.windows) if (w.visible && w.windowNumber > 0) png(w, [NSString stringWithFormat:@"%@-%d.png", resto, i++]);
     }
-    else if ([k isEqual:@"accion"]) { if (![v().window.firstResponder tryToPerform:NSSelectorFromString(p[1]) with:nil] && !([doc respondsToSelector:NSSelectorFromString(p[1])] && [NSApp sendAction:NSSelectorFromString(p[1]) to:doc from:nil])) decir([@"nadie atiende " stringByAppendingString:p[1]]); }
+    else if ([k isEqual:@"accion"]) { if (![ventana().firstResponder tryToPerform:NSSelectorFromString(p[1]) with:nil] && !([doc respondsToSelector:NSSelectorFromString(p[1])] && [NSApp sendAction:NSSelectorFromString(p[1]) to:doc from:nil]) && ![NSApp sendAction:NSSelectorFromString(p[1]) to:NSApp.delegate from:nil]) decir([@"nadie atiende " stringByAppendingString:p[1]]); }
     else if ([k isEqual:@"tecla"]) tecla(p[1]);
     else if ([k isEqual:@"tema"]) [v() tema:(kv_tema)n(1)];
     else if ([k isEqual:@"apariencia"]) NSApp.appearance = [NSAppearance appearanceNamed:n(1) ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
@@ -232,10 +258,10 @@ static void seguir(void) {
     else if ([k isEqual:@"desplazar"]) [visor() desplazar:n(1) horizontal:n(2)];
     else if ([k isEqual:@"buscar"]) [v() visor:visor() buscar:resto];
     else if ([k isEqual:@"escribir"]) { /* en el campo que tenga el foco, y ⏎ */
-        NSTextField *c = v().window.attachedSheet ? nil : campoDe(v().window.contentView, NSTextField.class, YES);
+        NSTextField *c = ventana().attachedSheet ? nil : campoDe(ventana().contentView, NSTextField.class, YES);
         if (c) { c.currentEditor.string = resto; [(NSTextView *)c.currentEditor doCommandBySelector:@selector(insertNewline:)]; }
         else {
-            NSWindow *h = v().window.attachedSheet;
+            NSWindow *h = ventana().attachedSheet;
             campoDe(h.contentView, NSSecureTextField.class, NO).stringValue = resto;
             decir([@"botón " stringByAppendingString:h.defaultButtonCell.title ?: @"ninguno"]);
             [h.defaultButtonCell performClick:nil];
@@ -254,10 +280,10 @@ static void seguir(void) {
         for (int i = 1; i <= 10; i++) [visor().lienzo mouseDragged:raton(NSEventTypeLeftMouseDragged, n(1) + (n(3) - n(1)) * i / 10, n(2) + (n(4) - n(2)) * i / 10, 1, 0)];
         [visor().lienzo mouseUp:raton(NSEventTypeLeftMouseUp, n(3), n(4), 1, 0)];
     }
-    else if ([k isEqual:@"toque"]) [visor().lienzo dobleToque:[visor().lienzo convertPoint:NSMakePoint(n(1), v().window.frame.size.height - n(2)) fromView:nil]];
+    else if ([k isEqual:@"toque"]) [visor().lienzo dobleToque:[visor().lienzo convertPoint:NSMakePoint(n(1), ventana().frame.size.height - n(2)) fromView:nil]];
     else if ([k isEqual:@"pinza"]) { /* x y factor soltar */
         KVPinza *e = [KVPinza new];
-        e->sitio = NSMakePoint(n(1), v().window.frame.size.height - n(2));
+        e->sitio = NSMakePoint(n(1), ventana().frame.size.height - n(2));
         e->fase = NSEventPhaseBegan;
         [visor() gestoZoom:e];
         e->fase = NSEventPhaseChanged;
@@ -276,7 +302,7 @@ static void seguir(void) {
     }
     else if ([k isEqual:@"medir"]) medirRodar((int)n(1), n(2));
     else if ([k isEqual:@"imprimir"]) imprimir(p[1], (int)n(2), (int)n(3));
-    else if ([k isEqual:@"bienvenida"]) KVEnsenarBienvenida();
+    else if ([k isEqual:@"inicio"]) KVEnsenarInicio();
     else if ([k isEqual:@"decir"]) {
         double x, y;
         if (visor().vista) kv_vista_posicion(visor().vista, &x, &y, NULL, NULL);
@@ -284,24 +310,40 @@ static void seguir(void) {
                visor().vista ? kv_vista_zoom_actual(visor().vista) : 0, visor().vista ? x : 0, visor().vista ? y : 0, visor().contentView.bounds.origin.x, visor().hasHorizontalScroller, v().buscador.resumen ?: @"", visor().lienzo.textoSeleccionadoYa ?: @""]);
     }
     else if ([k isEqual:@"teclear"]) { /* donde esté el foco, letra a letra */
-        NSTextView *t = (NSTextView *)v().window.firstResponder;
+        NSTextView *t = (NSTextView *)ventana().firstResponder;
         for (NSUInteger i = 0; i < resto.length; i++) [t insertText:[resto substringWithRange:NSMakeRange(i, 1)] replacementRange:NSMakeRange(NSNotFound, 0)];
     }
     else if ([k isEqual:@"pinchar"]) { /* un clic de verdad, a quien le toque */
         NSEvent *arriba = raton(NSEventTypeLeftMouseUp, n(1), n(2), 1, 0);
         [NSApp postEvent:arriba atStart:NO];
-        [v().window sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
+        [ventana() sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
     }
     else if ([k isEqual:@"tirar"]) { /* arrastrar de verdad lo que haya en x y: el divisor del panel, por ejemplo */
-        for (int i = 1; i <= 10; i++) [NSApp postEvent:raton(NSEventTypeLeftMouseDragged, n(1) + (n(3) - n(1)) * i / 10, n(2) + (n(4) - n(2)) * i / 10, 1, 0) atStart:NO];
-        [NSApp postEvent:raton(NSEventTypeLeftMouseUp, n(3), n(4), 1, 0) atStart:NO];
-        [v().window sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
+        NSMutableArray *ev = [NSMutableArray new];
+        for (int i = 1; i <= 10; i++) [ev addObject:raton(NSEventTypeLeftMouseDragged, n(1) + (n(3) - n(1)) * i / 10, n(2) + (n(4) - n(2)) * i / 10, 1, 0)];
+        [ev addObject:raton(NSEventTypeLeftMouseUp, n(3), n(4), 1, 0)];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ for (NSEvent *e in ev) { usleep(60000); [NSApp postEvent:e atStart:NO]; } });
+        [ventana() sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
     }
-    else if ([k isEqual:@"arbol"]) arbol(NSAccessibilityUnignoredDescendant(v().window), 0);
+    else if ([k isEqual:@"arbol"]) arbol(NSAccessibilityUnignoredDescendant(ventana()), 0);
+    else if ([k isEqual:@"pulsar"]) { /* lo que se llame así, como VoiceOver */
+        id e = nil;
+        for (NSWindow *w in NSApp.windows) if (!e && w.visible) e = nombrado(NSAccessibilityUnignoredDescendant(w), resto, 0);
+        decir([NSString stringWithFormat:@"pulsar «%@»: %@", resto, !e ? @"no está" : @"sí"]);
+        if (e) dispatch_async(dispatch_get_main_queue(), ^{ [e accessibilityPerformPress]; }); /* puede abrir algo que no vuelva */
+    }
+    else if ([k isEqual:@"soltar"]) { /* un fichero encima de la ventana */
+        KVSuelta *s = [KVSuelta new];
+        s->tabla = [NSPasteboard pasteboardWithUniqueName];
+        [s->tabla writeObjects:@[[NSURL fileURLWithPath:resto]]];
+        NSView *x = ventana().contentView;
+        while (x && !x.registeredDraggedTypes.count) x = x.subviews.firstObject;
+        decir([NSString stringWithFormat:@"soltar en %@: %d", x.className, x && [x draggingEntered:(id)s] == NSDragOperationCopy && [x performDragOperation:(id)s]]);
+    }
     else if ([k isEqual:@"campos"]) {
         NSMutableArray *c = [NSMutableArray new];
         for (KVCambio *x in visor().lienzo.formulario.cambios) [c addObject:[NSString stringWithFormat:@"%@=%@", x->clave, x->valor]];
-        decir([NSString stringWithFormat:@"editado %d, foco %@, cambios: %@", doc.documentEdited, v().window.firstResponder.className, [[c sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@" | "]]);
+        decir([NSString stringWithFormat:@"editado %d, foco %@, cambios: %@", doc.documentEdited, ventana().firstResponder.className, [[c sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@" | "]]);
         for (int q = 0; q < visor().nHojas; q++)
             for (NSView *x in [visor().lienzo.formulario camposDe:visor().hojas[q].pagina]) {
                 id a = NSAccessibilityUnignoredDescendant([x isKindOfClass:NSScrollView.class] ? ((NSScrollView *)x).documentView : x);
@@ -327,6 +369,22 @@ static void seguir(void) {
         [doc printDocumentWithSettings:@{NSPrintJobDisposition: NSPrintSaveJob, NSPrintJobSavingURL: [NSURL fileURLWithPath:resto]} showPrintPanel:NO delegate:nil didPrintSelector:NULL contextInfo:NULL];
     else if ([k isEqual:@"panelimprimir"]) [doc printDocument:nil];
     else if ([k isEqual:@"cerrar"]) [doc close];
+    else if ([k isEqual:@"capas"]) { /* las pone todas a 0 o 1, y las dice */
+        kv_capa *c;
+        int m = kv_doc_capas(doc.fichero.doc, &c);
+        for (int i = 0; i < m && p.count > 1; i++) if (c[i].id) kv_doc_capa_poner(doc.fichero.doc, c[i].id, n(1) != 0);
+        kv_capas_liberar(c, m);
+        m = kv_doc_capas(doc.fichero.doc, &c);
+        for (int i = 0; i < m; i++) decir([NSString stringWithFormat:@"capa %d nivel %d «%s» %d%s", c[i].id, c[i].nivel, c[i].nombre, c[i].encendida, c[i].bloqueada ? " bloqueada" : ""]);
+        kv_capas_liberar(c, m);
+        if (p.count > 1) [visor() capasCambiadas];
+    }
+    else if ([k isEqual:@"adjuntos"]) { /* los guarda en una carpeta */
+        for (KVAdjunto *a in [KVAdjunto de:doc.fichero pagina:-1])
+            [a escribirDe:doc.fichero en:[NSURL fileURLWithPath:[resto stringByAppendingPathComponent:a.nombre]] listo:^(NSString *s) { decir([NSString stringWithFormat:@"%@ (%@): %@", a.nombre, a.detalle, s]); }];
+        espera = 0.5;
+    }
+    else if ([k isEqual:@"hojas"]) decir([NSString stringWithFormat:@"%@: hoja «%@» %@", resto, ventana().attachedSheet.title, [ventana().attachedSheet.contentView.subviews valueForKey:@"className"]]);
     else decir([@"orden desconocida: " stringByAppendingString:o]);
     dentroDe(espera);
 }
@@ -336,6 +394,7 @@ void KVEmpezarGuion(void) {
     if ([s hasPrefix:@"/"]) s = [NSString stringWithContentsOfFile:s encoding:NSUTF8StringEncoding error:NULL] ?: @"";
     ordenes = [[s componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@";\n"]] mutableCopy];
     /* que una prueba atascada no se quede en el equipo */
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ decir(@"tiempo agotado"); exit(2); });
+    /* en otro hilo: un menú abierto se queda con el principal */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ decir(@"tiempo agotado"); _exit(2); });
     dentroDe(0.01);
 }

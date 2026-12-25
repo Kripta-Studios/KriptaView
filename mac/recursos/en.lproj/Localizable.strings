@@ -1,35 +1,24 @@
 /* Abrir */
-"No se puede leer el fichero." = "The file can’t be read.";
 "No hay memoria suficiente." = "There isn’t enough memory.";
-"No es un PDF o está demasiado dañado." = "It isn’t a PDF, or it’s too damaged.";
 "No se ha podido abrir «%@»." = "“%@” couldn’t be opened.";
-"«%@» está protegido con contraseña" = "“%@” is password protected";
-"Escribe la contraseña para abrirlo. No se guardará." = "Enter the password to open it. It won’t be saved.";
-"No se ha podido abrir con esa contraseña. Prueba otra vez." = "It couldn’t be opened with that password. Try again.";
 "Contraseña" = "Password";
 "Abrir" = "Open";
 "Cancelar" = "Cancel";
-"Arrastra un PDF aquí o elige uno" = "Drag a PDF here or choose one";
 "Recientes" = "Recent";
 
 /* Documento */
 "Documento" = "Document";
 "Página %d de %d" = "Page %d of %d";
 "Página %@" = "Page %@";
-"Página %@ de %d, zoom %@" = "Page %@ of %d, zoom %@";
 "Ir a la página %@" = "Go to page %@";
 "Ir a la página" = "Go to page";
-"No hay página «%@»" = "There’s no page “%@”";
 "Número o etiqueta de página" = "Page number or label";
 "Este enlace no se puede abrir" = "This link can’t be opened";
-"Copiar enlace" = "Copy Link";
 "Buscar «%@» en el documento" = "Find “%@” in Document";
 
 /* Buscar */
 "Buscar" = "Find";
 "Buscar en el documento" = "Find in document";
-"Anterior" = "Previous";
-"Siguiente" = "Next";
 "Distinguir mayúsculas" = "Match Case";
 "Distinguir acentos" = "Match Accents";
 "Palabras enteras" = "Whole Words";
@@ -40,7 +29,6 @@
 
 /* Panel lateral */
 "Panel lateral" = "Sidebar";
-"Miniaturas" = "Thumbnails";
 "Índice" = "Table of Contents";
 "Este documento no tiene índice" = "This document has no table of contents";
 
@@ -51,17 +39,8 @@
 "Zoom" = "Zoom";
 "Ampliar" = "Zoom In";
 "Reducir" = "Zoom Out";
-"Continuo" = "Continuous Scroll";
-"Página a página" = "Single Page";
-"Dos páginas" = "Two Pages";
-"Portada aparte" = "Separate Cover Page";
 "Colores de la página" = "Page Colors";
-"Originales" = "Original";
 "Sepia" = "Sepia";
-"Gris oscuro" = "Dark Gray";
-"Invertidos" = "Inverted";
-"Otro fondo…" = "Custom Background…";
-"Del sistema" = "System";
 "Claro" = "Light";
 "Oscuro" = "Dark";
 "Ajustar al ancho" = "Fit Width";
@@ -77,7 +56,6 @@
 "Archivo" = "File";
 "Abrir…" = "Open…";
 "Abrir recientes" = "Open Recent";
-"Vaciar menú" = "Clear Menu";
 "Cerrar" = "Close";
 "Mostrar en el Finder" = "Show in Finder";
 "Propiedades" = "Properties";
@@ -127,24 +105,15 @@
 "Páginas" = "Pages";
 "Tamaño de página" = "Page Size";
 "Tamaño del fichero" = "File Size";
-"Creado" = "Created";
-"Modificado" = "Modified";
-"Programa" = "Application";
-"Generado con" = "Producer";
 "Versión de PDF" = "PDF Version";
 "Carpeta" = "Folder";
 "apaisado" = "landscape";
 "vertical" = "portrait";
 "Guardar" = "Save";
-"Guardar como…" = "Save As…";
 "Volver a lo guardado" = "Revert to Saved";
 "Deshacer" = "Undo";
 "Rehacer" = "Redo";
 "Rellenar" = "Fill In";
-"No se puede escribir en ese sitio." = "That location can’t be written to.";
-"Está protegido de una forma que no se sabe escribir." = "It is protected in a way that cannot be written.";
-"El formulario está dañado o no admite uno de los valores." = "The form is damaged or doesn’t accept one of the values.";
-"No se ha podido guardar «%@»." = "“%@” couldn’t be saved.";
 "El fichero ha cambiado en el disco" = "The file has changed on disk";
 "Nota de %@" = "Note by %@";
 "Nota" = "Note";
@@ -154,10 +123,131 @@
 "No se ha podido dibujar la página %d" = "Page %d couldn’t be drawn";
 "Se ha anulado la impresión para que no salga en blanco." = "Printing was cancelled so that it doesn’t come out blank.";
 "Marcadores" = "Bookmarks";
-"Marcador" = "Bookmark";
 "Añadir marcador" = "Add Bookmark";
 "Quitar marcador" = "Remove Bookmark";
-"Con ⌘D se marca la página en la que estás" = "⌘D bookmarks the page you are on";
-"Marcador en la página %d" = "Bookmark on page %d";
-"Página %d sin marcador" = "Page %d has no bookmark";
 "Página %@, con marcador" = "Page %@, bookmarked";
+
+/* Inicio */
+"Abriendo…" = "Opening…";
+"Abrir PDF" = "Open PDF";
+"Abrir otro documento" = "Open Another Document";
+"Acerca de" = "About";
+"Ahora mismo" = "Just now";
+"Aún no hay nada" = "Nothing here yet";
+"Aquí aparecerán los documentos que abras, por la página en la que los dejaste." = "The documents you open will show up here, at the page where you left them.";
+"Quitar de recientes" = "Remove from Recent";
+"Quitado de recientes" = "Removed from recent";
+"Vaciar recientes" = "Clear Recent";
+"Inicio" = "Home";
+"Volver al inicio" = "Back to Home";
+
+/* Abrir */
+"No se puede abrir el documento" = "Can’t open the document";
+"El fichero ya no existe, o no se puede leer." = "The file no longer exists, or it can’t be read.";
+"No es un PDF, o está demasiado dañado para leerlo." = "It isn’t a PDF, or it is too damaged to read.";
+"No hay memoria suficiente para abrirlo." = "There isn’t enough memory to open it.";
+"Hace falta la contraseña" = "Password required";
+"«%@» está protegido. La contraseña no se guarda en ningún sitio." = "“%@” is protected. The password is not saved anywhere.";
+"La contraseña no es correcta" = "Wrong password";
+
+/* Leer */
+"Más opciones" = "More Options";
+"Páginas, índice y marcadores" = "Pages, contents and bookmarks";
+"Página %@ de %d" = "Page %@ of %d";
+"No existe esa página" = "There is no such page";
+"Volver a la página %@" = "Back to page %@";
+"Acercar" = "Zoom In";
+"Alejar" = "Zoom Out";
+"Resultado anterior" = "Previous Match";
+"Resultado siguiente" = "Next Match";
+"Aquí aparecerán las páginas que marques con el botón de la barra de arriba" = "Bookmarks you add with the button in the top bar will show up here";
+"Página %@ marcada" = "Bookmark added: page %@";
+"Página %@ sin marcador" = "Bookmark removed: page %@";
+"¿Abrir el enlace?" = "Open link?";
+"Copiar el enlace" = "Copy Link";
+"Ninguna aplicación puede abrirlo" = "No app can open this";
+
+/* Ajustes de lectura */
+"Ajustes de lectura" = "View Settings";
+"Ajustes de lectura…" = "View Settings…";
+"Original" = "Original";
+"Gris" = "Gray";
+"Invertir" = "Invert";
+"Otro" = "Custom";
+"Otro…" = "Custom…";
+"Texto sobre este fondo" = "Text on this background";
+"Tono" = "Hue";
+"Saturación" = "Saturation";
+"Brillo" = "Brightness";
+"Elegir con el panel de color" = "Choose with the color panel";
+"Sistema" = "System";
+"Disposición" = "Layout";
+"Continua" = "Continuous";
+"Por páginas" = "Single Page";
+"Doble" = "Two Pages";
+"Doble con la ventana ancha" = "Two pages in a wide window";
+"Primera página sola" = "First Page on Its Own";
+"Girar las páginas" = "Rotate Pages";
+
+/* Capas y adjuntos */
+"Capas" = "Layers";
+"Dejarlas como estaban" = "Reset Layers";
+"Sin nombre" = "Unnamed";
+"Adjuntos" = "Attachments";
+"Pulsa uno para guardarlo" = "Click one to save it";
+"Adjunto: %@" = "Attachment: %@";
+"Guardar el adjunto…" = "Save the attachment…";
+"Adjunto guardado" = "Attachment saved";
+"El adjunto ocupa más de 1 GB y no se ha guardado." = "The attachment is larger than 1 GB and wasn’t saved.";
+"El adjunto está dañado y no se puede leer." = "The attachment is damaged and can’t be read.";
+"No se ha podido guardar el adjunto en ese sitio." = "The attachment couldn’t be saved there.";
+
+/* Guardar y compartir */
+"Guardar una copia…" = "Save a Copy…";
+"¿Guardar los cambios?" = "Save your changes?";
+"Hay cambios en «%@» que aún no están guardados." = "“%@” has changes that aren’t saved yet.";
+"Seguir sin ellos" = "Continue Without Them";
+
+/* Propiedades */
+"Creado con" = "Created With";
+"Generador del PDF" = "PDF Producer";
+"Creación" = "Created";
+"Modificación" = "Modified";
+
+/* Acerca de */
+"Versión %@" = "Version %@";
+"© 2026 Kripta Studios. Software libre con la licencia GNU Affero General Public License, versión 3 (AGPL-3.0-only): se puede usar, estudiar, compartir y cambiar. Se ofrece sin garantía." = "© 2026 Kripta Studios. Free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only): you can use it, study it, share it and change it. It comes with no warranty.";
+"Código fuente" = "Source Code";
+"Licencia y avisos de terceros" = "License and third-party notices";
+
+/* Atajos */
+"Atajos de teclado" = "Keyboard Shortcuts";
+"Moverse" = "Moving Around";
+"Ver" = "View";
+"Anotar" = "Annotate";
+"Desplazar un poco" = "Scroll a little";
+"Espacio, ⇧Espacio" = "Space, ⇧Space";
+"Una pantalla abajo o arriba" = "One screen down or up";
+"Página anterior o siguiente" = "Previous or next page";
+"Principio del documento" = "Beginning of the document";
+"Final del documento" = "End of the document";
+"Atrás y adelante entre saltos" = "Back and forward between jumps";
+"Acercar y alejar" = "Zoom in and out";
+"Continua, por páginas, doble" = "Continuous, single page, two pages";
+"Cambiar los colores de la página" = "Change the page colors";
+"Guardar, guardar una copia" = "Save, save a copy";
+"Resultado siguiente y anterior" = "Next and previous match";
+"Añadir o quitar marcador" = "Add or remove bookmark";
+"Imprimir" = "Print";
+"Resaltar" = "Highlight";
+"Subrayar" = "Underline";
+"Tachar" = "Strike Through";
+"Comentar o poner una nota" = "Comment or add a note";
+"Dibujar" = "Draw";
+"Deshacer y rehacer" = "Undo and redo";
+"Guardado" = "Saved";
+"No se ha guardado" = "Not saved";
+"No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio." = "That location couldn’t be written to. Your changes are still here: you can save a copy somewhere else.";
+"Este documento está protegido y no se puede modificar." = "This document is protected and can’t be changed.";
+"Algún texto lleva caracteres que no se pueden escribir en este documento." = "Some text has characters that can’t be written in this document.";
+"El documento está dañado en alguna parte y no se han podido aplicar los cambios." = "Part of the document is damaged and the changes couldn’t be applied.";

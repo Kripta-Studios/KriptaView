@@ -17,7 +17,11 @@
 - (void)pedirClave;
 - (NSDictionary *)estado;
 - (void)alternarPresentacion;
-- (void)tema:(kv_tema)t; /* de todas las ventanas */
+- (void)tema:(kv_tema)t;         /* de todas las ventanas */
+- (void)dobleAncha:(BOOL)si;     /* también */
+- (void)disponer:(kv_modo)m columnas:(int)c portada:(BOOL)p;
+- (void)decir:(NSString *)s;     /* un aviso que se va solo */
+- (void)cambios;                 /* quizá hay algo que guardar, o ya no */
 @end
 
 /* Fondo translúcido para lo que flota sobre el documento. */

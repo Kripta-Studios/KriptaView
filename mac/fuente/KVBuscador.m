@@ -43,8 +43,8 @@
     _cuenta.font = [NSFont monospacedDigitSystemFontOfSize:11.5 weight:NSFontWeightRegular];
     _cuenta.textColor = NSColor.secondaryLabelColor;
     _cuenta.alignment = NSTextAlignmentRight;
-    _antes = [self boton:@"chevron.up" texto:L(@"Anterior") accion:@selector(anterior:)];
-    _despues = [self boton:@"chevron.down" texto:L(@"Siguiente") accion:@selector(siguiente:)];
+    _antes = [self boton:@"chevron.up" texto:L(@"Resultado anterior") accion:@selector(anterior:)];
+    _despues = [self boton:@"chevron.down" texto:L(@"Resultado siguiente") accion:@selector(siguiente:)];
     NSButton *x = [self boton:@"xmark" texto:L(@"Cerrar") accion:@selector(cerrarBoton:)];
     NSStackView *p = [NSStackView stackViewWithViews:@[_campo, _cuenta, _antes, _despues, x]];
     p.edgeInsets = NSEdgeInsetsMake(0, 7, 0, 9);

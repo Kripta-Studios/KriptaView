@@ -26,19 +26,24 @@ set(TEXTOS
 add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/main.m
     fuente/KVAccesible.m
-    fuente/KVBienvenida.m
+    fuente/KVAcerca.m
+    fuente/KVAjustes.m
     fuente/KVBuscador.m
     fuente/KVDocumento.m
+    fuente/KVEstilo.m
+    fuente/KVExtras.m
     fuente/KVFichero.m
     fuente/KVFormulario.m
     $<$<BOOL:${KV_GUION}>:fuente/KVGuion.m>
     fuente/KVImpresion.m
     fuente/KVIndicador.m
+    fuente/KVInicio.m
     fuente/KVLateral.m
     fuente/KVLienzo.m
     fuente/KVMenus.m
     fuente/KVPintor.m
     fuente/KVPropiedades.m
+    fuente/KVRecientes.m
     fuente/KVVentana.m
     fuente/KVVisor.m
     "${ICONO}" ${TEXTOS})

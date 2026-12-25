@@ -28,6 +28,9 @@ void KVPrimerFotogramaListo(void);
 /* Abre un documento en su ventana y, si no se puede, lo dice. En KVDocumento.m. */
 void KVAbrir(NSURL *u);
 
+/* Se está saliendo: cerrar el último documento no enseña el inicio. En main.m. */
+BOOL KVSaliendo(void);
+
 /* La tecla sin modificadores; 0 si no da ningún carácter o da varios. */
 static inline unichar KVTecla(NSEvent *e) {
     return e.charactersIgnoringModifiers.length == 1 ? [e.charactersIgnoringModifiers characterAtIndex:0] : 0;

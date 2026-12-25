@@ -1,15 +1,18 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVMenus.h"
+#import "KVAcerca.h"
 #import "KVOrdenes.h"
+#import "KVRecientes.h"
 
 /* Los recientes se ponen al abrir el submenú. */
-@interface KVRecientes : NSObject <NSMenuDelegate>
+@interface KVMenuRecientes : NSObject <NSMenuDelegate>
 - (void)ayuda:(id)s;
 @end
-@implementation KVRecientes
+enum { EN_MENU = 15 };
+@implementation KVMenuRecientes
 - (void)menuNeedsUpdate:(NSMenu *)m {
     [m removeAllItems];
-    for (NSURL *u in NSDocumentController.sharedDocumentController.recentDocumentURLs) {
+    for (NSURL *u in [KVRecientes ultimos:EN_MENU]) {
         NSMenuItem *i = [m addItemWithTitle:u.lastPathComponent action:@selector(abrir:) keyEquivalent:@""];
         i.target = self;
         i.representedObject = u;
@@ -19,10 +22,11 @@
         i.image = im;
     }
     if (m.numberOfItems) [m addItem:NSMenuItem.separatorItem];
-    [m addItemWithTitle:L(@"Vaciar menú") action:@selector(clearRecentDocuments:) keyEquivalent:@""];
+    [m addItemWithTitle:L(@"Vaciar recientes") action:@selector(vaciar:) keyEquivalent:@""].target = self;
 }
+- (void)vaciar:(id)s { [KVRecientes vaciar]; }
 - (void)abrir:(NSMenuItem *)i { KVAbrir(i.representedObject); }
-- (void)ayuda:(id)s { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/Kripta-Studios/KriptaView"]]; }
+- (void)ayuda:(id)s { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:KVCodigo]]; }
 @end
 
 static NSMenu *menu(NSMenu *barra, NSString *t) {
@@ -49,17 +53,17 @@ static void opciones(NSMenu *m, NSArray<NSString *> *t, SEL a) {
 
 void KVMenusDeColor(NSMenu *m) {
     NSMenu *p = menu(m, L(@"Colores de la página"));
-    opciones(p, @[L(@"Originales"), L(@"Sepia"), L(@"Gris oscuro"), L(@"Invertidos")], @selector(ponerTema:));
-    cosa(p, L(@"Otro fondo…"), @selector(otroFondo:), @"", 0);
-    opciones(menu(m, L(@"Aspecto")), @[L(@"Del sistema"), L(@"Claro"), L(@"Oscuro")], @selector(ponerAspecto:));
+    opciones(p, @[L(@"Original"), L(@"Sepia"), L(@"Gris"), L(@"Invertir")], @selector(ponerTema:));
+    cosa(p, L(@"Otro…"), @selector(otroFondo:), @"", 0);
+    opciones(menu(m, L(@"Aspecto")), @[L(@"Sistema"), L(@"Claro"), L(@"Oscuro")], @selector(ponerAspecto:));
 }
 
 void KVPonerMenus(void) {
-    static KVRecientes *recientes;
-    recientes = [KVRecientes new];
+    static KVMenuRecientes *recientes;
+    recientes = [KVMenuRecientes new];
     NSString *nombre = @"KriptaView";
     NSMenu *b = [NSMenu new], *m = menu(b, nombre);
-    cosa(m, [NSString stringWithFormat:L(@"Acerca de %@"), nombre], @selector(orderFrontStandardAboutPanel:), @"", 0);
+    cosa(m, [NSString stringWithFormat:L(@"Acerca de %@"), nombre], @selector(acercaDe:), @"", 0);
     raya(m);
     NSApp.servicesMenu = [NSMenu new];
     [m addItemWithTitle:L(@"Servicios") action:NULL keyEquivalent:@""].submenu = NSApp.servicesMenu;
@@ -71,6 +75,7 @@ void KVPonerMenus(void) {
     cosa(m, [NSString stringWithFormat:L(@"Salir de %@"), nombre], @selector(terminate:), @"q", CMD);
 
     m = menu(b, L(@"Archivo"));
+    cosa(m, L(@"Inicio"), @selector(inicio:), @"0", OPC);
     cosa(m, L(@"Abrir…"), @selector(openDocument:), @"o", CMD);
     NSMenu *r = [[NSMenu alloc] initWithTitle:L(@"Abrir recientes")];
     r.delegate = recientes;
@@ -78,7 +83,7 @@ void KVPonerMenus(void) {
     raya(m);
     cosa(m, L(@"Cerrar"), @selector(performClose:), @"w", CMD);
     cosa(m, L(@"Guardar"), @selector(saveDocument:), @"s", CMD);
-    cosa(m, L(@"Guardar como…"), @selector(saveDocumentAs:), @"s", MAY);
+    cosa(m, L(@"Guardar una copia…"), @selector(saveDocumentAs:), @"s", MAY);
     cosa(m, L(@"Volver a lo guardado"), @selector(revertDocumentToSaved:), @"", 0);
     raya(m);
     cosa(m, L(@"Compartir…"), @selector(compartir:), @"", 0);
@@ -112,10 +117,11 @@ void KVPonerMenus(void) {
     cosa(m, L(@"Ajustar al ancho"), @selector(ajustarAncho:), @"9", CMD);
     cosa(m, L(@"Ajustar a la página"), @selector(ajustarPagina:), @"8", CMD);
     raya(m);
-    cosa(m, L(@"Continuo"), @selector(modoContinuo:), @"1", CMD);
-    cosa(m, L(@"Página a página"), @selector(modoPagina:), @"2", CMD);
-    cosa(m, L(@"Dos páginas"), @selector(dosPaginas:), @"3", CMD);
-    cosa(m, L(@"Portada aparte"), @selector(portada:), @"", 0);
+    cosa(m, L(@"Continua"), @selector(modoContinuo:), @"1", CMD);
+    cosa(m, L(@"Por páginas"), @selector(modoPagina:), @"2", CMD);
+    cosa(m, L(@"Doble"), @selector(dosPaginas:), @"3", CMD);
+    cosa(m, L(@"Primera página sola"), @selector(portada:), @"", 0);
+    cosa(m, L(@"Ajustes de lectura…"), @selector(ajustes:), @"", 0);
     raya(m);
     KVMenusDeColor(m);
     raya(m);
@@ -123,9 +129,11 @@ void KVPonerMenus(void) {
     cosa(m, L(@"Girar a la derecha"), @selector(girarDerecha:), @"r", CMD);
     raya(m);
     cosa(m, L(@"Mostrar u ocultar la barra lateral"), @selector(toggleSidebar:), @"s", OPC);
-    cosa(m, L(@"Miniaturas"), @selector(verMiniaturas:), @"2", OPC);
+    cosa(m, L(@"Páginas"), @selector(verMiniaturas:), @"2", OPC);
     cosa(m, L(@"Índice"), @selector(verIndice:), @"3", OPC);
     cosa(m, L(@"Marcadores"), @selector(verMarcadores:), @"4", OPC);
+    cosa(m, L(@"Capas"), @selector(verCapas:), @"5", OPC);
+    cosa(m, L(@"Adjuntos"), @selector(verAdjuntos:), @"6", OPC);
     raya(m);
     cosa(m, L(@"Presentación"), @selector(presentar:), @"p", MAY);
     cosa(m, L(@"Pantalla completa"), @selector(toggleFullScreen:), @"f", CTL);
@@ -151,6 +159,7 @@ void KVPonerMenus(void) {
     NSApp.windowsMenu = m;
 
     m = menu(b, L(@"Ayuda"));
+    cosa(m, L(@"Atajos de teclado"), @selector(atajos:), @"/", CMD);
     cosa(m, [NSString stringWithFormat:L(@"Ayuda de %@"), nombre], @selector(ayuda:), @"?", CMD).target = recientes;
     NSApp.helpMenu = m;
     NSApp.mainMenu = b;
