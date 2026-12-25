@@ -14,8 +14,8 @@ typedef struct guion {
     float zoom;
     kv_rect caja_texto;
     double x, y;
-    gint64 inicio, arranque, marca;
-    int paso_anterior;
+    gint64 arranque, marca;
+    int paso_anterior, visto;
 } guion;
 
 /* KV_TRAZA_GTK=1 imprime los cambios de paso. Si se detiene una espera,
@@ -683,14 +683,23 @@ static void comprobar_panel_adjuntos(ventana *v) {
     comprobar_selector(v, "aviso.txt");
 }
 
+static gint64 ultimo_avance;
+void avanza(void) { ultimo_avance = g_get_monotonic_time(); }
+bool parada(int segundos) { return g_get_monotonic_time()-ultimo_avance > segundos*G_USEC_PER_SEC; }
+
 static gboolean continuar(gpointer datos) {
     guion *g = datos;
     ventana *v = g->v;
     documento *d = v->doc;
-    if (g_get_monotonic_time()-g->inicio > 100*SALTO*G_USEC_PER_SEC) { /* todo el recorrido: 30 s, y el doble con carga */
+    if (g->paso != g->visto) {
+        g->visto = g->paso;
+        avanza();
+    }
+    if (parada(60)) {
         COMPROBAR(false, "espera agotada en el paso %d", g->paso);
         if (g->otra) gtk_widget_destroy(g->otra->marco);
         gtk_widget_destroy(v->marco);
+        g_application_quit(g_application_get_default()); /* puede quedar abierta una ventana de las pruebas parciales */
         return G_SOURCE_REMOVE;
     }
     trazar(g, NULL);
@@ -1235,7 +1244,7 @@ static void comenzar(GtkApplication *app, guion *g) {
     COMPROBAR(!g_strcmp0(g_get_prgname(), KV_ID), "identificador de la ventana de Wayland");
     comprobar_iconos();
     trazar(g, "crear ventana");
-    g->inicio = g_get_monotonic_time();
+    avanza();
     g->v = crear_ventana(app, g->entrada);
     g_timeout_add(20, continuar, g);
 }

@@ -60,6 +60,7 @@ int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta) {
         gtk_entry_set_text(GTK_ENTRY(entrada), "clavé");
         gtk_dialog_response(GTK_DIALOG(gtk_widget_get_toplevel(entrada)), GTK_RESPONSE_OK);
         paso++;
+        avanza();
         return 0;
     }
     COMPROBAR(d && !entrada, "la sesión del mismo documento sigue abierta en el paso %d", paso);
@@ -133,6 +134,7 @@ int prueba_guardado(ventana *principal, ventana **otra, const char *carpeta) {
     }
     }
     paso++;
+    avanza();
     if (!fallos) return 0;
 fin:
     gtk_widget_destroy(v->marco);

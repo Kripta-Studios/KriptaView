@@ -159,6 +159,7 @@ int prueba_tactil(ventana *v) {
         COMPROBAR(v->toque_breve && !v->seleccionando, "el primer contacto no inicia selección de ratón");
         inicio = g_get_monotonic_time();
         paso++;
+        avanza();
         return 0;
     case 1:
         if (!v->dedo.palabra && g_get_monotonic_time()-inicio < 3000000) return 0;
@@ -175,6 +176,7 @@ int prueba_tactil(ventana *v) {
         contacto(v, GDK_TOUCH_END, 0, 80, 90);
         COMPROBAR(v->dedo.alternar, "el toque espera por si hay un segundo contacto");
         paso++;
+        avanza();
         return 0;
     default:
         if (v->dedo.alternar) return 0;

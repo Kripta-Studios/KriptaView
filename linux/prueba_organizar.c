@@ -207,7 +207,6 @@ int prueba_organizar(ventana *principal, ventana **otra, const char *carpeta) {
     static char *ruta, *salida, *verde, *rojo, *combinado;
     static guint64 revision;
     static int paso;
-    static gint64 desde;
     GtkApplication *app = gtk_window_get_application(GTK_WINDOW(principal->marco));
     if (!*otra) {
         ruta = g_build_filename(carpeta, "orden inicial.pdf", NULL);
@@ -219,13 +218,12 @@ int prueba_organizar(ventana *principal, ventana **otra, const char *carpeta) {
         COMPROBAR(preparar(ruta), "preparar el documento para organizar");
         if (fallos) goto fin;
         *otra = crear_ventana(app, ruta);
-        desde = g_get_monotonic_time();
         return 0;
     }
     ventana *v = *otra;
     documento *d = v->doc;
     organizador *a = v->organizador ? g_object_get_data(G_OBJECT(v->organizador), "organizador") : NULL;
-    if (g_get_monotonic_time() - desde > 18 * G_TIME_SPAN_SECOND) {
+    if (parada(40)) {
         COMPROBAR(false, "espera agotada en el organizador, fase %d", paso);
         goto fin;
     }
@@ -344,6 +342,7 @@ int prueba_organizar(ventana *principal, ventana **otra, const char *carpeta) {
         goto fin;
     }
     paso++;
+    avanza();
     if (!fallos) return 0;
 fin:
     if (*otra) {

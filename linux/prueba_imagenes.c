@@ -363,6 +363,7 @@ int prueba_imagenes(ventana *principal, ventana **otra, const char *carpeta) {
         goto fin;
     }
     paso++;
+    avanza();
     if (!fallos) return 0;
 fin:
     if (*otra) gtk_widget_destroy((*otra)->marco);

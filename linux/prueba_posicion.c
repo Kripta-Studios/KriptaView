@@ -218,6 +218,7 @@ int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta) {
         contacto(v, GDK_TOUCH_BEGIN, 0, x, y);
         inicio = g_get_monotonic_time();
         paso++;
+        avanza();
         return 0;
     }
     if (paso == 1) {
@@ -228,6 +229,7 @@ int prueba_posicion(ventana *principal, ventana **otra, const char *carpeta) {
         if (fallos) goto fin;
         guardar_en(v, copia, false);
         paso++;
+        avanza();
         return 0;
     }
     COMPROBAR(d->fondo && d->aspecto_visible == d->aspecto, "fondo actualizado tras los movimientos");

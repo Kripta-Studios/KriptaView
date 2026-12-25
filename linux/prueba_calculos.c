@@ -266,6 +266,7 @@ int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta) {
         goto fin;
     }
     paso++;
+    avanza();
     if (!fallos) return 0;
 fin:
     gtk_widget_destroy(v->marco);

@@ -84,10 +84,11 @@ if(KV_PRUEBAS)
         KV_PDF_AMPLIADA="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/firmas/ampliada.pdf"
         KV_PDF_ADJUNTO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256_adjunto.pdf"
         KV_PDF_PROTEGIDO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256.pdf")
+    # Las de ventana cortan solas si algo se para; este plazo es la red de seguridad, con saneadores y en equipos cargados.
     add_test(NAME gtk_salida COMMAND kv_prueba_gtk --salida)
     set_tests_properties(gtk_salida PROPERTIES TIMEOUT 20 ENVIRONMENT "G_DEBUG=fatal-criticals")
     add_test(NAME gtk COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_gtk>)
-    set_tests_properties(gtk PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    set_tests_properties(gtk PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
     add_executable(kv_prueba_interfaz prueba_interfaz.c)
     target_include_directories(kv_prueba_interfaz PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
@@ -97,17 +98,17 @@ if(KV_PRUEBAS)
         KV_PDF_DOS_FIRMAS="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/firmas/dos.pdf"
         KV_PDF_PROTEGIDO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256.pdf")
     add_test(NAME gtk_interfaz COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_interfaz>)
-    set_tests_properties(gtk_interfaz PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    set_tests_properties(gtk_interfaz PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
     add_executable(kv_prueba_cierre prueba_cierre.c)
     target_include_directories(kv_prueba_cierre PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_cierre PRIVATE kv_linux)
     add_test(NAME gtk_cierre COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_cierre>)
-    set_tests_properties(gtk_cierre PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    set_tests_properties(gtk_cierre PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
     add_executable(kv_prueba_largo prueba_largo.c)
     target_include_directories(kv_prueba_largo PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_largo PRIVATE kv_linux)
     add_test(NAME gtk_largo COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_largo>)
-    set_tests_properties(gtk_largo PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    set_tests_properties(gtk_largo PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
     # Ventanas del visor sobre el cuaderno de ejemplo, en una pantalla aislada.
     add_executable(kv_capturas EXCLUDE_FROM_ALL capturas.c)

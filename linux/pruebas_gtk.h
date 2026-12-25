@@ -18,6 +18,9 @@ static inline void vaciar(const char *ruta) {
     g_remove(ruta);
 }
 
+/* El plazo de una espera cuenta desde el último paso y no desde el principio: un equipo cargado tarda más, pero avanza. */
+void avanza(void);
+bool parada(int segundos);
 GtkWidget *foco_dialogo(ventana *v);
 void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);
 void contacto(ventana *v, GdkEventType tipo, int dedo, double x, double y);

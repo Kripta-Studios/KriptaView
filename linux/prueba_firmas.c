@@ -53,9 +53,7 @@ static GtkWidget *dialogo_de(GtkWidget *w) {
 
 int prueba_firmas(ventana *principal, ventana **otra) {
     static int paso;
-    static gint64 inicio;
-    if (!paso) inicio = g_get_monotonic_time();
-    if (g_get_monotonic_time()-inicio > 12*G_TIME_SPAN_SECOND) {
+    if (parada(40)) {
         COMPROBAR(false, "espera agotada en las firmas, fase %d", paso);
         goto fin;
     }
@@ -190,6 +188,7 @@ int prueba_firmas(ventana *principal, ventana **otra) {
     }
     }
     paso++;
+    avanza();
     if (!fallos) return 0;
 fin:
     if (principal->firmas) gtk_widget_destroy(principal->firmas);
