@@ -159,6 +159,14 @@ static void limpiar(void) {
         NSDate *d = nil;
         if ([u getResourceValue:&d forKey:NSURLContentModificationDateKey error:NULL] && d.timeIntervalSinceNow < -30 * 86400) [f removeItemAtURL:u error:NULL];
     }
+    /* y las copias para compartir, imprimir o guardar que se quedaron al cerrarse la aplicación en medio */
+    NSURL *t = [NSURL fileURLWithPath:NSTemporaryDirectory()];
+    for (NSURL *u in [f contentsOfDirectoryAtURL:t includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 error:NULL]) {
+        NSString *n = u.lastPathComponent;
+        NSDate *d = nil;
+        if (([n hasPrefix:@"copia-"] || [n hasPrefix:@"adjunto-"] || [n hasPrefix:@"guardado-"])
+            && [u getResourceValue:&d forKey:NSURLContentModificationDateKey error:NULL] && d.timeIntervalSinceNow < -3600) [f removeItemAtURL:u error:NULL];
+    }
 }
 - (UISceneConfiguration *)application:(UIApplication *)a configurationForConnectingSceneSession:(UISceneSession *)s options:(UISceneConnectionOptions *)o {
     (void)a;

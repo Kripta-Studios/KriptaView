@@ -3,6 +3,7 @@
  * en los que el original tiene que quedar byte a byte como estaba. Se pasa en macOS y con el destino de Catalyst.
  *   logica CIFRADO.pdf [VOLUMEN_PEQUEÑO]     (el volumen, de unos 2 MB: ios/compilar.sh pruebas lo crea) */
 #import "KVFichero.h"
+#include "KVFisica.h"
 #include "prueba.h"
 
 #include <fcntl.h>
@@ -431,6 +432,80 @@ static void cortes(const char *yo) {
     }
 }
 
+/* ==================== Desplazamiento ==================== */
+
+static double inercia(double v, double dt, double *segundos) { /* cuánto recorre, a ese ritmo de fotogramas */
+    kvf_eje e = {0};
+    double x = 0, t = 0;
+    if (!kvf_soltar(&e, v, 20)) return 0;
+    for (; e.fase == KVF_INERCIA && t < 60; t += dt) x += kvf_paso(&e, dt);
+    *segundos = t;
+    return x;
+}
+static void fisica(void) {
+    const double L = 2000;
+    double antes = 0;
+    COMPROBAR(kvf_goma(0, L) == 0, "sin tirar, nada");
+    for (double b = 1; b < 1e7; b *= 1.5) {
+        double g = kvf_goma(b, L);
+        COMPROBAR(g > antes && g < L && g < b, "la goma cede cada vez menos y nunca más que la ventana: %g -> %g", b, g);
+        COMPROBAR(fabs(kvf_goma(-b, L) + g) < 1e-9 * L, "igual hacia los dos lados");
+        antes = g;
+    }
+    kvf_eje e = {0};
+    kvf_tomar(&e, L);
+    double resto = kvf_arrastrar(&e, 100, L);
+    COMPROBAR(resto == 100, "sin estirar, todo mueve el documento");
+    kvf_sobra(&e, resto, L);
+    COMPROBAR(e.tira > 0 && e.tira < 100, "al final se estira menos que el dedo: %g", e.tira);
+    double a = kvf_arrastrar(&e, -130, L);
+    COMPROBAR(fabs(a + 30) < 1e-6 && fabs(e.tira) < 1e-6, "al volver, primero se afloja y el resto mueve: %g, queda %g", a, e.tira);
+
+    double t60, t120, t7, x60 = inercia(5000, 1 / 60.0, &t60), x120 = inercia(5000, 1 / 120.0, &t120), x7 = inercia(5000, 0.07, &t7), tn, xn = inercia(-5000, 1 / 120.0, &tn);
+    COMPROBAR(fabs(x60 - x120) < 5 && fabs(x7 - x120) < 5, "la inercia no depende de los fotogramas por segundo: %g %g %g", x60, x120, x7);
+    COMPROBAR(fabs(x120 + xn) < 1e-6, "igual hacia los dos lados");
+    COMPROBAR(x120 > 5000 * 0.4995 * 0.95 && x120 < 5000 * 0.4995 * 1.02, "la de UIScrollView: %g", x120);
+    COMPROBAR(t120 > 1 && t120 < 4, "y acaba: %g s", t120);
+    e = (kvf_eje){0};
+    COMPROBAR(!kvf_soltar(&e, 5, 20) && e.fase == KVF_QUIETO, "despacio se queda quieto");
+
+    for (double v = -9000; v <= 9000; v += 3000) { /* choque con el borde a toda velocidad */
+        if (v == 0) continue;
+        e = (kvf_eje){0};
+        kvf_soltar(&e, v, 20);
+        kvf_paso(&e, 1 / 120.0);
+        kvf_choque(&e);
+        double peor = 0, t = 0;
+        BOOL cruza = NO;
+        for (; e.fase == KVF_MUELLE && t < 5; t += 1 / 120.0) {
+            COMPROBAR(kvf_paso(&e, 1 / 120.0) == 0, "en el rebote el documento no se mueve");
+            peor = MAX(peor, fabs(e.tira));
+            cruza |= e.tira * v < -1e-6;
+        }
+        COMPROBAR(e.fase == KVF_QUIETO && e.tira == 0 && t < 1.5, "vuelve al borde: %g s", t);
+        COMPROBAR(peor > 0 && peor < L / 2 && !cruza, "pasa algo y no oscila: %g", peor);
+    }
+    e = (kvf_eje){0};
+    kvf_soltar(&e, 6000, 20);
+    kvf_choque(&e);
+    kvf_paso(&e, 0.05);
+    double tira = e.tira;
+    kvf_tomar(&e, L);
+    COMPROBAR(e.fase == KVF_QUIETO && fabs(e.tira - tira) < 1e-6, "el dedo lo para donde está: %g %g", tira, e.tira);
+    kvf_arrastrar(&e, 0, L);
+    COMPROBAR(fabs(e.tira - tira) < 1e-6, "y no da un salto: %g %g", tira, e.tira);
+    kvf_eje raros[] = {{0}, {0}};
+    kvf_soltar(&raros[0], 1e9, 20);
+    COMPROBAR(isfinite(kvf_paso(&raros[0], 1e6)) && raros[0].fase == KVF_QUIETO, "una pausa enorme no lo rompe");
+    kvf_soltar(&raros[1], 3000, 20);
+    COMPROBAR(kvf_paso(&raros[1], 0) == 0, "sin tiempo no se mueve");
+
+    COMPROBAR(kvf_curva(0) == 0 && kvf_curva(1) == 1, "la animación empieza y acaba donde debe");
+    for (double x = 0; x < 1; x += 0.05) COMPROBAR(kvf_curva(x + 0.05) > kvf_curva(x) && kvf_curva(x + 0.05) - kvf_curva(x) < 0.5, "sin saltos ni vueltas atrás");
+    double f = kvf_foco(300, 500, 2);
+    COMPROBAR(fabs(f + (300 - f) * 2 - 500) < 1e-9, "el punto acaba donde se pide: %g", f);
+}
+
 int main(int c, char **v) {
     @autoreleasepool {
         if (c == 6 && strcmp(v[1], "corte") == 0) {
@@ -455,6 +530,7 @@ int main(int c, char **v) {
                 busqueda(d);
             }
         }
+        fisica();
         recientes();
         guardarBien(a);
         copia(a);

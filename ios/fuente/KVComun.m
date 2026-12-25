@@ -50,11 +50,17 @@ UIColor *KVPintura(KVColor c) {
 
 /* ==================== Letra e iconos ==================== */
 
+static CGFloat medida(CGFloat p) {
+#ifdef KV_GUION
+    if (getenv("KV_LETRA")) return p * atof(getenv("KV_LETRA")); /* en el Mac no se puede pedir la letra enorme de Accesibilidad */
+#endif
+    return p;
+}
 UIFont *KVLetraDe(CGFloat p, BOOL medio) {
-    return [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:p weight:medio ? UIFontWeightMedium : UIFontWeightRegular]];
+    return [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:medida(p) weight:medio ? UIFontWeightMedium : UIFontWeightRegular]];
 }
 UIFont *KVLetraFija(CGFloat p, BOOL medio) {
-    return [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:p weight:medio ? UIFontWeightMedium : UIFontWeightRegular]];
+    return [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:medida(p) weight:medio ? UIFontWeightMedium : UIFontWeightRegular]];
 }
 
 typedef struct KVTrazoIcono { float grosor; bool parimpar; const float *datos; int n; } KVTrazoIcono;
@@ -221,11 +227,29 @@ UIView *KVApartado(NSString *s) {
 
 @implementation KVSelector {
     NSArray<UIButton *> *_botones;
+    NSArray<NSString *> *_textos;
+    CGFloat _letra;
     void (^_al)(NSInteger);
+}
+static UIFont *deSelector(CGFloat p) { return [UIFont systemFontOfSize:p weight:UIFontWeightMedium]; }
+/* La letra crece con la del sistema mientras quepan enteras todas las palabras. */
+- (void)layoutSubviews {
+    CGFloat w = self.bounds.size.width / MAX(1u, _botones.count) - 10, p = MIN(KVLetraDe(13, YES).pointSize, 13 * 1.5);
+    for (NSString *t in _textos) for (NSString *x in [t componentsSeparatedByString:@" "]) {
+        CGFloat a = [x sizeWithAttributes:@{NSFontAttributeName: deSelector(13)}].width;
+        if (w > 0 && a > 0) p = MIN(p, floor(13 * w / a * 2) / 2);
+    }
+    if (p != _letra) {
+        _letra = p;
+        for (UIButton *b in _botones) [b setNeedsUpdateConfiguration];
+    }
+    [super layoutSubviews];
 }
 - (instancetype)initCon:(NSArray<NSString *> *)textos iconos:(NSArray<NSString *> *)iconos elegido:(NSInteger)i al:(void (^)(NSInteger))al {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    __weak KVSelector *yo = self;
     _al = [al copy];
+    _textos = [textos copy];
     self.backgroundColor = KVPintura(KVPlanoMasAlto);
     self.layer.cornerRadius = 24;
     self.layer.cornerCurve = kCACornerCurveContinuous;
@@ -241,11 +265,10 @@ UIView *KVApartado(NSString *s) {
         c.cornerStyle = UIButtonConfigurationCornerStyleFixed;
         c.titleTextAttributesTransformer = ^(NSDictionary<NSAttributedStringKey, id> *a) {
             NSMutableDictionary *m = [a mutableCopy];
-            /* con la letra del sistema al doble, una palabra no cabría en su parte */
-            m[NSFontAttributeName] = [UIFont systemFontOfSize:MIN(KVLetraDe(13, YES).pointSize, 13 * 1.5) weight:UIFontWeightMedium];
+            KVSelector *y = yo;
+            m[NSFontAttributeName] = deSelector(y && y->_letra > 0 ? y->_letra : 13);
             return m;
         };
-        __weak KVSelector *yo = self;
         UIButton *b = [UIButton buttonWithConfiguration:c primaryAction:[UIAction actionWithHandler:^(UIAction *a) {
             (void)a;
             [yo pulsar:(NSInteger)k];

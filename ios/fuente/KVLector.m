@@ -323,6 +323,8 @@ static NSURL *deSesion(NSString *n) {
     sombra(_anotador.barra);
     [r addSubview:_anotador.barra];
 
+    /* como las del sistema: a partir de ahí, al dejar pulsado un botón se ve en grande */
+    for (UIView *v in @[_barraSup, _barraBuscar, _barraInf, _anotador.barra]) v.maximumContentSizeCategory = UIContentSizeCategoryExtraExtraLarge;
     UILayoutGuide *g = r.safeAreaLayoutGuide;
     UIView *b = _anotador.barra;
     for (UIView *v in @[_barraSup, _barraBuscar, _barraInf, _pildora, _burbuja, _volverA, _editor, b]) v.translatesAutoresizingMaskIntoConstraints = NO;
@@ -727,7 +729,7 @@ static NSURL *deSesion(NSString *n) {
 - (void)quitarVolverA { KVAparecer(_volverA, NO, 0.2); }
 - (void)volverSalto {
     if (!self.abierto) return;
-    if (![_vista volver]) _saltos = 0;
+    if (![_vista volverDelSalto]) _saltos = 0;
     else _saltos = MAX(0, _saltos - 1);
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(quitarVolverA) object:nil];
     [self quitarVolverA];
@@ -823,7 +825,11 @@ static NSURL *deSesion(NSString *n) {
 }
 - (void)copiar:(NSString *)s {
     if (!s.length) return;
+#ifdef KV_GUION /* en el Mac, el general es el de quien lo esté usando */
+    [UIPasteboard pasteboardWithName:@"com.kriptastudios.kriptaview.guion" create:YES].string = s;
+#else
     UIPasteboard.generalPasteboard.string = s;
+#endif
     [self avisar:L(@"copiado")];
 }
 
@@ -975,7 +981,11 @@ static NSURL *deSesion(NSString *n) {
         [self cerrarHojaY:^{ [yo hoja:v nombre:n alta:alta de:o caja:c detras:detras]; }];
         return;
     }
-    if (self.presentedViewController) return; /* un aviso, o una hoja que se está yendo */
+    UIViewController *otro = self.presentedViewController;
+    if (otro) { /* una que se está yendo, y se la espera, o un aviso */
+        if (otro.isBeingDismissed) [otro.transitionCoordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> x) { [yo hoja:v nombre:n alta:alta de:o caja:c detras:detras]; }];
+        return;
+    }
     KVHoja *h = [[KVHoja alloc] initCon:v nombre:n alta:alta];
     __weak KVHoja *esta = h;
     h.alCerrar = ^{ [yo cerrada:esta]; };
@@ -1525,7 +1535,7 @@ static NSURL *deSesion(NSString *n) {
         [self tecla:@" " con:0 al:@selector(teclaAbajo)], [self tecla:@" " con:M al:@selector(teclaArriba)],
         [self tecla:UIKeyInputDownArrow con:0 al:@selector(teclaBaja)], [self tecla:UIKeyInputUpArrow con:0 al:@selector(teclaSube)],
         [self tecla:UIKeyInputRightArrow con:0 al:@selector(teclaDerecha)], [self tecla:UIKeyInputLeftArrow con:0 al:@selector(teclaIzquierda)],
-        [self tecla:@"z" con:C al:@selector(teclaDeshacer)], [self tecla:@"z" con:C | M al:@selector(teclaRehacer)]]];
+        [self tecla:@"z" con:C al:@selector(undo:)], [self tecla:@"z" con:C | M al:@selector(redo:)]]];
 }
 /* Lo que se puede hacer ahora: lo demás sale apagado en los menús. */
 - (BOOL)canPerformAction:(SEL)s withSender:(id)o {
@@ -1542,6 +1552,7 @@ static NSURL *deSesion(NSString *n) {
     if ([deTexto containsObject:n] && !_vista.seleccion.hay) return NO;
     if ([deNotas containsObject:n]) return libre && self.abierto && _ap.doc.guardable;
     if ([deDocumento containsObject:n] || s == @selector(copy:) || s == @selector(selectAll:)) return libre && self.abierto && (s != @selector(teclaGuardar) || _guardado.hay);
+    if (s == @selector(undo:) || s == @selector(redo:)) return libre && self.abierto && !_campo.isFirstResponder && !_editor.campo && (s == @selector(undo:) ? _vista.notas.puedeDeshacer : _vista.notas.puedeRehacer);
     if (s == @selector(elegirOtro) || s == @selector(salir)) return libre;
     return [super canPerformAction:s withSender:o];
 }
@@ -1565,8 +1576,8 @@ static NSURL *deSesion(NSString *n) {
 - (void)teclaTachar { [_anotador marcar:KV_NOTA_TACHADO color:KV_TACHAR]; }
 - (void)teclaComentar { [_anotador comentar]; }
 - (void)teclaDibujar { [_anotador dibujar]; }
-- (void)teclaDeshacer { [_anotador deshacer:NO]; }
-- (void)teclaRehacer { [_anotador deshacer:YES]; }
+- (void)undo:(id)o { [_anotador deshacer:NO]; } /* los nombres del menú Edición */
+- (void)redo:(id)o { [_anotador deshacer:YES]; }
 - (void)teclaAbajo { [_vista avanzar:1]; }
 - (void)teclaArriba { [_vista avanzar:-1]; }
 - (void)teclaInicio { [_vista alPrincipio]; }

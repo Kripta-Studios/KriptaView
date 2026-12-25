@@ -56,7 +56,7 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 @property (nonatomic, readonly) int pagina;
 - (void)irPagina:(int)p;
 - (void)ir:(kv_destino)d;                       /* apuntando de dónde se viene */
-- (BOOL)volver;
+- (BOOL)volverDelSalto;
 - (BOOL)pasarPagina:(int)pasos;
 - (void)avanzar:(int)sentido;                   /* una pantalla menos un poco, para no perder el hilo */
 - (void)desplazarSuave:(CGFloat)puntos;
@@ -80,6 +80,7 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 
 /* seleccionar y buscar */
 @property (nonatomic, readonly) KVSeleccion *seleccion;
+@property (nonatomic, readonly) BOOL nitida;                 /* todo lo que se ve, ya a su tamaño. Para las medidas */
 @property (nonatomic, readonly) BOOL manejando;
 @property (nonatomic, strong, nullable) KVHallazgos *hallazgos;
 - (void)quitarSeleccion;

@@ -2,12 +2,13 @@
 /* Prueba sin interacción: solo con -DKV_GUION=ON, nunca en lo que se distribuye. KV_GUION_FICHERO tiene una orden por línea:
  *   abrir RUTA | espera SEGUNDOS | tam ANCHO ALTO | captura FICHERO.png | lector MENSAJE | pagina MENSAJE | anotador MENSAJE
  *   ir PÁGINA | buscar TEXTO | mira CLAVE (de la página) | toca X Y | pulsa TEXTO DE ACCESIBILIDAD | desplaza PUNTOS FOTOGRAMAS | movil | hoja FICHERO.png
- *   rellena N TEXTO | marca N | campos | notas | resalta TIPO COLOR | dialogo | escribe TEXTO | responde BOTÓN | sesion | recupera
- *   ajuste CLAVE VALOR | tema N | arbol | inicio | memoria | salir */
+ *   rellena N TEXTO | marca N | campos | notas | ficha N QUÉ | pon X Y | resalta TIPO COLOR | letra CATEGORÍA | opciones [CUÁL] | voz | primero RUTA | salto PÁGINA | acerca | dialogo | escribe TEXTO | responde BOTÓN | sesion | recupera
+ *   menus | manda MENSAJE (como un atajo) | copiado | papel FICHERO.pdf | provisionales | ajuste CLAVE VALOR | tema N | aspecto N | arbol | inicio | memoria | salir */
 #import "KVLector.h"
 #import "KVPagina.h"
 #import "KVAnotador.h"
 #include <mach/mach.h>
+#include <objc/message.h>
 #include <objc/objc-exception.h>
 #include <sys/resource.h>
 
@@ -65,6 +66,7 @@ void KVGuionEmpezar(UIWindow *w) {
 - (UIViewController *)arriba {
     UIViewController *c = _w.rootViewController;
     while (c.presentedViewController) c = c.presentedViewController;
+    if (getenv("KV_VERBOSO")) printf("  arriba: %s, vista %s en %s, %s, ventana %s %s\n", object_getClassName(c), NSStringFromCGRect(c.view.frame).UTF8String, object_getClassName(c.view.superview), object_getClassName(c.presentationController), object_getClassName(c.view.window), c.view.window == _w ? "(la de siempre)" : "(otra)");
     return c;
 }
 - (KVLector *)lector {
@@ -145,6 +147,8 @@ void KVGuionEmpezar(UIWindow *w) {
             printf("  %s = %s\n", r.UTF8String, [[v valueForKeyPath:r] description].UTF8String);
         } else if ([q isEqual:@"ajuste"]) {
             [KVAjustes setValue:@(p[1].integerValue) forKey:p[0]];
+        } else if ([q isEqual:@"aspecto"]) { /* 1 claro, 2 oscuro; tampoco se guarda */
+            _w.overrideUserInterfaceStyle = (UIUserInterfaceStyle)r.integerValue;
         } else if ([q isEqual:@"tema"]) { /* solo aquí: los ajustes los comparten todas las pasadas */
             v.tema = r.intValue;
         } else if ([q isEqual:@"pulsa"]) {
@@ -181,6 +185,70 @@ void KVGuionEmpezar(UIWindow *w) {
         } else if ([q isEqual:@"resalta"]) { /* toda la página, con ese tipo de marca y color */
             [v seleccionarPagina];
             [(KVAnotador *)[self.lector valueForKey:@"anotador"] marcar:p[0].intValue color:(int)strtol(p[1].UTF8String, NULL, 16)];
+        } else if ([q isEqual:@"ficha"]) { /* ficha N ver | borrar | color RRGGBB: la nota número N que trae la página */
+            KVAnotaciones *a = [self.lector valueForKeyPath:@"guardado.notas"];
+            NSArray<KVNota *> *n = [self leida].notas;
+            if (p[0].integerValue > (NSInteger)n.count) printf("  solo hay %lu notas\n", (unsigned long)n.count);
+            else {
+                KVFicha *f = [a ficha:n[(NSUInteger)p[0].integerValue - 1]];
+                if ([p[1] isEqual:@"ver"]) [(id<KVPaginaOyente>)self.lector alPulsarNota:f];
+                else if ([p[1] isEqual:@"borrar"]) [a borrar:f];
+                else [a cambiar:f color:(int)strtol(p[2].UTF8String, NULL, 16) texto:nil];
+                [(id<KVSitio>)self.lector alCambiarNotas];
+                [v setNeedsLayout];
+            }
+        } else if ([q isEqual:@"pon"]) { /* pon X Y: una nota en ese punto de la página */
+            [(id<KVPaginaOyente>)self.lector alPonerNota:v.pagina punto:(kv_punto){p[0].floatValue, p[1].floatValue}];
+        } else if ([q isEqual:@"opciones"]) { /* lo que ofrece «Más», y con un nombre detrás, lo elige */
+            for (UIMenu *g in (NSArray *)[self.lector performSelector:NSSelectorFromString(@"opciones")]) for (UIAction *a in g.children) {
+                if (!r.length) printf("  %s\n", a.title.UTF8String);
+                else if ([a.title isEqual:r]) [a performWithSender:nil target:nil];
+            }
+        } else if ([q isEqual:@"menus"]) { /* los de verdad, ya montados, y los atajos repetidos */
+            id app = [NSClassFromString(@"NSApplication") valueForKey:@"sharedApplication"];
+            [self menu:[app valueForKey:@"mainMenu"] hondo:0 vistos:[NSMutableDictionary new]];
+        } else if ([q isEqual:@"papel"]) { /* lo que se manda a la impresora cuando dibuja el motor, en A4 */
+            UIPrintPageRenderer *g = [NSClassFromString(@"KVPaginas") new];
+            CGRect a4 = CGRectMake(0, 0, 595, 842);
+            [g setValue:v.doc forKey:@"doc"];
+            [g setValue:[NSValue valueWithCGRect:a4] forKey:@"paperRect"];
+            [g setValue:[NSValue valueWithCGRect:CGRectInset(a4, 18, 18)] forKey:@"printableRect"];
+            NSInteger n = MIN(3, g.numberOfPages);
+            [[[[UIGraphicsPDFRenderer alloc] initWithBounds:a4] PDFDataWithActions:^(UIGraphicsPDFRendererContext *c) {
+                for (NSInteger i = 0; i < n; i++) {
+                    [c beginPage];
+                    [g drawPageAtIndex:i inRect:a4];
+                }
+            }] writeToFile:r atomically:YES];
+            printf("  %ld de %ld páginas\n", (long)n, (long)g.numberOfPages);
+        } else if ([q isEqual:@"provisionales"]) { /* las copias que se hacen para compartir e imprimir */
+            for (NSString *x in [NSFileManager.defaultManager subpathsAtPath:NSTemporaryDirectory()]) if ([x hasPrefix:@"copia-"]) printf("  %s\n", x.UTF8String);
+            printf("  encima: %s\n", object_getClassName(self.arriba));
+        } else if ([q isEqual:@"copiado"]) {
+            NSString *s = [UIPasteboard pasteboardWithName:@"com.kriptastudios.kriptaview.guion" create:YES].string;
+            printf("  %lu letras: %s\n", (unsigned long)s.length, [s substringToIndex:MIN(60u, s.length)].UTF8String);
+        } else if ([q isEqual:@"manda"]) { /* como un atajo o un menú: desde quien tiene el teclado hacia arriba */
+            SEL s = NSSelectorFromString(r);
+            UIResponder *x = [self conTeclado:_w] ?: v;
+            while (x && !([x respondsToSelector:s] && [x canPerformAction:s withSender:nil])) x = x.nextResponder;
+            printf("  %s -> %s\n", r.UTF8String, x ? object_getClassName(x) : "nadie");
+            if (x) [UIApplication.sharedApplication sendAction:s to:x from:nil forEvent:nil];
+        } else if ([q isEqual:@"primero"]) { /* desde que se pide abrir hasta que la primera página está nítida */
+            double t0 = ya();
+            [(id)_w.windowScene.delegate performSelector:NSSelectorFromString(@"abrir:") withObject:[NSURL fileURLWithPath:r]];
+            [self hasta:^BOOL { return [[self.lector pagina] nitida]; } desde:t0 que:"primera página nítida"];
+            return;
+        } else if ([q isEqual:@"salto"]) {
+            double t0 = ya();
+            [v irPagina:r.intValue - 1];
+            [self hasta:^BOOL { return v.nitida; } desde:t0 que:"salto nítido"];
+            return;
+        } else if ([q isEqual:@"voz"]) { /* lo que lee VoiceOver, en orden */
+            [self voz:self.arriba.view nivel:0];
+        } else if ([q isEqual:@"letra"]) {
+            if (@available(iOS 17, *)) _w.windowScene.traitOverrides.preferredContentSizeCategory = r;
+        } else if ([q isEqual:@"acerca"]) {
+            [(UINavigationController *)_w.rootViewController pushViewController:[NSClassFromString(@"KVAcerca") new] animated:NO];
         } else if ([q isEqual:@"dialogo"]) { /* lo que se ve de un aviso */
             UIAlertController *a = (UIAlertController *)self.arriba;
             if (![a isKindOfClass:UIAlertController.class]) printf("  no hay diálogo: %s\n", object_getClassName(a));
@@ -197,10 +265,9 @@ void KVGuionEmpezar(UIWindow *w) {
         } else if ([q isEqual:@"sesion"]) { /* como al pasar a segundo plano, y se queda para «recupera» */
             _sesion = [self.lector sesion];
             printf("  %lu claves\n", (unsigned long)_sesion.count);
-            [NSUserDefaults.standardUserDefaults setObject:_sesion forKey:@"guion_sesion"];
-            [NSUserDefaults.standardUserDefaults synchronize];
+            [_sesion writeToURL:[NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"guion.sesion"]] error:NULL];
         } else if ([q isEqual:@"recupera"]) {
-            KVLector *otro = [[KVLector alloc] initConSesion:[NSUserDefaults.standardUserDefaults objectForKey:@"guion_sesion"]];
+            KVLector *otro = [[KVLector alloc] initConSesion:[NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"guion.sesion"]] error:NULL]];
             [(UINavigationController *)_w.rootViewController pushViewController:otro animated:NO];
         } else if ([q isEqual:@"movil"]) {
             if (@available(iOS 17, *)) {
@@ -234,6 +301,40 @@ void KVGuionEmpezar(UIWindow *w) {
     fflush(stdout);
 }
 #pragma clang diagnostic pop
+- (UIView *)conTeclado:(UIView *)v {
+    if (v.isFirstResponder) return v;
+    for (UIView *x in v.subviews) {
+        UIView *y = [self conTeclado:x];
+        if (y) return y;
+    }
+    return nil;
+}
+- (void)menu:(id)m hondo:(int)n vistos:(NSMutableDictionary *)v {
+    for (id x in [m valueForKey:@"itemArray"]) {
+        NSString *t = [x valueForKey:@"title"], *k = [x valueForKey:@"keyEquivalent"];
+        NSNumber *mas = [x valueForKey:@"keyEquivalentModifierMask"];
+        if ([[x valueForKey:@"separatorItem"] boolValue]) continue;
+        NSString *a = k.length ? [NSString stringWithFormat:@"%@%@%@%@%@", mas.intValue & 1 << 18 ? @"⌃" : @"", mas.intValue & 1 << 19 ? @"⌥" : @"", mas.intValue & 1 << 17 ? @"⇧" : @"",
+            mas.intValue & 1 << 20 ? @"⌘" : @"", [k characterAtIndex:0] > 0xf000 ? [NSString stringWithFormat:@"%x", [k characterAtIndex:0]] : k] : @"";
+        printf("  %*s%s%s %s%s\n", 2 * n, "", t.UTF8String, [[x valueForKey:@"enabled"] boolValue] ? "" : " (apagado)", a.UTF8String,
+            a.length && v[a] ? [@"  REPETIDO con " stringByAppendingString:v[a]].UTF8String : "");
+        if (a.length) v[a] = t;
+        id s = [x valueForKey:@"submenu"];
+        if (s) {
+            if ([s respondsToSelector:NSSelectorFromString(@"update")]) ((void (*)(id, SEL))objc_msgSend)(s, NSSelectorFromString(@"update"));
+            [self menu:s hondo:n + 1 vistos:v];
+        }
+    }
+}
+- (void)hasta:(BOOL (^)(void))c desde:(double)t0 que:(const char *)n {
+    [_w layoutIfNeeded];
+    if (!c() && ya() - t0 < 15) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self hasta:c desde:t0 que:n]; });
+        return;
+    }
+    printf("  %s: %.0f ms\n", n, (ya() - t0) * 1e3);
+    [self sigue];
+}
 /* Desplaza como un dedo que no para y mide cada fotograma en el hilo de interfaz. */
 - (void)cuadro:(CADisplayLink *)c {
     KVPagina *v = (KVPagina *)[self.lector pagina];
@@ -259,6 +360,16 @@ void KVGuionEmpezar(UIWindow *w) {
         for (UIWindow *w in self->_w.windowScene.windows) bien |= [w drawViewHierarchyInRect:w.bounds afterScreenUpdates:YES];
     }];
     printf("  %s %s (%g x %g)\n", [d writeToFile:f atomically:YES] ? "hecha" : "NO se ha podido", bien ? "" : "sin dibujar", _w.bounds.size.width, _w.bounds.size.height);
+}
+- (void)voz:(NSObject *)o nivel:(int)n {
+    if (n > 40 || o.accessibilityElementsHidden || ([o isKindOfClass:UIView.class] && (((UIView *)o).hidden || ((UIView *)o).alpha < 0.01))) return;
+    if (o.isAccessibilityElement) {
+        CGRect r = o.accessibilityFrame;
+        printf("  %s%s%s [%.0f x %.0f]\n", (o.accessibilityLabel ?: @"(SIN NOMBRE)").UTF8String, o.accessibilityValue.length ? " = " : "", (o.accessibilityValue ?: @"").UTF8String, r.size.width, r.size.height);
+        return;
+    }
+    NSArray *v = o.accessibilityElements ?: ([o isKindOfClass:UIView.class] ? ((UIView *)o).subviews : nil);
+    for (NSObject *x in v) [self voz:x nivel:n + 1];
 }
 - (void)arbol:(UIView *)v nivel:(int)n {
     CGRect r = [v convertRect:v.bounds toView:nil];

@@ -395,15 +395,18 @@ typedef NS_ENUM(int, Manejo) { M_NADA = 0, M_TIRADOR, M_PALABRAS, M_RATON };
     [self movida];
 }
 /* ¿Tiene ya el nuevo dibujado lo que se está viendo? Lo pide con el encuadre de ahora. */
-- (BOOL)calentar {
+- (BOOL)calentar { return [self nitidaEn:_siguiente]; }
+- (BOOL)nitida { return self.listo && [self nitidaEn:_doc]; }
+- (BOOL)nitidaEn:(KVDoc *)d {
     int vis = 0;
     kva_hojas(_e, 0, 0, _hojas, HOJAS, &vis);
     kv_fotograma f = {.hojas = _hojas, .n = vis, .n_visibles = vis, .ventana_w = _e->vw, .ventana_h = _e->vh, .giro = kv_vista_giro_actual(_e->v),
         .tema = (kv_tema)_tema};
-    int m = kv_teselas_fotograma(_siguiente.teselas, &f, _piezas, PIEZAS);
+    int m = kv_teselas_fotograma(d.teselas, &f, _piezas, PIEZAS);
     double falta = 0;
 #define DENTRO(q, w, h) (fmax(0, fmin((q).x + (w), _e->vw) - fmax((q).x, 0)) * fmax(0, fmin((q).y + (h), _e->vh) - fmax((q).y, 0)))
     for (int i = 0; i < vis; i++) falta += DENTRO(_hojas[i], _hojas[i].ancho, _hojas[i].alto);
+    if (falta <= 0) return NO;
     double toda = falta;
     for (int i = 0; i < m; i++) if (_piezas[i].nitida && _piezas[i].textura) falta -= DENTRO(_piezas[i], _piezas[i].w, _piezas[i].h);
     return falta <= toda * 0.005;
@@ -925,7 +928,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     [_oyente alSaltarDesde:de];
     [self movida];
 }
-- (BOOL)volver {
+- (BOOL)volverDelSalto {
     if (!self.listo) return NO;
     [self parar];
     BOOL si = kv_vista_atras(_e->v);

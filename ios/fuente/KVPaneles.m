@@ -17,7 +17,17 @@
     _alta = alta;
     self.title = n;
     self.modalPresentationStyle = UIModalPresentationPopover;
+#ifdef KV_GUION
+    if (getenv("KV_HOJAS")) self.modalPresentationStyle = UIModalPresentationPageSheet; /* como en el iPhone */
+#endif
     return self;
+}
+/* La que sale en el iPhone, o en el iPad con la ventana estrecha. */
+- (UISheetPresentationController *)laHoja {
+#ifdef KV_GUION
+    if (getenv("KV_HOJAS")) return self.sheetPresentationController;
+#endif
+    return self.popoverPresentationController.adaptiveSheetPresentationController;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -43,13 +53,13 @@
     return ceil(t.height) + 22;
 }
 - (void)salirDe:(UIView *)o caja:(CGRect)c detras:(BOOL)detras {
-    UIPopoverPresentationController *p = self.popoverPresentationController;
+    UIPopoverPresentationController *p = self.modalPresentationStyle == UIModalPresentationPopover ? self.popoverPresentationController : nil;
     p.sourceView = o;
     p.sourceRect = CGRectIsNull(c) ? o.bounds : c;
     p.backgroundColor = KVPintura(KVPlano);
     p.delegate = self;
     self.preferredContentSize = CGSizeMake(400, _alta ? 640 : [self altoCon:400]);
-    UISheetPresentationController *s = p.adaptiveSheetPresentationController;
+    UISheetPresentationController *s = self.laHoja;
     s.prefersGrabberVisible = YES;
     s.prefersEdgeAttachedInCompactHeight = YES;
     s.widthFollowsPreferredContentSizeWhenEdgeAttached = YES;
@@ -74,7 +84,7 @@
     CGFloat w = self.view.bounds.size.width, h = [self altoCon:w];
     if (fabs(h - self.preferredContentSize.height) < 1) return;
     self.preferredContentSize = CGSizeMake(400, h);
-    UISheetPresentationController *s = self.popoverPresentationController.adaptiveSheetPresentationController;
+    UISheetPresentationController *s = self.laHoja;
     dispatch_async(dispatch_get_main_queue(), ^{ [s animateChanges:^{ [s invalidateDetents]; }]; });
 }
 - (void)viewDidDisappear:(BOOL)a {
