@@ -426,6 +426,11 @@ int KVAcabarPendientes(NSURL *diario) {
     return hechos;
 }
 
+void KVAcabarAntes(void) {
+    static dispatch_once_t una;
+    dispatch_once(&una, ^{ KVAcabarPendientes(KVDiario()); });
+}
+
 KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, const KVHuella *antes, NSURL *diario) {
     __block KVGuardar r = KVGuardarSinSitio;
     [[[NSFileCoordinator alloc] initWithFilePresenter:nil] coordinateWritingItemAtURL:destino options:NSFileCoordinatorWritingForReplacing error:NULL

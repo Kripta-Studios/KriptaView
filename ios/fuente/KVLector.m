@@ -1,0 +1,1578 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVLector.h"
+#import "KVAnotador.h"
+#import "KVImprimir.h"
+#import "KVPaneles.h"
+#import <SafariServices/SafariServices.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/runtime.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+static const NSTimeInterval DESPIERTA = 10 * 60;
+
+/* ==================== Elegir ficheros ==================== */
+
+@interface KVSelectorFichero : NSObject <UIDocumentPickerDelegate>
+@property (nonatomic, copy) void (^al)(NSURL *_Nullable u);
+@end
+@implementation KVSelectorFichero
++ (void)sacar:(UIDocumentPickerViewController *)p desde:(UIViewController *)v al:(void (^)(NSURL *))al {
+    KVSelectorFichero *y = [self new];
+    y.al = al;
+    p.delegate = y;
+    p.shouldShowFileExtensions = YES;
+    objc_setAssociatedObject(p, _cmd, y, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [v presentViewController:p animated:YES completion:nil];
+}
+- (void)dar:(NSURL *)u {
+    void (^b)(NSURL *) = _al;
+    _al = nil;
+    if (b) b(u);
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)p didPickDocumentsAtURLs:(NSArray<NSURL *> *)v { (void)p; [self dar:v.firstObject]; }
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)p { (void)p; [self dar:nil]; }
+@end
+
+void KVElegir(UIViewController *desde, void (^al)(NSURL *)) {
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypePDF] asCopy:NO];
+    [KVSelectorFichero sacar:p desde:desde al:^(NSURL *u) { if (u) al(u); }];
+}
+static void llevar(NSURL *u, UIViewController *desde, void (^al)(NSURL *)) {
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForExportingURLs:@[u] asCopy:NO];
+    [KVSelectorFichero sacar:p desde:desde al:al];
+}
+
+/* ==================== Etiquetas que flotan ==================== */
+
+@interface KVPildora : UIView
+@property (nonatomic, readonly) UILabel *texto;
+@end
+@implementation KVPildora
++ (instancetype)con:(CGFloat)letra fondo:(KVColor)f color:(KVColor)c radio:(CGFloat)r aire:(UIEdgeInsets)a {
+    KVPildora *p = [self new];
+    p->_texto = [UILabel new];
+    p->_texto.font = KVLetraFija(letra, YES);
+    p->_texto.adjustsFontForContentSizeCategory = YES;
+    p->_texto.textColor = KVPintura(c);
+    p.backgroundColor = KVPintura(f);
+    p.layer.cornerRadius = r;
+    p.hidden = YES;
+    p.userInteractionEnabled = NO;
+    KVPegar(p->_texto, p, a);
+    return p;
+}
+@end
+
+static void sombra(UIView *v) {
+    v.layer.shadowColor = UIColor.blackColor.CGColor;
+    v.layer.shadowOpacity = 0.16f;
+    v.layer.shadowRadius = 6;
+    v.layer.shadowOffset = CGSizeMake(0, 2);
+}
+
+/* ==================== Lector ==================== */
+
+@interface KVLector () <KVPaginaOyente, KVSitio, UITextFieldDelegate, UIEditMenuInteractionDelegate>
+@end
+
+@implementation KVLector {
+    KVApertura *_ap;
+    KVTextos *_textos;
+    KVGuardado *_guardado;
+    NSArray *_etiquetas;                /* NSNull donde no hay; nil: las de siempre */
+    NSArray<KVEntrada *> *_indice;
+    BOOL _conCapas;
+    NSArray<KVAdjunto *> *_adjuntos;
+    int _saltos;
+
+    KVPagina *_vista;
+    KVTirador *_tirador;
+    KVPildora *_burbuja, *_pildora;
+    UIButton *_volverA, *_guardar, *_marca, *_numero, *_mas;
+    UIView *_barraSup, *_barraInf, *_barraBuscar;
+    UILabel *_titulo, *_cuenta;
+    UITextField *_campo;
+    UIView *_mensaje;
+    KVEditorCampo *_editor;
+    KVAnotador *_anotador;
+    NSArray<NSLayoutConstraint *> *_altos;  /* lo que tapa el sistema por arriba */
+    CGFloat _margenSup;
+    CGSize _tamano;
+    BOOL _conBarras, _marcada, _vistaUnaVez;
+    int _paginaMostrada;
+
+    KVHoja *_hoja;
+    KVPanelPaginas *_panel;
+    UIEditMenuInteraction *_menuTexto;
+    BOOL _menuFuera;
+
+    KVHallazgos *_hallazgos;
+    unsigned _opciones;
+    BOOL _mostrarPendiente;
+
+    dispatch_block_t _trasGuardar;
+    NSDictionary *_deAntes;             /* cambios de antes de que el sistema cerrase la aplicación */
+    NSString *_ficheroSesion;
+    BOOL _delante;
+}
+
+- (instancetype)initCon:(NSURL *)u {
+    if (!(self = [super init])) return nil;
+    _url = u;
+    _ap = [[KVApertura alloc] initCon:u];
+    _paginaMostrada = -1;
+    _conBarras = YES;
+    _ficheroSesion = NSUUID.UUID.UUIDString;
+    return self;
+}
+- (id)pagina { return _vista; }
+- (BOOL)abierto { return _ap.doc != nil && _textos != nil; }
+
+/* ==================== Sesión ==================== */
+
+static NSURL *deSesion(NSString *n) {
+    NSURL *c = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"sesiones"];
+    [NSFileManager.defaultManager createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL];
+    return [c URLByAppendingPathComponent:n.lastPathComponent];
+}
+- (instancetype)initConSesion:(NSDictionary *)d {
+    NSData *permiso = d[@"permiso"];
+    NSString *n = d[@"fichero"];
+    BOOL viejo = NO;
+    NSURL *u = [permiso isKindOfClass:NSData.class] ? [NSURL URLByResolvingBookmarkData:permiso options:0 relativeToURL:nil bookmarkDataIsStale:&viejo error:NULL] : nil;
+    if (!u || !(self = [self initCon:u])) return nil;
+    if ([n isKindOfClass:NSString.class] && n.length) {
+        _ficheroSesion = n.lastPathComponent;
+        NSData *q = [NSData dataWithContentsOfURL:deSesion(_ficheroSesion)];
+        id x = q ? [NSPropertyListSerialization propertyListWithData:q options:0 format:NULL error:NULL] : nil;
+        _deAntes = [x isKindOfClass:NSDictionary.class] ? x : nil;
+    }
+    return self;
+}
+- (NSDictionary *)sesion {
+    if (!_ap.url) return nil;
+    NSData *permiso = _ap.entrada.permiso ?: [_ap.url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
+    if (!permiso) return nil;
+    NSURL *f = deSesion(_ficheroSesion);
+    if (self.abierto) {
+        if (_guardado.hay) {
+            NSDictionary *x = @{@"tamano": @(_ap.tamano), @"campos": [_guardado.formulario aLista], @"notas": [_guardado.notas aLista]};
+            /* con lo escrito en el documento dentro: cifrado por el sistema mientras el teléfono está bloqueado */
+            NSData *q = [NSPropertyListSerialization dataWithPropertyList:x format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+            [q writeToURL:f options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUnlessOpen error:NULL];
+        } else {
+            [NSFileManager.defaultManager removeItemAtURL:f error:NULL];
+        }
+    }
+    return @{@"permiso": permiso, @"fichero": _ficheroSesion};
+}
+- (void)olvidarSesion { [NSFileManager.defaultManager removeItemAtURL:deSesion(_ficheroSesion) error:NULL]; }
+
+- (void)aSegundoPlano {
+    _delante = NO;
+    [self despertar];
+    [self guardarPosicion:YES];
+    [_ap.doc tope:0];
+    [_textos recortar:4];
+    KVDoc *d = _ap.doc;
+    if (d) dispatch_async(KVFondo(), ^{ kv_doc_soltar_memoria(d.d); });
+}
+- (void)aPrimerPlano {
+    _delante = YES;
+    [_ap.doc tope:KVTopeTexturas()];
+    [_vista repintar];
+    [self pintarMarca]; /* puede haber cambiado en otra ventana */
+    [self despertar];
+}
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    [_textos recortar:4];
+    KVDoc *d = _ap.doc;
+    if (!d) return;
+    [d tope:KVTopeTexturas() / 2];
+    dispatch_async(KVFondo(), ^{ kv_doc_soltar_memoria(d.d); });
+}
+/* Leyendo a pantalla completa, la pantalla aguanta encendida hasta DESPIERTA después del último toque. */
+- (void)despertar {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(dormir) object:nil];
+    BOOL si = _delante && !_conBarras && self.abierto;
+    UIApplication.sharedApplication.idleTimerDisabled = si;
+    if (si) [self performSelector:@selector(dormir) withObject:nil afterDelay:DESPIERTA];
+}
+- (void)dormir { UIApplication.sharedApplication.idleTimerDisabled = NO; }
+
+- (void)guardarPosicion:(BOOL)escribir {
+    KVReciente *x = _ap.entrada;
+    if (!x || !_vista.listo) return;
+    float y = 0;
+    x.pagina = [_vista altura:&y];
+    x.y = y;
+    x.zoom = _vista.zoomRelativo;
+    x.giro = _vista.giro;
+    x.fecha = NSDate.date.timeIntervalSince1970;
+    if (escribir) [KVAlmacen.comun apuntar:x];
+}
+
+/* ==================== Montaje ==================== */
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UIView *r = self.view;
+    r.backgroundColor = KVPintura(KVMesa);
+    __weak KVLector *yo = self;
+    _guardado = [KVGuardado new];
+    _hallazgos = [KVHallazgos new];
+    _hallazgos.alEncontrar = ^{ [yo leerHallazgos]; };
+    _vista = [[KVPagina alloc] initWithFrame:r.bounds];
+    _vista.oyente = self;
+    [r addSubview:_vista];
+    _tirador = [KVTirador new];
+    _tirador.alArrastrar = ^(CGFloat f, BOOL fin) { [yo arrastrarTirador:f fin:fin]; };
+    [r addSubview:_tirador];
+    _burbuja = [KVPildora con:18 fondo:KVAcento color:KVSobreAcento radio:22 aire:UIEdgeInsetsMake(10, 20, 10, 20)];
+    [r addSubview:_burbuja];
+    _pildora = [KVPildora con:13 fondo:KVPlanoAlto color:KVTexto radio:16 aire:UIEdgeInsetsMake(7, 14, 7, 14)];
+    [r addSubview:_pildora];
+    sombra(_pildora);
+
+    _volverA = [self capsula];
+    [r addSubview:_volverA];
+
+    /* arriba */
+    _titulo = KVRotulo(17, KVTexto, YES);
+    _titulo.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    _titulo.text = _ap.nombre;
+    _titulo.accessibilityTraits = UIAccessibilityTraitHeader;
+    [_titulo setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_titulo setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    _guardar = KVBoton(L(@"guardar"), NO, ^(UIButton *b) { (void)b; [yo pedirGuardar]; });
+    UIButtonConfiguration *cg = _guardar.configuration;
+    cg.contentInsets = NSDirectionalEdgeInsetsMake(8, 12, 8, 12);
+    _guardar.configuration = cg;
+    [_guardar setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [_guardar setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    _guardar.hidden = YES;
+    _marca = KVBotonIcono(@"ic_marcador", L(@"marcar"), ^(UIButton *b) { (void)b; [yo alternarMarca]; });
+    _mas = KVBotonIcono(@"ic_mas", L(@"mas"), nil);
+    _mas.showsMenuAsPrimaryAction = YES;
+    _mas.menu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:^(void (^dar)(NSArray<UIMenuElement *> *)) { dar([yo opciones]); }]]];
+    UIView *hueco = [UIView new];
+    [hueco.widthAnchor constraintEqualToConstant:8].active = YES;
+    _barraSup = [self barra:@[KVBotonIcono(@"ic_atras", L(@"atras"), ^(UIButton *b) { (void)b; [yo salir]; }), hueco, _titulo, _guardar, _marca,
+        KVBotonIcono(@"ic_buscar", L(@"buscar"), ^(UIButton *b) { (void)b; [yo abrirBusqueda:nil]; }), _mas]];
+
+    /* buscar */
+    _campo = [UITextField new];
+    _campo.placeholder = L(@"buscar_en");
+    _campo.font = KVLetraDe(17, NO);
+    _campo.adjustsFontForContentSizeCategory = YES;
+    _campo.textColor = KVPintura(KVTexto);
+    _campo.returnKeyType = UIReturnKeySearch;
+    _campo.autocorrectionType = UITextAutocorrectionTypeNo;
+    _campo.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    _campo.spellCheckingType = UITextSpellCheckingTypeNo;
+    _campo.smartQuotesType = UITextSmartQuotesTypeNo;
+    _campo.smartDashesType = UITextSmartDashesTypeNo;
+    _campo.delegate = self;
+    [_campo addTarget:self action:@selector(escribeBusqueda) forControlEvents:UIControlEventEditingChanged];
+    [_campo setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_campo setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [_campo.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    _cuenta = KVRotulo(13, KVTextoSuave, NO);
+    _cuenta.font = KVLetraFija(13, NO);
+    [_cuenta setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIButton *mas = KVBotonIcono(@"ic_mas", L(@"mas"), nil);
+    mas.showsMenuAsPrimaryAction = YES;
+    mas.menu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:^(void (^dar)(NSArray<UIMenuElement *> *)) { dar([yo opcionesBusqueda]); }]]];
+    _barraBuscar = [self barra:@[KVBotonIcono(@"ic_atras", L(@"cerrar"), ^(UIButton *b) { (void)b; [yo cerrarBarraBusqueda]; }), _campo, _cuenta,
+        KVBotonIcono(@"ic_subir", L(@"anterior"), ^(UIButton *b) { (void)b; [yo irHallazgo:-1]; }), KVBotonIcono(@"ic_bajar", L(@"siguiente"), ^(UIButton *b) { (void)b; [yo irHallazgo:1]; }), mas]];
+    _barraBuscar.hidden = YES;
+
+    /* abajo */
+    UIButtonConfiguration *cn = UIButtonConfiguration.plainButtonConfiguration;
+    cn.baseForegroundColor = KVPintura(KVTexto);
+    cn.contentInsets = NSDirectionalEdgeInsetsMake(0, 12, 0, 12);
+    cn.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    cn.titleLineBreakMode = NSLineBreakByTruncatingTail;
+    cn.titleTextAttributesTransformer = ^(NSDictionary<NSAttributedStringKey, id> *a) {
+        NSMutableDictionary *m = [a mutableCopy];
+        m[NSFontAttributeName] = KVLetraFija(15, YES);
+        return m;
+    };
+    _numero = [UIButton buttonWithConfiguration:cn primaryAction:[UIAction actionWithHandler:^(UIAction *a) { (void)a; [yo pedirPagina]; }]];
+    KVFondoPulsable(_numero, KVTransparente, 24);
+    _numero.titleLabel.numberOfLines = 1;
+    [NSLayoutConstraint activateConstraints:@[[_numero.heightAnchor constraintEqualToConstant:48], [_numero.widthAnchor constraintGreaterThanOrEqualToConstant:112]]];
+    UIStackView *f = KVFila(@[KVBotonIcono(@"ic_paginas", L(@"paginas_indice"), ^(UIButton *b) { [yo abrirPanel:b]; }), _numero,
+        KVBotonIcono(@"ic_ajustes", L(@"vista"), ^(UIButton *b) { [yo abrirAjustes:b]; })]);
+    f.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(4, 4, 4, 4);
+    _barraInf = [UIView new];
+    _barraInf.backgroundColor = KVPintura(KVPlanoAlto);
+    _barraInf.layer.cornerRadius = 28;
+    sombra(_barraInf);
+    KVPegar(f, _barraInf, UIEdgeInsetsZero);
+    [r addSubview:_barraInf];
+
+    _editor = [[KVEditorCampo alloc] initWithFrame:CGRectZero];
+    _editor.hidden = YES;
+    _editor.alEscribir = ^(KVCampo *c, NSString *s) { [yo escribir:s en:c]; };
+    _editor.alSeguir = ^(int paso) { [yo seguirCampo:paso]; };
+    [r addSubview:_editor];
+    _anotador = [[KVAnotador alloc] initCon:_vista sitio:self];
+    sombra(_anotador.barra);
+    [r addSubview:_anotador.barra];
+
+    UILayoutGuide *g = r.safeAreaLayoutGuide;
+    UIView *b = _anotador.barra;
+    for (UIView *v in @[_barraSup, _barraBuscar, _barraInf, _pildora, _burbuja, _volverA, _editor, b]) v.translatesAutoresizingMaskIntoConstraints = NO;
+    NSLayoutConstraint *cabe = [_barraInf.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12], *cabe2 = [b.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12];
+    cabe.priority = cabe2.priority = UILayoutPriorityDefaultHigh;
+    r.keyboardLayoutGuide.followsUndockedKeyboard = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [_barraInf.centerXAnchor constraintEqualToAnchor:g.centerXAnchor], cabe, [_barraInf.bottomAnchor constraintLessThanOrEqualToAnchor:r.bottomAnchor constant:-12],
+        [_barraInf.bottomAnchor constraintLessThanOrEqualToAnchor:r.keyboardLayoutGuide.topAnchor constant:-12],
+        [_barraInf.widthAnchor constraintLessThanOrEqualToAnchor:g.widthAnchor constant:-16],
+        [b.centerXAnchor constraintEqualToAnchor:g.centerXAnchor], cabe2, [b.bottomAnchor constraintLessThanOrEqualToAnchor:r.bottomAnchor constant:-12],
+        [b.widthAnchor constraintLessThanOrEqualToAnchor:g.widthAnchor constant:-8],
+        [_pildora.centerXAnchor constraintEqualToAnchor:g.centerXAnchor], [_pildora.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-20],
+        [_volverA.centerXAnchor constraintEqualToAnchor:g.centerXAnchor], [_volverA.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-80],
+        [_volverA.widthAnchor constraintLessThanOrEqualToAnchor:g.widthAnchor constant:-32],
+        [_burbuja.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-72], [_burbuja.centerYAnchor constraintEqualToAnchor:_tirador.centerYAnchor],
+        [_editor.leadingAnchor constraintEqualToAnchor:r.leadingAnchor], [_editor.trailingAnchor constraintEqualToAnchor:r.trailingAnchor],
+        [_editor.bottomAnchor constraintEqualToAnchor:r.keyboardLayoutGuide.topAnchor]]];
+    _menuTexto = [[UIEditMenuInteraction alloc] initWithDelegate:self];
+    [_vista addInteraction:_menuTexto];
+    [self abrir:nil];
+}
+/* Una barra de lado a lado, por debajo de lo que tapa el sistema. */
+- (UIView *)barra:(NSArray<UIView *> *)v {
+    UIView *b = [UIView new], *r = self.view;
+    b.backgroundColor = KVPintura(KVPlanoAlto);
+    UIStackView *f = KVFila(v);
+    f.translatesAutoresizingMaskIntoConstraints = NO;
+    b.translatesAutoresizingMaskIntoConstraints = NO;
+    [b addSubview:f];
+    [r addSubview:b];
+    NSLayoutConstraint *alto = [f.topAnchor constraintEqualToAnchor:b.topAnchor constant:4];
+    _altos = [_altos ?: @[] arrayByAddingObject:alto];
+    [NSLayoutConstraint activateConstraints:@[alto, [f.bottomAnchor constraintEqualToAnchor:b.bottomAnchor constant:-4],
+        [f.leadingAnchor constraintEqualToAnchor:r.safeAreaLayoutGuide.leadingAnchor constant:4], [f.trailingAnchor constraintEqualToAnchor:r.safeAreaLayoutGuide.trailingAnchor constant:-4],
+        [b.topAnchor constraintEqualToAnchor:r.topAnchor], [b.leadingAnchor constraintEqualToAnchor:r.leadingAnchor], [b.trailingAnchor constraintEqualToAnchor:r.trailingAnchor]]];
+    return b;
+}
+- (UIButton *)capsula {
+    UIButtonConfiguration *c = UIButtonConfiguration.plainButtonConfiguration;
+    c.image = KVIconoDe(@"ic_volver");
+    c.imagePadding = 8;
+    c.baseForegroundColor = KVPintura(KVSobreAcentoSuave);
+    c.contentInsets = NSDirectionalEdgeInsetsMake(8, 16, 8, 20);
+    c.titleTextAttributesTransformer = ^(NSDictionary<NSAttributedStringKey, id> *a) {
+        NSMutableDictionary *m = [a mutableCopy];
+        m[NSFontAttributeName] = KVLetraFija(14, YES);
+        return m;
+    };
+    __weak KVLector *yo = self;
+    UIButton *b = [UIButton buttonWithConfiguration:c primaryAction:[UIAction actionWithHandler:^(UIAction *a) { (void)a; [yo volverSalto]; }]];
+    KVFondoPulsable(b, KVAcentoSuave, 24);
+    [b.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    b.hidden = YES;
+    return b;
+}
+
+- (void)viewWillLayoutSubviews {
+    [super viewWillLayoutSubviews];
+    UIView *r = self.view;
+    UIEdgeInsets m = r.safeAreaInsets;
+    CGSize t = r.bounds.size;
+    /* donde al esconder la barra de estado cambia lo de arriba, se guarda lo que había: que nada se mueva */
+    if (_conBarras || !CGSizeEqualToSize(t, _tamano)) _margenSup = m.top;
+    _tamano = t;
+    for (NSLayoutConstraint *c in _altos) c.constant = _margenSup + 4;
+    _vista.frame = CGRectMake(m.left, 0, t.width - m.left - m.right, t.height);
+    [self rellenos];
+    [_tirador pista:_margenSup + 64 abajo:t.height - m.bottom - 80 derecha:t.width - m.right];
+    if (_vista.listo) [self colocarTirador];
+}
+/* Al principio y al final, el documento puede apartarse también de las barras de la aplicación y del teclado. */
+- (void)rellenos {
+    UIView *r = self.view;
+    CGFloat abajo = _editor.campo ? r.bounds.size.height - r.keyboardLayoutGuide.layoutFrame.origin.y + _editor.bounds.size.height + 16 : MAX(r.safeAreaInsets.bottom, 12) + 68;
+    [_vista rellenosArriba:_margenSup + 56 abajo:abajo borde:_margenSup];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (_editor.campo) [self performSelector:@selector(asomarCampo) withObject:nil afterDelay:0];
+}
+- (void)viewDidAppear:(BOOL)a {
+    [super viewDidAppear:a];
+    _delante = YES;
+    [self despertar];
+    [_vista becomeFirstResponder];
+    UIGestureRecognizer *g = self.navigationController.interactivePopGestureRecognizer;
+    if (g && !_vistaUnaVez) [_vista gestoAntes:g];
+    _vistaUnaVez = YES;
+}
+- (void)viewDidDisappear:(BOOL)a {
+    [super viewDidDisappear:a];
+    if (!self.isMovingFromParentViewController) return;
+    /* se ha salido del documento */
+    _delante = NO;
+    [self despertar];
+    [self guardarPosicion:YES];
+    [self olvidarSesion];
+    [self soltarDocumento];
+}
+- (void)soltarDocumento {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [self cerrarBusqueda];
+    [_vista acabarRelevo];
+    [_vista poner:nil textos:nil];
+    [_textos cerrar];
+    [_ap.doc parar];
+    _textos = nil;
+    _ap = nil;
+}
+- (BOOL)prefersStatusBarHidden { return !_conBarras; }
+- (UIStatusBarAnimation)preferredStatusBarUpdateAnimation { return UIStatusBarAnimationFade; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return !_conBarras; }
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return _anotador.activo ? UIRectEdgeAll : UIRectEdgeNone; }
+
+/* ==================== Abrir ==================== */
+
+- (void)abrir:(NSMutableData *)clave {
+    BOOL conClave = clave != nil;
+    [self performSelector:@selector(esperar) withObject:nil afterDelay:0.25];
+    KVApertura *ap = _ap;
+    __weak KVLector *yo = self;
+    dispatch_async(KVFondo(), ^{
+        KVAcabarAntes();
+        kv_err e = [ap abrir:clave almacen:KVAlmacen.comun];
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo abierta:ap error:e conClave:conClave]; });
+    });
+}
+- (void)esperar { [self aviso:nil]; }
+- (void)abierta:(KVApertura *)ap error:(kv_err)e conClave:(BOOL)conClave {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(esperar) object:nil];
+    if (ap != _ap) return;
+    if (e == KV_OK) {
+        [self enlazar];
+    } else if (e == KV_E_CONTRASENA) {
+        [self pedirClave:conClave];
+    } else {
+        [self aviso:L(e == KV_E_FORMATO ? @"err_formato" : e == KV_E_MEMORIA ? @"err_memoria" : @"err_fichero")];
+    }
+}
+/* Recién abierto: a donde estaba. */
+- (void)enlazar {
+    [_mensaje removeFromSuperview];
+    _mensaje = nil;
+    KVDoc *d = _ap.doc;
+    __weak KVLector *yo = self;
+    _textos = [[KVTextos alloc] initCon:d];
+    _textos.alLlegar = ^(int p) { [yo llegaTexto:p]; };
+    d.alRepintar = ^{ [yo repintar]; };
+    _guardado.relevar = ^(KVDoc *nuevo, dispatch_block_t hecho) { [yo relevar:nuevo hecho:hecho]; };
+    _guardado.alGuardar = ^(KVGuardar q, kv_err e) { [yo alGuardar:q error:e]; };
+    _titulo.text = _ap.nombre;
+    [_vista poner:d textos:_textos];
+    _vista.formulario = _guardado.formulario;
+    _vista.notas = _guardado.notas;
+    _vista.tema = KVAjustes.tema;
+    if (_deAntes && [_deAntes[@"tamano"] isEqual:@(_ap.tamano)]) {
+        if ([_deAntes[@"campos"] isKindOfClass:NSArray.class]) [_guardado.formulario deLista:_deAntes[@"campos"]];
+        if ([_deAntes[@"notas"] isKindOfClass:NSArray.class]) [_guardado.notas deLista:_deAntes[@"notas"]];
+    }
+    _deAntes = nil;
+    [self alCambiarFormulario];
+    KVReciente *x = _ap.entrada;
+    [self.view layoutIfNeeded];
+    [_vista layoutIfNeeded];
+    _vista.giro = x.giro;
+    [self aplicarModo];
+    [_vista restaurar:x.pagina y:x.y zoom:x.zoom];
+    _paginaMostrada = -1;
+    [self alMover];
+    [self barras:YES animar:NO];
+    KVApertura *ap = _ap;
+    if (!ap.protegido) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1200 * NSEC_PER_MSEC), KVFondo(), ^{ [KVAlmacen.comun hacerMiniatura:d de:x otra:NO]; });
+    x.fecha = NSDate.date.timeIntervalSince1970;
+    [KVAlmacen.comun apuntar:x];
+    [self leerEtiquetas:d];
+    [self leerPiezas:d];
+    [self despertar];
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _vista);
+}
+/* Si tiene capas y adjuntos, para ofrecerlos en el menú. */
+- (void)leerPiezas:(KVDoc *)d {
+    __weak KVLector *yo = self;
+    dispatch_async(KVFondo(), ^{
+        BOOL capas = [KVCapa leer:d.d].count > 0;
+        NSArray *v = [KVAdjunto leer:d.d pagina:-1];
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo piezas:capas adjuntos:v de:d]; });
+    });
+}
+- (void)piezas:(BOOL)capas adjuntos:(NSArray *)v de:(KVDoc *)d {
+    if (d != _ap.doc) return;
+    _conCapas = capas;
+    _adjuntos = v;
+}
+- (void)leerEtiquetas:(KVDoc *)d {
+    if (d.paginas > 5000) return;
+    __weak KVLector *yo = self;
+    dispatch_async(KVFondo(), ^{
+        NSMutableArray *v = [NSMutableArray new];
+        BOOL hay = NO;
+        for (int i = 0; i < d.paginas; i++) {
+            NSString *s = KVCadena(kv_doc_etiqueta(d.d, i));
+            if (!s.length) s = nil;
+            hay |= s && ![s isEqualToString:[NSString stringWithFormat:@"%d", i + 1]];
+            if (i == 0 && !s) break; /* sin etiquetas, no las tiene ninguna */
+            [v addObject:s ?: (id)NSNull.null];
+        }
+        if (hay) dispatch_async(dispatch_get_main_queue(), ^{ [yo etiquetas:v de:d]; });
+    });
+}
+- (void)etiquetas:(NSArray *)v de:(KVDoc *)d {
+    if (d != _ap.doc) return;
+    _etiquetas = v;
+    _paginaMostrada = -1;
+    [self alMover];
+}
+
+/* Lo que ocupa el sitio del documento: el error o, con nil, una rueda de espera. */
+- (void)aviso:(NSString *)error {
+    [_mensaje removeFromSuperview];
+    __weak KVLector *yo = self;
+    UIStackView *l;
+    if (!error) {
+        UIActivityIndicatorView *p = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleLarge];
+        p.accessibilityLabel = L(@"cargando");
+        [p startAnimating];
+        l = KVColumna(@[p]);
+    } else {
+        UILabel *t = KVRotulo(22, KVTexto, NO), *s = KVRotulo(15, KVTextoSuave, NO);
+        t.text = L(@"err_titulo");
+        s.text = error;
+        t.numberOfLines = s.numberOfLines = 0;
+        t.textAlignment = s.textAlignment = NSTextAlignmentCenter;
+        l = KVColumna(@[t, s, KVBoton(L(@"abrir_otro"), YES, ^(UIButton *b) { (void)b; [yo elegirOtro]; })]);
+        l.spacing = 12;
+        l.alignment = UIStackViewAlignmentCenter;
+        [l setCustomSpacing:24 afterView:s];
+        self.view.backgroundColor = KVPintura(KVPlano);
+        _vista.hidden = YES;
+        _barraInf.hidden = YES;
+        _marca.hidden = YES;
+        UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, t);
+    }
+    l.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view insertSubview:l aboveSubview:_vista];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[[l.centerXAnchor constraintEqualToAnchor:g.centerXAnchor], [l.centerYAnchor constraintEqualToAnchor:g.centerYAnchor],
+        [l.widthAnchor constraintLessThanOrEqualToConstant:360], [l.widthAnchor constraintLessThanOrEqualToAnchor:g.widthAnchor constant:-64]]];
+    _mensaje = l;
+}
+/* La contraseña solo pasa por el campo y un búfer que se borra: no se guarda en ningún sitio. */
+- (void)pedirClave:(BOOL)mala {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"contrasena_titulo") message:mala ? L(@"contrasena_mal") : LF(@"contrasena_texto", _ap.nombre)
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *t) {
+        t.secureTextEntry = YES;
+        t.placeholder = L(@"contrasena");
+        t.returnKeyType = UIReturnKeyGo;
+    }];
+    __weak KVLector *yo = self;
+    __weak UIAlertController *el = a;
+    [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, ^{ if (yo.alSalir) yo.alSalir(); })];
+    UIAlertAction *si = KVAccion(L(@"abrir_corto"), UIAlertActionStyleDefault, ^{
+        UITextField *t = el.textFields.firstObject;
+        const char *s = t.text.UTF8String ?: "";
+        NSMutableData *c = [NSMutableData dataWithBytes:s length:strlen(s) + 1];
+        t.text = @"";
+        [yo abrir:c];
+    });
+    [a addAction:si];
+    a.preferredAction = si;
+    [self ensenar:a];
+}
+- (void)elegirOtro {
+    __weak KVLector *yo = self;
+    [self conCambios:L(@"descartar") seguir:^{
+        KVLector *y = yo;
+        if (y) KVElegir(y, ^(NSURL *u) { if (yo.alAbrirOtro) yo.alAbrirOtro(u); });
+    }];
+}
+
+/* ==================== Barras ==================== */
+
+- (void)barras:(BOOL)si animar:(BOOL)animar {
+    BOOL cambia = si != _conBarras, busca = !_barraBuscar.hidden;
+    _conBarras = si;
+    NSTimeInterval t = animar ? 0.16 : 0;
+    KVAparecer(_barraSup, si && !busca, t);
+    if (!si && busca) [self cerrarBarraBusqueda];
+    KVAparecer(_barraInf, si && self.abierto && !_editor.campo && !_anotador.activo, t);
+    KVAparecer(_anotador.barra, _anotador.activo, t);
+    if (si) KVAparecer(_pildora, NO, t);
+    if (cambia) {
+        [UIView animateWithDuration:t animations:^{
+            [self setNeedsStatusBarAppearanceUpdate];
+            [self setNeedsUpdateOfHomeIndicatorAutoHidden];
+        }];
+    }
+    [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+    [self despertar];
+}
+- (NSString *)nombrePagina:(int)p {
+    id e = p < (int)_etiquetas.count ? _etiquetas[(NSUInteger)p] : nil;
+    return [e isKindOfClass:NSString.class] ? e : [NSString stringWithFormat:@"%d", p + 1];
+}
+- (void)esconder {
+    if (_tirador.arrastrando) return;
+    KVAparecer(_tirador, NO, 0.2);
+    KVAparecer(_pildora, NO, 0.2);
+}
+- (void)colocarTirador {
+    double p, t;
+    [_vista recorrido:&p total:&t];
+    [_tirador poner:t > 0 ? p / t : 0];
+}
+- (void)arrastrarTirador:(CGFloat)f fin:(BOOL)fin {
+    if (!_vista.listo) return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(esconder) object:nil];
+    if (fin) {
+        KVAparecer(_burbuja, NO, 0.15);
+        [self performSelector:@selector(esconder) withObject:nil afterDelay:1.5];
+        return;
+    }
+    double p, t;
+    [_vista recorrido:&p total:&t];
+    [_vista ponerRecorrido:f * t];
+    _burbuja.texto.text = LF(@"pagina_n", [self nombrePagina:_vista.pagina]);
+    KVAparecer(_burbuja, YES, 0.1);
+}
+
+/* ==================== Avisos de la página ==================== */
+
+- (void)alCambiarTamano { dispatch_async(dispatch_get_main_queue(), ^{ [self aplicarModo]; }); }
+- (void)alTocar {
+    if (_editor.campo) [self acabarCampo];
+    else if (_hoja) [self cerrarHojaY:nil];
+    else [self barras:!_conBarras animar:YES];
+}
+- (void)alMover {
+    if (!self.abierto || !_vista.listo) return;
+    [self colocarTirador];
+    int p = _vista.pagina;
+    if (p == _paginaMostrada) return;
+    if (_tirador.arrastrando) [[UISelectionFeedbackGenerator new] selectionChanged];
+    _paginaMostrada = p;
+    [self pintarMarca];
+    int total = _ap.doc.paginas;
+    NSString *n = [self nombrePagina:p], *sola = [NSString stringWithFormat:@"%d", p + 1], *t = LF(@"pagina_corta", n, total);
+    if (_etiquetas && ![n isEqualToString:sola]) t = [NSString stringWithFormat:@"%@ · %@", n, LF(@"pagina_corta", sola, total)];
+    UIButtonConfiguration *c = _numero.configuration;
+    c.title = t;
+    _numero.configuration = c;
+    _numero.accessibilityLabel = LF(@"pagina_de", p + 1, total);
+    _numero.accessibilityHint = L(@"ir_a_pagina");
+    _pildora.texto.text = t;
+}
+- (void)alEmpezarArrastre {
+    if (!self.abierto) return;
+    if (_menuTexto) [_menuTexto dismissMenu];
+    if (_ap.doc.paginas > 1) {
+        double p, t;
+        [_vista recorrido:&p total:&t];
+        CGFloat pantalla = _vista.modo == KV_PAGINA ? 1 : self.view.bounds.size.height * self.traitCollection.displayScale;
+        if (t > 3 * pantalla) KVAparecer(_tirador, YES, 0.12);
+        if (!_conBarras && !_anotador.activo) KVAparecer(_pildora, YES, 0.12);
+    }
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(esconder) object:nil];
+    [self performSelector:@selector(esconder) withObject:nil afterDelay:1.8];
+    if (_conBarras && _barraBuscar.hidden && !_editor.campo && !UIAccessibilityIsVoiceOverRunning()) [self barras:NO animar:YES];
+    [self despertar];
+}
+- (void)alPulsarEnlace:(KVEnlace *)e {
+    if (e.adjunto) [self pedirSitio:e.adjunto];
+    else if (!e.uri.length) [_vista ir:e.destino];
+    else [self enlaceFuera:e.uri];
+}
+- (void)enlaceFuera:(NSString *)u {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"abrir_enlace") message:u preferredStyle:UIAlertControllerStyleAlert];
+    __weak KVLector *yo = self;
+    if (KVEnlaceSeguro(u)) {
+        UIAlertAction *si = KVAccion(L(@"abrir_corto"), UIAlertActionStyleDefault, ^{
+            NSURL *x = [NSURL URLWithString:[u stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]];
+            if (!x) [yo avisar:L(@"sin_aplicacion")];
+            else [UIApplication.sharedApplication openURL:x options:@{} completionHandler:^(BOOL bien) { if (!bien) [yo avisar:L(@"sin_aplicacion")]; }];
+        });
+        [a addAction:si];
+        a.preferredAction = si;
+    }
+    [a addAction:KVAccion(L(@"copiar_enlace"), UIAlertActionStyleDefault, ^{ [yo copiar:u]; })];
+    [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, nil)];
+    [self ensenar:a];
+}
+- (void)alSaltarDesde:(int)p {
+    _saltos++;
+    UIButtonConfiguration *c = _volverA.configuration;
+    c.title = LF(@"volver_a", [self nombrePagina:p]);
+    _volverA.configuration = c;
+    KVAparecer(_volverA, YES, 0.16);
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(quitarVolverA) object:nil];
+    if (!UIAccessibilityIsVoiceOverRunning()) [self performSelector:@selector(quitarVolverA) withObject:nil afterDelay:6];
+}
+- (void)quitarVolverA { KVAparecer(_volverA, NO, 0.2); }
+- (void)volverSalto {
+    if (!self.abierto) return;
+    if (![_vista volver]) _saltos = 0;
+    else _saltos = MAX(0, _saltos - 1);
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(quitarVolverA) object:nil];
+    [self quitarVolverA];
+}
+- (void)repintar {
+    [_vista repintar];
+    [_panel repintar];
+}
+- (void)llegaTexto:(int)p {
+    [_vista hayTexto:p];
+    if (_mostrarPendiente && _hallazgos.actual.pagina == p) [self mostrarActual];
+}
+- (void)avisar:(NSString *)s { KVAviso(self.presentedViewController && !self.presentedViewController.isBeingDismissed ? self.presentedViewController.view : self.view, s); }
+
+/* Lo que cierra Esc, el gesto de «atrás» del teclado y el de VoiceOver: lo último que se abrió. */
+- (void)volver {
+    if (_hoja) [self cerrarHojaY:nil];
+    else if (_editor.campo) [self acabarCampo];
+    else if (_anotador.activo) [_anotador acabar];
+    else if (_vista.seleccion.hay) [_vista quitarSeleccion];
+    else if (!_barraBuscar.hidden) [self cerrarBarraBusqueda];
+    else if (_saltos > 0) [self volverSalto];
+    else [self salir];
+}
+- (BOOL)accessibilityPerformEscape {
+    [self volver];
+    return YES;
+}
+
+/* ==================== Selección ==================== */
+
+- (void)alSeleccionar:(BOOL)hay {
+    if (!hay) {
+        [_menuTexto dismissMenu];
+        return;
+    }
+    if (_vista.manejando) {
+        [_menuTexto dismissMenu];
+        return;
+    }
+    CGRect r = _vista.cajaSeleccion;
+    if (CGRectIsNull(r)) return;
+    [_vista becomeFirstResponder];
+    UIEditMenuConfiguration *c = [UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:CGPointMake(CGRectGetMidX(r), CGRectGetMinY(r))];
+    dispatch_async(dispatch_get_main_queue(), ^{ if (self->_vista.seleccion.hay) [self->_menuTexto presentEditMenuWithConfiguration:c]; });
+}
+- (void)alCambiarCajaSeleccion {
+    if (_vista.manejando) [_menuTexto dismissMenu];
+    else [_menuTexto updateVisibleMenuPositionAnimated:NO];
+}
+- (CGRect)editMenuInteraction:(UIEditMenuInteraction *)i targetRectForConfiguration:(UIEditMenuConfiguration *)c {
+    (void)i;
+    (void)c;
+    CGRect r = _vista.cajaSeleccion;
+    return CGRectIsNull(r) ? CGRectMake(0, _vista.bounds.size.height / 2, _vista.bounds.size.width, 1) : r;
+}
+- (UIAction *)accion:(NSString *)s imagen:(UIImage *)im al:(dispatch_block_t)al {
+    return [UIAction actionWithTitle:s image:im identifier:nil handler:^(UIAction *a) { (void)a; al(); }];
+}
+- (UIMenu *)editMenuInteraction:(UIEditMenuInteraction *)i menuForConfiguration:(UIEditMenuConfiguration *)c suggestedActions:(NSArray<UIMenuElement *> *)v {
+    (void)i;
+    (void)c;
+    (void)v;
+    __weak KVLector *yo = self;
+    KVPagina *p = _vista;
+    KVAnotador *an = _anotador;
+    NSMutableArray *r = [NSMutableArray new];
+    [r addObject:[self accion:L(@"copiar") imagen:nil al:^{
+        [yo copiar:p.textoSeleccionado];
+        [p quitarSeleccion];
+    }]];
+    if (_ap.doc.guardable) {
+        for (int k = 0; k < 4; k++) {
+            int color = KV_CLAROS[k];
+            [r addObject:[self accion:LF(@"resaltar_en", KVNombreColor(color)) imagen:KVCirculo(color, 22, NO) al:^{ [an marcar:KV_NOTA_RESALTADO color:color]; }]];
+        }
+        [r addObject:[self accion:L(@"subrayar") imagen:nil al:^{ [an marcar:KV_NOTA_SUBRAYADO color:KV_SUBRAYAR]; }]];
+        [r addObject:[self accion:L(@"tachar") imagen:nil al:^{ [an marcar:KV_NOTA_TACHADO color:KV_TACHAR]; }]];
+        [r addObject:[self accion:L(@"comentar") imagen:nil al:^{ [an comentar]; }]];
+    }
+    [r addObject:[self accion:L(@"buscar_seleccion") imagen:nil al:^{
+        NSString *s = p.textoSeleccionado;
+        [p quitarSeleccion];
+        [yo abrirBusqueda:[s stringByReplacingOccurrencesOfString:@"\n" withString:@" "]];
+    }]];
+    [r addObject:[self accion:L(@"consultar") imagen:nil al:^{
+        NSString *s = p.textoSeleccionado;
+        [yo ensenar:[[UIReferenceLibraryViewController alloc] initWithTerm:s.length > 200 ? [s substringToIndex:200] : s]];
+    }]];
+    [r addObject:[self accion:L(@"compartir") imagen:nil al:^{ [yo compartir:@[p.textoSeleccionado] junto:p.cajaSeleccion en:p despues:nil]; }]];
+    [r addObject:[self accion:L(@"seleccionar_todo") imagen:nil al:^{ [p seleccionarPagina]; }]];
+    return [UIMenu menuWithChildren:r];
+}
+- (void)copiar:(NSString *)s {
+    if (!s.length) return;
+    UIPasteboard.generalPasteboard.string = s;
+    [self avisar:L(@"copiado")];
+}
+
+/* ==================== Búsqueda ==================== */
+
+- (NSArray<UIMenuElement *> *)opcionesBusqueda {
+    NSArray *t = @[@"mayusculas", @"acentos", @"palabra"];
+    static const unsigned O[] = {KV_BUSCAR_MAYUSCULAS, KV_BUSCAR_ACENTOS, KV_BUSCAR_PALABRA};
+    NSMutableArray *r = [NSMutableArray new];
+    __weak KVLector *yo = self;
+    for (NSUInteger i = 0; i < 3; i++) {
+        unsigned o = O[i];
+        UIAction *a = [self accion:L(t[i]) imagen:nil al:^{ [yo opcionBusqueda:o]; }];
+        a.state = _opciones & o ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [r addObject:a];
+    }
+    return r;
+}
+- (void)opcionBusqueda:(unsigned)o {
+    _opciones ^= o;
+    [self empezarBusqueda];
+}
+- (void)abrirBusqueda:(NSString *)s {
+    if (!self.abierto || _hoja) return;
+    [self acabarCampo];
+    [_barraBuscar.layer removeAllAnimations];
+    _barraBuscar.alpha = 1;
+    _barraBuscar.hidden = NO;
+    _barraBuscar.tag = 0;
+    [self barras:YES animar:YES];
+    if (s) {
+        _campo.text = s;
+        [self empezarBusqueda];
+        return;
+    }
+    [_campo becomeFirstResponder];
+    [_campo selectAll:nil];
+    if (_campo.text.length) [self empezarBusqueda];
+}
+- (void)cerrarBarraBusqueda {
+    [_campo resignFirstResponder];
+    [self cerrarBusqueda];
+    _barraBuscar.hidden = YES;
+    if (_conBarras) KVAparecer(_barraSup, YES, 0.12);
+    [_vista becomeFirstResponder];
+}
+- (void)escribeBusqueda {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(empezarBusqueda) object:nil];
+    [self performSelector:@selector(empezarBusqueda) withObject:nil afterDelay:0.2];
+}
+- (BOOL)textFieldShouldReturn:(UITextField *)t {
+    [self irHallazgo:1];
+    [t resignFirstResponder];
+    [_vista becomeFirstResponder];
+    return NO;
+}
+- (void)empezarBusqueda {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(empezarBusqueda) object:nil];
+    [self cerrarBusqueda];
+    NSString *q = _campo.text;
+    if (!self.abierto || ![q stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) return;
+    [_hallazgos buscar:q opciones:_opciones en:_ap.doc desde:_vista.pagina];
+    if (!_hallazgos.buscando) return;
+    _vista.hallazgos = _hallazgos;
+    _cuenta.text = LF(@"cuenta_buscando", 0);
+}
+- (void)cerrarBusqueda {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(empezarBusqueda) object:nil];
+    _mostrarPendiente = NO;
+    [_hallazgos acabar];
+    _vista.hallazgos = nil;
+    [_vista repintar];
+    _cuenta.text = @"";
+}
+- (void)leerHallazgos {
+    if (!_hallazgos.buscando) return;
+    if ([_hallazgos leer]) [self mostrarActual];
+    BOOL fin = _hallazgos.fin;
+    [self escribirCuenta];
+    if (fin) UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _cuenta.text);
+    [_vista repintar];
+}
+- (void)escribirCuenta {
+    KVHallazgos *h = _hallazgos;
+    if (!h.total) _cuenta.text = h.fin ? L(@"sin_resultados") : LF(@"cuenta_buscando", 0);
+    else if (h.numero >= 0) _cuenta.text = [LF(@"cuenta", h.numero + 1, h.total) stringByAppendingString:h.fin ? @"" : @"…"];
+    else _cuenta.text = LN(@"n_resultados", h.total);
+}
+- (void)irHallazgo:(int)paso {
+    if (!self.abierto) return;
+    if (!_hallazgos.buscando) {
+        [self empezarBusqueda];
+        return;
+    }
+    /* si aún falta por mirar alguna página de en medio, se irá al saberlo (leerHallazgos) */
+    if ([_hallazgos mover:paso desde:_vista.pagina]) [self mostrarActual];
+    [self escribirCuenta];
+    [_vista repintar];
+}
+/* Lleva a la vista el resultado actual; si su página aún no tiene el texto, va a ella y acaba al llegar. */
+- (void)mostrarActual {
+    kv_hallazgo h = _hallazgos.actual;
+    if (h.pagina < 0) return;
+    const kv_texto *t = [_textos texto:h.pagina];
+    if (!t) {
+        _mostrarPendiente = YES;
+        [_textos pedir:h.pagina];
+        if (_vista.pagina != h.pagina) [_vista irPagina:h.pagina];
+        return;
+    }
+    _mostrarPendiente = NO;
+    kv_cuad q[64];
+    int n = MIN(64, kv_texto_cajas(t, h.desde, h.hasta, q, 64));
+    kv_rect c = {INFINITY, INFINITY, -INFINITY, -INFINITY};
+    for (int i = 0; i < n * 4; i++) {
+        float x = q[i / 4].x[i % 4], y = q[i / 4].y[i % 4];
+        c = (kv_rect){MIN(c.x0, x), MIN(c.y0, y), MAX(c.x1, x), MAX(c.y1, y)};
+    }
+    if (n) [_vista mostrar:h.pagina caja:c];
+}
+
+/* ==================== Paneles ==================== */
+
+- (void)ensenar:(UIViewController *)c {
+    __weak KVLector *yo = self;
+    if (_hoja) {
+        [self cerrarHojaY:^{ [yo ensenar:c]; }];
+        return;
+    }
+    UIPopoverPresentationController *p = c.popoverPresentationController;
+    if (p && !p.sourceView) {
+        p.sourceView = _mas;
+        p.sourceRect = _mas.bounds;
+    }
+    [self presentViewController:c animated:YES completion:nil];
+}
+- (void)cerrarHojaY:(dispatch_block_t)despues {
+    KVHoja *h = _hoja;
+    if (!h) {
+        if (despues) despues();
+        return;
+    }
+    _hoja = nil;
+    [h dismissViewControllerAnimated:YES completion:despues];
+}
+- (void)hoja:(UIView *)v nombre:(NSString *)n alta:(BOOL)alta de:(UIView *)o caja:(CGRect)c detras:(BOOL)detras {
+    __weak KVLector *yo = self;
+    if (_hoja) { /* hasta que no se va una no puede salir otra */
+        [self cerrarHojaY:^{ [yo hoja:v nombre:n alta:alta de:o caja:c detras:detras]; }];
+        return;
+    }
+    if (self.presentedViewController) return; /* un aviso, o una hoja que se está yendo */
+    KVHoja *h = [[KVHoja alloc] initCon:v nombre:n alta:alta];
+    __weak KVHoja *esta = h;
+    h.alCerrar = ^{ [yo cerrada:esta]; };
+    [_vista quitarSeleccion];
+    [h salirDe:o caja:c detras:detras];
+    _hoja = h;
+    [self presentViewController:h animated:YES completion:nil];
+}
+- (void)cerrada:(KVHoja *)h {
+    if (_hoja == h) _hoja = nil;
+    if (_panel && [_panel isDescendantOfView:h.view]) {
+        KVAjustes.pestana = _panel.pestana;
+        _panel = nil;
+    }
+    [_vista becomeFirstResponder];
+}
+- (void)abrirHoja:(NSString *)n contenido:(UIView *)v junto:(CGRect)c { [self hoja:v nombre:n alta:NO de:_vista caja:c detras:NO]; }
+
+- (void)abrirPanel:(UIView *)de {
+    if (!self.abierto || _guardado.enMarcha) return;
+    [self acabarCampo];
+    __weak KVLector *yo = self;
+    KVPanelPaginas *p = [[KVPanelPaginas alloc] initCon:_ap.doc actual:_vista.pagina etiquetas:_etiquetas indice:_indice marcas:_ap.entrada.marcas pestana:KVAjustes.pestana
+                                                 alLeer:^(NSArray<KVEntrada *> *v) { [yo indice:v]; }];
+    p.alPagina = ^(int k) { [yo saltarA:k]; };
+    p.alEntrada = ^(KVEntrada *e) { [yo irEntrada:e]; };
+    p.alQuitarMarca = ^(int k) { [yo marcar:k hasta:k + 1]; };
+    [self hoja:p nombre:L(@"paginas_indice") alta:YES de:de caja:de.bounds detras:NO];
+    _panel = p;
+}
+- (void)indice:(NSArray<KVEntrada *> *)v { _indice = v; }
+- (void)irEntrada:(KVEntrada *)e {
+    KVPagina *p = _vista;
+    __weak KVLector *yo = self;
+    [self cerrarHojaY:^{ if (e.uri.length) [yo enlaceFuera:e.uri]; }];
+    if (!e.uri.length && e.destino.pagina >= 0) [p ir:e.destino];
+}
+- (void)saltarA:(int)p {
+    [self cerrarHojaY:nil];
+    if (p != _vista.pagina) [_vista ir:(kv_destino){p, NAN, NAN, 0}];
+}
+
+/* ---------- marcadores ---------- */
+
+- (void)alternarMarca {
+    if (!self.abierto || !_vista.listo) return;
+    int p = _vista.pagina, z = _vista.finDeFila;
+    [self marcar:p hasta:z];
+    NSString *s = LF([_ap.entrada.marcas hayDe:p a:z] ? @"marcada" : @"desmarcada", [self nombrePagina:p]);
+    if (_conBarras) UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, s);
+    else [self avisar:s];
+}
+/* Se guarda en el momento: el sistema puede cerrar la aplicación sin avisar. */
+- (void)marcar:(int)a hasta:(int)b {
+    [_ap.entrada.marcas alternarDe:a a:b];
+    [self guardarPosicion:YES];
+    [self pintarMarca];
+}
+- (void)pintarMarca {
+    if (!self.abierto || !_vista.listo) return;
+    BOOL si = [_ap.entrada.marcas hayDe:_vista.pagina a:_vista.finDeFila];
+    if (si == _marcada) return;
+    _marcada = si;
+    UIButtonConfiguration *c = _marca.configuration;
+    c.image = KVIconoDe(si ? @"ic_marcado" : @"ic_marcador");
+    c.baseForegroundColor = KVPintura(si ? KVAcento : KVTexto);
+    _marca.configuration = c;
+    _marca.accessibilityLabel = _marca.toolTip = L(si ? @"desmarcar" : @"marcar");
+}
+
+/* ---------- ajustes ---------- */
+
+- (void)abrirAjustes:(UIView *)de {
+    if (!self.abierto) return;
+    [self acabarCampo];
+    __weak KVLector *yo = self;
+    KVPagina *p = _vista;
+    UIView *v = KVPanelAjustes(^(int t) { p.tema = t; }, ^{ [yo aplicarModo]; }, ^{ p.giro += 90; });
+    [self hoja:v nombre:L(@"vista") alta:NO de:de caja:de.bounds detras:YES];
+}
+/* Con la doble página si el teléfono está apaisado y así se ha pedido. Media pantalla también puede ser más ancha que
+ * alta, pero ahí dos páginas no se leerían. */
+- (void)aplicarModo {
+    if (!self.abierto || !_vista.listo) return;
+    NSInteger m = KVAjustes.modo;
+    CGSize t = _vista.bounds.size;
+    BOOL apaisado = t.width > t.height * 1.2 && t.width >= 560;
+    BOOL doble = m == 2 || (apaisado && KVAjustes.dobleGirar && _ap.doc.paginas > 1);
+    [_vista modo:m == 1 ? KV_PAGINA : KV_CONTINUO columnas:doble ? 2 : 1 portada:KVAjustes.portada];
+    [self pintarMarca];
+}
+
+/* ---------- más opciones ---------- */
+
+- (NSArray<UIMenuElement *> *)opciones {
+    NSMutableArray *a = [NSMutableArray new], *b = [NSMutableArray new], *c = [NSMutableArray new];
+    __weak KVLector *yo = self;
+    KVAnotador *an = _anotador;
+    KVPagina *p = _vista;
+    if (self.abierto) {
+        if (_ap.doc.guardable) {
+            [a addObject:[self accion:L(@"dibujar") imagen:nil al:^{ [an dibujar]; }]];
+            [a addObject:[self accion:L(@"anadir_nota") imagen:nil al:^{
+                [p quitarSeleccion];
+                [an comentar];
+            }]];
+        }
+        [b addObject:[self accion:L(@"compartir") imagen:nil al:^{ [yo compartirDocumento]; }]];
+        [b addObject:[self accion:L(@"imprimir") imagen:nil al:^{ [yo imprimir]; }]];
+        if (_conCapas) [b addObject:[self accion:L(@"capas") imagen:nil al:^{ [yo abrirCapas]; }]];
+        if (_adjuntos.count) [b addObject:[self accion:L(@"adjuntos") imagen:nil al:^{ [yo abrirAdjuntos]; }]];
+        [b addObject:[self accion:L(@"propiedades") imagen:nil al:^{ [yo propiedades]; }]];
+        [c addObject:[self accion:L(@"pantalla_completa") imagen:nil al:^{ [yo barras:NO animar:YES]; }]];
+        if (_guardado.hay && _ap.escribible) [c addObject:[self accion:L(@"guardar_copia") imagen:nil al:^{ [yo guardarCopia]; }]];
+    }
+    [c addObject:[self accion:L(@"abrir_otro") imagen:nil al:^{ [yo elegirOtro]; }]];
+    NSMutableArray *r = [NSMutableArray new];
+    for (NSArray *g in @[a, b, c]) if (g.count) [r addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:g]];
+    return r;
+}
+- (void)compartir:(NSArray *)v junto:(CGRect)r en:(UIView *)o despues:(dispatch_block_t)b {
+    UIActivityViewController *c = [[UIActivityViewController alloc] initWithActivityItems:v applicationActivities:nil];
+    c.popoverPresentationController.sourceView = o;
+    c.popoverPresentationController.sourceRect = CGRectIsNull(r) ? o.bounds : r;
+    c.completionWithItemsHandler = ^(UIActivityType t, BOOL si, NSArray *d, NSError *e) {
+        (void)t;
+        (void)si;
+        (void)d;
+        (void)e;
+        if (b) b();
+    };
+    [self ensenar:c];
+}
+- (void)compartirDocumento {
+    __weak KVLector *yo = self;
+    [self conCambios:L(@"sin_cambios") seguir:^{ [yo compartirYa]; }];
+}
+- (void)compartirYa {
+    if (!self.abierto) return;
+    __weak KVLector *yo = self;
+    KVCopiaPara(_ap.doc, _ap.nombre, ^(NSURL *u) {
+        KVLector *y = yo;
+        if (!u) [y avisar:L(@"no_compartir")];
+        else if (y) [y compartir:@[u] junto:y->_mas.bounds en:y->_mas despues:^{ KVTirar(u); }];
+        else KVTirar(u);
+    });
+}
+- (void)imprimir {
+    __weak KVLector *yo = self;
+    [self conCambios:L(@"sin_cambios") seguir:^{ [yo imprimirYa]; }];
+}
+- (void)imprimirYa {
+    if (!self.abierto) return;
+    __weak KVLector *yo = self;
+    KVImprimir(_ap.doc, _ap.nombre, _mas, _mas.bounds, ^{ [yo avisar:L(@"no_imprimir")]; });
+}
+- (void)propiedades {
+    if (!self.abierto) return;
+    KVApertura *ap = _ap;
+    KVDoc *d = ap.doc;
+    int p = _vista.pagina;
+    __weak KVLector *yo = self;
+    dispatch_async(KVFondo(), ^{
+        NSArray *claves = @[@"Title", @"Author", @"Subject", @"Keywords", @"Creator", @"Producer", @"CreationDate", @"ModDate", @"Version"];
+        NSArray *n = @[@"p_titulo", @"p_autor", @"p_asunto", @"p_claves", @"p_creador", @"p_productor", @"p_creado", @"p_modificado", @"p_version"];
+        float w, h;
+        kv_doc_tam(d.d, p, &w, &h);
+        NSString *(^mm)(float) = ^(float x) { return [NSString stringWithFormat:@"%ld", lroundf(x * 25.4f / 72)]; };
+        NSMutableArray *v = [@[@[L(@"p_fichero"), ap.nombre]] mutableCopy];
+        if (ap.tamano > 0) [v addObject:@[L(@"p_tamano"), KVTamano(ap.tamano)]];
+        [v addObject:@[L(@"p_paginas"), [NSString stringWithFormat:@"%d", d.paginas]]];
+        [v addObject:@[L(@"p_medidas"), LF(@"medidas", mm(w), mm(h))]];
+        for (NSUInteger i = 0; i < claves.count; i++) {
+            NSString *s = [d meta:claves[i]];
+            if (!s) continue;
+            NSDate *f = (i == 6 || i == 7) && s.length >= 10 ? KVFecha(s) : nil; /* «2024» se deja como está */
+            if (f) s = [NSDateFormatter localizedStringFromDate:f dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
+            [v addObject:@[L(n[i]), s]];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            KVLector *y = yo;
+            if (y.abierto) [y hoja:KVPanelPropiedades(v) nombre:L(@"propiedades") alta:NO de:y->_mas caja:y->_mas.bounds detras:NO];
+        });
+    });
+}
+- (void)pedirPagina {
+    if (!self.abierto) return;
+    int total = _ap.doc.paginas;
+    [self pedirPaginaCon:[self nombrePagina:_vista.pagina] aviso:LN(@"n_paginas", total)];
+}
+- (void)pedirPaginaCon:(NSString *)puesto aviso:(NSString *)m {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"ir_a_pagina") message:m preferredStyle:UIAlertControllerStyleAlert];
+    BOOL letras = _etiquetas != nil; /* iv, A-3 */
+    [a addTextFieldWithConfigurationHandler:^(UITextField *t) {
+        t.text = puesto;
+        t.keyboardType = letras ? UIKeyboardTypeNumbersAndPunctuation : UIKeyboardTypeNumberPad;
+        t.autocorrectionType = UITextAutocorrectionTypeNo;
+        t.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        t.returnKeyType = UIReturnKeyGo;
+        dispatch_async(dispatch_get_main_queue(), ^{ [t selectAll:nil]; });
+    }];
+    __weak KVLector *yo = self;
+    __weak UIAlertController *el = a;
+    UIAlertAction *si = KVAccion(L(@"ir"), UIAlertActionStyleDefault, ^{ [yo irA:el.textFields.firstObject.text]; });
+    [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, nil)];
+    [a addAction:si];
+    a.preferredAction = si;
+    [self ensenar:a];
+}
+- (void)irA:(NSString *)s {
+    if (!self.abierto) return;
+    int p = KVPaginaPedida(s, _ap.doc.paginas, _etiquetas);
+    if (p >= 0) [self saltarA:p];
+    else [self pedirPaginaCon:s aviso:L(@"pagina_no_vale")];
+}
+
+/* ==================== Capas y adjuntos ==================== */
+
+- (void)abrirCapas {
+    if (!self.abierto || _guardado.enMarcha) return; /* las del documento que releva a este ya están puestas */
+    [self acabarCampo];
+    __weak KVLector *yo = self;
+    [self hoja:KVPanelCapas(_ap.doc, ^{ [yo alCambiarCapas]; }) nombre:L(@"capas") alta:NO de:_mas caja:_mas.bounds detras:YES];
+}
+/* Con otras capas cambian también el texto, los enlaces y los campos: se vuelve a pedir todo. */
+- (void)alCambiarCapas {
+    if (!self.abierto) return;
+    [_vista quitarSeleccion];
+    [_textos vaciar];
+    if (_hallazgos.buscando) [self empezarBusqueda];
+    [_vista repintar];
+}
+- (void)abrirAdjuntos {
+    if (!self.abierto) return;
+    [self acabarCampo];
+    __weak KVLector *yo = self;
+    [self hoja:KVPanelAdjuntos(_adjuntos, ^(KVAdjunto *a) { [yo cerrarHojaY:^{ [yo pedirSitio:a]; }]; }) nombre:L(@"adjuntos") alta:NO de:_mas caja:_mas.bounds detras:NO];
+}
+/* Un adjunto solo se guarda, y donde diga el usuario. */
+- (void)pedirSitio:(KVAdjunto *)a {
+    KVDoc *d = _ap.doc;
+    if (!d) return;
+    __weak KVLector *yo = self;
+    dispatch_async(KVFondo(), ^{
+        NSURL *c = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[@"adjunto-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        [NSFileManager.defaultManager createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSURL *u = [c URLByAppendingPathComponent:a.nombre];
+        int fd = open(u.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        int64_t n = 0;
+        kv_err e = fd < 0 ? KV_E_FICHERO : kv_doc_adjunto_guardar(d.d, a.num, fd, KV_TOPE_ADJUNTO, &n);
+        if (fd >= 0 && close(fd) != 0 && !e) e = KV_E_FICHERO;
+        if (e) KVTirar(u);
+        NSString *mal = !e ? nil : n >= KV_TOPE_ADJUNTO ? @"adjunto_enorme" : e == KV_E_FORMATO ? @"adjunto_mal" : @"adjunto_no";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            KVLector *y = yo;
+            if (mal || !y) {
+                [y avisar:L(mal ?: @"adjunto_no")];
+                return;
+            }
+            llevar(u, y, ^(NSURL *z) {
+                if (z) [yo avisar:L(@"adjunto_guardado")];
+                KVTirar(u);
+            });
+        });
+    });
+}
+
+/* ==================== Anotaciones ==================== */
+
+- (void)alPulsarNota:(KVFicha *)f {
+    if (!self.abierto || _hoja) return;
+    [self acabarCampo];
+    [_anotador ver:f];
+}
+- (void)alPonerNota:(int)p punto:(kv_punto)x { [_anotador ponerNota:p punto:x]; }
+- (void)alUsarLapiz { [_anotador alUsarLapiz]; }
+- (void)alCambiarNotas {
+    [_anotador refrescar];
+    if (self.abierto) [self alCambiarFormulario];
+}
+- (void)alCambiarModo {
+    if (_anotador.activo) {
+        [self acabarCampo];
+        [self cerrarHojaY:nil];
+        if (!_barraBuscar.hidden) [self cerrarBarraBusqueda];
+    }
+    [self barras:!_anotador.activo animar:YES];
+}
+
+/* ==================== Formularios ==================== */
+
+- (void)alPulsarCampo:(KVCampo *)c {
+    if (!self.abierto || _hoja) return;
+    if (!_ap.doc.guardable) {
+        [self avisar:L(@"no_rellenable")];
+        return;
+    }
+    if (c.marcable) {
+        [self acabarCampo];
+        KVPaginaLeida *p = [_textos pagina:c.pagina];
+        if (!p || ![_guardado.formulario pulsar:c de:p.campos]) return;
+        [[UISelectionFeedbackGenerator new] selectionChanged];
+        [self alCambiarFormulario];
+        [_vista accesibleReiniciar];
+        [self calcular];
+    } else if (c.c->tipo == KV_CAMPO_TEXTO) {
+        [self escribirEn:c];
+    } else {
+        [self acabarCampo];
+        [self elegirOpcion:c];
+    }
+}
+- (void)alCambiarFormulario {
+    BOOL hay = _guardado.hay, estaba = !_guardar.hidden;
+    UIButtonConfiguration *c = _guardar.configuration;
+    c.title = L(_ap.escribible ? @"guardar" : @"guardar_copia");
+    _guardar.configuration = c;
+    _guardar.hidden = !hay;
+    _guardar.enabled = !_guardado.enMarcha;
+    if (hay && !estaba && !_conBarras && !_anotador.activo) [self barras:YES animar:YES];
+    [_vista camposCambiados];
+}
+/* Los totales que salen de lo rellenado, en cuanto se deja de escribir. */
+- (void)calcular {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(calcularYa) object:nil];
+    [self performSelector:@selector(calcularYa) withObject:nil afterDelay:0.25];
+}
+- (void)calcularYa {
+    if (!self.abierto) return;
+    KVDoc *d = _ap.doc;
+    KVFormulario *f = _guardado.formulario;
+    NSArray<KVCambio *> *v = [f cambios];
+    __weak KVLector *yo = self;
+    dispatch_async(KVFondo(), ^{
+        kv_cambio *q = calloc(MAX(1u, v.count), sizeof(*q));
+        kv_calculado *r = NULL;
+        int n = 0;
+        for (NSUInteger i = 0; q && i < v.count; i++) q[i] = (kv_cambio){v[i].num, v[i].marcable && !v[i].marca ? NULL : v[i].valor.UTF8String};
+        if (q) n = kv_doc_calcular(d.d, q, (int)v.count, &r);
+        NSMutableDictionary *t = [NSMutableDictionary new];
+        for (int i = 0; i < n; i++) t[@(r[i].nombre) ?: @""] = @(r[i].valor) ?: @"";
+        kv_calculados_liberar(r, n);
+        free(q);
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo calculados:t de:d]; });
+    });
+}
+- (void)calculados:(NSDictionary *)t de:(KVDoc *)d {
+    if (d != _ap.doc || [t isEqualToDictionary:_guardado.formulario.calculados ?: @{}]) return;
+    _guardado.formulario.calculados = t;
+    [_vista camposCambiados];
+}
+- (void)escribirEn:(KVCampo *)c {
+    if (!_barraBuscar.hidden) [self cerrarBarraBusqueda];
+    [_vista quitarSeleccion];
+    [_editor abrir:c valor:[_guardado.formulario valor:c] haySiguiente:[self campoTras:c paso:1] != nil];
+    _vista.editado = c;
+    KVAparecer(_barraInf, NO, 0.1);
+    [self rellenos];
+    [self performSelector:@selector(asomarCampo) withObject:nil afterDelay:0];
+}
+- (void)acabarCampo {
+    if (!_editor.campo) return;
+    [_editor cerrar];
+    _vista.editado = nil;
+    [_vista becomeFirstResponder];
+    [self rellenos];
+    if (_conBarras) KVAparecer(_barraInf, YES, 0.16);
+    [_vista accesibleReiniciar];
+}
+/* El campo que se escribe, entre la barra de arriba y el editor. */
+- (void)asomarCampo {
+    if (!_editor.campo || !self.abierto) return;
+    [self rellenos];
+    [_vista asomar:_editor.campo arriba:_margenSup + (_conBarras ? 56 : 0) abajo:_editor.frame.origin.y];
+}
+/* El campo de texto anterior o siguiente, en su página o en las de al lado que ya estén leídas. */
+- (KVCampo *)campoTras:(KVCampo *)c paso:(int)paso {
+    for (int p = c.pagina; abs(p - c.pagina) < 4; p += paso) {
+        NSArray<KVCampo *> *v = [_textos pagina:p].campos;
+        if (!v) return nil;
+        NSInteger n = (NSInteger)v.count, i = paso > 0 ? 0 : n - 1;
+        if (p == c.pagina) {
+            for (i = 0; i < n && v[(NSUInteger)i].c->id != c.c->id; i++) { /* se busca a sí mismo */ }
+            i += paso;
+        }
+        for (; i >= 0 && i < n; i += paso) if (v[(NSUInteger)i].rellenable && v[(NSUInteger)i].c->tipo == KV_CAMPO_TEXTO) return v[(NSUInteger)i];
+    }
+    return nil;
+}
+- (void)escribir:(NSString *)s en:(KVCampo *)c {
+    if (!self.abierto) return;
+    [_guardado.formulario escribir:s en:c];
+    [self alCambiarFormulario];
+    [self calcular];
+}
+- (void)seguirCampo:(int)paso {
+    KVCampo *c = _editor.campo, *s = paso && c && self.abierto ? [self campoTras:c paso:paso] : nil;
+    if (s) [self escribirEn:s];
+    else if (paso >= 0) [self acabarCampo];
+}
+- (void)elegirOpcion:(KVCampo *)c {
+    __weak KVLector *yo = self;
+    UIView *v = KVPanelOpciones(c.etiqueta, c.opciones, [_guardado.formulario valor:c], c.escribible, ^(NSString *s) {
+        [yo cerrarHojaY:^{ if (!s) [yo escribirEn:c]; }];
+        if (s) [yo escribir:s en:c];
+    });
+    [self hoja:v nombre:L(@"elegir_opcion") alta:NO de:_vista caja:[_vista cajaDe:c.caja en:c.pagina] detras:NO];
+}
+
+/* ==================== Guardar ==================== */
+
+- (BOOL)dejaVolver { return !_anotador.activo && !_tirador.arrastrando && !_vista.seleccion.hay && !self.presentedViewController && self.puedeSalir; }
+- (void)salir {
+    __weak KVLector *yo = self;
+    [self conCambios:L(@"descartar") seguir:^{ if (yo.alSalir) yo.alSalir(); }];
+}
+- (BOOL)puedeSalir {
+    if (!self.abierto || (!_guardado.enMarcha && !_guardado.hay)) return YES;
+    [self salir];
+    return NO;
+}
+/* Hace algo que perdería los cambios, o para lo que harían falta: antes pregunta. */
+- (void)conCambios:(NSString *)sinGuardar seguir:(dispatch_block_t)seguir {
+    [self acabarCampo];
+    __weak KVLector *yo = self;
+    if (_guardado.enMarcha) {
+        _trasGuardar = ^{ [yo conCambios:sinGuardar seguir:seguir]; }; /* puede haber más desde que empezó */
+        return;
+    }
+    if (!self.abierto || !_guardado.hay) {
+        seguir();
+        return;
+    }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"guardar_titulo") message:LF(@"guardar_texto", _ap.nombre) preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *si = KVAccion(L(_ap.escribible ? @"guardar" : @"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo guardarY:seguir]; });
+    BOOL pierde = [sinGuardar isEqualToString:L(@"descartar")];
+    [a addAction:si];
+    [a addAction:KVAccion(sinGuardar, pierde ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault, seguir)];
+    [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, nil)];
+    a.preferredAction = si;
+    [self ensenar:a];
+}
+- (void)guardarY:(dispatch_block_t)seguir {
+    _trasGuardar = seguir;
+    [self pedirGuardar];
+}
+- (void)pedirGuardar {
+    if (!self.abierto || _guardado.enMarcha || !_guardado.hay) return;
+    [self acabarCampo];
+    if (!_ap.escribible) {
+        [self guardarCopia];
+        return;
+    }
+    [self cerrarHojaY:nil];
+    [_guardado guardar:_ap almacen:KVAlmacen.comun aunqueHayaCambiado:NO];
+    [self alCambiarFormulario];
+}
+- (void)guardarCopia {
+    if (!self.abierto || _guardado.enMarcha) return;
+    [self acabarCampo];
+    __weak KVLector *yo = self;
+    KVGuardado *g = _guardado;
+    [_guardado prepararCopia:_ap nombre:_ap.nombre lista:^(NSURL *t) {
+        KVLector *y = yo;
+        if (!t) return;
+        if (!y) {
+            [g llevada:nil almacen:KVAlmacen.comun];
+            return;
+        }
+        llevar(t, y, ^(NSURL *z) { [yo copiaLlevada:z]; });
+    }];
+    [self alCambiarFormulario];
+}
+- (void)copiaLlevada:(NSURL *)u {
+    if (!u) _trasGuardar = nil;
+    [_guardado llevada:u almacen:KVAlmacen.comun];
+    [self alCambiarFormulario];
+}
+- (void)relevar:(KVDoc *)nuevo hecho:(dispatch_block_t)hecho {
+    KVTextos *viejos = _textos, *t = [[KVTextos alloc] initCon:nuevo];
+    __weak KVLector *yo = self;
+    [_vista relevar:nuevo textos:t hecho:^{ [yo relevado:nuevo textos:t viejos:viejos hecho:hecho]; }];
+}
+- (void)relevado:(KVDoc *)nuevo textos:(KVTextos *)t viejos:(KVTextos *)viejos hecho:(dispatch_block_t)hecho {
+    __weak KVLector *yo = self;
+    BOOL buscaba = !_barraBuscar.hidden;
+    [self acabarCampo]; /* sus campos son de la versión de antes */
+    [self cerrarHojaY:nil];
+    [self cerrarBusqueda];
+    _textos = t;
+    t.alLlegar = ^(int p) { [yo llegaTexto:p]; };
+    nuevo.alRepintar = ^{ [yo repintar]; };
+    [viejos cerrar];
+    hecho();
+    if (buscaba) [self empezarBusqueda];
+    [self leerPiezas:nuevo];
+    [self alCambiarFormulario];
+}
+- (void)alGuardar:(KVGuardar)que error:(kv_err)e {
+    dispatch_block_t seguir = _trasGuardar;
+    _trasGuardar = nil;
+    __weak KVLector *yo = self;
+    [self alCambiarFormulario];
+    if (que != KVGuardadoBien) {
+        NSString *m = que == KVGuardarCambiado ? @"cambiado_fuera" : que == KVGuardarSinSitio ? @"no_guardado_sitio" : e == KV_E_CONTRASENA ? @"no_rellenable"
+            : e == KV_E_LETRA ? @"no_guardado_letra" : @"no_guardado_campos";
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"no_guardado") message:L(m) preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertAction *copia = KVAccion(L(@"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo copiaY:seguir]; });
+        [a addAction:copia];
+        if (que == KVGuardarCambiado) [a addAction:KVAccion(L(@"guardar_igual"), UIAlertActionStyleDestructive, ^{ [yo guardarIgualY:seguir]; })];
+        [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, nil)];
+        a.preferredAction = copia;
+        [self ensenar:a];
+        return;
+    }
+    _url = _ap.url;
+    _titulo.text = _ap.nombre;
+    [self olvidarSesion];
+    [self guardarPosicion:YES];
+    KVApertura *ap = _ap;
+    KVDoc *d = ap.doc;
+    KVReciente *x = ap.entrada;
+    if (!ap.protegido && d) dispatch_async(KVFondo(), ^{ [KVAlmacen.comun hacerMiniatura:d de:x otra:YES]; });
+    [self avisar:L(@"guardado")];
+    if (seguir) seguir();
+}
+- (void)copiaY:(dispatch_block_t)seguir {
+    _trasGuardar = seguir;
+    [self guardarCopia];
+}
+- (void)guardarIgualY:(dispatch_block_t)seguir {
+    _trasGuardar = seguir;
+    [_guardado guardar:_ap almacen:KVAlmacen.comun aunqueHayaCambiado:YES];
+    [self alCambiarFormulario];
+}
+
+/* ==================== Teclado ==================== */
+
+/* Los que no están en los menús (KVEscena.m), que son los que llevan nombre; aquí, los que solo valen sin un campo delante. */
+- (NSArray<UIKeyCommand *> *)keyCommands {
+    if (!self.abierto || self.presentedViewController) return @[];
+    const UIKeyModifierFlags C = UIKeyModifierCommand, M = UIKeyModifierShift;
+    NSArray *v = @[[self tecla:UIKeyInputEscape con:0 al:@selector(volver)], [self tecla:@"=" con:C al:@selector(teclaAcercar)], [self tecla:@"9" con:C al:@selector(teclaAjustar)]];
+    if (_campo.isFirstResponder || _editor.campo) return v;
+    return [v arrayByAddingObjectsFromArray:@[
+        [self tecla:UIKeyInputUpArrow con:C al:@selector(teclaInicio)], [self tecla:UIKeyInputDownArrow con:C al:@selector(teclaFin)],
+        [self tecla:@" " con:0 al:@selector(teclaAbajo)], [self tecla:@" " con:M al:@selector(teclaArriba)],
+        [self tecla:UIKeyInputDownArrow con:0 al:@selector(teclaBaja)], [self tecla:UIKeyInputUpArrow con:0 al:@selector(teclaSube)],
+        [self tecla:UIKeyInputRightArrow con:0 al:@selector(teclaDerecha)], [self tecla:UIKeyInputLeftArrow con:0 al:@selector(teclaIzquierda)],
+        [self tecla:@"z" con:C al:@selector(teclaDeshacer)], [self tecla:@"z" con:C | M al:@selector(teclaRehacer)]]];
+}
+/* Lo que se puede hacer ahora: lo demás sale apagado en los menús. */
+- (BOOL)canPerformAction:(SEL)s withSender:(id)o {
+    static NSSet *deDocumento, *deNotas, *deTexto;
+    static dispatch_once_t una;
+    dispatch_once(&una, ^{
+        deDocumento = [NSSet setWithArray:@[@"teclaBuscar", @"teclaSiguiente", @"teclaAnterior", @"pedirPagina", @"alternarMarca", @"imprimir", @"propiedades", @"teclaGuardar",
+            @"guardarCopia", @"teclaAcercar", @"teclaAlejar", @"teclaAjustar", @"teclaCompleta", @"teclaAbajo", @"teclaArriba", @"teclaInicio", @"teclaFin", @"volverSalto"]];
+        deNotas = [NSSet setWithArray:@[@"teclaResaltar", @"teclaSubrayar", @"teclaTachar", @"teclaComentar", @"teclaDibujar"]];
+        deTexto = [NSSet setWithArray:@[@"teclaResaltar", @"teclaSubrayar", @"teclaTachar", @"copy:"]];
+    });
+    NSString *n = NSStringFromSelector(s);
+    BOOL libre = !self.presentedViewController;
+    if ([deTexto containsObject:n] && !_vista.seleccion.hay) return NO;
+    if ([deNotas containsObject:n]) return libre && self.abierto && _ap.doc.guardable;
+    if ([deDocumento containsObject:n] || s == @selector(copy:) || s == @selector(selectAll:)) return libre && self.abierto && (s != @selector(teclaGuardar) || _guardado.hay);
+    if (s == @selector(elegirOtro) || s == @selector(salir)) return libre;
+    return [super canPerformAction:s withSender:o];
+}
+- (void)copy:(id)o { [self copiar:_vista.textoSeleccionado]; }
+- (void)selectAll:(id)o { [_vista seleccionarPagina]; }
+- (UIKeyCommand *)tecla:(NSString *)k con:(UIKeyModifierFlags)m al:(SEL)s {
+    UIKeyCommand *c = [UIKeyCommand keyCommandWithInput:k modifierFlags:m action:s];
+    c.wantsPriorityOverSystemBehavior = YES;
+    return c;
+}
+- (void)teclaBuscar { [self abrirBusqueda:nil]; }
+- (void)teclaSiguiente { [self irHallazgo:1]; }
+- (void)teclaAnterior { [self irHallazgo:-1]; }
+- (void)teclaGuardar { if (_guardado.hay) [self pedirGuardar]; }
+- (void)teclaAcercar { [_vista zoomSuave:1.25]; }
+- (void)teclaAlejar { [_vista zoomSuave:0.8]; }
+- (void)teclaAjustar { [_vista ajustarSuave]; }
+- (void)teclaCompleta { [self barras:!_conBarras animar:YES]; }
+- (void)teclaResaltar { [_anotador marcar:KV_NOTA_RESALTADO color:KV_CLAROS[0]]; }
+- (void)teclaSubrayar { [_anotador marcar:KV_NOTA_SUBRAYADO color:KV_SUBRAYAR]; }
+- (void)teclaTachar { [_anotador marcar:KV_NOTA_TACHADO color:KV_TACHAR]; }
+- (void)teclaComentar { [_anotador comentar]; }
+- (void)teclaDibujar { [_anotador dibujar]; }
+- (void)teclaDeshacer { [_anotador deshacer:NO]; }
+- (void)teclaRehacer { [_anotador deshacer:YES]; }
+- (void)teclaAbajo { [_vista avanzar:1]; }
+- (void)teclaArriba { [_vista avanzar:-1]; }
+- (void)teclaInicio { [_vista alPrincipio]; }
+- (void)teclaFin { [_vista alFinal]; }
+- (void)teclaBaja { [_vista desplazarSuave:72]; }
+- (void)teclaSube { [_vista desplazarSuave:-72]; }
+- (void)teclaDerecha { [_vista aUnLado:1]; }
+- (void)teclaIzquierda { [_vista aUnLado:-1]; }
+@end

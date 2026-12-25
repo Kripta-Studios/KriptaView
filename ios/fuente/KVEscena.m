@@ -1,0 +1,227 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* El arranque, las ventanas (una en el iPhone; las que se quieran en el iPad) y los menús del teclado. */
+#import "KVInicio.h"
+#import "KVLector.h"
+
+/* Lo que aplica un menú lo hace quien esté delante: el lector o el inicio. */
+@protocol KVOrdenes
+- (void)elegirOtro;
+- (void)salir;
+- (void)teclaGuardar;
+- (void)guardarCopia;
+- (void)imprimir;
+- (void)propiedades;
+- (void)teclaBuscar;
+- (void)teclaSiguiente;
+- (void)teclaAnterior;
+- (void)teclaAbajo;
+- (void)teclaArriba;
+- (void)teclaInicio;
+- (void)teclaFin;
+- (void)pedirPagina;
+- (void)alternarMarca;
+- (void)volverSalto;
+- (void)teclaAcercar;
+- (void)teclaAlejar;
+- (void)teclaAjustar;
+- (void)teclaCompleta;
+- (void)teclaResaltar;
+- (void)teclaSubrayar;
+- (void)teclaTachar;
+- (void)teclaComentar;
+- (void)teclaDibujar;
+@end
+
+#ifdef KV_GUION
+void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
+#endif
+
+/* ==================== Una ventana ==================== */
+
+@interface KVEscena : UIResponder <UIWindowSceneDelegate, UIGestureRecognizerDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation KVEscena {
+    UINavigationController *_nav;
+}
+- (KVLector *)lector { return [_nav.topViewController isKindOfClass:KVLector.class] ? (KVLector *)_nav.topViewController : nil; }
+
+- (void)scene:(UIScene *)s willConnectToSession:(UISceneSession *)q options:(UISceneConnectionOptions *)o {
+    if (![s isKindOfClass:UIWindowScene.class]) return;
+    __weak KVEscena *yo = self;
+    KVInicio *i = [KVInicio new];
+    i.alAbrir = ^(NSURL *u) { [yo abrir:u]; };
+    _nav = [[UINavigationController alloc] initWithRootViewController:i];
+    _nav.navigationBarHidden = YES;
+    _nav.interactivePopGestureRecognizer.delegate = self;
+    _window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)s];
+    _window.tintColor = KVPintura(KVAcento);
+    _window.rootViewController = _nav;
+    [KVAjustes aplicarAspecto:_window];
+#if TARGET_OS_MACCATALYST
+    ((UIWindowScene *)s).titlebar.titleVisibility = UITitlebarTitleVisibilityHidden;
+#endif
+    NSUserActivity *a = nil;
+    for (NSUserActivity *x in o.userActivities) if ([x.activityType isEqualToString:KVActividadDocumento]) a = x;
+    if (!a && !o.URLContexts.count) a = q.stateRestorationActivity;
+    [_window makeKeyAndVisible];
+    if (o.URLContexts.count) [self scene:s openURLContexts:o.URLContexts];
+    else if (a.userInfo) [self poner:[[KVLector alloc] initConSesion:a.userInfo] animar:NO];
+#ifdef KV_GUION
+    KVGuionEmpezar(_window);
+#endif
+}
+- (NSUserActivity *)stateRestorationActivityForScene:(UIScene *)s {
+    (void)s;
+    NSDictionary *d = [self.lector sesion];
+    if (!d) return nil;
+    NSUserActivity *a = [[NSUserActivity alloc] initWithActivityType:KVActividadDocumento];
+    a.userInfo = d;
+    return a;
+}
+- (void)sceneDidEnterBackground:(UIScene *)s {
+    (void)s;
+    [self.lector aSegundoPlano];
+}
+- (void)sceneWillEnterForeground:(UIScene *)s {
+    (void)s;
+    [self.lector aPrimerPlano];
+}
+/* Lo que llega de «Abrir en», de Archivos o de compartir. */
+- (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)v {
+    (void)s;
+    UIOpenURLContext *c = v.anyObject;
+    if (c.URL.isFileURL) [self abrir:c.options.openInPlace ? c.URL : aDocumentos(c.URL)];
+}
+/* Una copia para nosotros, que el sistema deja en Documents/Inbox: a la carpeta que se ve en Archivos. */
+static NSURL *aDocumentos(NSURL *u) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    if (![u.URLByDeletingLastPathComponent.lastPathComponent isEqualToString:@"Inbox"]) return u;
+    NSURL *c = u.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+    NSString *n = u.URLByDeletingPathExtension.lastPathComponent, *e = u.pathExtension;
+    for (int i = 1; i < 1000; i++) {
+        NSURL *d = [c URLByAppendingPathComponent:i == 1 ? u.lastPathComponent : [[NSString stringWithFormat:@"%@ %d", n, i] stringByAppendingPathExtension:e] ?: n];
+        if ([f fileExistsAtPath:d.path]) continue;
+        if ([f moveItemAtURL:u toURL:d error:NULL]) return d;
+        break;
+    }
+    return u;
+}
+- (void)abrir:(NSURL *)u {
+    KVLector *l = self.lector;
+    if (l && [l.url.URLByStandardizingPath isEqual:u.URLByStandardizingPath] && [l pagina]) return; /* ya está delante */
+    __weak KVEscena *yo = self;
+    if (!l) {
+        [self poner:[[KVLector alloc] initCon:u] animar:YES];
+        return;
+    }
+    [l conCambios:L(@"descartar") seguir:^{ [yo poner:[[KVLector alloc] initCon:u] animar:NO]; }];
+}
+- (void)poner:(KVLector *)l animar:(BOOL)si {
+    if (!l) return;
+    __weak KVEscena *yo = self;
+    l.alSalir = ^{ [yo volver]; };
+    l.alAbrirOtro = ^(NSURL *u) { [yo abrir:u]; };
+    [_nav setViewControllers:@[_nav.viewControllers.firstObject, l] animated:si && !UIAccessibilityIsReduceMotionEnabled()];
+}
+- (void)volver { [_nav popToRootViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled()]; }
+
+/* El gesto desde el borde; con la barra de navegación escondida hay que decir cuándo vale. */
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    (void)g;
+    if (_nav.viewControllers.count < 2 || _nav.transitionCoordinator) return NO;
+    KVLector *l = self.lector;
+    return !l || l.dejaVolver;
+}
+@end
+
+/* ==================== Aplicación ==================== */
+
+@interface KVAplicacion : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation KVAplicacion
+- (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o {
+    (void)a;
+    (void)o;
+    KVPrepararMotor([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"fuentes"]);
+    KVAlmacen.comun.alCambiar = ^{ [NSNotificationCenter.defaultCenter postNotificationName:KVHanCambiadoRecientes object:nil]; };
+    dispatch_async(KVFondo(), ^{ KVAcabarAntes(); });
+    dispatch_async(KVFicheros(), ^{ limpiar(); });
+    return YES;
+}
+/* Los cambios sin guardar de ventanas que ya no volverán. */
+static void limpiar(void) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    NSURL *c = [[f URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"sesiones"];
+    for (NSURL *u in [f contentsOfDirectoryAtURL:c includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 error:NULL]) {
+        NSDate *d = nil;
+        if ([u getResourceValue:&d forKey:NSURLContentModificationDateKey error:NULL] && d.timeIntervalSinceNow < -30 * 86400) [f removeItemAtURL:u error:NULL];
+    }
+}
+- (UISceneConfiguration *)application:(UIApplication *)a configurationForConnectingSceneSession:(UISceneSession *)s options:(UISceneConnectionOptions *)o {
+    (void)a;
+    (void)o;
+    UISceneConfiguration *c = [UISceneConfiguration configurationWithName:nil sessionRole:s.role];
+    c.delegateClass = KVEscena.class;
+    return c;
+}
+- (void)application:(UIApplication *)a didDiscardSceneSessions:(NSSet<UISceneSession *> *)v {
+    (void)a;
+    for (UISceneSession *s in v) {
+        NSString *n = s.stateRestorationActivity.userInfo[@"fichero"];
+        if (![n isKindOfClass:NSString.class] || !n.length) continue;
+        NSURL *c = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"sesiones"];
+        [NSFileManager.defaultManager removeItemAtURL:[c URLByAppendingPathComponent:n.lastPathComponent] error:NULL];
+    }
+}
+
+/* ---------- menús: los atajos de docs/ATAJOS.md para Mac ---------- */
+
+static UIKeyCommand *orden(NSString *t, SEL s, NSString *k, UIKeyModifierFlags m) {
+    UIKeyCommand *c = [UIKeyCommand commandWithTitle:L(t) image:nil action:s input:k modifierFlags:m propertyList:nil];
+    c.wantsPriorityOverSystemBehavior = YES;
+    return c;
+}
+static UIMenu *grupo(NSString *t, NSArray *v) {
+    return [UIMenu menuWithTitle:L(t) image:nil identifier:[@"com.kriptastudios.kriptaview." stringByAppendingString:t] options:0 children:v];
+}
+- (void)buildMenuWithBuilder:(id<UIMenuBuilder>)b {
+    [super buildMenuWithBuilder:b];
+    if (b.system != UIMenuSystem.mainSystem) return;
+    const UIKeyModifierFlags C = UIKeyModifierCommand, M = UIKeyModifierShift, A = UIKeyModifierAlternate;
+    /* los del sistema que usan las mismas teclas para otra cosa */
+    for (UIMenuIdentifier i in @[UIMenuFile, UIMenuFind, UIMenuFormat, UIMenuView]) [b removeMenuForIdentifier:i];
+    [b insertSiblingMenu:grupo(@"grupo_documento", @[
+        orden(@"abrir", @selector(elegirOtro), @"o", C), orden(@"cerrar", @selector(salir), @"w", C), orden(@"guardar", @selector(teclaGuardar), @"s", C),
+        orden(@"guardar_copia", @selector(guardarCopia), @"s", C | M), orden(@"imprimir", @selector(imprimir), @"p", C), orden(@"propiedades", @selector(propiedades), @"i", C),
+        orden(@"buscar", @selector(teclaBuscar), @"f", C), orden(@"siguiente", @selector(teclaSiguiente), @"g", C), orden(@"anterior", @selector(teclaAnterior), @"g", C | M)])
+        beforeMenuForIdentifier:UIMenuEdit];
+    [b insertSiblingMenu:grupo(@"grupo_ver", @[
+        orden(@"t_acercar", @selector(teclaAcercar), @"+", C), orden(@"t_alejar", @selector(teclaAlejar), @"-", C), orden(@"t_ajustar", @selector(teclaAjustar), @"0", C),
+        orden(@"pantalla_completa", @selector(teclaCompleta), @"f", C | UIKeyModifierControl)]) afterMenuForIdentifier:UIMenuEdit];
+    [b insertSiblingMenu:grupo(@"grupo_mover", @[
+        orden(@"t_pagina_sig", @selector(teclaAbajo), UIKeyInputPageDown, 0), orden(@"t_pagina_ant", @selector(teclaArriba), UIKeyInputPageUp, 0),
+        orden(@"t_inicio", @selector(teclaInicio), UIKeyInputHome, 0), orden(@"t_fin", @selector(teclaFin), UIKeyInputEnd, 0),
+        orden(@"ir_a_pagina", @selector(pedirPagina), @"g", C | A), orden(@"atras", @selector(volverSalto), @"[", C), orden(@"t_marcador", @selector(alternarMarca), @"d", C)])
+        afterMenuForIdentifier:@"com.kriptastudios.kriptaview.grupo_ver"];
+    [b insertSiblingMenu:grupo(@"grupo_anotar", @[
+        orden(@"resaltar", @selector(teclaResaltar), @"h", C | M), orden(@"subrayar", @selector(teclaSubrayar), @"u", C), orden(@"tachar", @selector(teclaTachar), @"x", C | M),
+        orden(@"t_comentar", @selector(teclaComentar), @"m", C | M), orden(@"dibujar", @selector(teclaDibujar), @"p", C | A)])
+        afterMenuForIdentifier:@"com.kriptastudios.kriptaview.grupo_mover"];
+}
+@end
+
+int main(int n, char **v) {
+#if TARGET_OS_MACCATALYST
+    /* En el Mac solo se prueba, y con una carpeta de usuario aparte: aquí no hay nada que separe sus ficheros de los demás. */
+    if (!getenv("CFFIXED_USER_HOME")) {
+        fputs("KriptaView de iOS en el Mac: es solo para pruebas; ábrela con ios/compilar.sh abrir\n", stderr);
+        return 1;
+    }
+#endif
+    @autoreleasepool {
+        return UIApplicationMain(n, v, nil, NSStringFromClass(KVAplicacion.class));
+    }
+}

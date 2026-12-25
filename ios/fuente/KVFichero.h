@@ -85,6 +85,8 @@ KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario);
 /* Al arrancar: acaba lo que se cortó. Devuelve cuántos. */
 int KVAcabarPendientes(NSURL *diario);
 NSURL *KVDiario(void);
+/* Eso mismo una sola vez, con el diario de la aplicación; quien llegue mientras, espera. Bloquea. */
+void KVAcabarAntes(void);
 /* Para las pruebas: se llama con lo que lleva escrito encima. */
 extern void (^_Nullable KVAlEscribir)(int64_t escritos);
 

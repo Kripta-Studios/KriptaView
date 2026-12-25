@@ -96,16 +96,20 @@ def main():
     lista = []
     for f in sorted(origen.glob("ic_*.xml")) + sorted(origen.glob("icono_*.xml")):
         nombre, trazos = f.stem, []
-        for e in ET.parse(f).getroot().iter("path"):
+        raiz = ET.parse(f).getroot()
+        for g, e in [(None, x) for x in raiz.findall("path")] + [(g, x) for g in raiz.findall("group") for x in g.findall("path")]:
             datos = []
+            k = lambda n, o: float(g.get(A + n) or o) if g is not None else o
+            sx, sy, tx, ty = k("scaleX", 1), k("scaleY", 1), k("translateX", 0), k("translateY", 0)
             for o in ordenes(e.get(A + "pathData")):
+                o = [o[0]] + [c * sx + tx if i % 2 == 0 else c * sy + ty for i, c in enumerate(o[1:])]
                 datos += [f"'{o[0]}'"] + [f"{c:.4f}f".replace("-0.0000f", "0.0000f") for c in o[1:]]
             grosor = float(e.get(A + "strokeWidth") or 0) if e.get(A + "strokeColor") else 0
             trazos.append((grosor, e.get(A + "fillType") == "evenOdd", datos))
         for k, (_, _, datos) in enumerate(trazos):
             r.append(f"static const float {nombre}_{k}[] = {{{', '.join(datos)}}};\n")
         r.append(f"static const KVTrazoIcono {nombre}[] = {{" + ", ".join(
-            f"{{{g}f, {'true' if p else 'false'}, {nombre}_{k}, {len(d)}}}" for k, (g, p, d) in enumerate(trazos)) + "};\n")
+            f"{{{float(g)}f, {'true' if p else 'false'}, {nombre}_{k}, {len(d)}}}" for k, (g, p, d) in enumerate(trazos)) + "};\n")
         lista.append(f'    {{"{nombre}", {nombre}, {len(trazos)}}},\n')
     r.append("static const KVIcono kv_iconos[] = {\n" + "".join(lista) + "};\n")
     salida.parent.mkdir(parents=True, exist_ok=True)

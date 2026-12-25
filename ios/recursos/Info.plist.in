@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>${KV_PAQUETE}</string>
+	<key>CFBundleName</key><string>KriptaView</string>
+	<key>CFBundleDisplayName</key><string>KriptaView</string>
+	<key>CFBundleExecutable</key><string>KriptaView</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>${PROJECT_VERSION}</string>
+	<key>CFBundleVersion</key><string>${PROJECT_VERSION}</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleLocalizations</key><array><string>en</string><string>es</string></array>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>NSHumanReadableCopyright</key><string>© 2026 Kripta Studios · AGPL-3.0</string>
+${KV_PLATAFORMA}
+	<key>CFBundleIcons</key>
+	<dict><key>CFBundlePrimaryIcon</key><dict>
+		<key>CFBundleIconName</key><string>AppIcon</string>
+		<key>CFBundleIconFiles</key><array><string>Icono29x29</string><string>Icono40x40</string><string>Icono60x60</string></array>
+	</dict></dict>
+	<key>CFBundleIcons~ipad</key>
+	<dict><key>CFBundlePrimaryIcon</key><dict>
+		<key>CFBundleIconName</key><string>AppIcon</string>
+		<key>CFBundleIconFiles</key><array><string>Icono29x29</string><string>Icono40x40</string><string>Icono76x76</string><string>Icono83.5x83.5</string></array>
+	</dict></dict>
+	<key>UILaunchScreen</key><dict/>
+	<key>UIApplicationSceneManifest</key>
+	<dict><key>UIApplicationSupportsMultipleScenes</key><true/></dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+	<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+	<key>CADisableMinimumFrameDurationOnPhone</key><true/>
+	<key>UIFileSharingEnabled</key><true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+	<key>NSUserActivityTypes</key><array><string>com.kriptastudios.kriptaview.documento</string></array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>PDF</string>
+			<key>CFBundleTypeRole</key><string>Editor</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Textos de la aplicación: los de Android (android/res/values*/textos.xml) más los propios de iOS (recursos/textos.txt).
 Uso: generar_textos.py ANDROID_RES PROPIOS SALIDA   ->   SALIDA/{en,es}.lproj/Localizable.strings
-Los plurales salen como «nombre.uno» y «nombre.varios». Falla si a un idioma le falta algún texto del otro."""
+Los plurales salen como «nombre.uno» y «nombre.varios». Falla si a un idioma le falta algún texto del otro o piden datos distintos."""
 import re, sys, pathlib
 import xml.etree.ElementTree as ET
 
@@ -39,6 +39,9 @@ def main():
             t[idioma][p[0]] = s.replace("\\n", "\n")
     if t["en"].keys() != t["es"].keys():
         sys.exit("faltan textos en un idioma: " + ", ".join(sorted(t["en"].keys() ^ t["es"].keys())))
+    pide = lambda s: sorted(re.findall(r"%(?:\d+\$)?[@dfs]", s))
+    if mal := [k for k in t["en"] if pide(t["en"][k]) != pide(t["es"][k])]:
+        sys.exit("piden cosas distintas en cada idioma: " + ", ".join(mal))
     for idioma, d in t.items():
         c = salida / f"{idioma}.lproj"
         c.mkdir(parents=True, exist_ok=True)
