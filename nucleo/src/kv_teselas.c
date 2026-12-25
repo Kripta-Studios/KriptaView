@@ -72,6 +72,7 @@ struct kv_teselas {
     int primera;
     unsigned version;           /* la del último fotograma */
     double origen_y, reanudar;  /* ms */
+    double movido;              /* ms: cuándo se movió el encuadre yendo rápido */
     double sin_afinar;          /* ms: desde cuándo no se afina nada por ir rápido; 0, no se va rápido */
     bool de_paso;               /* se afina sin dejar de ir rápido */
     double pantalla;            /* píxeles */
@@ -196,7 +197,6 @@ static double medida(const kv_teselas *t, int pagina) {
  * deja otra zona de la misma página si ya se ha visto que va deprisa. La vista rápida, en cambio, es para eso. */
 static bool puede(const kv_teselas *t, const trabajador *otro, const pedido *p) {
     if (otro->pagina < 0) return true;
-    if (t->de_paso && !pequena(p->clase) && !pequena(otro->haciendo.clase)) return false;
     if (p->hoja >= t->visibles || p->clase > VISIBLE) return false;
     if (p->p.pagina != otro->pagina) return true;
     if (pequena(p->clase)) return !pequena(otro->haciendo.clase);
@@ -208,6 +208,8 @@ static bool puede(const kv_teselas *t, const trabajador *otro, const pedido *p) 
 /* Desde cuándo se puede empezar `p`. La vista rápida que espera a ver si tarda la buena no se adelanta a las demás páginas
  * de un documento ligero solo porque aún no les haya tocado. */
 static double turno(const kv_teselas *t, const trabajador *otro, const pedido *p) {
+    /* de paso se afina de una en una, pero al parar no tiene por qué llegar otro fotograma que lo diga */
+    if (t->de_paso && otro->pagina >= 0 && !pequena(p->clase) && !pequena(otro->haciendo.clase)) return fmax(t->reanudar, t->movido + 100);
     if (t->aplazar && !pequena(p->clase)) return t->reanudar;
     if (p->clase == BORRADOR && p->desde > 0 && t->n_costes > 1 && t->coste < KV_PAGINA_PESADA && otro->pagina != p->p.pagina)
         return p->desde + 2 * KV_ESPERA_BORRADOR;
@@ -434,7 +436,7 @@ static void movimiento(kv_teselas *t, const kv_fotograma *f, int n) {
         t->primera = f->hojas[0].pagina;
         t->origen_y = f->hojas[0].y;
         t->aplazar = true;
-        double ahora = ahora_ms();
+        double ahora = t->movido = ahora_ms();
         if (t->sin_afinar == 0) t->sin_afinar = ahora;
         double toca = t->sin_afinar + (pantallas < 2 * umbral ? PACIENCIA : DESCUIDO);
         t->de_paso = !t->veloz && toca < ahora + 50;

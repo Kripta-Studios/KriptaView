@@ -57,6 +57,8 @@ foreach(cabecera ${cabeceras_motor})
         set(imagenes_mb ${KV_IMAGENES_MB})
     endif()
 endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cabeceras_motor})
+message(STATUS "Fotos descomprimidas que guarda el motor: ${imagenes_mb} MB")
 target_compile_definitions(kriptaview PRIVATE KV_IMAGENES_MB=${imagenes_mb})
 find_package(ZLIB REQUIRED) # la misma que usa el motor
 target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine PRIVATE ZLIB::ZLIB)

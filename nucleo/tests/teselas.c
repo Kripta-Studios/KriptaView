@@ -626,6 +626,36 @@ static void entre_dos(void) {
     cerrar(&d, t);
 }
 
+static int grandes(kv_doc *d, int desde) {
+    int n = 0;
+    pthread_mutex_lock(&d->mu);
+    for (int i = 0; i < d->iniciados; i++) n += d->dibujos[i].pagina >= desde && d->dibujos[i].alto > 512;
+    pthread_mutex_unlock(&d->mu);
+    return n;
+}
+
+/* Yendo algo más deprisa de lo que da tiempo, se afina de una en una. Si se para sin que llegue otro fotograma, el segundo
+ * hilo ayuda igual. */
+static void parar_de_paso(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    d.demora = 400;
+    kv_hoja h[] = {{20, 0, -500, 750, 1000}, {21, 0, 510, 750, 1000}};
+    kv_fotograma f = foto(h);
+    f.n = f.n_visibles = 2;
+    kv_pieza p[8];
+    ESPERAR(kv_teselas_fotograma(t, &f, p, 8) == 2 && p[0].nitida && p[1].nitida);
+    retener(&d, -1, 512);
+    h[0].pagina = 40;
+    h[1].pagina = 41;
+    f.velocidad = 3.9 * f.ventana_h;
+    ESPERAR((h[0].y -= .01, h[1].y -= .01, kv_teselas_fotograma(t, &f, p, 8), grandes(&d, 40) > 0));
+    ESPERAR(grandes(&d, 40) == 2);
+    pausa(&d, false);
+    ESPERAR(kv_teselas_fotograma(t, &f, p, 8) == 2 && p[0].nitida && p[1].nitida);
+    cerrar(&d, t);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1) {
         /* Dos programas: con la espera corta, qué pasa cuando la buena tarda; con la larga, lo demás. */
@@ -638,6 +668,7 @@ int main(int argc, char **argv) {
             vecina_a_medias(false);
             vecina_a_medias(true);
             entre_dos();
+            parar_de_paso();
         }
         puts("Teselas: documentos pesados correctos.");
         return 0;
