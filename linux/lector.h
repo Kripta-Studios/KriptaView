@@ -280,6 +280,8 @@ void ver_documento(ventana *v);
 void ver_inicio(ventana *v);
 void mostrar_inicio(ventana *v);
 void volver_al_inicio(ventana *v);
+void en_los_inicios(const ventana *menos, void (*hacer)(ventana *));
+ventana *inicio_libre(GtkApplication *app);
 GtkWidget *menu_aspecto(ventana *v);
 void ensenar_en_carpeta(ventana *v, const char *ruta);
 char *hace_cuanto(gint64 fecha, gint64 ahora);

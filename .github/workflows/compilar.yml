@@ -72,7 +72,7 @@ jobs:
             export LOCPATH="$RUNNER_TEMP/idiomas" KV_IDIOMA_PRUEBA=es_ES.UTF-8
             if [ "${{ matrix.modo }}" = saneadores ]; then
               export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
-              ventana='^gtk(_interfaz|_cierre|_largo)?$'
+              ventana='^gtk(_interfaz|_cierre|_largo|_ventanas)?$'
               ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
                 ctest --test-dir build --no-tests=error --output-on-failure --parallel 4 -E "$ventana"
               # GTK mantiene objetos globales tras cerrar la última ventana.
