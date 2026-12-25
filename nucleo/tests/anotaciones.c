@@ -517,7 +517,8 @@ static void sellos(const uint8_t *pdf, size_t n) {
         kv_notas_liberar(w, k);
         pintar(d, p);
         COMPROBAR(tinta(20, 240, 200, 260, 0) > 100 && tinta(150, 200, 250, 235, 0) == 0, "el texto, en su sitio nuevo, en la %d", p);
-        COMPROBAR(tinta(130, 105, 190, 145, 0x0000FF) > 100 && tinta(35, 155, 85, 195, 0) == 0, "el trazo, igual, en la %d", p);
+        /* hasta 190: debajo empieza el resaltado sin /AP del documento, que el motor dibuja */
+        COMPROBAR(tinta(130, 105, 190, 145, 0x0000FF) > 100 && tinta(35, 155, 85, 190, 0) == 0, "el trazo, igual, en la %d", p);
         const kv_nota_cambio s = {p, id[2], false, -1, NULL, &g};
         d = guardar_y_abrir(d, &(kv_edicion){.notas = &s, .n_notas = 1}, ruta);
         k = kv_doc_notas(d, p, &w);

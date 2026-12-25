@@ -100,6 +100,7 @@ jobs:
             for f in nucleo/fuentes/*.ttf; do cmp "$f" "$fuentes/${f##*/}"; done
             test "$(find "$fuentes" -name '*.ttf' -type f | wc -l)" -eq 12
             cmp motor/LICENSES/Quijote-MIT.txt "$licencias/"*_Quijote-MIT.txt
+            cmp motor/LICENSES/cmap-resources-BSD.txt "$licencias/"*_cmap-resources-BSD.txt
             grep -q 'Redistributions in binary form' "$licencias/"*_Adobe_Glyph_List.txt
             test -s raiz/usr/share/doc/kriptaview/ATAJOS.md
           fi
