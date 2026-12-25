@@ -96,19 +96,19 @@ Pieza &p_boton(unsigned id, D2D1_RECT_F c, const wchar_t *s, int orden, intptr_t
 }
 
 /* Por dónde va cada lista: el sitio al que va y el que se ve, que lo alcanza en un momento */
-struct Paso { unsigned id; float y, meta, tope, v; };
-static Vec<Paso> pasos;
+struct Avance { unsigned id; float y, meta, tope, v; };
+static Vec<Avance> pasos;
 
-static Paso &paso_de(unsigned id) {
-    for (Paso &p : pasos) if (p.id == id) return p;
-    Paso &p = pasos.mas();
+static Avance &paso_de(unsigned id) {
+    for (Avance &p : pasos) if (p.id == id) return p;
+    Avance &p = pasos.mas();
     p.id = id;
     return p;
 }
 
 float zona_y(unsigned id) { return paso_de(id).y; }
 void zona_poner(unsigned id, float y) {
-    Paso &p = paso_de(id);
+    Avance &p = paso_de(id);
     p.y = p.meta = mayor(0.f, y);
     p.tope = mayor(p.tope, p.y); /* el de verdad, al montarla */
     p.v = 0;
@@ -116,7 +116,7 @@ void zona_poner(unsigned id, float y) {
 }
 
 float zona_abrir(unsigned id, D2D1_RECT_F c, float alto) {
-    Paso &p = paso_de(id);
+    Avance &p = paso_de(id);
     p.tope = mayor(0.f, alto - (c.bottom - c.top));
     p.meta = entre(0.f, p.meta, p.tope);
     p.y = entre(0.f, p.y, p.tope);
@@ -284,7 +284,7 @@ static void mover_listas() {
     double ahora = reloj();
     float dt = float(entre(0., ahora - antes, 0.05));
     antes = ahora;
-    for (Paso &p : pasos) {
+    for (Avance &p : pasos) {
         if (p.v != 0) { /* con el dedo y soltada en marcha */
             p.meta = p.y = entre(0.f, p.y + p.v * dt, p.tope);
             p.v *= expf(-dt * 3.2f);
@@ -328,7 +328,7 @@ void enfocar(unsigned id, bool visible) {
     Pieza *p = pieza_de(id);
     if (p && p->zona >= 0) { /* que se vea */
         Zona &z = vt.zonas[p->zona];
-        Paso &q = paso_de(z.id);
+        Avance &q = paso_de(z.id);
         if (p->c.top < z.c.top) q.meta = mayor(0.f, q.meta - (z.c.top - p->c.top) - 8);
         else if (p->c.bottom > z.c.bottom) q.meta = menor(q.tope, q.meta + p->c.bottom - z.c.bottom + 8);
     }
@@ -371,7 +371,7 @@ static bool foco_flecha(int dx, int dy) {
     }
     if (mejor) enfocar(mejor->id, true);
     else if (p->zona >= 0 && dy) { /* no hay más montadas: se desplaza la lista */
-        Paso &q = paso_de(vt.zonas[p->zona].id);
+        Avance &q = paso_de(vt.zonas[p->zona].id);
         q.meta = entre(0.f, q.meta + dy * 80.f, q.tope);
         repintar();
     }
@@ -548,7 +548,7 @@ static void rueda(float x, float y, float dx, float dy, bool ctrl) {
     }
     Zona *z = zona_en(x, y);
     if (z) {
-        Paso &p = paso_de(z->id);
+        Avance &p = paso_de(z->id);
         UINT lineas = 3;
         SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lineas, 0);
         float k = lineas == WHEEL_PAGESCROLL ? z->c.bottom - z->c.top : float(lineas) * 36;
@@ -636,7 +636,7 @@ void dedo_en(int que, unsigned id, float x, float y, bool lapiz, bool goma) {
             vt.pulsada = 0;
         }
         if (toque.mueve && toque.zona) {
-            Paso &q = paso_de(toque.zona);
+            Avance &q = paso_de(toque.zona);
             double ya = reloj(), dt = mayor(ya - toque.t, 0.001);
             q.y = q.meta = entre(0.f, q.y - (y - toque.y), q.tope);
             toque.v = toque.v * 0.6f + float(-(y - toque.y) / dt) * 0.4f;
