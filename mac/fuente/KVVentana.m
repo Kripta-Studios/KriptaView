@@ -371,7 +371,20 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 
 /* Tras un salto se ofrece volver, seis segundos. */
 - (void)visor:(KVVisor *)v saltoDesde:(int)p {
+    (void)v;
     if (_presentando) return;
+    if (_volver) { [self ofrecerVolverA:p]; return; }
+    /* Hacer el botón, y el indicador en que se apoya, cuesta un fotograma: la primera vez, cuando ya se ve la página. */
+    NSUInteger t = ++_turnoVolver;
+    __weak KVVentana *yo = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        KVVentana *y = yo;
+        if (y && y->_turnoVolver == t && !y->_presentando && y.visor.fichero) [y ofrecerVolverA:p];
+    });
+}
+
+- (void)ofrecerVolverA:(int)p {
+    KVVisor *v = _visor;
     __weak KVVentana *yo = self;
     if (!_volver) {
         _volver = [KVBoton titulo:@" " simbolo:@"arrow.uturn.backward" al:^{ [yo irAtras:nil]; }];
