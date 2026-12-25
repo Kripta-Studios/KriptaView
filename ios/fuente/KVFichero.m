@@ -453,7 +453,10 @@ static BOOL elMismo(NSURL *a, NSURL *b) {
 /* `destino` ya está entero: lo que quedara a medias de antes no se tiene que acabar. */
 static void olvidarApuntes(NSURL *diario, NSURL *destino) {
     for (NSURL *c in apuntes(diario)) {
-        NSURL *u = urlDe([NSData dataWithContentsOfURL:[c URLByAppendingPathComponent:@"sitio"]]);
+        NSData *permiso = [NSData dataWithContentsOfURL:[c URLByAppendingPathComponent:@"sitio"]];
+        NSString *n = permiso ? nombreEn(permiso) : nil;
+        if (n && ![n isEqualToString:destino.lastPathComponent]) continue; /* ir a buscar otro puede tardar lo que quiera quien lo guarda */
+        NSURL *u = urlDe(permiso);
         if (u && elMismo(u, destino)) tirarApunte(c);
     }
 }

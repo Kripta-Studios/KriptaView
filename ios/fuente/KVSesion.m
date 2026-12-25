@@ -7,6 +7,12 @@
 
 static NSFileManager *ficheros(void) { return NSFileManager.defaultManager; }
 
+dispatch_queue_t KVColaSesiones(void) {
+    static dispatch_queue_t c;
+    static dispatch_once_t una;
+    dispatch_once(&una, ^{ c = dispatch_queue_create("KVColaSesiones", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
+    return c;
+}
 NSURL *KVSesiones(void) {
     static NSURL *c;
     static dispatch_once_t una;
@@ -37,21 +43,21 @@ static void borrar(NSString *n) {
 }
 
 NSDictionary *KVSesionDe(KVApertura *ap, KVGuardado *g) {
-    if (!g.hay && !g.notas.borrador) return nil;
+    if (!g.hay && !g.notas.borrador && !g.enMarcha) return nil;
     return @{@"ruta": ap.url.path ?: @"", @"nombre": ap.nombre, @"tamano": @(ap.huella.tam), @"ns": @(ap.huella.ns), @"campos": [g.formulario aLista], @"notas": [g.notas aLista]};
 }
 void KVSesionEscribir(NSString *n, NSDictionary *s) {
-    dispatch_async(KVFicheros(), ^{
+    dispatch_async(KVColaSesiones(), ^{
         if (s) escribir(s, suya(n));
         else borrar(n);
     });
 }
 void KVSesionPasar(NSString *n, NSDictionary *s, NSString *de) {
-    dispatch_async(KVFicheros(), ^{
+    dispatch_async(KVColaSesiones(), ^{
         if (!s || escribir(s, suya(n))) borrar(de);
     });
 }
-void KVSesionNoSeGuarda(NSString *n) { dispatch_async(KVFicheros(), ^{ [ficheros() removeItemAtURL:guardando(n) error:NULL]; }); }
+void KVSesionNoSeGuarda(NSString *n) { dispatch_async(KVColaSesiones(), ^{ [ficheros() removeItemAtURL:guardando(n) error:NULL]; }); }
 
 /* Resumen de lo que hay en un fichero; nil si no se ha podido leer entero. */
 static NSData *resumen(NSURL *u, int64_t *tam) {
@@ -77,7 +83,7 @@ void KVSesionGuardando(NSString *n, NSDictionary *s, NSURL *nuevo) {
     NSData *r = s ? resumen(nuevo, &t) : nil;
     if (!r) return;
     NSDictionary *x = @{@"tamano": @(t), @"resumen": r, @"campos": lista(s, @"campos"), @"notas": lista(s, @"notas")};
-    dispatch_sync(KVFicheros(), ^{ escribir(x, guardando(n)); });
+    dispatch_sync(KVColaSesiones(), ^{ escribir(x, guardando(n)); });
 }
 NSString *KVSesionNombre(id n) {
     id s = [n isKindOfClass:NSString.class] && [n length] ? leer(suya(n))[@"nombre"] : nil;
@@ -108,8 +114,20 @@ static BOOL cerca(NSData *a, NSData *b) {
     for (NSUInteger i = 0; i < a.length / sizeof(float); i++) if (fabsf(x[i] - y[i]) > 0.1f) return NO;
     return YES;
 }
-static BOOL mismaForma(KVNota *a, KVNota *b) { return a.clase == b.clase && cerca(a.cuadros, b.cuadros) && cerca(a.puntos, b.puntos) && (a.puntos.length || iguales(a.caja, b.caja)); }
-static BOOL dicenLoMismo(KVNota *a, KVNota *b) { return a.color == b.color && [a.texto ?: @"" isEqualToString:b.texto ?: @""]; }
+/* La caja, solo si no hay otra cosa: al escribir una raya se le deja aire alrededor. */
+static BOOL mismaForma(KVNota *a, KVNota *b) { return a.clase == b.clase && cerca(a.cuadros, b.cuadros) && cerca(a.puntos, b.puntos) && (a.cuadros.length || a.puntos.length || iguales(a.caja, b.caja)); }
+/* Las palabras: los tabuladores y los saltos de línea se escriben a la manera del PDF. */
+static NSString *palabras(NSString *s) {
+    NSMutableArray *v = [NSMutableArray new];
+    for (NSString *x in [s ?: @"" componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) if (x.length) [v addObject:x];
+    return [v componentsJoinedByString:@" "];
+}
+static BOOL dicenLoMismo(KVNota *a, KVNota *b) { return a.color == b.color && [palabras(a.texto) isEqualToString:palabras(b.texto)]; }
+static double fecha(NSString *n) {
+    NSDate *d = nil;
+    [suya(n) getResourceValue:&d forKey:NSURLContentModificationDateKey error:NULL];
+    return d.timeIntervalSince1970;
+}
 
 @implementation KVRecuperable
 
@@ -119,8 +137,9 @@ static BOOL esDe(NSDictionary *s, KVApertura *ap) { return [s[@"ruta"] isEqual:a
 
 + (NSArray<KVRecuperable *> *)para:(KVApertura *)ap propia:(NSString *)propia salvo:(NSSet<NSString *> *)salvo {
     NSMutableArray *v = [NSMutableArray new];
-    dispatch_sync(KVFicheros(), ^{}); /* lo que se estuviera escribiendo */
-    for (NSString *n in [ficheros() contentsOfDirectoryAtPath:KVSesiones().path error:NULL]) {
+    dispatch_sync(KVColaSesiones(), ^{}); /* lo que se estuviera escribiendo */
+    NSArray *todas = [[ficheros() contentsOfDirectoryAtPath:KVSesiones().path error:NULL] sortedArrayUsingComparator:^(NSString *a, NSString *b) { return [@(fecha(b)) compare:@(fecha(a))]; }];
+    for (NSString *n in todas) {
         BOOL mia = [n isEqualToString:propia];
         if (n.pathExtension.length || (!mia && [salvo containsObject:n])) continue;
         NSDictionary *s = leer(suya(n));
@@ -141,7 +160,7 @@ static BOOL esDe(NSDictionary *s, KVApertura *ap) { return [s[@"ruta"] isEqual:a
             }
         }
         if (r->_campos.count || r->_notas.count || r->_perdidos.count) [v addObject:r];
-        else dispatch_sync(KVFicheros(), ^{ borrar(n); });
+        else dispatch_sync(KVColaSesiones(), ^{ borrar(n); });
     }
     return v;
 }
@@ -155,9 +174,11 @@ static BOOL esDe(NSDictionary *s, KVApertura *ap) { return [s[@"ruta"] isEqual:a
     for (id x in _notas) {
         if (!esNota(x)) continue;
         NSArray *y = m[x[3]];
+        [m removeObjectForKey:x[3]];
         if (!y) [notas addObject:x];
         else if (![y[2] isEqual:x[2]]) [notas addObject:@[@0, y[2], x[2], x[3]]];
     }
+    for (NSArray *y in m.allValues) [notas addObject:@[@0, y[2], y[1], y[3]]]; /* se deshizo mientras se guardaba */
     _campos = campos;
     _notas = notas;
 }
@@ -180,8 +201,7 @@ static BOOL esDe(NSDictionary *s, KVApertura *ap) { return [s[@"ruta"] isEqual:a
         }
     }
     for (NSString *k in faltan) {
-        NSString *r = [k componentsSeparatedByString:@"."].lastObject, *s = [faltan[k][2] boolValue] ? @"" : faltan[k][4];
-        [perdidos addObject:[k hasPrefix:@"#"] ? s : s.length ? [NSString stringWithFormat:@"%@: %@", r, s] : r];
+        [perdidos addObject:KVDecirCampo(k, [faltan[k][2] boolValue], faltan[k][4])];
     }
     /* notas */
     NSMutableArray *notas = [NSMutableArray new];

@@ -342,7 +342,7 @@ void KVGuionEmpezar(UIWindow *w) {
             _sesion = [d stateRestorationActivityForScene:_w.windowScene].userInfo;
             [_sesion writeToURL:[NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"guion.sesion"]] error:NULL];
         } else if ([q isEqual:@"sesiones"]) {
-            dispatch_sync(KVFicheros(), ^{});
+            dispatch_sync(KVColaSesiones(), ^{});
             for (NSString *x in [NSFileManager.defaultManager contentsOfDirectoryAtPath:KVSesiones().path error:NULL]) {
                 NSDictionary *d = [NSDictionary dictionaryWithContentsOfURL:[KVSesiones() URLByAppendingPathComponent:x]];
                 NSMutableArray *m = [NSMutableArray new];

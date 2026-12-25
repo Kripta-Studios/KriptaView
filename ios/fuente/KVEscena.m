@@ -211,14 +211,13 @@ static NSURL *deBuzon(NSURL *u) {
         id n = q.stateRestorationActivity.userInfo[@"fichero"];
         if ([n isKindOfClass:NSString.class]) [vuelven addObject:n];
     }
-    dispatch_async(KVFicheros(), ^{ limpiar(vuelven); });
+    dispatch_async(KVColaSesiones(), ^{ KVSesionesLimpiar(vuelven); });
+    dispatch_async(KVFicheros(), ^{ limpiar(); });
     return YES;
 }
-/* Los cambios sin guardar de ventanas que ya no volverán. */
-static void limpiar(NSSet<NSString *> *vuelven) {
+/* Las copias para compartir, imprimir o guardar que se quedaron al cerrarse la aplicación en medio. */
+static void limpiar(void) {
     NSFileManager *f = NSFileManager.defaultManager;
-    KVSesionesLimpiar(vuelven);
-    /* y las copias para compartir, imprimir o guardar que se quedaron al cerrarse la aplicación en medio */
     NSURL *t = [NSURL fileURLWithPath:NSTemporaryDirectory()];
     for (NSURL *u in [f contentsOfDirectoryAtURL:t includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 error:NULL]) {
         NSString *n = u.lastPathComponent;

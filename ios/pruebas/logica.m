@@ -9,6 +9,7 @@
 #include "prueba.h"
 
 #include <fcntl.h>
+#include <objc/runtime.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
@@ -573,7 +574,7 @@ static void diario(const char *yo) {
 
 static NSArray<KVRecuperable *> *hay(KVApertura *ap, NSString *propia) { return [KVRecuperable para:ap propia:propia salvo:[NSSet setWithObject:@"abierta"]]; }
 static NSUInteger enSesiones(void) {
-    dispatch_sync(KVFicheros(), ^{});
+    dispatch_sync(KVColaSesiones(), ^{});
     return [NSFileManager.defaultManager contentsOfDirectoryAtPath:KVSesiones().path error:NULL].count;
 }
 static NSArray<KVNota *> *de(KVDoc *d, int p, kv_nota_clase k) {
@@ -612,6 +613,7 @@ static void sesiones(KVAlmacen *a) {
         [o.formulario deLista:v[0].campos];
         [o.notas deLista:v[0].notas paginas:2];
     }
+    COMPROBAR([[o.formulario deLista:v[0].campos] isEqual:@[@"nombre: Eva"]] && ![o.notas deLista:v[0].notas paginas:2].count, "y se dice lo que no se ha puesto");
     COMPROBAR(o.formulario.cambios.count == 2 && o.notas.fichas.count == 3, "sin repetir: %d", (int)o.notas.fichas.count);
     COMPROBAR([[o.formulario valor:nombre] isEqualToString:@"Luz"], "lo que ya se había escrito aquí manda");
     COMPROBAR([hay(ap, nil) count] == 1 && ![KVRecuperable para:ap propia:nil salvo:[NSSet setWithObject:@"uno"]].count, "la de otra ventana no se toca");
@@ -696,6 +698,129 @@ static void sesiones(KVAlmacen *a) {
     COMPROBAR(enSesiones() == 3 && KVSesionNombre(@"cuatro") && KVSesionNombre(@"seis") && !KVSesionNombre(@"cinco"), "limpiar: %d", (int)enSesiones());
     [@"no es una lista" writeToURL:[KVSesiones() URLByAppendingPathComponent:@"siete"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     COMPROBAR(!KVSesionNombre(@"siete") && !KVSesionNombre(nil) && !KVSesionNombre(@"") && !hay(b, @"siete").firstObject.perdidos.count, "una estropeada no da nada");
+}
+/* Dos ventanas cerradas con cambios distintos en lo mismo: queda lo más nuevo y se dice lo otro. */
+static void versiones(KVAlmacen *a) {
+    NSURL *u = en(@"versiones.pdf");
+    [documento(1000) writeToURL:u atomically:NO];
+    KVApertura *ap = abrir(u, a, NULL);
+    KVNota *n = [KVNota leer:ap.doc.d pagina:0][0];
+    KVCampo *c = campo([KVCampo leer:ap.doc.d pagina:0], @"nombre");
+    for (int caso = 0; caso < 3; caso++) { /* 1: la vieja la borra; 2: la nueva */
+        for (int i = 0; i < 2; i++) {
+            KVGuardado *g = [KVGuardado new];
+            [g.formulario escribir:i ? @"Nueva" : @"Vieja" en:c];
+            if (caso == i + 1) [g.notas borrar:[g.notas ficha:n]];
+            else [g.notas cambiar:[g.notas ficha:n] color:n.color texto:i ? @"la nueva" : @"la vieja"];
+            NSString *s = i ? @"a-nueva" : @"b-vieja";
+            if (caso == 0) s = i ? @"b-nueva" : @"a-vieja";
+            KVSesionEscribir(s, KVSesionDe(ap, g));
+            enSesiones();
+            if (!i) [[KVSesiones() URLByAppendingPathComponent:s] setResourceValue:[NSDate dateWithTimeIntervalSinceNow:-60] forKey:NSURLContentModificationDateKey error:NULL];
+        }
+        KVGuardado *o = [KVGuardado new];
+        NSMutableArray<NSString *> *otros = [NSMutableArray new];
+        NSArray<KVRecuperable *> *v = hay(ap, nil);
+        for (KVRecuperable *r in v) {
+            [otros addObjectsFromArray:[o.formulario deLista:r.campos]];
+            [otros addObjectsFromArray:[o.notas deLista:r.notas paginas:2]];
+            KVSesionEscribir(r.fichero, nil);
+        }
+        COMPROBAR(v.count == 2 && [[o.formulario valor:c] isEqualToString:@"Nueva"] && o.notas.fichas.count == 1, "queda lo más nuevo (%d)", caso);
+        COMPROBAR([[o.notas ahora:n].texto ?: @"-" isEqualToString:caso == 2 ? @"-" : @"la nueva"], "también en la nota (%d)", caso);
+        NSArray *dichos = caso == 1 ? @[@"nombre: Vieja"] : @[@"nombre: Vieja", @"la vieja"];
+        COMPROBAR([otros isEqual:dichos], "y se dice lo demás (%d): %s", caso, [otros componentsJoinedByString:@" | "].UTF8String);
+        COMPROBAR(enSesiones() == 0, "borradas");
+    }
+}
+/* Cerrada justo tras colocar el fichero, y después otro lo cambia: lo que ya lleva dentro no se añade otra vez. */
+static void yaPuesto(KVAlmacen *a) {
+    const kv_cuad q = {{20.123f, 120.456f, 120.456f, 20.123f}, {180.333f, 180.333f, 200.777f, 200.777f}};
+    NSData *cuadros = [NSData dataWithBytes:&q length:sizeof(q)];
+    NSURL *u = en(@"puesto.pdf");
+    [documento(1000) writeToURL:u atomically:NO];
+    KVApertura *ap = abrir(u, a, NULL);
+    KVGuardado *g = [KVGuardado new];
+    for (kv_nota_clase k = KV_NOTA_RESALTADO; k <= KV_NOTA_TACHADO; k++) [g.notas anadir:[KVNota marca:k pagina:0 color:KV_VIVOS[1] cuadros:cuadros texto:nil]];
+    for (NSString *s in @[@"tab\tulado", @"cr\r\nlf", @"sep\u2028linea", @"dos\nlineas", @"ñ é 😀"]) [g.notas anadir:[KVNota iconoEn:1 punto:en_punto(150.37f, 60.61f) ancho:300 alto:300 texto:s]];
+    [g.notas trazar:1 color:KV_VIVOS[1] grosor:2 puntos:puntos(10.123f)];
+    KVSesionEscribir(@"ya", KVSesionDe(ap, g));
+    COMPROBAR(g.notas.fichas.count == 9 && guardar(g, ap, a, NO).que == KVGuardadoBien, "guardado");
+    NSMutableData *mas = [[NSData dataWithContentsOfURL:u] mutableCopy];
+    [mas appendBytes:"\n" length:1];
+    [mas writeToURL:u atomically:NO];
+    KVApertura *b = abrir(u, a, NULL);
+    KVRecuperable *r = hay(b, nil).firstObject;
+    COMPROBAR(r.cambiado && r.notas.count == 9, "se pregunta");
+    [r ajustar:b.doc.d];
+    COMPROBAR(!r.notas.count && !r.perdidos.count, "y no se repite nada: %d %d", (int)r.notas.count, (int)r.perdidos.count);
+    KVSesionEscribir(@"ya", nil);
+    /* lo que se deshizo mientras se guardaba sigue deshecho, aunque no quedara nada más */
+    for (int mas1 = 0; mas1 < 2; mas1++) {
+        [documento(1000) writeToURL:u atomically:NO];
+        ap = abrir(u, a, NULL);
+        g = [KVGuardado new];
+        [g.notas trazar:1 color:KV_VIVOS[1] grosor:2 puntos:puntos(10)];
+        NSDictionary *s = KVSesionDe(ap, g);
+        g.antesDeColocar = ^(NSURL *x) { KVSesionGuardando(@"ya", s, x); };
+        __block BOOL fin = NO;
+        g.alGuardar = ^(KVGuardar x, kv_err e) { (void)e; fin = x == KVGuardadoBien; };
+        [g guardar:ap almacen:a aunqueHayaCambiado:NO];
+        [g.notas deshacer];
+        if (mas1) [g.notas anadir:[KVNota iconoEn:0 punto:en_punto(50, 200) ancho:300 alto:300 texto:@"otra"]];
+        KVSesionEscribir(@"ya", KVSesionDe(ap, g));
+        COMPROBAR(esperar(^BOOL { return fin; }), "guardado");
+        b = abrir(u, a, NULL);
+        COMPROBAR(deTrazo(b.doc).count == 1, "el fichero lo lleva");
+        r = hay(b, nil).firstObject;
+        KVGuardado *o = [KVGuardado new];
+        [o.notas deLista:r.notas paginas:2];
+        COMPROBAR(r && !r.cambiado && guardar(o, b, a, NO).que == KVGuardadoBien, "se recupera");
+        KVDoc *d = abrirDoc(u);
+        COMPROBAR(!deTrazo(d).count && de(d, 0, KV_NOTA_ICONO).count == (NSUInteger)mas1, "deshecho: %d", (int)deTrazo(d).count);
+        KVSesionEscribir(@"ya", nil);
+    }
+    COMPROBAR(enSesiones() == 0, "borrada");
+}
+/* Un sitio que tarda en contestar no hace esperar a los demás documentos. */
+static IMP resolver;
+static NSURL *resolverDespacio(id yo, SEL s, NSData *b, NSUInteger o, NSURL *r, BOOL *viejo, NSError **e) {
+    NSURL *u = ((NSURL *(*)(id, SEL, NSData *, NSUInteger, NSURL *, BOOL *, NSError **))resolver)(yo, s, b, o, r, viejo, e);
+    if ([u.path containsString:@"/despacio/"]) [NSThread sleepForTimeInterval:6];
+    return u;
+}
+static void despacio(const char *yo, KVAlmacen *a) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    NSURL *lejos = en(@"despacio/z.pdf"), *n = en(@"z-nuevo.pdf"), *diario = en(@"z-diario"), *u = en(@"cerca.pdf");
+    NSURL *uno = en(@"despacio/f.pdf"), *dos = en(@"z/f.pdf");
+    for (NSURL *x in @[lejos, dos]) [f createDirectoryAtURL:x.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    [documento(900000) writeToURL:lejos atomically:NO];
+    [documento(1200000) writeToURL:n atomically:YES];
+    NSData *d = documento(5000);
+    [d writeToURL:uno atomically:NO];
+    [d writeToURL:dos atomically:NO];
+    [documento(1000) writeToURL:u atomically:NO];
+    COMPROBAR(cortado(yo, n, lejos, diario, 300000) == 7, "cortado");
+    KVApertura *p = abrir(uno, a, NULL), *q = abrir(dos, a, NULL), *r = abrir(u, a, NULL);
+    [a apuntar:p.entrada];
+    dispatch_sync(KVFicheros(), ^{});
+    Method m = class_getClassMethod(NSURL.class, @selector(URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:));
+    resolver = method_setImplementation(m, (IMP)resolverDespacio);
+    NSDate *t = NSDate.date;
+    [a apuntar:q.entrada]; /* recientes pregunta si es el mismo que el de allí */
+    __block BOOL libre = NO;
+    dispatch_async(KVFicheros(), ^{ libre = YES; });
+    KVGuardado *g = conCambios(r.doc);
+    NSDictionary *s = KVSesionDe(r, g);
+    KVSesionEscribir(@"cerca", s);
+    g.antesDeColocar = ^(NSURL *x) { KVSesionGuardando(@"cerca", s, x); };
+    COMPROBAR(guardar(g, r, a, NO).que == KVGuardadoBien && !hay(abrir(u, a, NULL), @"cerca").count, "guardar y abrir otro");
+    COMPROBAR(KVColocar(n, u, NULL, diario) == KVGuardadoBien && apuntados(diario) == 1, "sin ir a buscar lo que quedó a medias allí");
+    double tarda = -t.timeIntervalSinceNow;
+    COMPROBAR(!libre && tarda < 5, "sin esperarlo: %.1f s", tarda);
+    dispatch_sync(KVFicheros(), ^{});
+    method_setImplementation(m, resolver);
+    COMPROBAR(-t.timeIntervalSinceNow > 5.5, "y de verdad tardaba");
 }
 static void firmas(NSURL *datos) {
     NSArray<KVFirma *> *(^de)(NSString *) = ^(NSString *n) {
@@ -910,6 +1035,10 @@ int main(int c, char **v) {
         parecidos();
         pocaMemoria();
         sesiones(a);
+        for (NSString *n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:KVSesiones().path error:NULL]) [NSFileManager.defaultManager removeItemAtURL:[KVSesiones() URLByAppendingPathComponent:n] error:NULL];
+        versiones(a);
+        yaPuesto(a);
+        despacio(v[0], a);
         despuesDelCorte(v[0]);
         diario(v[0]);
         cortes(v[0]);

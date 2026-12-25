@@ -356,6 +356,11 @@ static NSArray<NSString *> *partir(NSString *s, float tope, bool fija) {
 - (BOOL)igual:(KVCambio *)c { return _num == c.num && _marcable == c.marcable && _marca == c.marca && [_valor isEqualToString:c.valor]; }
 @end
 
+NSString *KVDecirCampo(NSString *clave, BOOL marcable, NSString *valor) {
+    NSString *n = [clave hasPrefix:@"#"] ? @"" : [clave componentsSeparatedByString:@"."].lastObject; /* «#»: sin nombre */
+    return marcable || !valor.length ? n : n.length ? [NSString stringWithFormat:@"%@: %@", n, valor] : valor;
+}
+
 @implementation KVFormulario {
     NSMutableDictionary<NSString *, KVCambio *> *_cambios;
     /* Lo que se está escribiendo ahora en el documento nuevo; vacío si no se está guardando. */
@@ -431,11 +436,15 @@ static NSArray<NSString *> *partir(NSString *s, float tope, bool fija) {
     }];
     return v;
 }
-- (void)deLista:(NSArray *)v {
+- (NSArray<NSString *> *)deLista:(NSArray *)v {
+    NSMutableArray *otros = [NSMutableArray new];
     for (NSArray *x in v) {
         if (![x isKindOfClass:NSArray.class] || x.count != 5 || ![x[0] isKindOfClass:NSString.class] || ![x[4] isKindOfClass:NSString.class]) continue;
-        if (!_cambios[x[0]]) _cambios[x[0]] = [[KVCambio alloc] initConNum:[x[1] intValue] valor:x[4] marcable:[x[2] boolValue] marca:[x[3] boolValue]];
+        KVCambio *c = [[KVCambio alloc] initConNum:[x[1] intValue] valor:x[4] marcable:[x[2] boolValue] marca:[x[3] boolValue]], *ya = _cambios[x[0]];
+        if (!ya) _cambios[x[0]] = c;
+        else if (ya.marca != c.marca || ![ya.valor isEqualToString:c.valor]) [otros addObject:KVDecirCampo(x[0], c.marcable, c.valor)];
     }
+    return otros;
 }
 @end
 
@@ -788,20 +797,27 @@ enum { TOPE_PASOS = 200 };
     if (_borrador && !_deBorrador) [v addObject:@[@0, @NO, [_borrador aLista], _claveBorrador ?: @""]];
     return v;
 }
-- (void)deLista:(NSArray *)v paginas:(int)n {
-    NSMutableSet *ya = [NSMutableSet new];
-    for (KVFicha *f in _fichas) [ya addObject:f.clave];
+- (NSArray<NSString *> *)deLista:(NSArray *)v paginas:(int)n {
+    NSMutableArray *otros = [NSMutableArray new];
     for (NSArray *x in v) {
-        if (![x isKindOfClass:NSArray.class] || x.count != 4 || ![x[3] isKindOfClass:NSString.class] || [ya containsObject:x[3]]) continue;
-        KVFicha *f = [KVFicha new];
+        if (![x isKindOfClass:NSArray.class] || x.count != 4 || ![x[3] isKindOfClass:NSString.class]) continue;
+        KVFicha *f = [KVFicha new], *ya = nil;
         f->num = [x[0] intValue];
         [f ponerClave:x[3]];
         [f ponerAntes:[KVNota deLista:x[1]]];
         [f ponerAhora:[KVNota deLista:x[2]]];
         int p = (f.ahora ?: f.antes).pagina;
-        if ((f.antes || f.ahora) && p >= 0 && p < n) [_fichas addObject:f];
+        if ((!f.antes && !f.ahora) || p < 0 || p >= n) continue;
+        for (KVFicha *o in _fichas) if ([o.clave isEqualToString:f.clave] || (f.antes && o.antes && f->num > 0 && o->num == f->num && o.antes.pagina == f.antes.pagina)) ya = o;
+        if (!ya || !ya.pendiente) {
+            if (ya) [_fichas removeObjectIdenticalTo:ya]; /* solo se había mirado */
+            [_fichas addObject:f];
+        } else if (f.ahora.conTexto && ![f.ahora.texto isEqualToString:ya.ahora.texto ?: @""]) {
+            [otros addObject:f.ahora.texto];
+        }
     }
     _version++;
+    return otros;
 }
 @end
 

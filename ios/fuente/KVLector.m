@@ -127,6 +127,7 @@ static void sombra(UIView *v) {
     NSMutableArray<KVRecuperable *> *_deAntes; /* cambios de antes de que se cerrase la aplicación, sin recuperar aún */
     NSString *_ficheroSesion;           /* los de ahora */
     __weak UIAlertController *_pregunta;
+    NSString *_suelta;                  /* esa misma, si no se ha podido abrir */
     NSString *_propia;                  /* los de esta misma ventana antes de cerrarse, hasta abrir el documento */
     NSDictionary *_sesion;              /* de la que se viene, hasta dar con el fichero */
     BOOL _soltado, _delante, _preguntado, _apuntada;
@@ -179,7 +180,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     NSData *permiso = _ap.entrada.permiso ?: [_ap.url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
     if (!permiso) return nil;
     [self apuntarYa];
-    return @{@"permiso": permiso, @"fichero": _propia ?: _ficheroSesion, @"nombre": _ap.nombre};
+    return @{@"permiso": permiso, @"fichero": _propia ?: _suelta ?: _ficheroSesion, @"nombre": _ap.nombre};
 }
 /* A los pocos segundos de cada cambio: la aplicación puede cerrarse sin haber pasado a segundo plano. */
 - (void)apuntarSesion {
@@ -200,7 +201,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     dispatch_block_t fin = KVSinCortar();
     [self guardarPosicion:YES];
     [self apuntarYa];
-    dispatch_async(KVFicheros(), ^{ dispatch_async(dispatch_get_main_queue(), fin); });
+    dispatch_async(KVFicheros(), ^{ dispatch_async(KVColaSesiones(), ^{ dispatch_async(dispatch_get_main_queue(), fin); }); });
     [_ap.doc tope:0];
     [_textos recortar:4];
     KVDoc *d = _ap.doc;
@@ -515,6 +516,9 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         [self pedirClave:conClave];
     } else {
         _fallido = YES;
+        if (_propia) [enUso() removeObject:_propia]; /* si se abre de otra manera, sus cambios son para esa */
+        _suelta = _propia;
+        _propia = nil;
         [self aviso:L(e == KV_E_FORMATO ? @"err_formato" : e == KV_E_MEMORIA ? @"err_memoria" : @"err_fichero")];
     }
 }
@@ -535,10 +539,12 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _vista.notas = _guardado.notas;
     _vista.tema = KVAjustes.tema;
     BOOL otra = NO;
-    for (KVRecuperable *r in [_deAntes copy]) if (!r.cambiado) {
+    NSMutableArray *seguras = [NSMutableArray new];
+    for (KVRecuperable *r in _deAntes) if (!r.cambiado) {
         otra |= ![r.fichero isEqualToString:_propia];
-        [self recuperar:r];
+        [seguras addObject:r];
     }
+    [self recuperar:seguras];
     BOOL queda = NO;
     for (KVRecuperable *r in _deAntes) queda |= [r.fichero isEqualToString:_propia];
     if (_propia && !queda) [enUso() removeObject:_propia];
@@ -564,12 +570,17 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _vista);
     [self preguntarRecuperar];
 }
-/* Pasan a ser cambios de esta ventana; los que ya se hayan hecho aquí mandan. */
-- (void)recuperar:(KVRecuperable *)r {
-    [_guardado.formulario deLista:r.campos];
-    [_guardado.notas deLista:r.notas paginas:_ap.doc.paginas];
-    [self olvidar:r pasando:YES];
-    if (r.perdidos.count) [self decirPerdidos:r.perdidos];
+/* Pasan a ser cambios de esta ventana; los que ya se hayan hecho aquí mandan, y después, los más nuevos. */
+- (void)recuperar:(NSArray<KVRecuperable *> *)v {
+    NSMutableArray<NSString *> *otros = [NSMutableArray new], *perdidos = [NSMutableArray new];
+    for (KVRecuperable *r in v) {
+        [otros addObjectsFromArray:[_guardado.formulario deLista:r.campos]];
+        [otros addObjectsFromArray:[_guardado.notas deLista:r.notas paginas:_ap.doc.paginas]];
+        [perdidos addObjectsFromArray:r.perdidos];
+        [self olvidar:r pasando:YES];
+    }
+    if (perdidos.count) [self decir:@"perdidos" lista:perdidos];
+    if (otros.count) [self decir:@"dos_versiones" lista:otros];
 }
 - (void)olvidar:(KVRecuperable *)r pasando:(BOOL)si {
     if (si) KVSesionPasar(_ficheroSesion, KVSesionDe(_ap, _guardado), r.fichero);
@@ -596,16 +607,13 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     [self cuandoSePueda:^{ [yo preguntarRecuperarYa]; }];
 }
 - (void)preguntarRecuperarYa {
-    KVRecuperable *r = _deAntes.firstObject;
-    if (!r) return;
+    NSArray<KVRecuperable *> *v = [_deAntes copy]; /* una pregunta para todos: no hay cómo distinguirlos */
+    if (!v.count) return;
     __weak KVLector *yo = self;
     UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"recuperar_titulo") message:LF(@"recuperar_texto", _ap.nombre) preferredStyle:UIAlertControllerStyleAlert];
-    UIAlertAction *si = KVAccion(L(@"recuperar"), UIAlertActionStyleDefault, ^{ [yo recuperarIgual:r]; });
+    UIAlertAction *si = KVAccion(L(@"recuperar"), UIAlertActionStyleDefault, ^{ [yo recuperarIgual:v]; });
     [a addAction:si];
-    [a addAction:KVAccion(L(@"descartar"), UIAlertActionStyleDestructive, ^{
-        [yo olvidar:r pasando:NO];
-        [yo otraPregunta];
-    })];
+    [a addAction:KVAccion(L(@"descartar"), UIAlertActionStyleDestructive, ^{ for (KVRecuperable *r in v) [yo olvidar:r pasando:NO]; })];
     a.preferredAction = si;
     _pregunta = a;
     [self ensenar:a];
@@ -614,32 +622,32 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _preguntado = NO;
     [self preguntarRecuperar];
 }
-- (void)recuperarIgual:(KVRecuperable *)r {
+- (void)recuperarIgual:(NSArray<KVRecuperable *> *)v {
     if (!self.abierto) return;
     KVDoc *d = _ap.doc;
     __weak KVLector *yo = self;
     dispatch_async(KVFondo(), ^{
-        [r ajustar:d.d];
-        dispatch_async(dispatch_get_main_queue(), ^{ [yo recuperar:r en:d]; });
+        for (KVRecuperable *r in v) [r ajustar:d.d];
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo recuperar:v en:d]; });
     });
 }
-- (void)recuperar:(KVRecuperable *)r en:(KVDoc *)d {
-    if (!self.abierto || ![_deAntes containsObject:r]) return;
+- (void)recuperar:(NSArray<KVRecuperable *> *)v en:(KVDoc *)d {
+    if (!self.abierto) return;
     if (d != _ap.doc) { /* se ha guardado mientras tanto: los números son otros */
-        [self recuperarIgual:r];
+        [self recuperarIgual:v];
         return;
     }
-    [self recuperar:r];
+    [self recuperar:v];
     [self alCambiarFormulario];
     [_vista repintar];
-    [self otraPregunta];
 }
-/* Lo que se había escrito y ya no tiene dónde ir: que al menos se pueda copiar. */
-- (void)decirPerdidos:(NSArray<NSString *> *)v {
+/* Lo que se había escrito y no se ha puesto en el documento: que al menos se pueda copiar. */
+- (void)decir:(NSString *)que lista:(NSArray<NSString *> *)v {
+    NSString *titulo = L([que stringByAppendingString:@"_titulo"]), *texto = L([que stringByAppendingString:@"_texto"]);
     NSMutableArray *con = [NSMutableArray new];
     for (NSString *t in v) if (t.length) [con addObject:t];
     NSString *s = [con componentsJoinedByString:@"\n"], *corto = s.length > 600 ? [[s substringWithRange:[s rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 600)]] stringByAppendingString:@"…"] : s;
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"perdidos_titulo") message:s.length ? [L(@"perdidos_texto") stringByAppendingFormat:@"\n\n%@", corto] : L(@"perdidos_texto")
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:titulo message:s.length ? [texto stringByAppendingFormat:@"\n\n%@", corto] : texto
                                                         preferredStyle:UIAlertControllerStyleAlert];
     __weak KVLector *yo = self;
     if (s.length) [a addAction:KVAccion(L(@"copiar"), UIAlertActionStyleDefault, ^{ [yo copiar:s]; })];
@@ -1745,9 +1753,9 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         NSString *m = que == KVGuardarCambiado ? @"cambiado_fuera" : que == KVGuardarSinSitio ? @"no_guardado_sitio" : que == KVGuardarCortado ? @"guardar_cortado" : e == KV_E_CONTRASENA ? @"no_rellenable"
             : e == KV_E_LETRA ? @"no_guardado_letra" : @"no_guardado_campos";
         UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"no_guardado") message:que == KVGuardarCortado ? LF(m, _ap.nombre) : L(m) preferredStyle:UIAlertControllerStyleAlert];
-        UIAlertAction *copia = KVAccion(L(@"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo copiaY:seguir ?: espera]; });
+        UIAlertAction *copia = KVAccion(L(@"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo copiaY:espera ?: seguir]; });
         [a addAction:copia];
-        if (que == KVGuardarCambiado) [a addAction:KVAccion(L(@"guardar_igual"), UIAlertActionStyleDestructive, ^{ [yo guardarIgualY:seguir ?: espera]; })];
+        if (que == KVGuardarCambiado) [a addAction:KVAccion(L(@"guardar_igual"), UIAlertActionStyleDestructive, ^{ [yo guardarIgualY:espera ?: seguir]; })];
         [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, espera)];
         a.preferredAction = copia;
         [self ensenar:a];
@@ -1763,8 +1771,8 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     KVReciente *x = ap.entrada;
     if (!ap.protegido && d) dispatch_async(KVFondo(), ^{ [KVAlmacen.comun hacerMiniatura:d de:x otra:YES]; });
     [self avisar:L(@"guardado")];
-    if (seguir) seguir();
-    else if (espera) espera();
+    if (espera) espera(); /* lo último que se ha pedido; si se sale para abrir otro, también se sale */
+    else if (seguir) seguir();
 }
 - (void)copiaY:(dispatch_block_t)seguir {
     _trasGuardar = seguir;

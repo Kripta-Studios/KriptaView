@@ -103,6 +103,9 @@ enum { KV_TOPE_ADJUNTO = 1 << 30 };
 @property (nonatomic, readonly) BOOL marcable, marca;
 @end
 
+/* «campo: lo escrito», o lo que haya de las dos cosas. */
+NSString *KVDecirCampo(NSString *clave, BOOL marcable, NSString *valor);
+
 /* Lo que se ha rellenado y aún no se ha guardado. Los campos con el mismo nombre son uno solo repetido por el documento, o
  * un grupo del que se marca una opción, así que hay como mucho un cambio por nombre. Solo del hilo de interfaz. */
 @interface KVFormulario : NSObject
@@ -121,7 +124,8 @@ enum { KV_TOPE_ADJUNTO = 1 << 30 };
 - (void)noGuardados;
 /* Por si el sistema cierra la aplicación, para una lista de propiedades: [clave, número, marcable, marca, valor]. */
 - (NSArray *)aLista;
-- (void)deLista:(NSArray *)v;           /* lo que ya se haya cambiado aquí se queda como está */
+/* Lo que ya se haya cambiado aquí se queda como está; devuelve, para decirlo, lo que por eso no se ha puesto. */
+- (NSArray<NSString *> *)deLista:(NSArray *)v;
 @end
 
 /* ---------- anotaciones ---------- */
@@ -188,7 +192,9 @@ extern const int KV_CLAROS[4], KV_VIVOS[4];
 @property (nonatomic, readonly, nullable) KVNota *borrador;
 /* Cada una, [número, antes, ahora, clave], con @NO donde no hay. */
 - (NSArray *)aLista;
-- (void)deLista:(NSArray *)v paginas:(int)n;                /* sin las que caigan fuera ni las que ya estén */
+/* Sin las que caigan fuera. Las que ya se hayan cambiado aquí se quedan como están; devuelve los textos que por eso no se han
+ * puesto. */
+- (NSArray<NSString *> *)deLista:(NSArray *)v paginas:(int)n;
 @end
 
 /* ---------- guardar ---------- */

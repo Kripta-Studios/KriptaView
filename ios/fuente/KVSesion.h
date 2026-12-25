@@ -7,9 +7,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 NSURL *KVSesiones(void);                    /* la carpeta */
 
-/* Lo pendiente de una ventana; nil si no hay nada. Hilo de interfaz. */
+/* Donde se leen y se escriben, en orden. No es KVFicheros(): recientes puede esperar ahí a un sitio que no responde. */
+dispatch_queue_t KVColaSesiones(void);
+
+/* Lo pendiente de una ventana; nil si no hay nada. Mientras se guarda, aunque no quede nada: haberlo deshecho cuenta. Hilo
+ * de interfaz. */
 NSDictionary *_Nullable KVSesionDe(KVApertura *ap, KVGuardado *g);
-/* Estas tres, en KVFicheros() y en el orden en que se piden. */
+/* Estas tres no esperan. */
 void KVSesionEscribir(NSString *n, NSDictionary *_Nullable s);                      /* nil: la borra */
 void KVSesionPasar(NSString *n, NSDictionary *_Nullable s, NSString *de);           /* y borra `de`, solo si `n` ha quedado escrita */
 void KVSesionNoSeGuarda(NSString *n);                                               /* olvida lo de KVSesionGuardando */
@@ -23,7 +27,7 @@ void KVSesionGuardando(NSString *n, NSDictionary *_Nullable s, NSURL *nuevo);
 @property (nonatomic, readonly) BOOL cambiado;              /* el documento ya no es el mismo: que decida quien los hizo */
 @property (nonatomic, readonly) NSArray *campos, *notas;    /* para `deLista:` */
 @property (nonatomic, readonly) NSArray<NSString *> *perdidos; /* lo escrito que ya no tiene sitio en el documento */
-/* Los que hay para `ap`, sin mirar los de `salvo`; `propia`, la de esta ventana, aunque no lo parezca. Bloquea. */
+/* Los que hay para `ap`, del más nuevo al más viejo, sin mirar los de `salvo`; `propia`, la de esta ventana, aunque no lo parezca. Bloquea. */
 + (NSArray<KVRecuperable *> *)para:(KVApertura *)ap propia:(nullable NSString *)propia salvo:(NSSet<NSString *> *)salvo;
 /* En un documento que ha cambiado los números son otros: busca cada campo por su nombre y cada nota por lo que es. Bloquea. */
 - (void)ajustar:(kv_doc *)d;
