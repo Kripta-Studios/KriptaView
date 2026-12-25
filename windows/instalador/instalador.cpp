@@ -287,19 +287,28 @@ static int instalar() {
 
 /* ==================== Desinstalar ==================== */
 
-static void borrar_carpeta(const wchar_t *c, int hondo) {
-    wchar_t m[RUTA], r[RUTA];
-    WIN32_FIND_DATAW d;
-    if (hondo > 8 || !unir(m, c, L"*")) return;
-    HANDLE h = FindFirstFileW(m, &d);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        if (!wcscmp(d.cFileName, L".") || !wcscmp(d.cFileName, L"..") || !unir(r, c, d.cFileName)) continue;
-        if (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue; /* un enlace a otro sitio no se sigue ni se toca */
-        if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) borrar_carpeta(r, hondo + 1);
-        else DeleteFileW(r);
-    } while (FindNextFileW(h, &d));
-    FindClose(h);
+/* Lo que escribe el programa en su carpeta de datos (almacen.cpp), por su nombre: puede haber cosas de otro */
+static void borrar_datos(const wchar_t *c) {
+    static const wchar_t *const SUYOS[] = {L"ajustes.txt", L"ajustes.txt.*.nuevo", L"recientes.txt", L"recientes.txt.*.nuevo",
+                                           L"portadas\\????????????????.jpg", L"portadas\\????????????????.jpg.*.nuevo"};
+    wchar_t p[RUTA], m[RUTA], r[RUTA];
+    if (!unir(p, c, L"portadas")) return;
+    const DWORD a = GetFileAttributesW(p);
+    const bool enlace = a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT); /* a otro sitio: no se sigue ni se toca */
+    for (const wchar_t *f : SUYOS) {
+        const bool portada = wcschr(f, L'\\');
+        WIN32_FIND_DATAW d;
+        if ((portada && enlace) || !unir(m, c, f)) continue;
+        HANDLE h = FindFirstFileW(m, &d);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (d.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            if (portada && wcsspn(d.cFileName, L"0123456789abcdef") != 16) continue;
+            if (unir(r, portada ? p : c, d.cFileName)) DeleteFileW(r);
+        } while (FindNextFileW(h, &d));
+        FindClose(h);
+    }
+    if (!enlace) RemoveDirectoryW(p); /* solo si se quedan vacías */
     RemoveDirectoryW(c);
 }
 
@@ -317,7 +326,10 @@ static int quitar(const wchar_t *de, bool datos) {
     RemoveDirectoryW(de);
     if (datos) {
         PWSTR p = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)) && unir(r, p, L"KriptaView")) borrar_carpeta(r, 0);
+        const DWORD k = GetEnvironmentVariableW(L"KRIPTAVIEW_DATOS", r, RUTA); /* como el programa: las pruebas no tocan los del usuario */
+        if (k) {
+            if (k < RUTA) borrar_datos(r);
+        } else if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &p)) && unir(r, p, L"KriptaView")) borrar_datos(r);
         CoTaskMemFree(p);
     }
     unir(r, de, L"KriptaView.exe");

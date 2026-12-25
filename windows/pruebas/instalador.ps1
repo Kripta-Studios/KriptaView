@@ -45,8 +45,19 @@ Set-Content (Join-Path $carpeta 'suyo.viejo') 'de otro'
 Lanzar $instalador "/D=$carpeta /S"
 $dentro = Join-Path $carpeta 'KriptaView'
 if (-not (Test-Path (Join-Path $dentro 'KriptaView.exe'))) { throw 'No se ha instalado dentro' }
-Lanzar (Join-Path $dentro 'desinstalar.exe') '/S'
+# Al borrar los ajustes, solo lo que escribe el programa: en su carpeta de datos puede haber algo de otro
+$datos = Join-Path $carpeta 'datos de prueba'
+$env:KRIPTAVIEW_DATOS = $datos
+[void](New-Item -ItemType Directory (Join-Path $datos 'portadas'))
+foreach ($f in 'ajustes.txt', 'ajustes.txt.12.nuevo', 'recientes.txt', 'portadas\0123456789abcdef.jpg', 'portadas\0123456789abcdef.jpg.12.nuevo',
+    'ajeno.ps1', 'portadas\vacaciones-26abc.jpg', 'portadas\ajena.jpg') { Set-Content (Join-Path $datos $f) 'x' }
+Lanzar (Join-Path $dentro 'desinstalar.exe') '/S', '/datos'
 for ($i = 0; $i -lt 100 -and (Test-Path $dentro); $i++) { Start-Sleep -Milliseconds 100 }
+$env:KRIPTAVIEW_DATOS = $null
+for ($i = 0; $i -lt 100 -and @(Get-ChildItem $datos -Recurse -File).Count -gt 3; $i++) { Start-Sleep -Milliseconds 100 }
+$queda = @(Get-ChildItem $datos -Recurse -File | Sort-Object Name).Name -join ' '
+if ($queda -ne 'ajena.jpg ajeno.ps1 vacaciones-26abc.jpg') { throw "Queda en los datos: $queda" }
+Remove-Item -Recurse $datos
 $queda = @(Get-ChildItem $carpeta -Recurse).Name -join ' '
 if ($queda -ne 'LICENSE mio.txt suyo.viejo') { throw "Queda: $queda" }
 if ((Get-Content (Join-Path $carpeta 'LICENSE')) -ne 'de otro') { throw 'Se ha pisado un fichero ajeno' }
