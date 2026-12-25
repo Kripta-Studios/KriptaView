@@ -8,6 +8,7 @@
 #include "prueba.h"
 
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
@@ -558,6 +559,57 @@ static void parecidos(void) {
     COMPROBAR(a.visibles.count == 2, "y no sale dos veces: %d", (int)a.visibles.count);
 }
 
+/* ==================== Avisos de poca memoria ==================== */
+
+/* El sistema los manda en cualquier momento: soltar lo guardado mientras se dibuja y se lee no puede cambiar un solo punto.
+ * La página repite dos formularios translúcidos y un sombreado, que el motor guarda ya dibujados. */
+static void pocaMemoria(void) {
+    enum { LADO = 200, VUELTAS = 60 };
+    static char forma[] = "<< /Type /XObject /Subtype /Form /BBox [0 0 60 60] /Group << /S /Transparency /I true >> /Resources << /ExtGState << /G << /ca 0.5 >> >> "
+        "/Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 60 60] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> >> >> >> /Length 47 >>\n"
+        "stream\n/G gs /S sh 0 1 0 rg 10 10 40 40 re f 5 5 9 9 re f\nendstream";
+    NSMutableString *q = [NSMutableString new];
+    for (int i = 0; i < 24; i++) [q appendFormat:@"q %.1f 0 0 %.1f %d %d cm /X Do Q\n", 1 + i % 3 * 0.5, 1 + i % 2 * 0.5, i % 6 * 50, i / 6 * 70];
+    NSString *pagina = [NSString stringWithFormat:@"<< /Length %lu >>\nstream\n%@endstream", (unsigned long)q.length, q];
+    const char *o[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 300] /Resources << /XObject << /X 6 0 R >> >> >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>", "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Rotate 90 >>", pagina.UTF8String, forma};
+    trozo v[6];
+    for (int i = 0; i < 6; i++) v[i] = (trozo){(const uint8_t *)o[i], strlen(o[i])};
+    size_t n;
+    uint8_t *b = pdf_trozos(v, 6, "/Root 1 0 R", &n);
+    NSURL *u = en(@"memoria.pdf");
+    [[NSData dataWithBytesNoCopy:b length:n] writeToURL:u atomically:NO];
+    KVDoc *d = abrirDoc(u);
+    if (!d) return;
+    NSData *(^pintar)(int, int) = ^NSData *(int p, int hilos) {
+        NSMutableData *x = [NSMutableData dataWithLength:LADO * LADO * 4];
+        kv_pintar r = {.pagina = p, .ancho = LADO, .alto = LADO, .w = LADO, .h = LADO, .hilos = hilos};
+        return kv_doc_pintar(d.d, &r, x.mutableBytes, LADO * 4) == 0 ? x : nil;
+    };
+    NSArray<NSData *> *bien = @[pintar(0, 1) ?: NSData.data, pintar(1, 1) ?: NSData.data];
+    COMPROBAR(bien[0].length && ![bien[0] isEqual:bien[1]] && memcmp(bien[0].bytes, (const char *)bien[0].bytes + 4, LADO * 4), "se dibuja algo");
+    __block _Atomic int malas = 0, quedan = 3;
+    dispatch_group_t g = dispatch_group_create();
+    dispatch_queue_t c = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    for (int h = 0; h < 2; h++) dispatch_group_async(g, c, ^{
+        for (int i = 0; i < VUELTAS; i++) @autoreleasepool { if (![pintar((i + h) % 2, 1 + i % 2) isEqual:bien[(NSUInteger)((i + h) % 2)]]) malas++; }
+        quedan--;
+    });
+    dispatch_group_async(g, c, ^{
+        for (int i = 0; i < VUELTAS; i++) kv_texto_soltar(kv_doc_texto(d.d, i % 2));
+        quedan--;
+    });
+    __block int avisos = 0;
+    dispatch_group_async(g, c, ^{
+        for (; atomic_load(&quedan) > 0; avisos++) {
+            kv_doc_soltar_memoria(d.d);
+            usleep(200);
+        }
+    });
+    dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+    COMPROBAR(malas == 0 && avisos > 10, "%d dibujos distintos con %d avisos", malas, avisos);
+}
+
 /* ==================== Desplazamiento ==================== */
 
 static double inercia(double v, double dt, double *segundos) { /* cuánto recorre, a ese ritmo de fotogramas */
@@ -664,6 +716,7 @@ int main(int c, char **v) {
         if (c > 1) firmas([[NSURL fileURLWithPath:@(v[1])].URLByDeletingLastPathComponent URLByAppendingPathComponent:@"firmas"]);
         fallosAlGuardar(c > 2 ? [NSURL fileURLWithPath:@(v[2])] : nil, a);
         parecidos();
+        pocaMemoria();
         despuesDelCorte(v[0]);
         cortes(v[0]);
         dispatch_barrier_sync(KVCierre(), ^{});

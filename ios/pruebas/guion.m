@@ -5,7 +5,7 @@
  *   rellena N TEXTO | marca N | campos | notas | ficha N QUÉ | pon X Y | resalta TIPO COLOR | letra CATEGORÍA | opciones [CUÁL] | voz | primero RUTA | salto PÁGINA | acerca | dialogo | escribe TEXTO | responde BOTÓN | sesion | recupera
  *   menus | manda MENSAJE (como un atajo) | copiado | adjuntos [N] | papel FICHERO.pdf | provisionales | ajuste CLAVE VALOR | tema N | aspecto N | arbol | inicio | memoria | salir
  *   lee CLAVE (del lector) | encima (qué hay) | arriba MENSAJE | comenta TEXTO (en el comentario abierto) | anade FICHERO (un byte)
- *   panel PESTAÑA | fila N | desfila N | marcador N (como si lo cambiara otra ventana) | sinpaneles (uno de mentira al elegir ficheros) | elige RUTA */
+ *   panel PESTAÑA | fila N | desfila N | marcador N (como si lo cambiara otra ventana) | sinpaneles (uno de mentira al elegir ficheros) | elige RUTA | suelta RUTA [datos] */
 #import "KVLector.h"
 #import "KVPagina.h"
 #import "KVAnotador.h"
@@ -296,6 +296,20 @@ void KVGuionEmpezar(UIWindow *w) {
             printf("  quedan %ld\n", (long)[t numberOfRowsInSection:0]);
         } else if ([q isEqual:@"marcador"]) {
             [(KVMarcas *)[self.lector valueForKeyPath:@"ap.entrada.marcas"] alternarDe:r.intValue - 1 a:r.intValue];
+        } else if ([q isEqual:@"suelta"]) { /* suelta RUTA [datos]: como si se arrastrara desde otra aplicación, el fichero o solo su contenido */
+            BOOL datos = [p.lastObject isEqual:@"datos"];
+            NSURL *u = [NSURL fileURLWithPath:datos ? [r substringToIndex:r.length - 6] : r];
+            NSItemProvider *x = [NSItemProvider new];
+            x.suggestedName = u.lastPathComponent.stringByDeletingPathExtension;
+            if (datos) [x registerDataRepresentationForTypeIdentifier:@"com.adobe.pdf" visibility:NSItemProviderRepresentationVisibilityAll loadHandler:^NSProgress *(void (^d)(NSData *, NSError *)) {
+                d([NSData dataWithContentsOfURL:u], nil);
+                return nil;
+            }];
+            else [x registerFileRepresentationForTypeIdentifier:@"com.adobe.pdf" fileOptions:NSItemProviderFileOptionOpenInPlace visibility:NSItemProviderRepresentationVisibilityAll loadHandler:^NSProgress *(void (^d)(NSURL *, BOOL, NSError *)) {
+                d(u, YES, nil);
+                return nil;
+            }];
+            [(id)_w.windowScene.delegate performSelector:NSSelectorFromString(@"soltar:") withObject:x];
         } else if ([q isEqual:@"sinpaneles"]) {
             Method m = class_getInstanceMethod(UIDocumentPickerViewController.class, @selector(initForExportingURLs:asCopy:));
             method_setImplementation(m, (IMP)deMentira);

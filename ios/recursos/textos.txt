@@ -73,3 +73,4 @@ f_alcance | Scope | Alcance
 f_sin_red | The Internet was not consulted to see whether the certificate was revoked. | No se consultó por Internet si el certificado fue revocado.
 f_campo | Field | Campo
 f_ir | Go to its page | Ir a su página
+soltar_no | That PDF couldn’t be opened | No se ha podido abrir ese PDF

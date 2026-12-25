@@ -2,6 +2,7 @@
 /* El arranque, las ventanas (una en el iPhone; las que se quieran en el iPad) y los menús del teclado. */
 #import "KVInicio.h"
 #import "KVLector.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 /* Lo que aplica un menú lo hace quien esté delante: el lector o el inicio. */
 @protocol KVOrdenes
@@ -38,7 +39,7 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
 
 /* ==================== Una ventana ==================== */
 
-@interface KVEscena : UIResponder <UIWindowSceneDelegate, UIGestureRecognizerDelegate>
+@interface KVEscena : UIResponder <UIWindowSceneDelegate, UIGestureRecognizerDelegate, UIDropInteractionDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
 
@@ -58,6 +59,7 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
     _window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)s];
     _window.tintColor = KVPintura(KVAcento);
     _window.rootViewController = _nav;
+    [_nav.view addInteraction:[[UIDropInteraction alloc] initWithDelegate:self]];
     [KVAjustes aplicarAspecto:_window];
 #if TARGET_OS_MACCATALYST
     ((UIWindowScene *)s).titlebar.titleVisibility = UITitlebarTitleVisibilityHidden;
@@ -113,23 +115,56 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
     (void)s;
     UIOpenURLContext *c = v.anyObject;
     if (!c.URL.isFileURL) return;
-    NSURL *u = c.options.openInPlace ? c.URL : aDocumentos(c.URL);
+    [self deFuera:c.options.openInPlace ? c.URL : deBuzon(c.URL)];
+}
+- (void)deFuera:(NSURL *)u {
     if (!self.lector && _nav.presentedViewController && !_nav.presentedViewController.isBeingDismissed) [_nav dismissViewControllerAnimated:NO completion:^{ [self abrir:u]; }];
     else [self abrir:u];
 }
-/* Una copia para nosotros, que el sistema deja en Documents/Inbox: a la carpeta que se ve en Archivos. */
-static NSURL *aDocumentos(NSURL *u) {
+/* A la carpeta que se ve en Archivos, sin pisar nada. nil si no se puede. */
+static NSURL *aDocumentos(NSURL *u, BOOL copia) {
     NSFileManager *f = NSFileManager.defaultManager;
-    if (![u.URLByDeletingLastPathComponent.lastPathComponent isEqualToString:@"Inbox"]) return u;
-    NSURL *c = u.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+    NSURL *c = [f URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *n = u.URLByDeletingPathExtension.lastPathComponent, *e = u.pathExtension;
     for (int i = 1; i < 1000; i++) {
         NSURL *d = [c URLByAppendingPathComponent:i == 1 ? u.lastPathComponent : [[NSString stringWithFormat:@"%@ %d", n, i] stringByAppendingPathExtension:e] ?: n];
         if ([f fileExistsAtPath:d.path]) continue;
-        if ([f moveItemAtURL:u toURL:d error:NULL]) return d;
+        if (copia ? [f copyItemAtURL:u toURL:d error:NULL] : [f moveItemAtURL:u toURL:d error:NULL]) return d;
         break;
     }
-    return u;
+    return nil;
+}
+/* Una copia para nosotros, que el sistema deja en Documents/Inbox. */
+static NSURL *deBuzon(NSURL *u) {
+    return [u.URLByDeletingLastPathComponent.lastPathComponent isEqualToString:@"Inbox"] ? aDocumentos(u, NO) ?: u : u;
+}
+
+/* ---------- soltar un PDF en la ventana ---------- */
+
+- (void)avisar:(NSString *)s { KVAviso(_nav.view, s); } /* en la ventana misma no hay guía del teclado y quedaría fuera */
+
+- (BOOL)dropInteraction:(UIDropInteraction *)i canHandleSession:(id<UIDropSession>)s {
+    return !s.localDragSession && [s hasItemsConformingToTypeIdentifiers:@[UTTypePDF.identifier]];
+}
+- (UIDropProposal *)dropInteraction:(UIDropInteraction *)i sessionDidUpdate:(id<UIDropSession>)s {
+    return [[UIDropProposal alloc] initWithDropOperation:UIDropOperationCopy];
+}
+- (void)dropInteraction:(UIDropInteraction *)i performDrop:(id<UIDropSession>)s {
+    for (UIDragItem *x in s.items) if ([x.itemProvider hasItemConformingToTypeIdentifier:UTTypePDF.identifier]) {
+        [self soltar:x.itemProvider];
+        return;
+    }
+}
+/* El propio fichero, si quien lo da lo permite; si no, la copia que pasa, que solo dura lo que esta llamada. */
+- (void)soltar:(NSItemProvider *)p {
+    __weak KVEscena *yo = self;
+    [p loadInPlaceFileRepresentationForTypeIdentifier:UTTypePDF.identifier completionHandler:^(NSURL *u, BOOL propio, NSError *e) {
+        NSURL *z = !u || propio ? u : aDocumentos(u, YES);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (z) [yo deFuera:z];
+            else [yo avisar:L(@"soltar_no")];
+        });
+    }];
 }
 - (void)abrir:(NSURL *)u {
     KVLector *l = self.lector;

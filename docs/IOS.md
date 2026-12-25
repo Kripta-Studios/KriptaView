@@ -86,6 +86,7 @@ TestFlight también distribuye la aplicación a otras personas, así que la duda
 | El menú de selección ofrece las aplicaciones instaladas | «Consultar», el diccionario del sistema |
 | — | Tocar la barra de estado lleva al principio |
 | — | Apple Pencil: dibuja al apoyarlo; el doble toque cambia a la goma |
+| — | Soltar un PDF en la ventana lo abre |
 | — | Varias ventanas en el iPad, y menús con los atajos de `ATAJOS.md` |
 | Si falla a mitad un guardado sobre un fichero de otra aplicación, avisa | Lo termina o lo deshace al volver a abrirse |
 
@@ -111,7 +112,6 @@ Nada de esto tiene botón:
 - Traducir la selección.
 - La presentación a pantalla completa, los atajos de una sola letra y ⌘8, que están en macOS.
 - Una extensión propia para el menú de compartir. Desde otra aplicación se usa «Abrir en KriptaView».
-- Arrastrar un PDF hasta la ventana en el iPad.
 
 ## Cómo se prueba
 
