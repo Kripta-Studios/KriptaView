@@ -349,7 +349,9 @@ static void seguir(void) {
         NSMutableArray *ev = [NSMutableArray new];
         for (int i = 1; i <= 10; i++) [ev addObject:raton(NSEventTypeLeftMouseDragged, n(1) + (n(3) - n(1)) * i / 10, n(2) + (n(4) - n(2)) * i / 10, 1, 0)];
         [ev addObject:raton(NSEventTypeLeftMouseUp, n(3), n(4), 1, 0)];
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ for (NSEvent *e in ev) { usleep(60000); [NSApp postEvent:e atStart:NO]; } });
+        dispatch_queue_t otra = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0); /* el principal está dentro del arrastre */
+        for (NSUInteger i = 0; i < ev.count; i++)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i + 1) * 60 * NSEC_PER_MSEC), otra, ^{ [NSApp postEvent:ev[i] atStart:NO]; });
         [ventana() sendEvent:raton(NSEventTypeLeftMouseDown, n(1), n(2), 1, 0)];
     }
     else if ([k isEqual:@"arbol"]) arbol(NSAccessibilityUnignoredDescendant(ventana()), 0);
