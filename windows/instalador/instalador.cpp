@@ -224,10 +224,15 @@ static bool registrar(uint64_t bytes) {
     return bien;
 }
 
+/* Hasta dos segundos: otro programa puede tenerlo abierto un momento */
+static void borrar(const wchar_t *r) {
+    for (int i = 0; i < 40 && !DeleteFileW(r) && GetFileAttributesW(r) != INVALID_FILE_ATTRIBUTES; i++) Sleep(50);
+}
+
 static void olvidar() {
     wchar_t l[RUTA];
     acceso(l);
-    if (*l) DeleteFileW(l);
+    if (*l) borrar(l); /* recién puesto, el menú Inicio lo está leyendo */
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\KriptaView.pdf");
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\KriptaView.exe");
     RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Classes\\.pdf\\OpenWithProgids", L"KriptaView.pdf");
@@ -316,9 +321,7 @@ static int quitar(const wchar_t *de, bool datos) {
     wchar_t r[RUTA];
     olvidar();
     for (const wchar_t *f : FICHEROS) {
-        if (!unir(r, de, f)) continue;
-        /* el desinstalador tarda un momento en cerrarse */
-        for (int i = 0; i < 40 && !DeleteFileW(r) && GetFileAttributesW(r) != INVALID_FILE_ATTRIBUTES; i++) Sleep(50);
+        if (unir(r, de, f)) borrar(r); /* el desinstalador tarda un momento en cerrarse */
     }
     limpiar(de);
     if (unir(r, de, L"fuentes")) RemoveDirectoryW(r);

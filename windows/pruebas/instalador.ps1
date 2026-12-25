@@ -36,9 +36,12 @@ for ($i = 0; $i -lt 100 -and (Test-Path (Join-Path $carpeta 'desinstalar.exe'));
 Start-Sleep -Milliseconds 500
 $queda = @(Get-ChildItem $carpeta -Recurse).Name -join ' '
 if ($queda -ne 'mio.txt') { throw "Queda: $queda" }
-if (Test-Path $acceso) { throw 'Queda el acceso directo' }
-$cambia = Compare-Object $antes @(Foto)
-if ($cambia) { throw "El registro ha cambiado: $($cambia | Out-String)" }
+function Limpio {
+    if (Test-Path $acceso) { throw 'Queda el acceso directo' }
+    $cambia = Compare-Object $antes @(Foto)
+    if ($cambia) { throw "El registro ha cambiado: $($cambia | Out-String)" }
+}
+Limpio
 # En una carpeta con otras cosas, y sin comillas: va dentro de otra y no toca nada
 Set-Content (Join-Path $carpeta 'LICENSE') 'de otro'
 Set-Content (Join-Path $carpeta 'suyo.viejo') 'de otro'
@@ -58,6 +61,15 @@ for ($i = 0; $i -lt 100 -and @(Get-ChildItem $datos -Recurse -File).Count -gt 3;
 $queda = @(Get-ChildItem $datos -Recurse -File | Sort-Object Name).Name -join ' '
 if ($queda -ne 'ajena.jpg ajeno.ps1 vacaciones-26abc.jpg') { throw "Queda en los datos: $queda" }
 Remove-Item -Recurse $datos
+Limpio
+# Con el acceso directo abierto por otro un momento, se quita igual
+Lanzar $instalador '/S', "`"/D=$dentro`""
+$otro = [IO.File]::Open($acceso, 'Open', 'Read', 'Read')
+Start-Process (Join-Path $dentro 'desinstalar.exe') '/S'
+Start-Sleep -Milliseconds 700
+$otro.Close()
+for ($i = 0; $i -lt 100 -and (Test-Path $dentro); $i++) { Start-Sleep -Milliseconds 100 }
+Limpio
 $queda = @(Get-ChildItem $carpeta -Recurse).Name -join ' '
 if ($queda -ne 'LICENSE mio.txt suyo.viejo') { throw "Queda: $queda" }
 if ((Get-Content (Join-Path $carpeta 'LICENSE')) -ne 'de otro') { throw 'Se ha pisado un fichero ajeno' }
