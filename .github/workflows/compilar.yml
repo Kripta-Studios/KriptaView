@@ -40,9 +40,9 @@ jobs:
         run: |
           if [ "${{ matrix.modo }}" = saneadores ]; then
             export CFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g"
-            aplicacion=OFF
-            if [ "$RUNNER_OS" = Linux ]; then aplicacion=ON; fi
-            cmake -B build -DKV_ESTRICTO=ON -DCMAKE_BUILD_TYPE=Debug -DKV_APLICACION="$aplicacion"
+            guion=OFF
+            if [ "$RUNNER_OS" = macOS ]; then export OBJCFLAGS="$CFLAGS"; guion=ON; fi
+            cmake -B build -DKV_ESTRICTO=ON -DCMAKE_BUILD_TYPE=Debug -DKV_GUION="$guion"
           else
             cmake -B build -DKV_ESTRICTO=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           fi

@@ -82,3 +82,14 @@ add_custom_command(TARGET KriptaViewApp POST_BUILD
             "$<TARGET_BUNDLE_DIR:KriptaViewApp>/Contents/Resources/licencias"
     COMMAND codesign --force -s - "$<TARGET_BUNDLE_DIR:KriptaViewApp>"
     COMMENT "Licencias y firma ad hoc" VERBATIM)
+
+# Cerrar y cambiar de documento con todo a medias: ni se cuelga ni usa lo que ya no está. Más útil con saneadores.
+if(KV_PRUEBAS AND KV_GUION)
+    foreach(f a b)
+        configure_file("${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf" "${CMAKE_CURRENT_BINARY_DIR}/cierre/${f}.pdf" COPYONLY)
+    endforeach()
+    add_test(NAME mac_cierre COMMAND KriptaViewApp WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cierre")
+    set_tests_properties(mac_cierre PROPERTIES TIMEOUT 330
+        ENVIRONMENT "KV_GUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/cierre.guion;KV_LIMITE=300"
+        FAIL_REGULAR_EXPRESSION "error -?[0-9];AddressSanitizer;runtime error")
+endif()
