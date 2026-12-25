@@ -401,7 +401,7 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     }
     NSString *s = [NSString stringWithFormat:L(@"Volver a la página %@"), [v.fichero etiqueta:p] ?: @(p + 1).stringValue];
     _volver.title = [@"\u2002" stringByAppendingString:s];
-    _volver.accessibilityLabel = s;
+    _volver.image.accessibilityDescription = s; /* con icono, es el nombre que lee VoiceOver */
     [self ofrecerVolver:YES];
     NSUInteger t = _turnoVolver;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
