@@ -21,6 +21,7 @@ bool dibujo_leer(Vec<uint8_t> &px);
 
 extern double prueba_algo, prueba_nitido;
 Txt prueba_elige, prueba_copiado, prueba_fuera, prueba_impreso;
+bool prueba_al_paso;
 
 /* Disco lleno, o un corte a mitad, después de escribir tantos bytes: el enlazador pone esta función delante de la del núcleo */
 static volatile LONG64 cabe = -1;
@@ -418,9 +419,13 @@ static void hacer(wchar_t *s) {
         if (r.right != vt.pw || r.bottom != vt.ph) falla(L"lo que se ve no llena la ventana", forma(L"%ldx%ld de %dx%d", r.right, r.bottom, vt.pw, vt.ph));
         tarjeta_entera();
     } else if (es(L"mide") && !wcsncmp(a, L"abrir ", 6)) {
+        prueba_al_paso = true;
         medir_abrir(a + 6);
+        prueba_al_paso = false;
     } else if (es(L"mide") && swscanf(a, L"bajar %f %f", &x, &y) == 2) {
+        prueba_al_paso = true;
         medir_bajar(x, y);
+        prueba_al_paso = false;
     } else if (es(L"elige")) {
         prueba_elige = a;
     } else if (es(L"hay") || es(L"falta")) {

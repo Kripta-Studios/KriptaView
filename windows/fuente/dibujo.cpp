@@ -479,7 +479,12 @@ bool dibujo_empezar() {
 /* false: la ventana no se ve y no hay que darse prisa */
 bool dibujo_acabar() {
     HRESULT r = ctx->EndDraw();
+#ifdef KV_PRUEBAS_UI
+    extern bool prueba_al_paso; /* con la pantalla en reposo, Windows la refresca cuatro veces por segundo: solo se espera al medir */
+    if (SUCCEEDED(r)) r = cadena->Present(prueba_al_paso ? 1 : 0, 0);
+#else
     if (SUCCEEDED(r)) r = cadena->Present(1, 0);
+#endif
     if (r == DXGI_STATUS_OCCLUDED) return false;
     if (FAILED(r)) { /* controlador actualizado, tarjeta desconectada... */
         soltar();
