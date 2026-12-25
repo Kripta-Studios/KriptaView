@@ -24,6 +24,8 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 **Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue.
 
+**Con páginas pesadas, primero una vista rápida.** El planificador mide lo que cuesta cada página. Si la que se ve lleva 40 ms sin llegar, o el documento viene tardando más que eso, antes de la nítida pide la página entera en pequeño y la estira. Mientras se lee, prepara así las páginas vecinas, más hacia donde se avanza. Si las páginas salen en menos de 25 ms no hace nada de esto: gastaría sin que se notase y enseñaría algo borroso sin necesidad.
+
 **La posición es (fila, fracción de fila), no píxeles.** Así el zoom, el giro, un cambio de ventana o un tamaño de página corregido no mueven lo que se está leyendo. Las alturas van en un árbol de Fenwick: pasar de posición a página cuesta O(log n).
 
 **Los tamaños de página llegan en segundo plano.** Al abrir se miden los que caben en 2 ms; el resto se supone igual a la primera página y se corrige sin saltos.
@@ -51,3 +53,4 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 | Carreras | compilar con `-fsanitize=thread` y pasar `hilos` |
 | PDF estropeados | `kv_mutar semilla segundos contraseña *.pdf`, con saneadores |
 | Costuras entre teselas | `kv_costuras *.pdf` |
+| Fluidez y blancos | `kv_lectura *.pdf`; `generar_pesado.py salida.pdf` hace un PDF pesado para medir |
