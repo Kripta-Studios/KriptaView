@@ -1174,6 +1174,8 @@ static gboolean continuar(gpointer datos) {
     case 18: {
         ventana *otra = g->otra;
         if (!otra->doc || otra->primera_pintura) break;
+        /* Se abre por donde iba la otra cuando se apuntó, que puede ser cualquier página. */
+        if (kv_vista_pagina(otra->doc->vista)) ir_a(otra, 0);
         capa *c = capa_de(otra->doc, 0);
         if (!c) break;
         COMPROBAR(prueba_colores(v, otra), "aspecto de la aplicación y papel independientes");
