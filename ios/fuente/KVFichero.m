@@ -1,0 +1,573 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#import "KVFichero.h"
+
+#import <ImageIO/ImageIO.h>
+#include <TargetConditionals.h>
+#include <copyfile.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if TARGET_OS_MACCATALYST || TARGET_OS_OSX
+#define PERMISO_CREAR NSURLBookmarkCreationWithSecurityScope
+#define PERMISO_LEER NSURLBookmarkResolutionWithSecurityScope
+#else
+#define PERMISO_CREAR 0
+#define PERMISO_LEER 0
+#endif
+
+static NSFileManager *ficheros(void) { return NSFileManager.defaultManager; }
+
+static NSData *permisoPara(NSURL *u) {
+    return [u bookmarkDataWithOptions:PERMISO_CREAR includingResourceValuesForKeys:nil relativeToURL:nil error:NULL]
+        ?: [u bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
+}
+static NSURL *urlDe(NSData *permiso) {
+    if (!permiso) return nil;
+    return [NSURL URLByResolvingBookmarkData:permiso options:PERMISO_LEER relativeToURL:nil bookmarkDataIsStale:NULL error:NULL]
+        ?: [NSURL URLByResolvingBookmarkData:permiso options:0 relativeToURL:nil bookmarkDataIsStale:NULL error:NULL];
+}
+
+/* ==================== Recientes ==================== */
+
+@implementation KVMarcas
+- (instancetype)init {
+    if ((self = [super init])) _paginas = [NSIndexSet new];
+    return self;
+}
+static NSRange tramo(int desde, int hasta) { return NSMakeRange((NSUInteger)MAX(0, desde), (NSUInteger)MAX(0, hasta - MAX(0, desde))); }
+- (BOOL)hayDe:(int)desde a:(int)hasta { return [self.paginas intersectsIndexesInRange:tramo(desde, hasta)]; }
+- (void)alternarDe:(int)desde a:(int)hasta {
+    NSMutableIndexSet *v = [self.paginas mutableCopy];
+    if ([self hayDe:desde a:hasta]) [v removeIndexesInRange:tramo(desde, hasta)];
+    else [v addIndex:(NSUInteger)MAX(0, desde)];
+    self.paginas = v;
+}
+@end
+
+@implementation KVReciente
+- (instancetype)init {
+    if ((self = [super init])) {
+        _ruta = _nombre = @"";
+        _tamano = -1;
+        _marcas = [KVMarcas new];
+    }
+    return self;
+}
+- (NSString *)clave {
+    uint64_t h = 14695981039346656037u;
+    for (const char *s = _ruta.UTF8String; s && *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211u;
+    return [NSString stringWithFormat:@"%016llx", h];
+}
+- (float)avance { return _paginas <= 1 ? 1 : (float)_pagina / (float)(_paginas - 1); }
+- (NSURL *)url { return urlDe(_permiso); }
+- (KVReciente *)soloMarcas { /* lo justo para devolverle sus marcadores si se vuelve a abrir */
+    KVReciente *x = [KVReciente new];
+    x.ruta = _ruta;
+    x.nombre = _nombre;
+    x.tamano = _tamano;
+    x.marcas = _marcas;
+    return x;
+}
+- (NSDictionary *)aLista {
+    NSMutableArray *m = [NSMutableArray new];
+    [_marcas.paginas enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *b) { (void)b; [m addObject:@(i)]; }];
+    NSMutableDictionary *d = [@{@"ruta": _ruta, @"nombre": _nombre, @"tamano": @(_tamano), @"fecha": @(_fecha), @"paginas": @(_paginas),
+        @"pagina": @(_pagina), @"y": @(_y), @"zoom": @(_zoom), @"giro": @(_giro), @"marcas": m} mutableCopy];
+    d[@"permiso"] = _permiso;
+    return d;
+}
++ (KVReciente *)deLista:(NSDictionary *)d {
+    if (![d isKindOfClass:NSDictionary.class] || ![d[@"ruta"] isKindOfClass:NSString.class] || ![d[@"nombre"] isKindOfClass:NSString.class]) return nil;
+    KVReciente *x = [self new];
+    x.ruta = d[@"ruta"];
+    x.nombre = d[@"nombre"];
+    x.permiso = [d[@"permiso"] isKindOfClass:NSData.class] ? d[@"permiso"] : nil;
+    x.tamano = [d[@"tamano"] longLongValue];
+    x.fecha = [d[@"fecha"] doubleValue];
+    x.paginas = [d[@"paginas"] intValue];
+    x.pagina = MAX(0, [d[@"pagina"] intValue]);
+    x.y = [d[@"y"] floatValue];
+    x.zoom = [d[@"zoom"] floatValue];
+    x.giro = [d[@"giro"] intValue];
+    NSMutableIndexSet *m = [NSMutableIndexSet new];
+    for (NSNumber *n in [d[@"marcas"] isKindOfClass:NSArray.class] ? d[@"marcas"] : @[])
+        if ([n isKindOfClass:NSNumber.class] && n.longLongValue >= 0 && n.longLongValue < INT32_MAX) [m addIndex:n.unsignedIntegerValue];
+    x.marcas.paginas = m;
+    return x;
+}
+@end
+
+@implementation KVAlmacen {
+    NSURL *_carpeta;
+    NSMutableArray<KVReciente *> *_lista; /* nil: sin leer. Con @synchronized(self) */
+}
+/* Se enseñan los TOPE últimos; de los demás solo quedan, sin enseñarse, los marcadores. */
+enum { TOPE = 100, TOPE_MARCADOS = 1000 };
+
++ (KVAlmacen *)comun {
+    static KVAlmacen *a;
+    static dispatch_once_t una;
+    dispatch_once(&una, ^{
+        a = [[self alloc] initEn:[ficheros() URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject];
+    });
+    return a;
+}
+- (instancetype)initEn:(NSURL *)carpeta {
+    if ((self = [super init])) _carpeta = carpeta;
+    return self;
+}
+- (NSURL *)fichero { return [_carpeta URLByAppendingPathComponent:@"recientes.plist"]; }
+- (NSMutableArray<KVReciente *> *)lista {
+    if (_lista) return _lista;
+    _lista = [NSMutableArray new];
+    NSData *d = [NSData dataWithContentsOfURL:self.fichero];
+    id v = d ? [NSPropertyListSerialization propertyListWithData:d options:0 format:NULL error:NULL] : nil;
+    for (id q in [v isKindOfClass:NSArray.class] ? v : @[]) {
+        KVReciente *x = [KVReciente deLista:q];
+        if (x && _lista.count < TOPE_MARCADOS) [_lista addObject:x];
+    }
+    return _lista;
+}
+/* Uno nuevo que sustituye al anterior: si se corta a medias, sigue valiendo el de antes. */
+- (BOOL)escribir {
+    NSMutableArray *v = [NSMutableArray new];
+    @synchronized (self) { for (KVReciente *x in self.lista) [v addObject:x.aLista]; }
+    [ficheros() createDirectoryAtURL:_carpeta withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSData *d = [NSPropertyListSerialization dataWithPropertyList:v format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    return [d writeToURL:self.fichero options:NSDataWritingAtomic error:NULL];
+}
+- (NSArray<KVReciente *> *)visibles {
+    NSMutableArray *v = [NSMutableArray new];
+    @synchronized (self) { for (KVReciente *x in self.lista) if (x.permiso) [v addObject:x]; }
+    return v;
+}
+- (KVReciente *)buscar:(NSString *)ruta nombre:(NSString *)n tamano:(int64_t)t {
+    @synchronized (self) {
+        for (KVReciente *x in self.lista) if ([x.ruta isEqualToString:ruta]) return x;
+        if (t > 0) for (KVReciente *x in self.lista) if (x.tamano == t && [x.nombre isEqualToString:n]) return x;
+    }
+    return nil;
+}
+- (void)retirar:(NSUInteger)i {
+    KVReciente *y = _lista[i];
+    if (y.marcas.paginas.count && i < TOPE_MARCADOS) _lista[i] = y.soloMarcas;
+    else [_lista removeObjectAtIndex:i];
+}
+- (void)poner:(KVReciente *)x { /* la primera, y sin repetidas */
+    NSMutableArray<KVReciente *> *fuera = [NSMutableArray new];
+    @synchronized (self) {
+        NSMutableArray<KVReciente *> *l = self.lista;
+        for (NSUInteger i = l.count; i-- > 0; ) {
+            KVReciente *y = l[i];
+            if (y == x || [y.ruta isEqualToString:x.ruta]) {
+                [l removeObjectAtIndex:i];
+            } else if (y.tamano > 0 && y.tamano == x.tamano && [y.nombre isEqualToString:x.nombre]) {
+                if (y.permiso && !x.permiso) { /* se queda la que se puede reabrir, con los mismos marcadores */
+                    y.marcas = x.marcas;
+                    continue;
+                }
+                NSMutableIndexSet *m = [x.marcas.paginas mutableCopy];
+                [m addIndexes:y.marcas.paginas];
+                x.marcas.paginas = m;
+                y.marcas = x.marcas;
+                [fuera addObject:y];
+                [l removeObjectAtIndex:i];
+            }
+        }
+        [l insertObject:x atIndex:0];
+        for (NSUInteger i = l.count; i-- > TOPE; ) {
+            KVReciente *y = l[i];
+            if (y.marcas.paginas.count && !y.permiso && i < TOPE_MARCADOS) continue;
+            [fuera addObject:y];
+            [self retirar:i];
+        }
+    }
+    for (KVReciente *y in fuera) if (![y.clave isEqualToString:x.clave]) [ficheros() removeItemAtURL:[self miniaturaDe:y] error:NULL];
+}
+- (void)avisar { dispatch_async(dispatch_get_main_queue(), ^{ if (self.alCambiar) self.alCambiar(); }); }
+- (void)apuntar:(KVReciente *)x {
+    dispatch_async(KVFicheros(), ^{
+        [self poner:x];
+        [self escribir];
+        [self avisar];
+    });
+}
+- (void)quitar:(KVReciente *)x {
+    dispatch_async(KVFicheros(), ^{
+        @synchronized (self) {
+            for (NSUInteger i = self.lista.count; i-- > 0; ) if ([self->_lista[i].ruta isEqualToString:x.ruta]) [self retirar:i];
+        }
+        [ficheros() removeItemAtURL:[self miniaturaDe:x] error:NULL];
+        [self escribir];
+        [self avisar];
+    });
+}
+- (NSURL *)miniaturaDe:(KVReciente *)x {
+    return [[_carpeta URLByAppendingPathComponent:@"miniaturas"] URLByAppendingPathComponent:[x.clave stringByAppendingString:@".jpg"]];
+}
+- (void)hacerMiniatura:(KVDoc *)d de:(KVReciente *)x otra:(BOOL)otra {
+    NSURL *u = [self miniaturaDe:x];
+    if (!otra && [ficheros() fileExistsAtPath:u.path]) return;
+    float w = 0, h = 0;
+    kv_doc_tam(d.d, 0, &w, &h);
+    CGImageRef im = KVImagenDePagina(d, 0, 240, MAX(80, MIN(480, (int)lroundf(240 * h / w))));
+    if (!im) return;
+    [ficheros() createDirectoryAtURL:u.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSMutableData *s = [NSMutableData new];
+    CGImageDestinationRef a = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)s, CFSTR("public.jpeg"), 1, NULL);
+    if (a) {
+        CGImageDestinationAddImage(a, im, (__bridge CFDictionaryRef)@{(id)kCGImageDestinationLossyCompressionQuality: @0.82});
+        if (CGImageDestinationFinalize(a)) [s writeToURL:u options:NSDataWritingAtomic error:NULL];
+        CFRelease(a);
+    }
+    CGImageRelease(im);
+    [self avisar];
+}
+@end
+
+/* ==================== Abrir ==================== */
+
+static KVHuella huella(const struct stat *st) {
+    return (KVHuella){st->st_size, (int64_t)st->st_mtimespec.tv_sec * 1000000000 + st->st_mtimespec.tv_nsec};
+}
+KVHuella KVHuellaDe(NSURL *u) {
+    struct stat st;
+    return stat(u.fileSystemRepresentation, &st) == 0 ? huella(&st) : (KVHuella){-1, 0};
+}
+
+@implementation KVApertura {
+    BOOL _conPermiso;
+}
+- (instancetype)initCon:(NSURL *)u {
+    if (!(self = [super init])) return nil;
+    _conPermiso = [u startAccessingSecurityScopedResource];
+    _url = u;
+    NSString *n = nil;
+    [u getResourceValue:&n forKey:NSURLLocalizedNameKey error:NULL];
+    if (!u.pathExtension.length || ![n.pathExtension.lowercaseString isEqualToString:u.pathExtension.lowercaseString]) n = u.lastPathComponent;
+    _nombre = n.length ? n : @"PDF";
+    return self;
+}
+- (void)dealloc { if (_conPermiso) [_url stopAccessingSecurityScopedResource]; }
+
+- (kv_err)abrir:(NSMutableData *)clave almacen:(KVAlmacen *)a {
+    __block int fd = -1;
+    /* quien guarda el fichero (iCloud y otros) lo trae si no está aquí */
+    if (_url.isFileURL) [[[NSFileCoordinator alloc] initWithFilePresenter:nil] coordinateReadingItemAtURL:_url options:0 error:NULL
+        byAccessor:^(NSURL *u) { fd = open(u.fileSystemRepresentation, O_RDONLY | O_CLOEXEC); }];
+    if (fd < 0) {
+        if (clave) [clave resetBytesInRange:NSMakeRange(0, clave.length)];
+        return KV_E_FICHERO;
+    }
+    struct stat st;
+    if (fstat(fd, &st) == 0) {
+        _huella = huella(&st);
+        _tamano = st.st_size;
+    }
+    _protegido = clave != nil;
+    kv_err e = KV_OK;
+    self.doc = [KVDoc abrirFd:fd clave:clave como:nil error:&e];
+    close(fd);
+    if (!_doc) return e;
+    [self apuntarEn:a];
+    return KV_OK;
+}
+- (KVApertura *)mudadaA:(NSURL *)u doc:(KVDoc *)d almacen:(KVAlmacen *)a {
+    KVApertura *n = [[KVApertura alloc] initCon:u];
+    n->_doc = d;
+    n->_protegido = _protegido;
+    n->_huella = KVHuellaDe(u);
+    n->_tamano = MAX(0, n->_huella.tam);
+    [n apuntarEn:a];
+    if ([u.path isEqualToString:_url.path]) {
+        n->_entrada.marcas = _entrada.marcas;
+    } else { /* la copia empieza con los mismos y va aparte */
+        n->_entrada.marcas = [KVMarcas new];
+        n->_entrada.marcas.paginas = _entrada.marcas.paginas;
+    }
+    return n;
+}
+- (void)tomar:(KVApertura *)o {
+    if (_conPermiso) [_url stopAccessingSecurityScopedResource];
+    _conPermiso = o->_conPermiso;
+    o->_conPermiso = NO;
+    _url = o->_url;
+    _nombre = o->_nombre;
+    _tamano = o->_tamano;
+    _doc = o->_doc;
+    _entrada = o->_entrada;
+    _escribible = o->_escribible;
+    _huella = o->_huella;
+}
+/* La entrada de recientes: la que hubiera, con su posición, o una nueva. */
+- (void)apuntarEn:(KVAlmacen *)a {
+    NSNumber *si = nil;
+    [_url getResourceValue:&si forKey:NSURLIsWritableKey error:NULL];
+    _escribible = _doc.guardable && (si ? si.boolValue : access(_url.fileSystemRepresentation, W_OK) == 0);
+    KVReciente *x = [a buscar:_url.path nombre:_nombre tamano:_tamano], *y = [KVReciente new];
+    if (x) {
+        y.pagina = MIN(x.pagina, _doc.paginas - 1);
+        y.y = x.y;
+        y.zoom = x.zoom;
+        y.giro = x.giro;
+        y.marcas = x.marcas;
+    }
+    y.ruta = _url.path;
+    y.nombre = _nombre;
+    y.tamano = _tamano;
+    y.paginas = _doc.paginas;
+    y.fecha = NSDate.date.timeIntervalSince1970;
+    y.permiso = permisoPara(_url);
+    _entrada = y;
+}
+@end
+
+/* ==================== Poner en su sitio ==================== */
+
+void (^KVAlEscribir)(int64_t);
+
+static BOOL iguales(NSURL *a, NSURL *b) {
+    int x = open(a.fileSystemRepresentation, O_RDONLY | O_CLOEXEC), y = open(b.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    enum { TROZO = 1 << 18 };
+    uint8_t *p = malloc(TROZO * 2);
+    BOOL si = x >= 0 && y >= 0 && p;
+    for (off_t o = 0; si; ) {
+        ssize_t n = pread(x, p, TROZO, o), m = 0;
+        while (n > 0 && m < n) {
+            ssize_t k = pread(y, p + TROZO + m, (size_t)(n - m), o + m);
+            if (k <= 0) break;
+            m += k;
+        }
+        si = n >= 0 && (n == 0 ? pread(y, p, 1, o) == 0 : m == n && memcmp(p, p + TROZO, (size_t)n) == 0);
+        if (n <= 0) break;
+        o += n;
+    }
+    free(p);
+    if (x >= 0) close(x);
+    if (y >= 0) close(y);
+    return si;
+}
+
+static BOOL alDisco(NSURL *u) {
+    int fd = open(u.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NO;
+    BOOL si = fsync(fd) == 0;
+    close(fd);
+    return si;
+}
+
+static BOOL copiar(NSURL *de, NSURL *a) {
+    return copyfile(de.fileSystemRepresentation, a.fileSystemRepresentation, NULL, COPYFILE_DATA | COPYFILE_CLONE | COPYFILE_EXCL) == 0 && alDisco(a) && iguales(de, a);
+}
+
+/* Lo de dentro de `de`, encima de `a`, que sigue siendo el mismo fichero. */
+static BOOL volcar(NSURL *de, NSURL *a, BOOL avisar) {
+    int x = open(de.fileSystemRepresentation, O_RDONLY | O_CLOEXEC), y = open(a.fileSystemRepresentation, O_WRONLY | O_CLOEXEC);
+    static const size_t TROZO = 1 << 18;
+    uint8_t *p = malloc(TROZO);
+    BOOL si = x >= 0 && y >= 0 && p;
+    off_t o = 0;
+    for (ssize_t n; si && (n = pread(x, p, TROZO, o)) != 0; ) {
+        if (n < 0) si = NO;
+        for (ssize_t k = 0; si && k < n; ) {
+            ssize_t m = pwrite(y, p + k, (size_t)(n - k), o + k);
+            if (m <= 0) si = NO;
+            else k += m;
+        }
+        o += MAX((ssize_t)0, n);
+        if (si && avisar && KVAlEscribir) KVAlEscribir(o);
+    }
+    si = si && ftruncate(y, o) == 0 && fsync(y) == 0;
+    free(p);
+    if (x >= 0) close(x);
+    if (y >= 0) close(y);
+    return si && iguales(de, a);
+}
+
+NSURL *KVDiario(void) {
+    return [[ficheros() URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"pendientes"];
+}
+
+KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario) {
+    NSURL *c = [diario URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *n = [c URLByAppendingPathComponent:@"nuevo"], *v = [c URLByAppendingPathComponent:@"antes"], *q = [c URLByAppendingPathComponent:@"sitio"];
+    int fd = open(destino.fileSystemRepresentation, O_WRONLY | O_CLOEXEC); /* antes de nada, si se puede */
+    if (fd < 0) return KVGuardarSinSitio;
+    close(fd);
+    NSData *permiso = permisoPara(destino);
+    BOOL bien = permiso && [ficheros() createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL] && copiar(nuevo, n) && copiar(destino, v)
+        && [permiso writeToURL:q options:NSDataWritingAtomic error:NULL] && alDisco(q); /* con «sitio» apuntado, ya se puede cortar */
+    if (bien && !volcar(nuevo, destino, YES)) {
+        bien = NO;
+        if (!volcar(v, destino, NO)) return KVGuardarSinSitio; /* ni una ni otra: el diario se queda, y se intentará al arrancar */
+    }
+    [ficheros() removeItemAtURL:q error:NULL];
+    [ficheros() removeItemAtURL:c error:NULL];
+    return bien ? KVGuardadoBien : KVGuardarSinSitio;
+}
+
+int KVAcabarPendientes(NSURL *diario) {
+    int hechos = 0;
+    for (NSURL *c in [ficheros() contentsOfDirectoryAtURL:diario includingPropertiesForKeys:nil options:0 error:NULL]) {
+        NSURL *n = [c URLByAppendingPathComponent:@"nuevo"], *v = [c URLByAppendingPathComponent:@"antes"], *q = [c URLByAppendingPathComponent:@"sitio"];
+        NSData *permiso = [NSData dataWithContentsOfURL:q];
+        if (permiso) {
+            NSURL *u = urlDe(permiso);
+            if (!u) continue; /* quien lo guarda no está disponible ahora */
+            BOOL si = [u startAccessingSecurityScopedResource], hecho = volcar(n, u, NO) || volcar(v, u, NO);
+            if (si) [u stopAccessingSecurityScopedResource];
+            if (!hecho) continue;
+            hechos++;
+        }
+        [ficheros() removeItemAtURL:q error:NULL];
+        [ficheros() removeItemAtURL:c error:NULL];
+    }
+    return hechos;
+}
+
+KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, const KVHuella *antes, NSURL *diario) {
+    __block KVGuardar r = KVGuardarSinSitio;
+    [[[NSFileCoordinator alloc] initWithFilePresenter:nil] coordinateWritingItemAtURL:destino options:NSFileCoordinatorWritingForReplacing error:NULL
+        byAccessor:^(NSURL *u) {
+            KVHuella h = KVHuellaDe(u);
+            if (antes && h.tam >= 0 && (h.tam != antes->tam || h.ns != antes->ns)) {
+                r = KVGuardarCambiado;
+                return;
+            }
+            /* a un fichero de solo lectura se le puede cambiar el sitio por otro, pero no es lo que quiere quien lo puso así */
+            if (h.tam >= 0 && access(u.fileSystemRepresentation, W_OK) != 0) return;
+            NSError *e = nil;
+            NSURL *c = [ficheros() URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask appropriateForURL:u create:YES error:&e];
+            NSURL *t = [c URLByAppendingPathComponent:u.lastPathComponent];
+            BOOL copiado = c && copiar(nuevo, t);
+            if (copiado && [ficheros() replaceItemAtURL:u withItemAtURL:t backupItemName:nil options:0 resultingItemURL:NULL error:&e]) r = KVGuardadoBien;
+            if (c) [ficheros() removeItemAtURL:c error:NULL];
+            /* hay sitios que dejan escribir en el fichero y no poner otro en su lugar */
+            if (r != KVGuardadoBien && h.tam >= 0 && (copiado || !c)) r = KVEscribirEncima(nuevo, u, diario);
+        }];
+    return r;
+}
+
+/* ==================== Guardar ==================== */
+
+@implementation KVGuardado {
+    /* la copia que espera sitio */
+    NSURL *_temporal;
+    KVEdicion *_edicion;
+    KVApertura *_ap;
+    KVDoc *_nuevo;
+}
+- (instancetype)init {
+    if ((self = [super init])) {
+        _formulario = [KVFormulario new];
+        _notas = [KVAnotaciones new];
+    }
+    return self;
+}
+- (BOOL)hay { return _formulario.hay || _notas.hay; }
+
+/* El documento con los cambios, en un temporal, y ya abierto. Bloquea. */
+static KVDoc *escribir(KVEdicion *e, KVDoc *viejo, NSURL *u, kv_err *err) {
+    [ficheros() createDirectoryAtURL:u.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    *err = e.vacia ? kv_doc_copiar(viejo.d, u.fileSystemRepresentation, -1) : [e escribir:viejo.d en:u.path];
+    if (*err) return nil;
+    int fd = open(u.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+    KVDoc *d = fd < 0 ? nil : [KVDoc abrirFd:fd clave:nil como:viejo error:err];
+    if (fd >= 0) close(fd);
+    if (!d && !*err) *err = KV_E_FICHERO;
+    if (d) [KVCapa llevarDe:viejo.d a:d.d]; /* lo encendido y lo apagado no va en el fichero */
+    return d;
+}
+static NSURL *temporal(NSString *nombre) {
+    NSURL *c = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[NSString stringWithFormat:@"guardado-%d-%@", getpid(), NSUUID.UUID.UUIDString]];
+    return [c URLByAppendingPathComponent:nombre];
+}
+static void borrar(NSURL *t) { if (t) [ficheros() removeItemAtURL:t.URLByDeletingLastPathComponent error:NULL]; }
+
+- (void)acabar:(KVGuardar)que error:(kv_err)err {
+    _enMarcha = NO;
+    if (que != KVGuardadoBien) {
+        [_formulario noGuardados];
+        [_notas noGuardadas];
+    }
+    if (_alGuardar) _alGuardar(que, err);
+}
+/* Ya está en su sitio: pasa a ser el documento abierto. */
+- (void)relevar:(KVApertura *)nueva edicion:(KVEdicion *)e ap:(KVApertura *)ap {
+    KVDoc *viejo = ap.doc, *d = nueva.doc;
+    dispatch_block_t hecho = ^{
+        [e guardada];
+        [ap tomar:nueva];
+        [viejo parar];
+        [self acabar:KVGuardadoBien error:KV_OK];
+    };
+    if (_relevar) _relevar(d, hecho);
+    else hecho();
+}
+- (void)guardar:(KVApertura *)ap almacen:(KVAlmacen *)a aunqueHayaCambiado:(BOOL)si {
+    if (_enMarcha) return;
+    _enMarcha = YES;
+    KVEdicion *e = [[KVEdicion alloc] initConFormulario:_formulario notas:_notas];
+    KVDoc *viejo = ap.doc;
+    KVHuella h = ap.huella;
+    NSURL *t = temporal(@"nuevo.pdf"), *destino = ap.url;
+    dispatch_async(KVFondo(), ^{
+        kv_err err = KV_OK;
+        KVDoc *d = escribir(e, viejo, t, &err);
+        KVGuardar que = d ? KVColocar(t, destino, si ? NULL : &h, KVDiario()) : err == KV_E_FICHERO ? KVGuardarSinSitio : KVGuardarNucleo;
+        borrar(t);
+        KVApertura *nueva = que == KVGuardadoBien ? [ap mudadaA:destino doc:d almacen:a] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (nueva) [self relevar:nueva edicion:e ap:ap];
+            else [self acabar:que error:err];
+        });
+    });
+}
+- (void)prepararCopia:(KVApertura *)ap nombre:(NSString *)n lista:(void (^)(NSURL *))lista {
+    if (_enMarcha) return;
+    _enMarcha = YES;
+    KVEdicion *e = [[KVEdicion alloc] initConFormulario:_formulario notas:_notas];
+    KVDoc *viejo = ap.doc;
+    NSURL *t = temporal(n);
+    dispatch_async(KVFondo(), ^{
+        kv_err err = KV_OK;
+        KVDoc *d = escribir(e, viejo, t, &err);
+        if (!d) borrar(t);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (d) {
+                self->_temporal = t;
+                self->_edicion = e;
+                self->_ap = ap;
+                self->_nuevo = d;
+            } else {
+                [self acabar:err == KV_E_FICHERO ? KVGuardarSinSitio : KVGuardarNucleo error:err];
+            }
+            lista(d ? t : nil);
+        });
+    });
+}
+- (void)llevada:(NSURL *)sitio almacen:(KVAlmacen *)a {
+    NSURL *t = _temporal;
+    KVEdicion *e = _edicion;
+    KVApertura *ap = _ap;
+    KVDoc *d = _nuevo;
+    if (!t) return;
+    _temporal = nil;
+    _edicion = nil;
+    _ap = nil;
+    _nuevo = nil;
+    if (!sitio) { /* cancelada: todo sigue como estaba, y no es un error */
+        borrar(t);
+        [_formulario noGuardados];
+        [_notas noGuardadas];
+        _enMarcha = NO;
+        return;
+    }
+    dispatch_async(KVFondo(), ^{
+        KVApertura *nueva = [ap mudadaA:sitio doc:d almacen:a];
+        borrar(t);
+        dispatch_async(dispatch_get_main_queue(), ^{ [self relevar:nueva edicion:e ap:ap]; });
+    });
+}
+@end
