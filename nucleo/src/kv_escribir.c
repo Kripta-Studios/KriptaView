@@ -679,11 +679,13 @@ static bool escribir_entero(void *ctx, int fd) {
 
 /* A un temporal al lado y luego a su sitio, para no dejar nunca un fichero a medias. Con `e`, los datos se clonan si se puede. */
 static kv_err por_temporal(const char *ruta, entero *e, bool (*fn)(void *ctx, int fd), void *ctx) {
-    size_t k = strlen(ruta);
-    char *tmp = malloc(k + 8);
+    static const char nombre[] = ".kriptaview-XXXXXX"; /* no el suyo y algo más: podría no caber */
+    const char *barra = strrchr(ruta, '/');
+    size_t k = barra ? (size_t)(barra + 1 - ruta) : 0;
+    char *tmp = malloc(k + sizeof(nombre));
     if (!tmp) return KV_E_MEMORIA;
     memcpy(tmp, ruta, k);
-    memcpy(tmp + k, ".XXXXXX", 8);
+    memcpy(tmp + k, nombre, sizeof(nombre));
     struct stat de; /* si ya había uno en ese sitio, el nuevo conserva sus permisos */
     mode_t modo = stat(ruta, &de) == 0 ? de.st_mode & 0777 : 0644;
     int fd = mkstemp(tmp);

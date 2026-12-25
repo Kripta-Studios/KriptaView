@@ -83,6 +83,21 @@ static void grande(const uint8_t *b) {
     fclose(f);
 }
 
+/* El más largo que admite el sistema de ficheros: el temporal de al lado también tiene que caber. */
+static void nombre_largo(const uint8_t *b, size_t n) {
+    char ruta[256];
+    memset(ruta, 'n', 251);
+    memcpy(ruta + 251, ".pdf", 5);
+    kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+    kv_err e = kv_doc_copiar(d, ruta, -1);
+    COMPROBAR(e == KV_OK, "nombre largo: %d", e);
+    FILE *f = fopen(ruta, "rb");
+    COMPROBAR(f && igual(fileno(f), b, n), "nombre largo: el contenido");
+    if (f) fclose(f);
+    unlink(ruta);
+    kv_doc_cerrar(d);
+}
+
 int main(void) {
     static const char *const obj[] = {
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -100,6 +115,7 @@ int main(void) {
     fclose(c);
     kv_doc_cerrar(d);
     sustituido(b, n);
+    nombre_largo(b, n);
     grande(b);
     free(b);
     return fallos != 0;
