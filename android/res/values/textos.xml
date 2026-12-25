@@ -152,6 +152,7 @@
     <string name="acerca">About</string>
     <string name="version_n">Version %s</string>
     <string name="licencia_texto">© 2026 Kripta Studios. Free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only): you can use it, study it, share it and change it. It comes with no warranty.</string>
+    <string name="nombres_texto">Names and logos. The code is free under the AGPL-3.0: you may use, modify and redistribute it under that licence. The licence grants no rights in the names “Kripta Studios”, “KriptaPDF” and “KriptaView”, or in their logos and icons (AGPL-3.0, section 7(e)). Modified versions must use a different name and must not be presented as official. You may, and are welcome to, state that a project derives from or is compatible with KriptaPDF, and authorship notices must be kept. Third-party names and code belong to their authors.</string>
     <string name="codigo_fuente">Source code</string>
     <string name="avisos">Licence and third-party notices</string>
     <string name="resaltar">Highlight</string>

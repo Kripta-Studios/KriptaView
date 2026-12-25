@@ -71,6 +71,7 @@ public final class ActividadAcerca extends Actividad {
         parrafo(l, 24, R.color.texto, getString(R.string.nombre));
         parrafo(l, 15, R.color.texto_suave, getString(R.string.version_n, getPackageManager().getPackageInfo(getPackageName(), 0).versionName));
         parrafo(l, 15, R.color.texto, getString(R.string.licencia_texto));
+        parrafo(l, 13, R.color.texto_suave, getString(R.string.nombres_texto));
         TextView codigo = Ui.boton(this, R.string.codigo_fuente, false, v -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(CODIGO)).addCategory(Intent.CATEGORY_BROWSABLE));

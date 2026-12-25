@@ -521,6 +521,7 @@ void acerca_de(ventana *v) {
     g_free(version);
     parrafo(caja, T("© 2026 Kripta Studios. Software libre con la licencia GNU Affero General Public License, versión 3 "
                     "(AGPL-3.0-only): se puede usar, estudiar, compartir y cambiar. Se ofrece sin garantía."), "kv-parrafo", false);
+    parrafo(caja, T("Nombres y logotipos. El código es libre bajo la AGPL-3.0: se puede usar, modificar y redistribuir según esa licencia. La licencia no concede derechos sobre los nombres «Kripta Studios», «KriptaPDF» y «KriptaView» ni sobre sus logotipos e iconos (AGPL-3.0, sección 7, apartado e). Las versiones modificadas deben usar otro nombre y no presentarse como oficiales. Sí se puede, y se agradece, decir que un proyecto deriva de KriptaPDF o es compatible con él, y hay que conservar los avisos de autoría. Los nombres y el código de terceros son de sus autores."), "kv-detalle", true);
     GtkWidget *b = fila_pulsable(caja, T("Código fuente"), NULL);
     gtk_widget_set_tooltip_text(b, "https://github.com/Kripta-Studios/KriptaView");
     g_signal_connect(b, "clicked", G_CALLBACK(ver_codigo), v);

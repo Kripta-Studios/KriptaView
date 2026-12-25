@@ -283,6 +283,8 @@
 {"Girar a la derecha (R)", "Rotate right (R)"},
 {"Girar a la izquierda (Mayús+R)", "Rotate left (Shift+R)"},
 {"Versión %s", "Version %s"},
+{"Nombres y logotipos. El código es libre bajo la AGPL-3.0: se puede usar, modificar y redistribuir según esa licencia. La licencia no concede derechos sobre los nombres «Kripta Studios», «KriptaPDF» y «KriptaView» ni sobre sus logotipos e iconos (AGPL-3.0, sección 7, apartado e). Las versiones modificadas deben usar otro nombre y no presentarse como oficiales. Sí se puede, y se agradece, decir que un proyecto deriva de KriptaPDF o es compatible con él, y hay que conservar los avisos de autoría. Los nombres y el código de terceros son de sus autores.",
+ "Names and logos. The code is free under the AGPL-3.0: you may use, modify and redistribute it under that licence. The licence grants no rights in the names “Kripta Studios”, “KriptaPDF” and “KriptaView”, or in their logos and icons (AGPL-3.0, section 7(e)). Modified versions must use a different name and must not be presented as official. You may, and are welcome to, state that a project derives from or is compatible with KriptaPDF, and authorship notices must be kept. Third-party names and code belong to their authors."},
 {"© 2026 Kripta Studios. Software libre con la licencia GNU Affero General Public License, versión 3 "
  "(AGPL-3.0-only): se puede usar, estudiar, compartir y cambiar. Se ofrece sin garantía.",
  "© 2026 Kripta Studios. Free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only): you "

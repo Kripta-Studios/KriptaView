@@ -66,3 +66,5 @@ Core tests: `ctest --test-dir build`. Android tests, without a phone: `android/c
 ## License
 
 **AGPL-3.0-only** ([LICENSE](LICENSE)). KriptaPDF, derived from [kret-pdf-engine](https://github.com/no0bie/kret-pdf-engine) by no0bie, is AGPL-3.0-only and KriptaView links it into the same program, so the whole is a derivative work under the same license. Credits are in [NOTICE](NOTICE).
+
+**Names and logos.** The code is free under the AGPL-3.0: you may use, modify and redistribute it under that licence. The licence grants no rights in the names “Kripta Studios”, “KriptaPDF” and “KriptaView”, or in their logos and icons (AGPL-3.0, section 7(e)). Modified versions must use a different name and must not be presented as official. You may, and are welcome to, state that a project derives from or is compatible with KriptaPDF, and authorship notices must be kept. Third-party names and code belong to their authors.

@@ -74,11 +74,15 @@ static NSScrollView *columna(NSStackView *p) {
     NSTextField *l = [NSTextField wrappingLabelWithString:L(@"© 2026 Kripta Studios. Software libre con la licencia GNU Affero General Public License, versión 3 (AGPL-3.0-only): se puede usar, estudiar, compartir y cambiar. Se ofrece sin garantía.")];
     l.font = [NSFont systemFontOfSize:13];
     l.textColor = KVTono(TonoTexto);
+    NSTextField *g = [NSTextField wrappingLabelWithString:L(@"Nombres y logotipos. El código es libre bajo la AGPL-3.0: se puede usar, modificar y redistribuir según esa licencia. La licencia no concede derechos sobre los nombres «Kripta Studios», «KriptaPDF» y «KriptaView» ni sobre sus logotipos e iconos (AGPL-3.0, sección 7, apartado e). Las versiones modificadas deben usar otro nombre y no presentarse como oficiales. Sí se puede, y se agradece, decir que un proyecto deriva de KriptaPDF o es compatible con él, y hay que conservar los avisos de autoría. Los nombres y el código de terceros son de sus autores.")];
+    g.font = [NSFont systemFontOfSize:12];
+    g.textColor = KVTono(TonoTextoSuave);
     KVBoton *c = [KVBoton titulo:L(@"Código fuente") simbolo:nil al:^{ [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:KVCodigo]]; }];
     c.toolTip = KVCodigo;
-    NSStackView *p = [NSStackView stackViewWithViews:@[ico, n, v, l, c, KVRotulo(L(@"Licencia y avisos de terceros"), 12, TonoTextoSuave, YES)]];
+    NSStackView *p = [NSStackView stackViewWithViews:@[ico, n, v, l, g, c, KVRotulo(L(@"Licencia y avisos de terceros"), 12, TonoTextoSuave, YES)]];
     p.spacing = 8;
     [p setCustomSpacing:2 afterView:n];
+    for (NSView *x in @[l, g]) [x.trailingAnchor constraintLessThanOrEqualToAnchor:p.trailingAnchor constant:-28].active = YES;
     NSURL *carpeta = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"licencias"];
     NSArray *f = [NSFileManager.defaultManager contentsOfDirectoryAtURL:carpeta includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:NULL];
     f = [f sortedArrayUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) { return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent]; }];
