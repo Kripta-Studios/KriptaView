@@ -2,29 +2,33 @@
 
 [Español](README.md)
 
-A light PDF reader for **macOS**, **Android** and **Linux**, by Kripta Studios. It renders with the [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF) engine.
+A light PDF reader for **macOS**, **Windows**, **Android** and **Linux**, by Kripta Studios. It renders with the [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF) engine.
 
-> The current version is 1.0.0: [download it](https://github.com/Kripta-Studios/KriptaView/releases) or see [what is in it](docs/versiones/1.0.0.md) (in Spanish).
+> The current version is 2.0.0: [download it](https://github.com/Kripta-Studios/KriptaView/releases) or see [what is in it](docs/versiones/2.0.0.md) (in Spanish).
 
 ![KriptaView on Linux: outline and thumbnails next to the page](docs/capturas/linux-lectura.png)
 
 ## Goals
 
 - Open instantly and scroll without stutter: drawing always happens in the background, and the interface never waits for the engine.
-- Stay small: one C11 core shared by the three platforms, with a thin native interface on each (AppKit, Android views, GTK 3).
+- Stay small: one C11 core shared by the four platforms, with a thin native interface on each (AppKit, Win32, Android views, GTK 3).
 - Do what a good reader does, quietly: thumbnails, outline, search, selection and copy, links, page modes, light and dark appearance, and standard shortcuts and gestures.
 
 ## What works today
 
-Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light or dark appearance and, separately, page colours: the original ones, sepia, dark grey, inverted or a background of your choice · password-protected PDFs, which stay protected when saved (on Android, those that ask for a password are read-only) · automatic reload when the file changes on disk (macOS) · printing · recent files.
+Open it without a document and you get your recent files, each with its cover, and each one picks up on the page where you left it. It is the same application on all four platforms, in English and Spanish, with the menus and shortcuts of each system.
 
-On Android and Linux you can highlight, underline, strike out, comment and draw by hand, with undo and redo. Annotations are saved inside the PDF itself, leaving what was already there untouched, and show up in any other reader. Layers can be switched on and off, and attached files saved separately.
+Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, bookmarks, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light or dark appearance and, separately, page colours: the original ones, sepia, grey, inverted or a background of your choice · password-protected PDFs, which stay protected when saved (on Android, those that ask for a password are read-only) · automatic reload when the file changes on disk (macOS) · printing.
+
+You can highlight, underline, strike out, comment and draw by hand, with undo and redo. Annotations are saved inside the PDF itself, leaving what was already there untouched, and show up in other readers. Layers can be switched on and off, and attached files saved separately.
+
+**Save** writes to the same file, and replaces it only once the new one is complete: if anything fails, the original stays as it was and you are offered to save a copy. If the PDF is signed, it asks first.
 
 On Linux you can also type on the page, place images and hand-drawn signatures, move what you have added, and extract, reorder, repeat, remove or rotate pages, or add those of other PDFs, into a new copy. The original stays as it was. When a page with form fields is repeated, each field is still a single field, and signatures carry over as drawings.
 
-Linux also checks **digital signatures**: whether the document has changed since it was signed, who signed it, and whether their certificate leads to an authority your system trusts. You can open the version that was signed and compare it with the current one. The check is local: it does not tell whether a certificate has been revoked.
+Windows and Linux also check **digital signatures**: whether the document has changed since it was signed, who signed it, and whether their certificate leads to an authority your system trusts. The version that was signed can be saved separately on Windows, and opened and compared with the current one on Linux. The check is local: it does not tell whether a certificate has been revoked.
 
-Forms can be filled in and saved on all three platforms. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as each change is applied) without running any JavaScript. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
+Forms can be filled in and saved on every platform. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as each change is applied) without running any JavaScript. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
 
 ## Install
 
@@ -33,9 +37,11 @@ Packages for each version are published under [Releases](https://github.com/Krip
 | System | File | How |
 |---|---|---|
 | macOS 12 or later, Apple Silicon | `KriptaView-macos-arm64.dmg` | drag KriptaView to Applications. It is not notarized by Apple: the first time, open it, dismiss the warning, then choose **Open Anyway** in System Settings → Privacy & Security |
+| Windows 10 or 11, 64-bit (x86-64) | `KriptaView-windows-x86_64-instalador.exe` | installs for your account only, without administrator rights. It carries no publisher signature: the first time, Windows shows a warning, and you have to choose **More info** and then **Run anyway** |
+| Windows, without installing | `KriptaView-windows-x86_64.zip` | unzip the folder and open `KriptaView.exe` |
 | Android 10 or later, 64-bit (arm64) | `KriptaView.apk` | open it on the phone and allow installing from that app, or `adb install KriptaView.apk` |
-| Ubuntu 24.04 or later, x86-64 | `KriptaView-linux-x86_64.deb` | `sudo apt install ./KriptaView-linux-x86_64.deb` |
-| Other x86-64 Linux with glibc 2.38 or later and GTK 3.24 | `KriptaView-linux-x86_64.tar.gz` | same `usr/` tree as the `.deb`; [how to use it](linux/README.md) (in Spanish) |
+| Ubuntu 24.04 or later, x86-64 or 64-bit ARM | `KriptaView-linux-x86_64.deb` or `KriptaView-linux-aarch64.deb` | `sudo apt install ./KriptaView-linux-x86_64.deb`, or the `aarch64` one |
+| Other Linux, x86-64 or 64-bit ARM, with glibc 2.38 or later and GTK 3.24 | `KriptaView-linux-x86_64.tar.gz` or `KriptaView-linux-aarch64.tar.gz` | same `usr/` tree as the `.deb`; [how to use it](linux/README.md) (in Spanish) |
 
 ## Build
 
@@ -47,6 +53,7 @@ cd KriptaView
 | Platform | You need | Commands | Result |
 |---|---|---|---|
 | macOS | Xcode command line tools, CMake | `cmake -B build && cmake --build build --parallel` | `build/mac/KriptaView.app` |
+| Windows | [mingw-w64](https://www.mingw-w64.org) with GCC 14 or later and zlib, CMake and Ninja | [in its guide](windows/README.md#compilar) (in Spanish) | `build/windows/KriptaView.exe` |
 | Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev`; `libssl-dev` is optional, to check who vouches for a signature | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
 | Android | SDK with NDK, JDK 17 or later, CMake and Ninja; no Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
 
@@ -60,7 +67,7 @@ Core tests: `ctest --test-dir build`. Android tests, without a phone: `android/c
 |---|---|
 | `motor/` | KriptaPDF, as a submodule pinned to a tag |
 | `nucleo/` | the core: document, text, links, layout, tiles and cache (`include/kv.h`) |
-| `mac/`, `android/`, `linux/` | the interface for each platform |
+| `mac/`, `windows/`, `android/`, `linux/` | the interface for each platform |
 | `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md) and performance on [Linux](docs/RENDIMIENTO_LINUX.md) and [macOS](docs/RENDIMIENTO_MAC.md) (in Spanish) |
 
 ## License

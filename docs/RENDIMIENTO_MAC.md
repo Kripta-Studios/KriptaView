@@ -2,6 +2,8 @@
 
 Comparación con PDFKit, el motor de Vista Previa, en el mismo proceso y sin ventana: abrir un PDF y dibujar sus páginas a 1600 píxeles de ancho.
 
+La 2.0.0 lleva otro motor, una vista rápida para las páginas pesadas y una interfaz nueva, y todavía no se ha medido aquí. Las cifras que siguen son de versiones anteriores a la 1.0.0: cada apartado dice cuál.
+
 ## Resultado
 
 KriptaView `f404473` con KriptaPDF `The_Fellowship_of_the_Ring` (`8a7b71b`). Mac mini con Apple M6 (12 núcleos, 24 GB), macOS 27.2.1. Medianas de 11 procesos nuevos por programa y documento, alternados y con los ficheros ya en la caché del disco. Carga del sistema de 2 a 4: hay otros programas en marcha, así que las cifras absolutas pueden bajar algo más.

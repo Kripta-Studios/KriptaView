@@ -1,6 +1,6 @@
 # Atajos y gestos
 
-`Mod` es ⌘ en macOS y Ctrl en Windows, Linux y Android con teclado. Las tablas recogen los atajos comunes y las excepciones de cada sistema. La disponibilidad de las funciones depende de la versión y la plataforma.
+`Mod` es ⌘ en macOS y Ctrl en Windows, Linux y Android con teclado. Las tablas recogen los atajos comunes y las excepciones de cada sistema. En Android con teclado hay menos: Ctrl+G va a una página, Ctrl+0 ajusta al ancho y F3 pasa al resultado siguiente.
 
 ## Moverse
 
@@ -47,8 +47,6 @@
 
 ## Anotar
 
-Estos son los atajos acordados para los lectores con edición de anotaciones. Las versiones que solo permiten consultarlas conservan el resto de los atajos.
-
 | Tecla | Acción |
 |---|---|
 | `Mod`+⇧H | resaltar el texto seleccionado |
@@ -60,6 +58,22 @@ Estos son los atajos acordados para los lectores con edición de anotaciones. La
 | Esc | salir de la herramienta activa |
 
 El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`). También se puede elegir verde (`#7ED87E`), azul (`#7CC0FF`) o rosa (`#FF8FBC`). El subrayado azul (`#2866CD`), el tachado rojo (`#C43830`), la nota amarilla (`#FFD85C`) y el lápiz azul (`#245FBB`) usan un 100 % de opacidad.
+
+## En macOS
+
+| Tecla | Acción |
+|---|---|
+| ⌘/ | ver los atajos |
+| ⌥⌘0 | volver al inicio, con los documentos recientes |
+| ⌘1 / ⌘2 / ⌘3 | continua / por páginas / doble |
+| ⌘L / ⌘R | girar a la izquierda / a la derecha |
+| `a` / `s` | ajustar la página / ajustar al ancho |
+| `h` / `l` | desplazar a la izquierda / a la derecha |
+| `+` / `-` | acercar / alejar |
+| ⌥⌘2 a ⌥⌘6 | páginas, índice, marcadores, capas y adjuntos en la barra lateral |
+| ⌥⌘↑ / ⌥⌘↓ | página anterior / siguiente |
+| ⌘↑ / ⌘↓ | primera / última página |
+| ⌘E | buscar el texto seleccionado |
 
 ## En Windows
 

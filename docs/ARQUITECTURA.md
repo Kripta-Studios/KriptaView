@@ -20,7 +20,7 @@ Un núcleo en C11 y cuatro interfaces nativas finas. El núcleo decide **qué** 
 
 ## Decisiones
 
-**El fichero se abre hasta tres veces en el motor**: una para leer texto, enlaces e índice, y una o dos para dibujar. El motor lleva la cuenta de lo gastado en cada página dentro del documento; compartirlo haría que buscar texto quitase presupuesto al dibujo. Tampoco admite dos dibujos a la vez sobre el mismo documento, ni interrumpir uno: si una página tarda segundos, la segunda instancia de dibujo, que se abre solo entonces, sigue con las demás.
+**El fichero se abre hasta tres veces en el motor**: una para leer texto, enlaces e índice, y una o dos para dibujar. El motor lleva dentro del documento parte de la cuenta de lo gastado en cada página; compartirlo haría que buscar texto quitase presupuesto al dibujo. Tampoco admite dos dibujos a la vez sobre el mismo documento, ni interrumpir uno: si una página tarda segundos, la segunda instancia de dibujo, que se abre solo entonces, sigue con las demás.
 
 **Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue. Windows no deja truncar un fichero proyectado; si lo que falla es el disco o la red, lo que no se puede leer se da como ceros y el programa sigue.
 
@@ -34,9 +34,11 @@ Un núcleo en C11 y cuatro interfaces nativas finas. El núcleo decide **qué** 
 
 **Los colores de la página se cambian sobre el dibujo ya hecho** (`kv_color.c`), y por eso nunca llegan al PDF ni a la impresora. Los modos de papel oscuro invierten la luminosidad y conservan el tono: un enlace azul sigue siendo azul. Las fotos se invierten también, porque a esa altura ya son píxeles. No tienen que ver con el aspecto claro u oscuro de la aplicación.
 
+**Las anotaciones las dibuja el motor.** También las de dibujo (resaltados, subrayados, líneas, figuras) que el PDF trae sin una apariencia guardada: el motor las traza con lo que dice su diccionario. Las que añade el lector llevan siempre la suya.
+
 **Las letras que faltan las pone el programa.** Muchos PDF usan Helvetica, Times o Courier sin llevarlas dentro. En Windows, Android y Linux el motor las busca en `nucleo/fuentes` (Arimo, Tinos y Cousine, con las mismas medidas), tanto para dibujar como para medir el texto, así que el resultado no depende de lo que haya instalado. En macOS usa las del sistema.
 
-**Guardar no reescribe el documento.** Detrás del original, intacto, se añade una sola actualización incremental con los campos y las anotaciones (`kv_escribir.c`), y el fichero se sustituye de una vez al acabar: o están todos los cambios o no hay ninguno. Después se abre lo guardado y la vista cambia de documento sin moverse.
+**Guardar no reescribe el documento.** Detrás del original, intacto, se añade una sola actualización incremental con los campos y las anotaciones (`kv_escribir.c`), y el fichero se sustituye de una vez al acabar: o están todos los cambios o no hay ninguno. Se escribe aparte, así que si algo falla el original queda como estaba. Después se abre lo guardado y la vista cambia de documento sin moverse. Si el PDF está firmado, se pregunta antes.
 
 **Un PDF dañado se arregla fuera del motor.** Si no se puede abrir o no aparece la primera página, `kv_reparar.c` busca los objetos en los bytes y añade una tabla de referencias nueva, en memoria.
 

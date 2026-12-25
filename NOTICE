@@ -16,8 +16,9 @@ kept. Third-party names and code belong to their authors.
 1. KriptaPDF (motor/, submódulo)
    - https://github.com/Kripta-Studios/KriptaPDF, (c) Kripta Studios, AGPL-3.0-only.
    - Obra derivada de kret-pdf-engine, (c) no0bie, AGPL-3.0-only: https://github.com/no0bie/kret-pdf-engine
-   - Incluye código de terceros (libdeflate, stb_image, tablas de fontTools y Adobe, entre otros). El detalle y las
-     licencias están en motor/NOTICE, y se aplican también a los binarios de KriptaView.
+   - Incluye código y datos de terceros (libdeflate, stb_image, partes de Quijote 2, tablas de fontTools, CMap y lista de
+     glifos de Adobe, un perfil CMYK de Compact ICC Profiles y letras URW base35, entre otros). El detalle y las licencias
+     están en motor/NOTICE y motor/LICENSES, y se aplican también a los binarios de KriptaView.
 
 2. Tablas de caracteres (nucleo/src/kv_unicode_tablas.inc, generadas por nucleo/herramientas/generar_unicode.py)
    - Base de datos de caracteres de Unicode y tablas de Adobe Symbol y ZapfDingbats, (c) 1991-2011 Unicode, Inc., que

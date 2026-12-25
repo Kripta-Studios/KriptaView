@@ -26,6 +26,8 @@ El objetivo [kv_medicion](../linux/medicion.c) lleva los mismos objetos de la in
 
 ## Resultado con The Fellowship of the Ring
 
+La 2.0.0 lleva otro motor y otra interfaz, y todavía no se ha medido en Linux. Las cifras que siguen son de versiones anteriores.
+
 KriptaView `9bfa2b6` con KriptaPDF `The_Fellowship_of_the_Ring` (`8a7b71b`). Se usó Ubuntu 24.04.4 en WSL2 x86-64, Linux 6.6.87.2, un AMD Ryzen 9 9955HX con 32 procesadores lógicos, GCC 13.3, GTK 3.24.41, Cairo 1.18 y Sway 1.9. El lienzo midió 1280 × 847 píxeles a escala 1. El ejecutable de escritorio ocupó 5.467.096 bytes y quedó en 5.339.608 tras quitar los símbolos. Las bibliotecas compartidas del sistema se cuentan aparte.
 
 La tabla resume las siete ejecuciones del comando anterior. Para cada p95 se calcula el percentil dentro de cada proceso y luego se toma la mediana de esos siete valores.
