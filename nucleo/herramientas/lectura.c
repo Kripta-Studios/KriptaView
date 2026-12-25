@@ -188,6 +188,16 @@ static void leer(const char *ruta, int w, int h, size_t tope) {
 
     static cuenta c;
     memset(&c, 0, sizeof(c));
+    mover(&l, &c, h * 3.0, 0.0, 1.2); /* sin haber dado tiempo a adelantar nada */
+    decir("nada más abrir", &c);
+    memset(&c, 0, sizeof(c));
+    for (int i = 0; i < 3; i++) {
+        kv_vista_ir_pagina(l.v, (int)((unsigned)(i + 1) * 7919u % (unsigned)kv_doc_paginas(d)) / 2);
+        asentar(&l, &a, &b);
+        mover(&l, &c, i & 1 ? -h * 3.0 : h * 3.0, 0.0, 0.8);
+    }
+    decir("nada más saltar", &c);
+    memset(&c, 0, sizeof(c));
     mover(&l, &c, 700.0, 0.0, 2.5);
     decir("leer despacio", &c);
     memset(&c, 0, sizeof(c));
