@@ -7,6 +7,12 @@
 #include <stdlib.h>
 #include <time.h>
 
+#ifdef _WIN32
+#define RATO 1000000 /* con menos de 1 ms, nanosleep no espera nada allí */
+#else
+#define RATO 300000
+#endif
+
 static inline double segundos(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -21,7 +27,7 @@ static inline double segundos(void) {
                 fprintf(stderr, "%s:%d: FALLO: no llega (%s)\n", __FILE__, __LINE__, #c);     \
                 abort();                                                                      \
             }                                                                                 \
-            nanosleep(&(struct timespec){0, 300000}, NULL);                                   \
+            nanosleep(&(struct timespec){0, RATO}, NULL);                                     \
         }                                                                                     \
     } while (0)
 

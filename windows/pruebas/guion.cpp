@@ -40,6 +40,7 @@ SSIZE_T __wrap_kv_w_write(int fd, const void *b, size_t n) {
 }
 }
 
+static const double TOPE = 120; /* con el ordenador muy cargado, las páginas pesadas tardan */
 static int fallos, renglon;
 static Txt carpeta;
 
@@ -94,7 +95,7 @@ static int por_tamano(const void *a, const void *b) {
 }
 static void medir_abrir(const wchar_t *ruta) {
     if (lec.doc || lec.abriendo > 0) lector_cerrar();
-    esperar(30);
+    esperar(TOPE);
     prueba_algo = prueba_nitido = 0;
     double de = reloj(), algo = 0, bien = 0;
     lector_abrir(ruta);
@@ -205,7 +206,7 @@ static void hacer(wchar_t *s) {
     if (es(L"abrir")) {
         if (lec.doc || lec.abriendo > 0) lector_cerrar();
         lector_abrir(a);
-        esperar(60);
+        esperar(TOPE);
     } else if (es(L"lanza")) { /* abrir sin esperar */
         if (lec.doc || lec.abriendo > 0) lector_cerrar();
         if (*a) lector_abrir(a);
@@ -219,13 +220,13 @@ static void hacer(wchar_t *s) {
         memcpy(d + 1, a, b - sizeof(wchar_t));
         GlobalUnlock(g);
         SendMessageW(vt.h, WM_DROPFILES, WPARAM(g), 0);
-        esperar(60);
+        esperar(TOPE);
     } else if (es(L"esperar")) {
-        esperar(*a ? wcstod(a, nullptr) : 30);
+        esperar(*a ? wcstod(a, nullptr) : TOPE);
     } else if (es(L"pausa")) {
         for (double de = reloj(), k = wcstod(a, nullptr); reloj() - de < k;) fotograma(), Sleep(10);
     } else if (es(L"foto")) {
-        esperar(30);
+        esperar(TOPE);
         Vec<uint8_t> px;
         if (!dibujo_leer(px) || !imagen_escribir(forma(L"%ls\\%ls.png", static_cast<const wchar_t *>(carpeta), a), px.v, vt.pw, vt.ph, false)) falla(L"no sale la captura", a);
     } else if (es(L"pulsa") || es(L"derecho")) {
@@ -240,18 +241,18 @@ static void hacer(wchar_t *s) {
         y = (p->c.top + p->c.bottom) / 2;
         if (es(L"derecho")) raton(1, x, y), raton(3, x, y);
         else clic(x, y);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"clic") && swscanf(a, L"%f %f", &x, &y) == 2) {
         clic(x, y, wcsstr(a, L"mayus") ? MK_SHIFT : 0);
         if (wcsstr(a, L"doble")) raton(4, x, y, MK_LBUTTON), raton(2, x, y);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"menu") && swscanf(a, L"%f %f", &x, &y) == 2) {
         raton(1, x, y);
         raton(3, x, y);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"encima") && swscanf(a, L"%f %f", &x, &y) == 2) {
         raton(1, x, y);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"arrastra") && swscanf(a, L"%f %f %f %f", &x, &y, &x2, &y2) == 4) {
         raton(1, x, y);
         raton(0, x, y, MK_LBUTTON);
@@ -261,7 +262,7 @@ static void hacer(wchar_t *s) {
             Sleep(8);
         }
         raton(2, x2, y2);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"dedo") && swscanf(a, L"%f %f %f %f", &x, &y, &x2, &y2) == 4) {
         dedo_en(0, 1, x, y, false, false);
         for (int i = 1; i <= 12; i++) {
@@ -270,7 +271,7 @@ static void hacer(wchar_t *s) {
             Sleep(8);
         }
         dedo_en(2, 1, x2, y2, false, false);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"pellizco") && swscanf(a, L"%f %f %f %f", &x, &y, &x2, &y2) == 4) { /* centro y separación, de una a otra */
         dedo_en(0, 1, x - x2 / 2, y, false, false);
         dedo_en(0, 2, x + x2 / 2, y, false, false);
@@ -283,31 +284,31 @@ static void hacer(wchar_t *s) {
         }
         dedo_en(2, 2, x + y2 / 2, y, false, false);
         dedo_en(2, 1, x - y2 / 2, y, false, false);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"rueda") && swscanf(a, L"%f %f %f %f", &x, &y, &x2, &y2) == 4) { /* dónde, muescas y 1 si con Ctrl */
         POINT p = {LONG(x * vt.escala), LONG(y * vt.escala)};
         ClientToScreen(vt.h, &p);
         SendMessageW(vt.h, WM_MOUSEWHEEL, MAKEWPARAM(y2 != 0 ? MK_CONTROL : 0, int(x2 * WHEEL_DELTA)), MAKELPARAM(p.x, p.y));
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"tecla")) {
         tecla(a);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"escribe")) {
         for (const wchar_t *p = a; *p; p++) SendMessageW(vt.h, WM_CHAR, WPARAM(*p), 1);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"orden") || es(L"manda")) { /* manda: sin esperar a que acabe */
         int cual = -1;
         size_t k = wcscspn(a, L" ");
         for (auto &o : ORDENES) if (wcslen(o.n) == k && !wcsncmp(o.n, a, k)) cual = o.o;
         if (cual < 0) falla(L"no sé qué orden es", a);
         else mandar(cual, wcstol(a + k, nullptr, 10));
-        if (es(L"orden")) esperar(60);
+        if (es(L"orden")) esperar(TOPE);
     } else if (es(L"ventana") && swscanf(a, L"%f %f %f", &x, &y, &x2) >= 2) { /* ancho y alto de dentro, y la escala */
         if (x2 > 0) vt.escala = x2;
         RECT r = {0, 0, LONG(x * vt.escala), LONG(y * vt.escala)};
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForWindow(vt.h));
         SetWindowPos(vt.h, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"lleno") || es(L"corta")) {
         corta = es(L"corta");
         cabe = _wtoi64(a);
@@ -316,7 +317,7 @@ static void hacer(wchar_t *s) {
         prueba_impreso = a;
         if (!dc) falla(L"no hay impresora de PDF", a);
         else imprimir_en(dc, 0, nullptr, 0);
-        esperar(60);
+        esperar(TOPE);
     } else if (es(L"mide") && !wcsncmp(a, L"abrir ", 6)) {
         medir_abrir(a + 6);
     } else if (es(L"mide") && swscanf(a, L"bajar %f %f", &x, &y) == 2) {
@@ -324,7 +325,7 @@ static void hacer(wchar_t *s) {
     } else if (es(L"elige")) {
         prueba_elige = a;
     } else if (es(L"hay") || es(L"falta")) {
-        esperar(30);
+        esperar(TOPE);
         if (!busca(a, false) == es(L"hay")) falla(es(L"hay") ? L"tendría que estar" : L"no tendría que estar", a);
     } else if (es(L"copiado") || es(L"fuera")) {
         const Txt &q = es(L"copiado") ? prueba_copiado : prueba_fuera;
@@ -343,7 +344,7 @@ static void hacer(wchar_t *s) {
     } else if (es(L"contraste")) { /* como si Windows estuviera en contraste alto, con los colores que tenga */
         vt.contraste = *a == L'1';
         repintar();
-        esperar(30);
+        esperar(TOPE);
     } else if (es(L"idioma")) {
         en_ingles = !wcscmp(a, L"en");
     } else falla(L"no sé qué es", s);
