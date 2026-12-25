@@ -250,8 +250,12 @@ static void nombre_largo(void) {
     n[sizeof(n)-1] = 0;
     snprintf(otro, sizeof(otro), "%s/%s.pdf", base, n);
     huella h;
-    COMPROBAR(poner(otro, viejo) && leer_huella(otro, &h) && sustituir_fichero(otro, &h, escribir, NULL) == SITIO_BIEN &&
-              dice(otro, nuevo), "nombre de 255 letras");
+    for (int i = 0; i < 2; i++) {
+        sin_enlace = i;
+        COMPROBAR(poner(otro, viejo) && leer_huella(otro, &h) && sustituir_fichero(otro, &h, escribir, NULL) == SITIO_BIEN &&
+                  dice(otro, nuevo), "nombre de 255 letras%s", i ? ", sin poder dar nombre después" : "");
+    }
+    sin_enlace = false;
     unlink(otro);
 }
 

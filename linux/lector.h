@@ -430,6 +430,7 @@ void cambiar_campo(ventana *v, const kv_campo *campo, const char *valor);
 bool hay_cambios(const documento *d);
 bool esta_ocupado(const documento *d);
 void acabar_salida(ventana *v, documento *d, bool bien);
+char *nombre_copia(const char *ruta, const char *sufijo);
 GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo, const char *sufijo);
 void guardar_copia(ventana *v, tras_guardar luego);
 void guardar_en(ventana *v, const char *ruta, tras_guardar luego);
