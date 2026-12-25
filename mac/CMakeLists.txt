@@ -85,9 +85,32 @@ add_custom_command(TARGET KriptaViewApp POST_BUILD
 
 # Cerrar y cambiar de documento con todo a medias: ni se cuelga ni usa lo que ya no está. Más útil con saneadores.
 if(KV_PRUEBAS AND KV_GUION)
-    foreach(f a b)
-        configure_file("${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf" "${CMAKE_CURRENT_BINARY_DIR}/cierre/${f}.pdf" COPYONLY)
+    configure_file("${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf" "${CMAKE_CURRENT_BINARY_DIR}/cierre/ligero.pdf" COPYONLY)
+    # una página que tarda: miles de curvas translúcidas. Con una ligera, la ventana está hecha antes de poder cerrarla
+    set(c "/T gs\n")
+    foreach(i RANGE 1 199)
+        math(EXPR x "(${i} * 137) % 612")
+        math(EXPR y "(${i} * 251) % 792")
+        string(APPEND c "0.${i} 0.5 0.${y} rg 0 ${y} m ${x} 792 ${y} 0 612 ${x} c ${y} ${x} 0 612 ${x} 0 c h f*\n")
     endforeach()
+    string(REPEAT "${c}" 8 c)
+    string(LENGTH "${c}" n)
+    set(objetos "<< /Type /Catalog /Pages 2 0 R >>" "<< /Type /Pages /Count 1 /Kids [3 0 R] >>"
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /ExtGState << /T << /ca 0.3 >> >> >> >>"
+        "<< /Length ${n} >>\nstream\n${c}endstream")
+    set(pdf "%PDF-1.7\n")
+    set(tabla "0000000000 65535 f \n")
+    set(k 0)
+    foreach(o IN LISTS objetos)
+        math(EXPR k "${k} + 1")
+        string(LENGTH "${pdf}" d)
+        math(EXPR d "10000000000 + ${d}")
+        string(SUBSTRING "${d}" 1 10 d)
+        string(APPEND tabla "${d} 00000 n \n")
+        string(APPEND pdf "${k} 0 obj\n${o}\nendobj\n")
+    endforeach()
+    string(LENGTH "${pdf}" d)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/cierre/pesado.pdf" "${pdf}xref\n0 5\n${tabla}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${d}\n%%EOF\n")
     add_test(NAME mac_cierre COMMAND KriptaViewApp WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cierre")
     set_tests_properties(mac_cierre PROPERTIES TIMEOUT 330
         ENVIRONMENT "KV_GUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/cierre.guion;KV_LIMITE=300"

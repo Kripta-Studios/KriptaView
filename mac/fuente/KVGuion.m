@@ -241,10 +241,12 @@ static void seguir(void) {
     NSString *k = p[0], *resto = o.length > k.length ? [o substringFromIndex:k.length + 1] : @"";
     double (^n)(NSUInteger) = ^(NSUInteger i) { return p.count > i ? p[i].doubleValue : 0.0; };
     double espera = 0.03;
-    if ([k isEqual:@"abrir"]) {
+    BOOL visto = [k isEqual:@"abrirycerrar"];
+    if (visto || [k isEqual:@"abrir"]) {
         [NSDocumentController.sharedDocumentController openDocumentWithContentsOfURL:[NSURL fileURLWithPath:resto] display:YES
             completionHandler:^(NSDocument *d, BOOL ya, NSError *e) {
                 doc = (KVDocumento *)d;
+                if (visto) { [d close]; doc = nil; } /* antes de que salga la ventana */
                 if (e) decir([NSString stringWithFormat:@"error %ld: %@ | %@", e.code, e.localizedDescription, e.localizedRecoverySuggestion]);
                 dentroDe(0.05);
             }];

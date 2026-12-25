@@ -1,66 +1,72 @@
-abrir a.pdf
+abrirycerrar ligero.pdf
+espera 500
+abrirycerrar pesado.pdf
+espera 500
+abrirycerrar ligero.pdf
+espera 500
+abrir pesado.pdf
 espera 0
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 5
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 20
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 60
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 150
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 300
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 700
 cerrar
 espera 5
-abrir a.pdf
+abrir pesado.pdf
 espera 20
 buscar a
 rueda 0 -400
-abrir b.pdf
+abrir ligero.pdf
 espera 20
 accion selectAll:
 cerrar
 espera 5
 cerrar
-abrir a.pdf
+abrir pesado.pdf
 espera 80
 buscar a
 rueda 0 -400
-abrir b.pdf
+abrir ligero.pdf
 espera 80
 accion selectAll:
 cerrar
 espera 5
 cerrar
-abrir a.pdf
+abrir pesado.pdf
 espera 200
 buscar a
 rueda 0 -400
-abrir b.pdf
+abrir ligero.pdf
 espera 200
 accion selectAll:
 cerrar
 espera 5
 cerrar
-abrir a.pdf
+abrir pesado.pdf
 espera 500
 buscar a
 rueda 0 -400
-abrir b.pdf
+abrir ligero.pdf
 espera 500
 accion selectAll:
 cerrar
