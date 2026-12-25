@@ -572,6 +572,7 @@ void kv_teselas_liberar(kv_teselas *t) {
 void kv_teselas_tope(kv_teselas *t, size_t tope_bytes) {
     if (!t) return;
     pthread_mutex_lock(&t->mu);
+    if (tope_bytes < t->tope) t->n_previas = 0; /* no se ve o falta memoria: el próximo fotograma las vuelve a pedir */
     t->tope = tope_bytes;
     hacer_hueco(t, 0, true);
     if (t->libres) pthread_cond_signal(&t->trabajo);

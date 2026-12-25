@@ -539,6 +539,38 @@ static void retener(kv_doc *d, int pagina, int alto) {
     pthread_mutex_unlock(&d->mu);
 }
 
+/* Al ocultar el programa baja el tope: acaba la que está en marcha y no se empieza ninguna más. Al volver se piden otra vez. */
+static void vecinas_ocultas(void) {
+    static const int resto[] = {19, 23, 24, 18, 25, 26};
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    d.demora = 10;
+    kv_hoja hs[] = {{20, 0, 0, 750, 1000}, {21, 0, 1010, 750, 1000}};
+    kv_fotograma f = foto(hs);
+    f.n = 2;
+    kv_pieza p[8];
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8));
+    esperar(&d, &d.listos, 2);
+    retener(&d, 22, 0);
+    ESPERAR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && leer(&d, &d.iniciados) == 3);
+    EXIGIR(d.dibujos[2].pagina == 22);
+    kv_teselas_tope(t, 8 * MIB);
+    pausa(&d, false);
+    esperar(&d, &d.listos, 3);
+    const double fin = segundos() + .2; /* si quedara alguna, empezaría enseguida */
+    ESPERAR(segundos() >= fin);
+    EXIGIR(leer(&d, &d.iniciados) == 3);
+    kv_teselas_tope(t, 64 * MIB);
+    ESPERAR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && leer(&d, &d.iniciados) >= 9 &&
+            leer(&d, &d.listos) == leer(&d, &d.iniciados));
+    for (int i = 0; i < 6; i++) EXIGIR(pedidos(&d, resto[i], KV_CLARO, 512, 512) == 1);
+    kv_hoja h = {25, 0, 0, 750, 1000};
+    f = foto(&h);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && !p[0].nitida && p[0].h == 1000);
+    ESPERAR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida);
+    cerrar(&d, t);
+}
+
 /* Una vista rápida que acaba tarde, cuando ya se ha cambiado de tema, no se lleva por delante la que hace falta. */
 static void cambio_de_tema(void) {
     kv_doc d;
@@ -655,6 +687,7 @@ int main(int argc, char **argv) {
             al_frenar();
         } else {
             vecinas();
+            vecinas_ocultas();
             vecina_a_medias(false);
             vecina_a_medias(true);
             entre_dos();
