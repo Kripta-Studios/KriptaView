@@ -50,8 +50,14 @@ static gboolean interrumpir(gpointer datos) {
     ventana *v = g->v;
     if (v->doc) g->abiertos++;
     int modo = g->ronda/PLAZOS%MODOS;
-    if (modo == AL_INICIO) volver_al_inicio(v);
-    else if (modo == CAMBIAR) abrir(v, g->ruta[g->cual ^= 1], NULL);
+    if (modo == AL_INICIO) {
+        documento *d = v->doc;
+        if (d) d->refs++;
+        volver_al_inicio(v);
+        /* La portada puede retenerlo un rato, pero sin seguir dibujando sus páginas. */
+        if (d) COMPROBAR(!d->teselas, "un documento cerrado no sigue dibujando sus páginas");
+        dejar_documento(d);
+    } else if (modo == CAMBIAR) abrir(v, g->ruta[g->cual ^= 1], NULL);
     else {
         g->v = crear_ventana(g->app, NULL);
         gtk_widget_destroy(v->marco);

@@ -156,6 +156,11 @@ void dejar_documento(documento *d) {
     if (d && --d->refs == 0) retirar_teselas(NULL, d, destruir);
 }
 
+static void soltar_teselas(documento *ignorado, gpointer teselas) {
+    (void)ignorado;
+    kv_teselas_liberar(teselas);
+}
+
 void desconectar(ventana *v) {
     if (v->ajustar_barras) g_source_remove(v->ajustar_barras);
     v->ajustar_barras = 0;
@@ -177,6 +182,9 @@ void desconectar(ventana *v) {
     desconectar_marcas(v);
     descartar_relevo(v->doc);
     v->doc->avisos->v = NULL;
+    /* La portada y otros encargos retienen el documento. Mientras, que no siga dibujando lo que ya nadie ve. */
+    if (v->doc->teselas) retirar_teselas(v->doc, v->doc->teselas, soltar_teselas);
+    v->doc->teselas = NULL;
     dejar_documento(v->doc);
     v->doc = NULL;
 }
