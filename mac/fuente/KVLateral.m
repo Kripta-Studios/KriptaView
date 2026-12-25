@@ -531,6 +531,7 @@
 }
 
 - (void)setMarcadores:(NSIndexSet *)m {
+    if (!m) m = [NSIndexSet indexSet]; /* recorrer nil no acaba nunca: su primer índice y el siguiente son 0 */
     NSMutableIndexSet *distintas = [_marcadores mutableCopy] ?: [NSMutableIndexSet new];
     for (NSUInteger p = m.firstIndex; p != NSNotFound; p = [m indexGreaterThanIndex:p]) {
         if ([distintas containsIndex:p]) [distintas removeIndex:p];

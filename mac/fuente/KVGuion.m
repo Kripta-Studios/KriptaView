@@ -474,6 +474,6 @@ void KVEmpezarGuion(void) {
     ordenes = [[s componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@";\n"]] mutableCopy];
     /* que una prueba atascada no se quede en el equipo */
     /* en otro hilo: un menú abierto se queda con el principal */
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ decir(@"tiempo agotado"); _exit(2); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(atoi(getenv("KV_LIMITE") ?: "50")) * (int64_t)NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ decir(@"tiempo agotado"); _exit(2); });
     dentroDe(0.01);
 }
