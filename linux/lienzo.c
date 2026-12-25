@@ -81,14 +81,15 @@ void unir_visible(cairo_region_t *region, double x, double y, double w, double h
 }
 
 /* La primera tesela no basta. Al cambiar una anotación en la página
- * izquierda, por ejemplo, también debe seguir viéndose la derecha. */
+ * izquierda, por ejemplo, también debe seguir viéndose la derecha. Una
+ * vista rápida tampoco: lo que se cambiaría ya está nítido. */
 bool cubre_vista(const kv_fotograma *f, const kv_pieza *p, int n) {
     cairo_region_t *vista = cairo_region_create(), *listo = cairo_region_create();
     for (int i = 0; i < f->n_visibles; i++) {
         const kv_hoja *a = &f->hojas[i];
         unir_visible(vista, a->x, a->y, a->ancho, a->alto, f);
     }
-    for (int i = 0; i < n; i++) unir_visible(listo, p[i].x, p[i].y, p[i].w, p[i].h, f);
+    for (int i = 0; i < n; i++) if (p[i].nitida) unir_visible(listo, p[i].x, p[i].y, p[i].w, p[i].h, f);
     cairo_region_subtract(vista, listo);
     bool cubierto = cairo_region_is_empty(vista);
     cairo_region_destroy(vista);

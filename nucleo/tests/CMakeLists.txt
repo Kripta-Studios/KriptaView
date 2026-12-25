@@ -55,8 +55,11 @@ kv_prueba_planificador(teselas)
 target_compile_definitions(kv_prueba_teselas PRIVATE KV_ESPERA_BORRADOR=1e9 KV_PAGINA_PESADA=1e9)
 add_test(NAME teselas COMMAND kv_prueba_teselas)
 kv_prueba_planificador(teselas_pesadas)
-target_compile_definitions(kv_prueba_teselas_pesadas PRIVATE KV_ESPERA_BORRADOR=100.0 KV_PAGINA_PESADA=5.0)
-add_test(NAME teselas_pesadas COMMAND kv_prueba_teselas_pesadas pesadas)
+target_compile_definitions(kv_prueba_teselas_pesadas PRIVATE KV_ESPERA_BORRADOR=20.0 KV_PAGINA_PESADA=5.0)
+add_test(NAME teselas_pesadas COMMAND kv_prueba_teselas_pesadas rapida)
+kv_prueba_planificador(teselas_vecinas)
+target_compile_definitions(kv_prueba_teselas_vecinas PRIVATE KV_ESPERA_BORRADOR=1e9 KV_PAGINA_PESADA=5.0)
+add_test(NAME teselas_vecinas COMMAND kv_prueba_teselas_vecinas vecinas)
 
 # Herramientas: no se pasan con ctest
 function(kv_herramienta nombre fuente)

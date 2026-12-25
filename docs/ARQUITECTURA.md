@@ -24,7 +24,7 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 **Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue.
 
-**Con páginas pesadas, primero una vista rápida.** El planificador mide lo que cuesta cada página. Si la que se ve lleva 40 ms sin llegar, o el documento viene tardando más que eso, antes de la nítida pide la página entera en pequeño y la estira. Mientras se lee, prepara así las páginas vecinas, más hacia donde se avanza. Si las páginas salen en menos de 25 ms no hace nada de esto: gastaría sin que se notase y enseñaría algo borroso sin necesidad.
+**Con páginas pesadas, primero una vista rápida.** El planificador mide lo que tarda en llenar la pantalla. Si una página lleva 40 ms a la vista sin nada que enseñar (100 en equipos con menos de cuatro núcleos), o si el documento viene tardando más que eso, dibuja antes la página entera en pequeño y la estira. A partir de 25 ms por pantalla prepara así también las páginas vecinas, más hacia donde se avanza. Al deslizar más deprisa de lo que da tiempo a afinar, la imagen nítida se aplaza y solo se cuela de cuando en cuando. Un documento ligero no hace nada de esto, salvo que una página suelta tarde: gastaría sin que se notase y pasaría por borroso sin necesidad.
 
 **La posición es (fila, fracción de fila), no píxeles.** Así el zoom, el giro, un cambio de ventana o un tamaño de página corregido no mueven lo que se está leyendo. Las alturas van en un árbol de Fenwick: pasar de posición a página cuesta O(log n).
 
