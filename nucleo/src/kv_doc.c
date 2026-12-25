@@ -132,9 +132,13 @@ void kv_fuentes(const char *carpeta) {
     if (!atomic_compare_exchange_strong(&la_carpeta, &ninguna, nueva)) free(nueva);
 }
 
-/* Para dibujar y para medir el texto, que tienen que coincidir. En macOS no: el motor buscaría ahí las letras del sistema,
- * con otros nombres, y al no hallarlas no dibujaría nada. */
-static void con_fuentes(bp_doc *b) {
+/* Las letras sirven para dibujar y para medir el texto, que tienen que coincidir. En macOS no se ponen: el motor buscaría
+ * ahí las del sistema, con otros nombres, y al no hallarlas no dibujaría nada. */
+static void a_punto(bp_doc *b) {
+#if KV_IMAGENES_MB > 0
+    /* Las fotos ya descomprimidas las vuelven a pedir la vista rápida, la nítida y cada trozo de la página. */
+    bp_set_image_cache(b, (size_t)KV_IMAGENES_MB << 20);
+#endif
 #ifdef __APPLE__
     (void)b;
 #else
@@ -154,7 +158,7 @@ static bp_doc *abrir_motor(kv_doc *d) {
         snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
         b = bp_open_file(ruta, error, sizeof(error));
     }
-    con_fuentes(b);
+    a_punto(b);
     if (primera) d->a_su_manera = b && error[0]; /* abre, pero la primera lectura falló */
     return b;
 }
@@ -200,7 +204,7 @@ static void reparar_si_falta(kv_doc *d) {
         if (sirve(b)) {
             if (d->bp[0]) bp_close(d->bp[0]);
             d->bp[0] = b;
-            con_fuentes(b);
+            a_punto(b);
             if (b->cifra_tr) conservar_sellado(d);
             soltar_datos(d);
             if (!d->datos) munmap((void *)(uintptr_t)datos, n);

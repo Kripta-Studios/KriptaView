@@ -47,6 +47,17 @@ else()
     target_compile_definitions(kriptaview PRIVATE _GNU_SOURCE)
 endif()
 target_compile_options(kriptaview PRIVATE ${KV_AVISOS})
+# Con 16 MB rinde casi como con 32; por debajo de 13 no cabe una foto de página entera. Con 0, o si el motor no la tiene, sin ella.
+set(KV_IMAGENES_MB 16 CACHE STRING "MB de fotos descomprimidas que guarda cada apertura del motor; 0, ninguna")
+set(imagenes_mb 0)
+file(GLOB cabeceras_motor "${KV_MOTOR_DIR}/include/*.h")
+foreach(cabecera ${cabeceras_motor})
+    file(STRINGS "${cabecera}" linea REGEX "bp_set_image_cache")
+    if(linea)
+        set(imagenes_mb ${KV_IMAGENES_MB})
+    endif()
+endforeach()
+target_compile_definitions(kriptaview PRIVATE KV_IMAGENES_MB=${imagenes_mb})
 find_package(ZLIB REQUIRED) # la misma que usa el motor
 target_link_libraries(kriptaview PUBLIC kret_pdf_engine::kret_pdf_engine PRIVATE ZLIB::ZLIB)
 
