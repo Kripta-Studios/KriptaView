@@ -99,6 +99,11 @@ static void comenzar(GtkApplication *app, guion *g) {
     g_timeout_add(50, empezar, g);
 }
 
+static gboolean terminar(gpointer bucle) {
+    g_main_loop_quit(bucle);
+    return G_SOURCE_REMOVE;
+}
+
 int main(int argc, char **argv) {
     if (g_strcmp0(g_getenv("KV_PRUEBA_GTK"), "1") || g_strcmp0(g_getenv("GDK_BACKEND"), "x11")) {
         fputs("Usa el guion linux/pantalla.sh con Xvfb.\n", stderr);
@@ -117,8 +122,10 @@ int main(int argc, char **argv) {
     int r = g_application_run(G_APPLICATION(app), 1, argv);
     COMPROBAR(fallos || g.ronda == RONDAS, "terminó en la ronda %d", g.ronda);
     /* Los dibujos no retienen la aplicación al salir: esperar aquí a que devuelvan sus documentos. */
-    for (gint64 fin = g_get_monotonic_time()+3*G_USEC_PER_SEC; g_get_monotonic_time() < fin; g_usleep(5000))
-        while (g_main_context_iteration(NULL, FALSE)) {}
+    GMainLoop *bucle = g_main_loop_new(NULL, FALSE);
+    g_timeout_add_seconds(3, terminar, bucle);
+    g_main_loop_run(bucle);
+    g_main_loop_unref(bucle);
     g_object_unref(app);
     olvidar_recientes();
     vaciar(g.carpeta);
