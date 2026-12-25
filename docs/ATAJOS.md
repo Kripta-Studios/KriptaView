@@ -39,6 +39,7 @@
 | `Mod`+C | copiar |
 | `Mod`+A | seleccionar todo el documento |
 | `Mod`+O | abrir |
+| `Mod`+S / ⇧`Mod`+S | guardar los cambios en el propio fichero / guardar una copia |
 | `Mod`+P | imprimir |
 | `Mod`+I (Alt+Intro en Linux) | propiedades |
 | `Mod`+D | poner o quitar el marcador de la página actual |
@@ -57,7 +58,6 @@ Estos son los atajos acordados para los lectores con edición de anotaciones. La
 | `Mod`+⇧P (⌥⌘P en macOS) | activar o desactivar el lápiz |
 | `Mod`+Z / `Mod`+⇧Z | deshacer o rehacer una edición |
 | Esc | salir de la herramienta activa |
-| `Mod`+S | guardar una copia con los cambios |
 
 El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`). También se puede elegir verde (`#7ED87E`), azul (`#7CC0FF`) o rosa (`#FF8FBC`). El subrayado azul (`#2866CD`), el tachado rojo (`#C43830`), la nota amarilla (`#FFD85C`) y el lápiz azul (`#245FBB`) usan un 100 % de opacidad.
 
@@ -66,18 +66,19 @@ El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`).
 | Tecla | Acción |
 |---|---|
 | F1 | buscar un atajo por acción o tecla |
-| F6 / ⇧F6 | recorrer el documento, la búsqueda, las herramientas de anotación, el panel lateral y la cabecera en ambos sentidos |
+| Alt+Inicio | volver al inicio, con los documentos recientes |
+| F6 / ⇧F6 | recorrer el documento, la búsqueda, las herramientas de anotación, el panel lateral, la barra de abajo y la cabecera en ambos sentidos |
+| Supr | en el inicio, quitar de recientes el documento elegido. En la lista de marcadores, quitar el marcador |
 | F7 | leer el texto de la página con cursor, selección y lector de pantalla |
 | F8 | recorrer enlaces, notas, campos y adjuntos de la página con ↑ y ↓. Intro abre el elemento o permite guardar el adjunto |
 | Ctrl+Re Pág / Ctrl+Av Pág | página anterior o siguiente, también en F7 y F8 |
 | Ctrl+Mayús+A | seleccionar solo la página actual |
-| Mayús+F10 o tecla de menú | copiar, resaltar, subrayar, tachar o comentar una selección |
+| Mayús+F10 o tecla de menú | copiar, resaltar, subrayar, tachar, comentar o buscar una selección. En el inicio, las opciones del documento elegido |
 | Ctrl+E | editar la nota abierta en F8 |
 | Ctrl+Mayús+I | insertar una imagen PNG o JPEG |
 | Ctrl+Mayús+D | dibujar una firma e insertarla como imagen |
 | Ctrl+Intro | confirmar el comentario o el texto que se está escribiendo |
 | Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
-| Ctrl+S | guardar una copia con los cambios |
 | Ctrl+Mayús+O | organizar páginas y unir varios PDF en una copia |
 | F12 | comprobar las firmas digitales del PDF abierto |
 | ⇧D | alternar la portada suelta en la vista doble |
@@ -86,11 +87,21 @@ En F7, Ctrl con `+`, `-` o `0` cambia el tamaño de letra sin alterar la escala 
 
 En F8, Esc vuelve de una nota a la lista y de la lista al documento. En la página, Esc cancela el marcado de varias páginas, un trazo o una copia de texto en curso.
 
+### Inicio y barras en Linux
+
+Al abrir KriptaView sin un documento aparecen los recientes, con su portada y la página en la que los dejaste. Al elegir uno se abre por ese punto, con el mismo zoom, giro y disposición. Los tres puntos, o el clic derecho, permiten mostrarlo en la carpeta o quitarlo de la lista. Quitarlo no borra el fichero, ni sus marcadores, ni la página en la que ibas. De un documento con contraseña no se guarda la portada.
+
+En la barra de abajo están el panel de páginas, índice y marcadores, el número de página, los ajustes de lectura y el zoom. Se aparta al desplazarte y vuelve al mover el ratón. Para ir a una página escribe su número o su etiqueta, por ejemplo `iv`. Después de un salto, **Volver a la página** queda unos segundos a mano.
+
+**Ajustes de lectura** reúne los colores de la página, el aspecto y la disposición. Los cambios se ven detrás del panel en el acto. **Doble con la ventana ancha** pasa solo a dos páginas cuando la ventana es más ancha que alta.
+
 ### Anotar en Linux
 
-Abre el lápiz de la cabecera para ver las herramientas. Si la barra tapa parte de la página, la flecha junto al botón de cierre la mueve al otro extremo. El círculo de color permite elegir un color para cada herramienta. Con una herramienta de marcado activa, arrastra sobre el texto. También puedes seleccionar primero y pulsar el botón correspondiente o hacer clic derecho sobre la selección.
+Al seleccionar texto con el ratón aparece un menú para copiarlo, resaltarlo en cuatro colores, subrayarlo, tacharlo, comentarlo o buscarlo.
 
-Para dejar una nota o escribir sobre una página, elige la herramienta y pulsa en el lugar deseado. Intro la coloca en el centro de la página actual. Para modificar o eliminar una anotación, sal de la herramienta con Esc y pulsa sobre la anotación. Puedes deshacer los cambios en anotaciones y formularios, incluso después de guardar una copia. Ctrl+S conserva el archivo original y Ctrl+P imprime con los cambios visibles.
+Abre el lápiz de la cabecera para ver las herramientas. Si la barra tapa parte de la página, la flecha junto al botón de cierre la mueve al otro extremo. El círculo de color permite elegir un color para cada herramienta. Con el lápiz activo, la goma de un lápiz de tableta, o su punta con el botón apretado, quita trazos enteros. Con una herramienta de marcado activa, arrastra sobre el texto. También puedes seleccionar primero y pulsar el botón correspondiente o hacer clic derecho sobre la selección.
+
+Para dejar una nota o escribir sobre una página, elige la herramienta y pulsa en el lugar deseado. Intro la coloca en el centro de la página actual. Para modificar o eliminar una anotación, sal de la herramienta con Esc y pulsa sobre la anotación. Puedes deshacer los cambios en anotaciones y formularios, incluso después de guardar. Ctrl+P imprime con los cambios visibles.
 
 Arrastra una nota, un texto añadido, un trazo o un sello para moverlo en la misma página. Esc cancela el arrastre. Con el teclado, abre el elemento en F8, pulsa Ctrl+E y elige **Mover**. El lector aplica primero el comentario y el color. Usa las flechas para avanzar un punto o Mayús y las flechas para avanzar diez. En un sello, + y − cambian el tamaño sin deformarlo. Intro confirma la posición y Esc la descarta. También puedes mantener el dedo sobre la anotación, arrastrar y pulsar **Aplicar**.
 
@@ -100,11 +111,13 @@ Para añadir una firma manuscrita, elige **Dibujar firma** en ese mismo menú. T
 
 En un formulario puedes pulsar un espacio de firma vacío y disponible para ajustar la imagen a su tamaño. También puedes abrirlo con F8 e Intro. El campo de firma digital seguirá sin firmar. Para corregir la imagen, pulsa sobre ella como en los demás sellos.
 
-Al guardar, sigues en el original. Para continuar en el archivo nuevo, pulsa «Abrir copia» en el aviso de guardado. Desde la página, Mayús+F6 lleva el foco a ese botón. La copia se abre en la misma página, con el mismo zoom, giro y tema. Cada archivo conserva sus propios marcadores. Si el PDF requiere contraseña, puedes abrir la copia o recargar el archivo con Ctrl+R sin volver a escribirla mientras siga siendo válida en esa ventana.
+Ctrl+S guarda los cambios en el propio fichero. El lector escribe primero un fichero aparte, lo comprueba y solo entonces sustituye el anterior. Si no se puede, porque el disco está lleno, la carpeta no admite cambios u otro programa ha modificado el fichero, el original queda como estaba, tus cambios siguen en la ventana y puedes guardar una copia. Si está firmado, pregunta antes: las firmas solo cubren el documento original. Guardar una copia no cambia el original, que se puede guardar después.
+
+Ctrl+Mayús+S guarda una copia y sigues en el original. Para continuar en el archivo nuevo, pulsa «Abrir copia» en el aviso de guardado. Desde la página, Mayús+F6 lleva el foco a ese botón. La copia se abre en la misma página, con el mismo zoom, giro y tema. Cada archivo conserva sus propios marcadores. Si el PDF requiere contraseña, puedes abrir la copia o recargar el archivo con Ctrl+R sin volver a escribirla mientras siga siendo válida en esa ventana.
 
 Al añadir texto sobre la página, la vista previa muestra los saltos de línea que tendrá el PDF. Si el texto rebasa el borde inferior, el lector sube la caja hasta que quepa. Para escribir caracteres que la fuente del PDF no admite, usa una nota. En anotaciones que el lector puede leer pero no volver a dibujar, el selector de color está desactivado.
 
-Para indicar un zoom exacto, abre el menú del porcentaje y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
+Para indicar un zoom exacto, pulsa el porcentaje de la barra de abajo y escribe, por ejemplo, `137,5 %` o `137.5`. Intro lo aplica. Los valores válidos van del 5 % al 6400 %.
 
 ### Firmas digitales en Linux
 
@@ -132,7 +145,7 @@ La comprobación es local. KriptaView no consulta por Internet si un certificado
 
 Si el PDF contiene un formulario XFA dinámico, aparece un aviso tras abrirlo. Solo se muestran las páginas estáticas del archivo.
 
-Pulsa un campo o selecciónalo con F8 e Intro. En importes, porcentajes y fechas, el cuadro de edición conserva el valor sin formato y muestra debajo cómo quedará. Al pulsar «Aplicar» se actualizan los totales que el lector puede calcular. Si corriges un total editable a mano, se usará tu valor. Ctrl+Z deshace la corrección.
+Pulsa un campo o selecciónalo con F8 e Intro. **Campo anterior** y **Campo siguiente** aplican lo escrito y pasan al de al lado sin cerrar el cuadro. En importes, porcentajes y fechas, el cuadro de edición conserva el valor sin formato y muestra debajo cómo quedará. Al pulsar «Aplicar» se actualizan los totales que el lector puede calcular. Si corriges un total editable a mano, se usará tu valor. Ctrl+Z deshace la corrección.
 
 Algunos formularios indican los importes negativos solo en rojo. F8 también los identifica con la palabra «negativo». Si el lector avisa de que no puede actualizar un cálculo, revisa los campos que F8 identifica como «sin cálculo automático» antes de guardar. KriptaView reconoce las operaciones habituales sin ejecutar el código del PDF.
 
@@ -167,13 +180,13 @@ Las firmas digitales pierden su validez. Solo el primer PDF puede conservar su e
 
 ### Capas en Linux
 
-Si el PDF contiene capas, abre el panel con F4 y elige el icono del ojo. Usa F6 para llegar a la lista, ↑ y ↓ para elegir una capa y Espacio o Intro para cambiar su visibilidad. También puedes pulsar su nombre o su casilla. Las flechas ← y → pliegan y despliegan los grupos. «Restablecer capas» recupera la vista inicial.
+Si el PDF contiene capas, abre el panel con F4 y elige el icono del ojo. Usa F6 para llegar a la lista, ↑ y ↓ para elegir una capa y Espacio o Intro para cambiar su visibilidad. También puedes pulsar su nombre o su casilla. Las flechas ← y → pliegan y despliegan los grupos. «Dejarlas como estaban» recupera la vista inicial.
 
 El documento puede bloquear una capa o hacer que se apague al encender otra. La búsqueda y la impresión tienen en cuenta las capas visibles. Guardar una copia conserva la configuración de capas original del PDF.
 
 ### Archivos adjuntos en Linux
 
-Elige «Archivos adjuntos» en el menú para ver los ficheros del documento y de sus páginas. Si ya hay un clip en la barra lateral, también puedes pulsarlo. La lista indica de dónde viene cada adjunto y, cuando el PDF lo indica, su tamaño. Se actualiza al cambiar de capa. Al ocultar la lista se pausa la búsqueda en las páginas restantes.
+Elige «Adjuntos» en el menú para ver los ficheros del documento y de sus páginas. Si ya hay un clip en la barra lateral, también puedes pulsarlo. La lista indica de dónde viene cada adjunto y, cuando el PDF lo indica, su tamaño. Se actualiza al cambiar de capa. Al ocultar la lista se pausa la búsqueda en las páginas restantes.
 
 Usa F6 para llegar a la lista, ↑ y ↓ para elegir un fichero e Intro para guardarlo. También puedes pulsar el clip de la página o elegir el adjunto con F8. El lector te pedirá un destino y nunca abrirá el archivo automáticamente.
 
