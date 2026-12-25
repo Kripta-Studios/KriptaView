@@ -35,11 +35,12 @@ static const char *paja(char *s, int i) {
 #define CAJA "[0.00000000000000000000000000000000 0.00000000000000000000000000000000 240.00000000000000000000000000000 120.0000000000000000000000000000]"
 #define CORTE "[10.0000000000000000000000000000000 10.0000000000000000000000000000000 230.00000000000000000000000000000 110.0000000000000000000000000000]"
 #define SITIO "[20.0000000000000000000000000000000 30.0000000000000000000000000000000 80.000000000000000000000000000000 50.00000000000000000000000000000]"
-#define CUADROS "[20 50 80 50 20 40 80 40 20 40 80 40 20 30 80 30 20.000000000 50.000000000 80.000000000 50.000000000 20.0000000 45.0000000 80.0000000 45.0000000]"
+#define TIRA(a, b) "20 " a " 80 " a " 20 " b " 80 " b " "
+#define CUADROS "[" TIRA("50", "47") TIRA("47", "44") TIRA("44", "41") TIRA("41", "38") TIRA("38", "35") TIRA("35", "32") "]" /* también tras copiarla */
 #define COLOR "[1.00000000000000000000000000000000000000000000000 0.50000000000000000000000000000000000000000000000 0.2500000000000000000000000000000]"
 
 static uint8_t *documento(bool comunes, bool flujo, size_t *n) {
-    char *obj[OBJETOS], zz[6000], ramas[RAMAS * 8] = "", campos[RAMAS * 8] = "", hojas[RAMAS * 8] = "";
+    char *obj[OBJETOS], zz[6000], ramas[RAMAS * 9] = "", campos[RAMAS * 9] = "", hojas[RAMAS * 9] = "";
     const char *caja = comunes ? "5 0 R" : CAJA, *corte = comunes ? "6 0 R" : CORTE, *sitio = comunes ? "7 0 R" : SITIO,
                *cuadros = comunes ? "8 0 R" : CUADROS, *color = comunes ? "9 0 R" : COLOR;
     int rama = COMUNES + 1, pagina = rama + RAMAS, nota = pagina + PAGINAS, campo = nota + PAGINAS * NOTAS, hoja = campo + RAMAS;
@@ -65,8 +66,8 @@ static uint8_t *documento(bool comunes, bool flujo, size_t *n) {
         int de = nota + i * NOTAS;
         char widget[20] = "";
         if (i < RAMAS) snprintf(widget, sizeof(widget), "%d 0 R", campo + i);
-        obj[pagina + i - 1] = cadena("<</Type/Page/Parent %d 0 R/Contents 3 0 R/Annots[%d 0 R %d 0 R %d 0 R %d 0 R %s]/MediaBox %s %s>>", rama + i / HOJAS, de,
-                                     de + 1, de + 2, de + 3, widget, caja, paja(zz, i));
+        obj[pagina + i - 1] = cadena("<</Type/Page/Parent %d 0 R/Contents 3 0 R/Annots[%s %d 0 R %d 0 R %d 0 R %d 0 R]/MediaBox %s %s>>", rama + i / HOJAS, widget,
+                                     de, de + 1, de + 2, de + 3, caja, paja(zz, i));
         for (int k = 0; k < NOTAS - 1; k++)
             obj[de + k - 1] = cadena("<</Type/Annot/Subtype/Highlight/Rect %s/QuadPoints %s/C %s/Contents(nota %d) %s>>", sitio, cuadros, color, i * NOTAS + k,
                                      paja(zz, i * NOTAS + k));
@@ -78,6 +79,20 @@ static uint8_t *documento(bool comunes, bool flujo, size_t *n) {
 }
 
 static bool cerca(float a, double b) { return fabs((double)a - b) < .01; }
+
+/* Las seis tiras de CUADROS, vistas desde la esquina de CORTE. */
+static bool entera(const kv_nota *t) {
+    if (t->n_cuadros != 6 || t->color != 0xFF8040 || !cerca(t->caja.x1 - t->caja.x0, 60) || !cerca(t->caja.y1 - t->caja.y0, 20)) return false;
+    for (int i = 0; i < 6; i++) {
+        float x0 = 1e9f, x1 = 0, y0 = 1e9f, y1 = 0;
+        for (int k = 0; k < 4; k++) {
+            const kv_cuad *q = &t->cuadros[i];
+            x0 = fminf(x0, q->x[k]), x1 = fmaxf(x1, q->x[k]), y0 = fminf(y0, q->y[k]), y1 = fmaxf(y1, q->y[k]);
+        }
+        if (!cerca(x0, 10) || !cerca(x1, 70) || !cerca(y0, 60 + 3 * i) || !cerca(y1, 63 + 3 * i)) return false;
+    }
+    return true;
+}
 
 /* Lo que se ve de cada página. */
 static void mirar(kv_doc *d, int n, const char *cual) {
@@ -92,8 +107,8 @@ static void mirar(kv_doc *d, int n, const char *cual) {
         COMPROBAR(kv_doc_pintar(d, &p, px, 4) == 0 && px[0] == 102, "%s, página %d: rojo %d", cual, i, px[0]);
         kv_nota *t;
         int m = kv_doc_notas(d, i, &t), bien = 0;
-        for (int k = 0; k < m; k++) bien += cerca(t[k].caja.x1 - t[k].caja.x0, 60) && cerca(t[k].caja.y1 - t[k].caja.y0, 20);
-        COMPROBAR(m == NOTAS - 1 && bien == m, "%s, página %d: %d notas, %d en su sitio", cual, i, m, bien);
+        for (int k = 0; k < m; k++) bien += entera(&t[k]);
+        COMPROBAR(m == NOTAS - 1 && bien == m, "%s, página %d: %d notas, %d enteras", cual, i, m, bien);
         kv_notas_liberar(t, m);
         kv_enlace *e;
         m = kv_doc_enlaces(d, i, &e);
@@ -128,8 +143,9 @@ static void operaciones(kv_doc *d) {
         COMPROBAR(g && kv_doc_paginas(g) == PAGINAS, "unir: páginas");
         for (int i = 0; g && i < PAGINAS; i++) {
             kv_nota *t;
-            int m = kv_doc_notas(g, i, &t);
-            COMPROBAR(m == NOTAS - 1, "unir, página %d: %d notas", i, m);
+            int m = kv_doc_notas(g, i, &t), bien = 0;
+            for (int k = 0; k < m; k++) bien += entera(&t[k]);
+            COMPROBAR(m == NOTAS - 1 && bien == m, "unir, página %d: %d notas, %d enteras", i, m, bien);
             kv_notas_liberar(t, m);
         }
         kv_doc_cerrar(g);
