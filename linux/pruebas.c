@@ -325,12 +325,15 @@ static void comprobar_relevo(void) {
      * contarse dos veces ni compensar una franja sin dibujar. */
     const kv_hoja caras[] = {{0,-10.4,-12,110,180},{1,114,10,110,95},{2,0,180,90,90}};
     const kv_fotograma f = {.hojas=caras, .n=3, .n_visibles=2, .ventana_w=202, .ventana_h=120};
-    kv_pieza p[] = {{.x=-10,.w=110,.h=120}, {.x=114,.y=10,.w=60,.h=95}, {.x=155,.y=10,.w=46,.h=95}};
+    kv_pieza p[] = {{.x=-10,.w=110,.h=120,.nitida=true}, {.x=114,.y=10,.w=60,.h=95,.nitida=true},
+                     {.x=155,.y=10,.w=46,.h=95,.nitida=true}};
     COMPROBAR(!cubre_vista(&f, NULL, 0), "esperar al primer dibujo del fondo");
     COMPROBAR(!cubre_vista(&f, p, 1), "esperar también la página derecha");
     COMPROBAR(!cubre_vista(&f, p, 3), "un píxel sin cubrir al borde derecho");
     p[2].w += 1;
     COMPROBAR(cubre_vista(&f, p, 3), "las dos páginas cubiertas, sin contar las de fuera");
+    p[0].nitida = false;
+    COMPROBAR(!cubre_vista(&f, p, 3), "una vista rápida no sustituye a lo que ya está nítido");
 }
 
 static void comprobar_geometria(void) {

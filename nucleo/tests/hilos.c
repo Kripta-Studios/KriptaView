@@ -5,6 +5,7 @@
 #include <sched.h>
 #include <stdatomic.h>
 
+#include "esperar.h"
 #include "prueba.h"
 
 enum { N = 600, LADO = 48, VUELTAS = 300 };
@@ -52,7 +53,73 @@ static void *recortar(void *arg) {
     return NULL;
 }
 
+/* ---------- cerrar con el planificador en plena faena ---------- */
+
+static void *tomar(void *ctx, int w, int h, uint8_t **px, size_t *paso) {
+    (void)ctx;
+    *paso = (size_t)w * 4;
+    return *px = malloc(*paso * (size_t)h);
+}
+static void soltar(void *ctx, void *t) { (void)ctx; free(t); }
+static void avisar(void *ctx) { atomic_fetch_add((atomic_int *)ctx, 1); }
+
+/* Páginas con una foto grande, para que haya vistas rápidas, vecinas y trozos en marcha al liberar. El motor no admite
+ * que se cierre un documento mientras lo dibuja. */
+static void cerrar_a_medias(void) {
+    enum { PAG = 12, F = 1200, TIRA = 128 };
+    size_t crudo = (size_t)F * F * 3, n = crudo / TIRA * (TIRA + 1) + 200;
+    char *foto = malloc(n);
+    size_t k = 0;
+    pon(foto, n, &k, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /BitsPerComponent 8 /ColorSpace /DeviceRGB "
+                     "/Filter /RunLengthDecode /Length %zu >>\nstream\n", F, F, crudo / TIRA * (TIRA + 1) + 1);
+    for (size_t i = 0; i < crudo; i += TIRA) {
+        foto[k++] = TIRA - 1;
+        for (size_t j = 0; j < TIRA; j++) foto[k++] = (char)((i + j) * 31 >> 3);
+    }
+    foto[k++] = (char)128;
+    pon(foto, n, &k, "\nendstream");
+    char kids[PAG * 8 + 80], hoja[PAG][160];
+    size_t m = 0;
+    pon(kids, sizeof(kids), &m, "<< /Type /Pages /Count %d /Kids [", PAG);
+    static const char cat[] = "<< /Type /Catalog /Pages 2 0 R >>";
+    static const char con[] = "<< /Length 55 >>\nstream\nq 600 0 0 800 0 0 cm /I Do Q q 300 0 0 300 9 9 cm /I Do Q  \nendstream";
+    trozo o[PAG + 4] = {{(const uint8_t *)cat, sizeof(cat) - 1}, {NULL, 0}, {(const uint8_t *)con, sizeof(con) - 1}, {(uint8_t *)foto, k}};
+    for (int i = 0; i < PAG; i++) {
+        pon(kids, sizeof(kids), &m, "%d 0 R ", i + 5);
+        int l = snprintf(hoja[i], sizeof(hoja[i]), "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 3 0 R "
+                                                   "/Resources << /XObject << /I 4 0 R >> >> >>");
+        o[i + 4] = (trozo){(uint8_t *)hoja[i], (size_t)l};
+    }
+    pon(kids, sizeof(kids), &m, "] >>");
+    o[1] = (trozo){(uint8_t *)kids, m};
+    uint8_t *pdf = pdf_trozos(o, PAG + 4, "", &n);
+    for (int v = 0; v < 24; v += SALTO > 1 ? 2 : 1) {
+        atomic_int avisos = 0;
+        kv_doc *d = kv_doc_abrir_memoria(pdf, n, NULL);
+        kv_plataforma q = {.ctx = &avisos, .tomar = tomar, .soltar = soltar, .repintar = avisar, .pixel = KV_BGRA};
+        kv_teselas *t = d ? kv_teselas_nuevas(d, &q, (size_t)32 << 20) : NULL;
+        COMPROBAR(t != NULL, "sin planificador");
+        if (!t) break;
+        kv_pieza z[64];
+        for (int i = 0; i <= v % 6; i++) {
+            int ancho = v % 4 == 3 ? 1800 : 600, alto = ancho * 4 / 3;
+            kv_hoja h[2] = {{(v + i * 5) % PAG, 0, 0, ancho, alto}, {(v + i * 5 + 1) % PAG, 0, alto + 10, ancho, alto}};
+            kv_fotograma f = {.hojas = h, .n = 2, .n_visibles = 1, .ventana_w = 600, .ventana_h = 800, .tema = i & 1 ? KV_OSCURO : KV_CLARO,
+                              .velocidad = i % 3 == 2 ? 8000 : 0, .en_gesto = i % 5 == 4};
+            kv_teselas_fotograma(t, &f, z, 64);
+            kv_teselas_miniatura(t, i % PAG, 90, NULL, NULL);
+            const double fin = segundos() + v * 7 % 13 * 3e-3; /* para cerrar cada vez en un momento distinto */
+            ESPERAR(segundos() >= fin);
+        }
+        kv_teselas_liberar(t);
+        kv_doc_cerrar(d);
+    }
+    free(pdf);
+    free(foto);
+}
+
 int main(void) {
+    cerrar_a_medias();
     char **obj = calloc(N + 6, sizeof(*obj)), *kids = malloc(N * 12 + 64);
     size_t k = (size_t)snprintf(kids, 64, "<< /Type /Pages /Count %d /Kids [", N);
     for (int i = 0; i < N; i++) k += (size_t)snprintf(kids + k, 12, "%d 0 R ", i + 7);
