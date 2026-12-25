@@ -91,6 +91,14 @@ class Controles(unittest.TestCase):
                          "${{ github.ref == 'refs/heads/prueba' }}")
         self.assertEqual(flujo("publicar")["jobs"]["pruebas"]["with"]["completa"], "true")
 
+    def test_se_publica_lo_que_se_compila(self):
+        escritorio = flujo("compilar")["jobs"]["escritorio"]["strategy"]["matrix"]["sistema"]
+        publicar = str(flujo("publicar")["jobs"]["paquetes"])
+        for sistema, paquete in [("ubuntu-24.04", "x86_64"), ("ubuntu-24.04-arm", "aarch64"), ("macos-15", ".dmg")]:
+            with self.subTest(sistema=sistema):
+                self.assertIn(f'"{sistema}"', escritorio)
+                self.assertIn(paquete, publicar)
+
     def ensayar_apt(self, respuestas, peticiones, exito):
         with tempfile.TemporaryDirectory() as carpeta:
             raiz = Path(carpeta)

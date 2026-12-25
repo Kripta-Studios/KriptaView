@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sistema: ${{ fromJSON(inputs.completa && '["ubuntu-24.04","macos-15"]' || '["ubuntu-24.04"]') }}
+        sistema: ${{ fromJSON(inputs.completa && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15"]' || '["ubuntu-24.04"]') }}
         modo: ${{ fromJSON(inputs.completa && '["normal","saneadores"]' || '["normal"]') }}
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 20
@@ -84,9 +84,10 @@ jobs:
             SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
             export SOURCE_DATE_EPOCH
             bash linux/empaquetar.sh build .
-            dpkg-deb -x KriptaView-linux-x86_64.deb raiz
+            paquete=KriptaView-linux-$(uname -m)
+            dpkg-deb -x "$paquete.deb" raiz
             mkdir copia
-            tar xzf KriptaView-linux-x86_64.tar.gz -C copia
+            tar xzf "$paquete.tar.gz" -C copia
             diff -r raiz copia
             desktop-file-validate raiz/usr/share/applications/*.desktop
             raiz/usr/bin/kriptaview --version
@@ -105,12 +106,12 @@ jobs:
             test -s raiz/usr/share/doc/kriptaview/ATAJOS.md
           fi
       - name: Ilustrar la guía de Linux
-        if: runner.os == 'Linux' && matrix.modo == 'normal' && inputs.completa
+        if: matrix.sistema == 'ubuntu-24.04' && matrix.modo == 'normal' && inputs.completa
         run: |
           cmake --build build --parallel 2 --target kv_capturas
           bash linux/pantalla.sh build/linux/kv_capturas "$RUNNER_TEMP/capturas"
       - uses: actions/upload-artifact@v5
-        if: runner.os == 'Linux' && matrix.modo == 'normal' && inputs.completa
+        if: matrix.sistema == 'ubuntu-24.04' && matrix.modo == 'normal' && inputs.completa
         with:
           name: Capturas-Linux
           path: ${{ runner.temp }}/capturas/*.png
@@ -119,7 +120,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: matrix.modo == 'normal'
         with:
-          name: KriptaView-${{ runner.os }}
+          name: KriptaView-${{ runner.os }}-${{ runner.arch }}
           path: KriptaView-*
           if-no-files-found: error
   android:

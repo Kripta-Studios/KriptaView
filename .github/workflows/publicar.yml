@@ -40,7 +40,7 @@ jobs:
           pattern: KriptaView-*
           path: paquetes
           merge-multiple: true
-      - name: Comprobar los cuatro paquetes
+      - name: Comprobar los paquetes
         working-directory: paquetes
         run: |
           shopt -s nullglob
@@ -49,7 +49,7 @@ jobs:
             echo "::error::Se esperaba una imagen de disco para macOS."
             exit 1
           fi
-          archivos=("${mac[0]}" KriptaView.apk KriptaView-linux-x86_64.{deb,tar.gz})
+          archivos=("${mac[0]}" KriptaView.apk KriptaView-linux-{x86_64,aarch64}.{deb,tar.gz})
           for f in "${archivos[@]}"; do test -s "$f"; done
           sha256sum "${archivos[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
