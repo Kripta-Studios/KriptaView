@@ -136,7 +136,7 @@ static void tamano(GdkPixbufLoader *loader, int w, int h, carga *c) {
     kv_imagen png = {.rgba=muestra, .ancho=w, .alto=h};
     if (!kv_imagen_tam(&png, NULL, NULL)) {
         gdk_pixbuf_loader_set_size(loader, 1, 1);
-        g_set_error_literal(&c->error, G_IO_ERROR, G_IO_ERROR_FAILED, "La imagen es demasiado grande para el PDF.");
+        g_set_error_literal(&c->error, G_IO_ERROR, G_IO_ERROR_FAILED, T("La imagen es demasiado grande para el PDF."));
     }
 }
 
@@ -160,7 +160,8 @@ static void leer(documento *d, gpointer datos) {
         }
         if (original) {
             if (n > G_MAXUINT-original->len) {
-                g_set_error_literal(&c->error, G_IO_ERROR, G_IO_ERROR_FAILED, "El archivo de imagen es demasiado grande.");
+                g_set_error_literal(&c->error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                                    T("El archivo de imagen es demasiado grande."));
                 break;
             }
             g_byte_array_append(original, buf, (guint)n);
@@ -206,7 +207,7 @@ static void lista(ventana *v, documento *d, gpointer datos) {
     if (v->notas.pendiente != c->cancelar) return;
     terminar_anotacion(v);
     if (c->im) situar_imagen(v, c->im, -1, NULL);
-    else aviso(v, c->error ? c->error->message : "No se pudo leer la imagen. Elige un PNG o un JPEG.");
+    else aviso(v, c->error ? c->error->message : T("No se pudo leer la imagen. Elige un PNG o un JPEG."));
 }
 
 void cargar_imagen(ventana *v, GFile *archivo) {
@@ -220,7 +221,9 @@ void cargar_imagen(ventana *v, GFile *archivo) {
 
 static void elegida(GtkDialog *dlg, int respuesta, ventana *v) {
     GFile *f = respuesta == GTK_RESPONSE_ACCEPT ? gtk_file_chooser_get_file(GTK_FILE_CHOOSER(dlg)) : NULL;
-    gtk_widget_destroy(GTK_WIDGET(dlg));
+    g_signal_handlers_disconnect_by_func(dlg, (gpointer)G_CALLBACK(gtk_widget_destroyed), &v->notas.editor);
+    v->notas.editor = NULL;
+    cerrar_selector(dlg);
     if (f) {
         cargar_imagen(v, f);
         g_object_unref(f);
@@ -229,13 +232,13 @@ static void elegida(GtkDialog *dlg, int respuesta, ventana *v) {
 
 void elegir_imagen(ventana *v) {
     if (v->presentacion || v->notas.editor || !permite_editar(v)) return;
-    GtkWidget *dlg = v->notas.editor = gtk_file_chooser_dialog_new("Insertar imagen", GTK_WINDOW(v->marco),
-        GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancelar", GTK_RESPONSE_CANCEL, "_Insertar", GTK_RESPONSE_ACCEPT, NULL);
+    GtkWidget *dlg = v->notas.editor = gtk_file_chooser_dialog_new(T("Insertar imagen"), GTK_WINDOW(v->marco),
+        GTK_FILE_CHOOSER_ACTION_OPEN, T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Insertar"), GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
     gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     GtkFileFilter *filtro = gtk_file_filter_new();
-    gtk_file_filter_set_name(filtro, "Imágenes PNG y JPEG");
+    gtk_file_filter_set_name(filtro, T("Imágenes PNG y JPEG"));
     gtk_file_filter_add_mime_type(filtro, "image/png");
     gtk_file_filter_add_mime_type(filtro, "image/jpeg");
     gtk_file_filter_add_pattern(filtro, "*.[Pp][Nn][Gg]");
@@ -256,8 +259,8 @@ static void elegir_origen(GtkButton *boton, ventana *v) {
 GtkWidget *boton_insertar(ventana *v) {
     GtkWidget *b = gtk_menu_button_new();
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
-    gtk_widget_set_tooltip_text(b, "Insertar una imagen o dibujar una firma");
-    nombre_accesible(b, "Imagen o firma");
+    gtk_widget_set_tooltip_text(b, T("Insertar una imagen o dibujar una firma"));
+    nombre_accesible(b, T("Imagen o firma"));
     GtkWidget *flecha = gtk_bin_get_child(GTK_BIN(b));
     if (flecha) gtk_container_remove(GTK_CONTAINER(b), flecha);
     GtkWidget *cara = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
@@ -268,8 +271,8 @@ GtkWidget *boton_insertar(ventana *v) {
     GtkWidget *menu = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
     gtk_container_set_border_width(GTK_CONTAINER(menu), 5);
     for (int i = 0; i < 2; i++) {
-        const char *accion = i ? "Dibujar firma…" : "Insertar imagen…";
-        const char *atajo = i ? "Ctrl+Mayús+D" : "Ctrl+Mayús+I";
+        const char *accion = i ? T("Dibujar firma…") : T("Insertar imagen…");
+        const char *atajo = i ? T("Ctrl+Mayús+D") : T("Ctrl+Mayús+I");
         GtkWidget *item = gtk_button_new();
         gtk_button_set_relief(GTK_BUTTON(item), GTK_RELIEF_NONE);
         nombre_accesible(item, accion);

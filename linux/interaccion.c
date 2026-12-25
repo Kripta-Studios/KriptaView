@@ -74,7 +74,6 @@ static void mostrar_capa(ventana *v, documento *d, gpointer datos) {
     }
     /* Al alejar mucho el zoom puede haber más páginas que ranuras. Solo
      * renovamos la antigüedad de las que vamos a volver a pedir. */
-    int p = kv_vista_pagina(d->vista);
     guint lugar = 0;
     for (guint i = 0; i < G_N_ELEMENTS(d->capas); i++) {
         if (!d->capas[i]) { lugar = i; break; }
@@ -87,9 +86,6 @@ static void mostrar_capa(ventana *v, documento *d, gpointer datos) {
     if (c->n_adjuntos) ofrecer_adjuntos(v);
     if (c->n_campos) avisar_calculo(v, c);
     mostrar_hallazgo(v, c);
-    if (c->pagina == p && c->etiqueta && *c->etiqueta) {
-        gtk_widget_set_tooltip_text(v->total, c->etiqueta);
-    }
     gtk_widget_queue_draw(v->hoja);
 }
 
@@ -333,15 +329,35 @@ static punto localizar(ventana *v, double x, double y, bool cerca) {
 
 const char *clase_nota(const kv_nota *n) {
     switch (n->clase) {
-    case KV_NOTA_RESALTADO: return "Resaltado";
-    case KV_NOTA_SUBRAYADO: return "Subrayado";
-    case KV_NOTA_TACHADO: return "Tachado";
-    case KV_NOTA_ICONO: return "Nota";
-    case KV_NOTA_TEXTO: return "Texto";
-    case KV_NOTA_TRAZO: return "Trazo";
-    case KV_NOTA_SELLO: return "Sello";
-    default: return "Anotación";
+    case KV_NOTA_RESALTADO: return T("Resaltado");
+    case KV_NOTA_SUBRAYADO: return T("Subrayado");
+    case KV_NOTA_TACHADO: return T("Tachado");
+    case KV_NOTA_ICONO: return T("Nota");
+    case KV_NOTA_TEXTO: return T("Texto");
+    case KV_NOTA_TRAZO: return T("Trazo");
+    case KV_NOTA_SELLO: return T("Sello");
+    default: return T("Anotación");
     }
+}
+
+/* «Resaltado de Ana», y debajo el día del último cambio. */
+char *titulo_nota(const kv_nota *n) {
+    return n->autor && *n->autor ? g_strdup_printf(T("%s de %s"), clase_nota(n), n->autor) : g_strdup(clase_nota(n));
+}
+
+char *fecha_nota(const kv_nota *n) {
+    /* Puede traer solo el día, o la hora sin decir de qué zona. */
+    size_t largo = n->fecha ? strlen(n->fecha) : 0;
+    if (largo < 10) return NULL;
+    GTimeZone *aqui = g_time_zone_new_local();
+    char *entera = largo == 10 ? g_strconcat(n->fecha, "T12:00:00", NULL) : g_strdup(n->fecha);
+    GDateTime *t = g_date_time_new_from_iso8601(entera, aqui), *local = t ? g_date_time_to_timezone(t, aqui) : NULL;
+    char *s = local ? g_date_time_format(local, T("%d/%m/%Y")) : NULL;
+    if (local) g_date_time_unref(local);
+    if (t) g_date_time_unref(t);
+    g_time_zone_unref(aqui);
+    g_free(entera);
+    return s;
 }
 
 static void nota(ventana *v, const kv_nota *n, double x, double y) {
@@ -349,13 +365,22 @@ static void nota(ventana *v, const kv_nota *n, double x, double y) {
     GtkWidget *caja = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_container_set_border_width(GTK_CONTAINER(caja), 14);
     gtk_container_add(GTK_CONTAINER(pop), caja);
-    GtkWidget *nombre = gtk_label_new(n->autor && *n->autor ? n->autor : clase_nota(n));
+    char *titulo = titulo_nota(n), *dia = fecha_nota(n);
+    GtkWidget *nombre = gtk_label_new(titulo);
     gtk_label_set_xalign(GTK_LABEL(nombre), 0);
     gtk_label_set_ellipsize(GTK_LABEL(nombre), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(nombre), 36);
     gtk_style_context_add_class(gtk_widget_get_style_context(nombre), "kv-seccion");
     gtk_container_add(GTK_CONTAINER(caja), nombre);
-    GtkWidget *texto = gtk_label_new(n->texto && *n->texto ? n->texto : "Sin comentario");
+    if (dia) {
+        GtkWidget *cuando = gtk_label_new(dia);
+        gtk_label_set_xalign(GTK_LABEL(cuando), 0);
+        dar_clase(cuando, "kv-suave");
+        gtk_container_add(GTK_CONTAINER(caja), cuando);
+    }
+    g_free(titulo);
+    g_free(dia);
+    GtkWidget *texto = gtk_label_new(n->texto && *n->texto ? n->texto : T("Sin comentario"));
     gtk_label_set_selectable(GTK_LABEL(texto), TRUE);
     gtk_label_set_xalign(GTK_LABEL(texto), 0);
     gtk_label_set_line_wrap(GTK_LABEL(texto), TRUE);
@@ -436,8 +461,8 @@ void seleccionar_pagina(ventana *v) {
     if (!v->doc) return;
     int p = kv_vista_pagina(v->doc->vista);
     const capa *c = capa_de(v->doc, p);
-    if (!c) { pedir_capa(v, p); aviso(v, "Preparando el texto de la página…"); return; }
-    if (!c->texto || !kv_texto_n(c->texto)) { aviso(v, "Esta página no tiene texto seleccionable."); return; }
+    if (!c) { pedir_capa(v, p); aviso(v, T("Preparando el texto de la página…")); return; }
+    if (!c->texto || !kv_texto_n(c->texto)) { aviso(v, T("Esta página no tiene texto seleccionable.")); return; }
     quitar_seleccion(v);
     v->seleccion = true;
     v->ancla = (cursor){p, 0};
@@ -500,6 +525,7 @@ bool clic_texto(ventana *v, GdkEventButton *e) {
     punto u = localizar(v, e->x, e->y, false);
     if (e->type == GDK_2BUTTON_PRESS || e->type == GDK_3BUTTON_PRESS) {
         bool ok = seleccionar_palabra(v, u, e->type == GDK_3BUTTON_PRESS);
+        v->palabra_elegida = ok && !v->notas.activo;
         if (ok) aplicar_util(v);
         return ok;
     }
@@ -589,7 +615,13 @@ bool soltar_texto(ventana *v, GdkEventButton *e) {
     if (v->seleccionando) {
         extender(v, e->x, e->y);
         parar_seleccion(v);
-        aplicar_util(v);
+        if (v->notas.activo) aplicar_util(v);
+        else mostrar_acciones(v);
+        return true;
+    }
+    if (v->palabra_elegida) {
+        v->palabra_elegida = false;
+        mostrar_acciones(v);
         return true;
     }
     if (!v->pulsado) return false;
@@ -650,11 +682,31 @@ static void al_copiar(ventana *v, documento *d, gpointer datos) {
     copia *e = datos;
     if (e->cancelar != v->copia_pendiente) return;
     g_clear_object(&v->copia_pendiente);
-    if (e->grande) { aviso(v, "La selección supera 64 MiB. Copia una sección más corta."); return; }
-    if (!e->texto || !*e->texto) { aviso(v, "No se pudo copiar el texto."); return; }
+    if (e->grande) { aviso(v, T("La selección supera 64 MiB. Copia una sección más corta.")); return; }
+    if (!e->texto || !*e->texto) { aviso(v, T("No se pudo copiar el texto.")); return; }
     GtkClipboard *portapapeles = gtk_widget_get_clipboard(v->hoja, GDK_SELECTION_CLIPBOARD);
     gtk_clipboard_set_text(portapapeles, e->texto, -1);
     gtk_clipboard_set_can_store(portapapeles, NULL, 0);
+    anunciar(v->hoja, T("Copiado"));
+}
+
+/* Busca en todo el documento lo que se ha seleccionado; de una selección larga, su comienzo. */
+void buscar_seleccion(ventana *v) {
+    cursor a, b;
+    if (!v->doc || !limites_seleccion(v, &a, &b)) return;
+    capa *c = capa_de(v->doc, a.pagina);
+    if (!c || !c->texto) return;
+    int hasta = a.pagina == b.pagina ? b.posicion : kv_texto_n(c->texto);
+    char *s = kv_texto_utf8(c->texto, a.posicion, MIN(hasta, a.posicion+200));
+    if (!s) return;
+    char *limpio = g_strstrip(g_strdelimit(g_strdup(s), "\r\n\t", ' '));
+    free(s);
+    if (*limpio) {
+        iniciar_busqueda(v);
+        gtk_entry_set_text(GTK_ENTRY(v->consulta), limpio);
+        gtk_editable_set_position(GTK_EDITABLE(v->consulta), -1);
+    }
+    g_free(limpio);
 }
 
 static void liberar_copia(gpointer datos) {
@@ -684,10 +736,10 @@ static gboolean ayuda(GtkWidget *w, gint x, gint y, gboolean teclado, GtkTooltip
     if (u.enlace && u.enlace->uri) gtk_tooltip_set_text(tip, u.enlace->uri);
     else if (u.enlace) {
         char texto[72];
-        g_snprintf(texto, sizeof(texto), "Ir a la página %d", u.enlace->destino.pagina+1);
+        g_snprintf(texto, sizeof(texto), T("Ir a la página %d"), u.enlace->destino.pagina+1);
         gtk_tooltip_set_text(tip, texto);
     } else if (u.adjunto) {
-        char *texto = g_strdup_printf("Guardar adjunto «%s»", u.adjunto->nombre);
+        char *texto = g_strdup_printf(T("Guardar adjunto «%s»"), u.adjunto->nombre);
         gtk_tooltip_set_text(tip, texto);
         g_free(texto);
     } else if (u.nota && u.nota->texto) {
@@ -695,7 +747,7 @@ static gboolean ayuda(GtkWidget *w, gint x, gint y, gboolean teclado, GtkTooltip
         gtk_tooltip_set_text(tip, texto);
         g_free(texto);
     } else if (u.campo && permite_firma_visible(v->doc, u.campo))
-        gtk_tooltip_set_text(tip, "Dibujar una firma como imagen");
+        gtk_tooltip_set_text(tip, T("Dibujar una firma como imagen"));
     else if (u.campo) gtk_tooltip_set_text(tip, u.campo->rotulo ? u.campo->rotulo : u.campo->nombre);
     else return FALSE;
     return TRUE;

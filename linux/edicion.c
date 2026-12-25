@@ -82,8 +82,8 @@ bool permite_editar(ventana *v) {
     if (!v->doc || preparando_anotacion(v)) return false;
     kv_err error = v->doc->guardable;
     if (error == KV_OK) return true;
-    aviso(v, error == KV_E_CONTRASENA ? "No se pueden guardar cambios con este tipo de cifrado." :
-                                        "Este documento no admite guardar cambios.");
+    aviso(v, error == KV_E_CONTRASENA ? T("No se pueden guardar cambios con este tipo de cifrado.") :
+                                        T("Este documento no admite guardar cambios."));
     return false;
 }
 
@@ -247,7 +247,7 @@ static void presentar_fondo(ventana *v, documento *d, gpointer datos) {
     bool listo = f->teselas && (!f->pdf || aplicar_visibilidad(f->pdf, estado));
     if (estado) g_array_unref(estado);
     if (!listo) {
-        aviso(v, "No se pudo actualizar la vista de las anotaciones. Los cambios siguen en el historial.");
+        aviso(v, T("No se pudo actualizar la vista de las anotaciones. Los cambios siguen en el historial."));
         return;
     }
     /* Solo durante el relevo conviven dos juegos de teselas. Una ventana
@@ -320,7 +320,7 @@ void deshacer_edicion(ventana *v, bool rehacer) {
     GQueue *de = rehacer ? &d->rehacer : &d->deshacer;
     GQueue *a = rehacer ? &d->deshacer : &d->rehacer;
     foto_edicion *f = g_queue_pop_head(de);
-    if (!f) { aviso(v, rehacer ? "Nada que rehacer." : "Nada que deshacer."); return; }
+    if (!f) { aviso(v, rehacer ? T("Nada que rehacer.") : T("Nada que deshacer.")); return; }
     foto_edicion *actual = g_new(foto_edicion, 1);
     *actual = (foto_edicion){d->revision, d->aspecto, d->revision_campos, d->cambios, d->apuntes};
     g_queue_push_head(a, actual);
@@ -333,7 +333,7 @@ void deshacer_edicion(ventana *v, bool rehacer) {
     if (actual->revision_campos != d->revision_campos) recalcular(v);
     renovar_fondo(v);
     actualizar_estado(v);
-    anunciar(v->hoja, rehacer ? "Cambio rehecho" : "Cambio deshecho");
+    anunciar(v->hoja, rehacer ? T("Cambio rehecho") : T("Cambio deshecho"));
 }
 
 static void *duplicar(const void *src, int n, gsize tam) {

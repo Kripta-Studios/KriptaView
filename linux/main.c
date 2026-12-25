@@ -7,7 +7,7 @@ static void abrir_archivos(GApplication *app, GFile **archivos, int n, const cha
     for (int i = 0; i < n; i++) {
         char *ruta = g_file_get_path(archivos[i]);
         ventana *v = crear_ventana(GTK_APPLICATION(app), ruta);
-        if (!ruta) aviso(v, "Selecciona un documento local.");
+        if (!ruta) aviso(v, T("Selecciona un documento local."));
         g_free(ruta);
     }
 }

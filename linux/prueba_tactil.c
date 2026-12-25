@@ -88,6 +88,47 @@ static void comprobar_cancelacion(ventana *v, double x, double y) {
     COMPROBAR(!v->inercia && !v->arrastre && !v->dedo.alternar, "un arrastre cancelado no deja inercia");
 }
 
+/* La goma pasa deprisa por encima de dos trazos: los dos se van, enteros, y vuelven al deshacer. */
+static void comprobar_goma(ventana *v) {
+    double x, y, x2, y2;
+    kv_vista *a = v->doc->vista;
+    const kv_punto uno[] = {{60,60},{60,140}}, dos[] = {{160,60},{160,140}};
+    COMPROBAR(!iniciar_goma(v, 10, 10), "la goma solo borra mientras se dibuja");
+    kv_nota_nueva q[] = {{.clase=KV_NOTA_TRAZO, .puntos=uno, .n_puntos=2, .grosor=2, .color=0x245fbb},
+                         {.clase=KV_NOTA_TRAZO, .puntos=dos, .n_puntos=2, .grosor=2, .color=0x245fbb, .autor="Ana"}};
+    int antes = v->doc->apuntes ? (int)v->doc->apuntes->len : 0;
+    agregar_nota(v, q);
+    agregar_nota(v, q+1);
+    elegir_util(v, KV_NOTA_TRAZO);
+    kv_vista_a_pantalla(a, 0, 30, 100, &x, &y);
+    kv_vista_a_pantalla(a, 0, 200, 100, &x2, &y2);
+    iniciar_goma(v, x/v->escala, y/v->escala);
+    COMPROBAR((int)v->doc->apuntes->len == antes+2, "la goma no quita lo que no toca");
+    mover_goma(v, x2/v->escala, y2/v->escala, true);
+    COMPROBAR((int)v->doc->apuntes->len == antes && !v->notas.goma, "la goma quita los dos trazos que cruza");
+    activar(v, "deshacer");
+    activar(v, "deshacer");
+    COMPROBAR((int)v->doc->apuntes->len == antes+2, "deshacer devuelve los trazos borrados");
+    activar(v, "deshacer");
+    activar(v, "deshacer");
+    cerrar_anotador(v);
+    kv_nota n = {.clase=KV_NOTA_RESALTADO, .autor="Ana", .fecha="2026-12-05T10:00:00Z"};
+    char *s = titulo_nota(&n), *f = fecha_nota(&n);
+    COMPROBAR(!g_strcmp0(s, "Resaltado de Ana") || !g_strcmp0(s, "Highlight by Ana"), "título de una anotación: %s", s);
+    COMPROBAR(f && (!strcmp(f, "05/12/2026") || !strcmp(f, "2026-12-05")), "fecha de una anotación: %s", f ? f : "ninguna");
+    g_free(s);
+    g_free(f);
+    char *otras[] = {"2026-12-05", "2026-12-05T10:00:00"};
+    for (int i = 0; i < 2; i++) {
+        n.fecha = otras[i];
+        f = fecha_nota(&n);
+        COMPROBAR(f && (!strcmp(f, "05/12/2026") || !strcmp(f, "2026-12-05")), "fecha «%s»: %s", n.fecha, f ? f : "ninguna");
+        g_free(f);
+    }
+    n.fecha = "2024";
+    COMPROBAR(!fecha_nota(&n), "una fecha incompleta no se inventa el día");
+}
+
 static void comprobar_pinza(ventana *v) {
     float z = kv_vista_zoom_actual(v->doc->vista);
     contacto(v, GDK_TOUCH_BEGIN, 0, 100, 150);
@@ -128,6 +169,7 @@ int prueba_tactil(ventana *v) {
         comprobar_extremos(v, t);
         quitar_seleccion(v);
         comprobar_cancelacion(v, x, y);
+        comprobar_goma(v);
         comprobar_pinza(v);
         contacto(v, GDK_TOUCH_BEGIN, 0, 80, 90);
         contacto(v, GDK_TOUCH_END, 0, 80, 90);

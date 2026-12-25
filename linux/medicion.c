@@ -255,7 +255,7 @@ static gboolean listo(gpointer ctx) {
     } else {
         GdkFrameClock *reloj = gtk_widget_get_frame_clock(v->hoja);
         g_signal_connect(reloj, "before-paint", G_CALLBACK(antes), NULL);
-        g_signal_connect_after(reloj, "after-paint", G_CALLBACK(despues), NULL);
+        g_signal_connect_after(reloj, "after-paint", G_CALLBACK(tras_guardar), NULL);
         b.fase = 1;
         b.espera = g_get_monotonic_time()+900000;
         gtk_widget_add_tick_callback(v->hoja,cuadro,NULL,NULL);

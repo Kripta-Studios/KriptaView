@@ -116,7 +116,9 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     GdkRGBA fondo;
     bool oscuro = gtk_style_context_lookup_color(gtk_widget_get_style_context(w), "theme_bg_color", &fondo) &&
                   fondo.red+fondo.green+fondo.blue < 1.5;
+    const GdkRGBA *mesa = color_kv(v, "mesa");
     if (v->presentacion) cairo_set_source_rgb(cr, 0, 0, 0);
+    else if (mesa) gdk_cairo_set_source_rgba(cr, mesa);
     else if (oscuro) cairo_set_source_rgb(cr, .045, .045, .055);
     else cairo_set_source_rgb(cr, .835, .843, .871);
     cairo_paint(cr);
@@ -145,7 +147,10 @@ static void cambiar_barra(GtkAdjustment *ajuste, ventana *v) {
     }
     kv_vista_poner(v->doc->vista, gtk_adjustment_get_value(v->x), gtk_adjustment_get_value(v->y));
     actualizar(v);
+    if (ajuste == v->y) mostrar_burbuja(v);
 }
+
+static gboolean mostrar_barras(gpointer datos);
 
 static void dimensionar(GtkWidget *w, GtkAllocation *rect, ventana *v) {
     int escala = gtk_widget_get_scale_factor(w);
@@ -154,12 +159,14 @@ static void dimensionar(GtkWidget *w, GtkAllocation *rect, ventana *v) {
     if (!(dpi > 0. && dpi <= 768.)) dpi = 96.;
     float densidad = (float)(escala*dpi/72.);
     if (v->ancho == ancho && v->alto == alto && v->escala == escala && v->densidad == densidad) return;
+    if (v->ancho != ancho && v->doc && !v->ajustar_barras) v->ajustar_barras = g_idle_add(mostrar_barras, v);
     v->ancho = ancho;
     v->alto = alto;
     v->escala = escala;
     v->densidad = densidad;
     if (v->doc) {
         kv_vista_ventana(v->doc->vista, ancho, alto, densidad);
+        aplicar_disposicion(v, false);
         actualizar(v);
     }
 }
@@ -179,7 +186,7 @@ void instalar_lienzo(ventana *v) {
     gtk_widget_set_can_focus(v->hoja, TRUE);
     gtk_widget_set_hexpand(v->hoja, TRUE);
     gtk_widget_set_vexpand(v->hoja, TRUE);
-    nombre_accesible(v->hoja, "Documento");
+    nombre_accesible(v->hoja, T("Documento"));
     atk_object_set_role(gtk_widget_get_accessible(v->hoja), ATK_ROLE_DOCUMENT_FRAME);
     v->x = gtk_adjustment_new(0, 0, 1, 10, 100, 1);
     v->y = gtk_adjustment_new(0, 0, 1, 10, 100, 1);
@@ -192,6 +199,7 @@ void instalar_lienzo(ventana *v) {
     gtk_widget_set_valign(v->horizontal, GTK_ALIGN_END);
     gtk_overlay_add_overlay(GTK_OVERLAY(superpuesto), v->vertical);
     gtk_overlay_add_overlay(GTK_OVERLAY(superpuesto), v->horizontal);
+    instalar_flotante(v, GTK_OVERLAY(superpuesto));
     instalar_panel(v, superpuesto);
     g_signal_connect(v->x, "value-changed", G_CALLBACK(cambiar_barra), v);
     g_signal_connect(v->y, "value-changed", G_CALLBACK(cambiar_barra), v);
@@ -213,6 +221,7 @@ static gboolean mostrar_barras(gpointer datos) {
     ventana *v = datos;
     v->ajustar_barras = 0;
     if (!v->doc) return G_SOURCE_REMOVE;
+    encajar_flotante(v);
     bool h = !v->presentacion && gtk_adjustment_get_upper(v->x) > v->ancho + 1.;
     bool b = !v->presentacion && gtk_adjustment_get_upper(v->y) > v->alto + 1.;
     gtk_widget_set_visible(v->vertical, b);
@@ -238,25 +247,31 @@ void actualizar(ventana *v) {
         v->ajustar_barras = g_idle_add(mostrar_barras, v);
     int pagina = kv_vista_pagina(d->vista);
     char texto[128];
-    if (!gtk_widget_has_focus(v->pagina)) {
-        g_snprintf(texto, sizeof(texto), "%d", pagina + 1);
-        if (strcmp(gtk_entry_get_text(GTK_ENTRY(v->pagina)), texto))
-            gtk_entry_set_text(GTK_ENTRY(v->pagina), texto);
-    }
     if (pagina != v->pagina_anterior) {
-        g_snprintf(texto, sizeof(texto), "de %d", d->paginas);
+        /* Como en el teléfono: «3 / 12» o, si el documento las llama de otra forma, «iv · 4 / 12». */
+        char *nombre = nombre_pagina(d, pagina);
+        g_snprintf(texto, sizeof(texto), "%d", pagina + 1);
+        bool distinto = strcmp(nombre, texto) != 0;
+        if (distinto) g_snprintf(texto, sizeof(texto), "· %d / %d", pagina + 1, d->paginas);
+        else g_snprintf(texto, sizeof(texto), "/ %d", d->paginas);
         gtk_label_set_text(GTK_LABEL(v->total), texto);
-        const capa *c = capa_de(d, pagina);
-        gtk_widget_set_tooltip_text(v->total, c ? c->etiqueta : NULL);
-        gtk_widget_set_sensitive(v->atras, pagina > 0);
-        g_snprintf(texto, sizeof(texto), "Página %d de %d", pagina + 1, d->paginas);
+        char *junto = g_strdup_printf("%s %s", nombre, texto);
+        gtk_label_set_text(GTK_LABEL(v->etiqueta), junto);
+        g_free(junto);
+        int cifras = (int)CLAMP(g_utf8_strlen(nombre, -1)+1, d->paginas > 999 ? 5 : 3, 8);
+        gtk_entry_set_width_chars(GTK_ENTRY(v->pagina), cifras);
+        gtk_entry_set_max_width_chars(GTK_ENTRY(v->pagina), cifras);
+        if (!gtk_widget_has_focus(v->pagina)) gtk_entry_set_text(GTK_ENTRY(v->pagina), nombre);
+        g_free(nombre);
+        g_snprintf(texto, sizeof(texto), T("Página %d de %d"), pagina + 1, d->paginas);
         nombre_accesible(v->hoja, texto);
+        if (v->pagina_anterior < 0 && !v->ajustar_barras) v->ajustar_barras = g_idle_add(mostrar_barras, v);
         v->pagina_anterior = pagina;
         actualizar_panel(v, true);
+        estado_marcador(v);
     }
-    int salto = d->columnas == 2 && (!d->portada || pagina != 0) ? 2 : 1;
-    gtk_widget_set_sensitive(v->adelante, pagina + salto < d->paginas);
-    g_snprintf(texto, sizeof(texto), "%.0f %%", kv_vista_zoom_actual(d->vista) * 100.);
+    prever_apunte(v);
+    g_snprintf(texto, sizeof(texto), T("%.0f %%"), kv_vista_zoom_actual(d->vista) * 100.);
     if (g_strcmp0(gtk_label_get_text(GTK_LABEL(v->zoom)), texto))
         gtk_label_set_text(GTK_LABEL(v->zoom), texto);
     v->actualizando = false;

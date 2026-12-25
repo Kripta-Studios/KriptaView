@@ -10,8 +10,8 @@
 
 static const struct { const char *clave, *rotulo; } campos[] = {
     {"Title", "Título"}, {"Author", "Autor"}, {"Subject", "Asunto"}, {"Keywords", "Palabras clave"},
-    {"CreationDate", "Creado"}, {"ModDate", "Modificado"}, {"Creator", "Aplicación"},
-    {"Producer", "Productor"}, {"Version", "Versión PDF"}
+    {"Creator", "Creado con"}, {"Producer", "Generador del PDF"}, {"CreationDate", "Creación"},
+    {"ModDate", "Modificación"}, {"Version", "Versión de PDF"}
 };
 
 typedef struct informe {
@@ -29,11 +29,13 @@ static void obtener_propiedades(documento *d, gpointer datos) {
     else if (!g_stat(d->ruta, &estado)) e->tamano = g_format_size_full(estado.st_size, G_FORMAT_SIZE_LONG_FORMAT);
     float w, h;
     kv_doc_tam(d->pdf, e->pagina, &w, &h);
-    e->hoja = g_strdup_printf("%.1f × %.1f mm  ·  %.1f × %.1f pt", w*25.4/72., h*25.4/72., w, h);
+    e->hoja = g_strdup_printf("%.0f × %.0f mm", w*25.4/72., h*25.4/72.);
     for (guint i = 0; i < G_N_ELEMENTS(campos); i++) {
         char *s = kv_doc_meta(d->pdf, campos[i].clave);
         if (s && *s) {
-            char *texto = g_utf8_make_valid(s, -1);
+            GDateTime *t = g_str_has_suffix(campos[i].clave, "Date") ? g_date_time_new_from_iso8601(s, NULL) : NULL;
+            char *texto = t ? g_date_time_format(t, "%x, %H:%M") : g_utf8_make_valid(s, -1);
+            if (t) g_date_time_unref(t);
             if (g_utf8_strlen(texto, -1) > 4096) {
                 char *inicio = g_utf8_substring(texto, 0, 4095);
                 g_free(texto);
@@ -64,34 +66,36 @@ void fila_de_datos(GtkGrid *g, int i, const char *titulo, const char *texto) {
     gtk_grid_attach(g, valor, 1, i, 1, 1);
 }
 
+/* Cada dato, con su nombre encima en pequeño. */
+static void dato(GtkWidget *caja, const char *nombre, const char *valor) {
+    if (!valor || !*valor) return;
+    GtkWidget *n = gtk_label_new(nombre), *t = gtk_label_new(valor);
+    dar_clase(n, "kv-detalle");
+    dar_clase(n, "kv-suave");
+    dar_clase(t, "kv-parrafo");
+    gtk_label_set_xalign(GTK_LABEL(n), 0);
+    gtk_label_set_xalign(GTK_LABEL(t), 0);
+    gtk_widget_set_margin_top(n, 12);
+    gtk_label_set_selectable(GTK_LABEL(t), TRUE);
+    gtk_label_set_line_wrap(GTK_LABEL(t), TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(t), PANGO_WRAP_WORD_CHAR);
+    atk_object_add_relationship(gtk_widget_get_accessible(t), ATK_RELATION_LABELLED_BY, gtk_widget_get_accessible(n));
+    gtk_container_add(GTK_CONTAINER(caja), n);
+    gtk_container_add(GTK_CONTAINER(caja), t);
+}
+
 static void mostrar_informe(ventana *v, documento *d, gpointer datos) {
     informe *e = datos;
-    GtkWidget *dlg = gtk_dialog_new_with_buttons("Propiedades del documento", GTK_WINDOW(v->marco),
-        GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_MODAL, "_Cerrar", GTK_RESPONSE_CLOSE, NULL);
-    GtkWidget *scroll = gtk_scrolled_window_new(NULL, NULL);
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
-    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 440);
-    gtk_widget_set_size_request(scroll, 420, -1);
-    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dlg))), scroll, TRUE, TRUE, 0);
-    GtkGrid *g = GTK_GRID(gtk_grid_new());
-    gtk_grid_set_row_spacing(g, 9);
-    gtk_grid_set_column_spacing(g, 16);
-    gtk_container_set_border_width(GTK_CONTAINER(g), 22);
-    gtk_container_add(GTK_CONTAINER(scroll), GTK_WIDGET(g));
-    char paginas[48], medidas[64];
+    GtkWidget *caja = abrir_hoja(v, T("Propiedades"));
+    char paginas[16];
     g_snprintf(paginas, sizeof(paginas), "%d", d->paginas);
-    g_snprintf(medidas, sizeof(medidas), "Página %d", e->pagina+1);
-    fila_de_datos(g, 0, "Archivo", e->nombre);
-    fila_de_datos(g, 1, "Ubicación", e->ubicacion);
-    fila_de_datos(g, 2, "Tamaño", e->tamano);
-    fila_de_datos(g, 3, "Páginas", paginas);
-    fila_de_datos(g, 4, medidas, e->hoja);
-    for (guint i = 0; i < G_N_ELEMENTS(campos); i++) fila_de_datos(g, 5+i, campos[i].rotulo, e->valores[i]);
-    g_signal_connect_swapped(dlg, "response", G_CALLBACK(gtk_widget_destroy), dlg);
-    tema_ventana(v, dlg);
-    gtk_widget_show_all(dlg);
-    gtk_widget_grab_focus(gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_CLOSE));
+    dato(caja, T("Fichero"), e->nombre);
+    dato(caja, T("Ubicación"), e->ubicacion);
+    dato(caja, T("Tamaño del fichero"), e->tamano);
+    dato(caja, T("Páginas"), paginas);
+    dato(caja, T("Tamaño de página"), e->hoja);
+    for (guint i = 0; i < G_N_ELEMENTS(campos); i++) dato(caja, T(campos[i].rotulo), e->valores[i]);
+    gtk_widget_show_all(caja);
 }
 
 static void soltar_informe(gpointer datos) {
@@ -251,8 +255,8 @@ static void imprimir_hoja(GtkPrintOperation *op, GtkPrintContext *ctx, int pagin
 static void fin_impresion(GtkPrintOperation *op, GtkPrintOperationResult resultado, impresion *i) {
     (void)op;
     if (!i->v->marco) return;
-    if (i->fallo) aviso(i->v, "No se pudo dibujar una página para imprimir.");
-    else if (resultado == GTK_PRINT_OPERATION_RESULT_ERROR) aviso(i->v, "No se pudo completar la impresión.");
+    if (i->fallo) aviso(i->v, T("No se pudo dibujar una página para imprimir."));
+    else if (resultado == GTK_PRINT_OPERATION_RESULT_ERROR) aviso(i->v, T("No se pudo completar la impresión."));
 }
 
 void imprimir(ventana *v, const char *salida) {

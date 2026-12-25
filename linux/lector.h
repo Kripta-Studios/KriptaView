@@ -4,6 +4,7 @@
 
 #include <gtk/gtk.h>
 #include "kv.h"
+#include "sitio.h"
 
 #define KV_ID "com.kriptastudios.KriptaView"
 #define KV_ICONO "/com/kriptastudios/KriptaView/icono.svg"
@@ -17,6 +18,25 @@ typedef struct capa capa;
 typedef struct lectura lectura;
 typedef struct foto_edicion foto_edicion;
 typedef struct capas_pdf capas_pdf;
+
+/* Los textos se escriben en español. traducir() da el inglés si es el idioma del escritorio. */
+const char *traducir(const char *es) G_GNUC_FORMAT(1);
+#define T(s) traducir(s)
+
+/* Lo que se recuerda de un documento. */
+typedef struct reciente {
+    char *ruta, *nombre;
+    gint64 tam, fecha;           /* bytes; segundos desde 1970 */
+    int paginas, pagina;
+    float x, y, zoom;            /* punto de la página que quedaba arriba; zoom, solo con KV_LIBRE */
+    kv_ajuste ajuste;
+    int giro, columnas;          /* columnas 0: aún no se ha abierto con esta versión */
+    kv_modo modo;
+    bool portada, visible;
+} reciente;
+
+/* Qué hacer cuando los cambios ya están a salvo o se han descartado. */
+typedef enum tras_guardar { SEGUIR, CERRAR_VENTANA, IR_AL_INICIO, ENSENAR_CARPETA } tras_guardar;
 
 typedef struct panel_capas {
     GtkWidget *panel, *arbol, *reponer;
@@ -66,6 +86,8 @@ typedef struct anotador {
     int colores[KV_NOTA_TRAZO+1];
     bool ajustando, seleccion_tactil, temporal;
     GArray *trazo;
+    bool goma;                   /* la del lápiz, apoyada; dónde estaba */
+    double goma_x, goma_y;
     int pagina;
     GCancellable *pendiente;
 } anotador;
@@ -117,23 +139,34 @@ struct documento {
     bool calculando, aviso_calculo;
     GPtrArray *apuntes;
     GQueue deshacer, rehacer;
-    guint64 revision, guardada, secuencia, aspecto, aspecto_visible;
+    guint64 revision, secuencia, aspecto, aspecto_visible;
+    guint64 guardada, en_sitio; /* la última a salvo, aunque sea en una copia, y la última en su propio fichero */
+    int tras;                   /* tras_guardar: lo que se ha pedido mientras se guardaba */
+    bool firma_aceptada;        /* ya se sabe que está firmado y se guarda aun así */
+    bool marcas_traidas;        /* los marcadores son los de donde estaba antes */
     kv_doc *fondo;
     struct fondo *relevo;
     kv_err guardable;
     int id_apunte;
     bool guardando, preparando_fondo, extrayendo, copia_aparte;
+    huella huella;
+    char *ruta_antes;    /* donde estaba el mismo documento, si se ha movido */
+    reciente *recuerdo;  /* por dónde se iba; se gasta al abrir */
+    gint64 abierto_en;
+    bool apuntable, protegido, escribible, doble; /* doble: dos páginas elegidas, no por ser ancha la ventana */
+    bool con_portada;    /* ya se ha pedido la de esta apertura */
+    char **etiquetas;    /* una por página, o NULL si son sus números */
 };
 
 struct ventana {
     int refs;
-    GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom;
-    GtkWidget *atras, *adelante, *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
+    GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom, *pasos[2];
+    GtkWidget *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
     GtkWidget *horizontal, *vertical, *menu, *abrir_copia, *organizador, *firmas;
     GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
     panel_capas opcionales;
     panel_adjuntos adjuntos;
-    GtkWidget *sin_indice, *sin_marcas, *boton_marca;
+    GtkWidget *sin_indice, *sin_marcas;
     GtkWidget *lupa, *guardar, *boton_firmas, *buscar, *consulta, *resultado, *previo, *proximo, *opciones[3];
     anotador notas;
     lectura *lector;
@@ -144,7 +177,7 @@ struct ventana {
     guint espera_busqueda;
     cursor ancla, extremo;
     tactil dedo;
-    bool seleccionando, seleccion, pulsado, toque_breve;
+    bool seleccionando, seleccion, pulsado, toque_breve, palabra_elegida;
     double toque_x, toque_y;
     double pulsado_x, pulsado_y, puntero_x, puntero_y;
     guint auto_scroll, recuperar_texto;
@@ -154,7 +187,7 @@ struct ventana {
     guint completar_indice;
     int indice_hasta;
     GtkTreeIter niveles[64];
-    int nivel_anterior;
+    int nivel_anterior, apartado, apartado_visible;
     GtkAdjustment *x, *y;
     documento *doc;
     guint abrir_id, ocultar_id, impresiones, inhibicion, ajustar_barras;
@@ -173,6 +206,19 @@ struct ventana {
     GtkGesture *pinza, *toque, *deslizar;
     gint64 t_apertura;
     bool primera_pintura;
+    /* Inicio */
+    GtkWidget *rotulo, *boton_aspecto, *acerca, *vacio, *motivo;
+    guint relleno;
+    char *carpeta;
+    /* Barras del documento */
+    GtkWidget *salir, *titulo, *marcador, *flotante, *boton_zoom, *volver, *volver_texto, *etiqueta, *burbuja;
+    guint apunte_id, volver_id, burbuja_id, espera_id, vigilia;
+    bool flotante_oculta;
+    double raton_x, raton_y;
+    gint64 t_entrada;
+    /* Panel que sube desde abajo */
+    GtkWidget *velo, *hoja_abajo, *foco_antes;
+    guint retirar_hoja;
 };
 
 /* Las tareas retienen tanto la ventana como el documento. La finalización
@@ -189,8 +235,85 @@ GtkApplication *nueva_aplicacion(void);
 ventana *crear_ventana(GtkApplication *app, const char *ruta);
 typedef enum modo_interfaz { INTERFAZ_SISTEMA, INTERFAZ_CLARA, INTERFAZ_OSCURA } modo_interfaz;
 void iniciar_colores(GtkApplication *app);
+void cargar_estilo(void);
+modo_interfaz aspecto_elegido(ventana *v);
+unsigned color_propio(ventana *v);
+bool es_propio(kv_tema t);
+/* La disposición, el papel y la pestaña valen para toda la aplicación. */
+typedef struct preferencias {
+    modo_interfaz interfaz;
+    kv_tema papel;
+    unsigned personalizado;
+    kv_modo modo;
+    bool doble, portada, doble_ancha;
+    int pestana;
+    bool modificado;
+} preferencias;
+preferencias *ajustes_de(ventana *v);
+const GdkRGBA *color_kv(ventana *v, const char *papel);
+GtkWidget *icono(const char *nombre, int lado);
+void cambiar_icono(GtkWidget *w, const char *nombre);
+bool pintar_trazo(cairo_t *cr, const char *nombre, double lado);
+void pintar_emblema(cairo_t *cr, double lado);
+void dar_clase(GtkWidget *w, const char *nombre);
+/* Recientes */
+void soltar_reciente(gpointer r);
+reciente *buscar_reciente(const char *ruta, gint64 tam); /* bloquea la primera vez */
+void poner_reciente(reciente *r, const char *antes, bool delante);
+void quitar_reciente(const char *ruta);
+GPtrArray *recientes_visibles(void);                     /* bloquea la primera vez */
+void heredar_recientes(GPtrArray *antiguos);
+bool falta_heredar(void);
+void heredar_escritorio(void);
+void refrescar_portadas(ventana *v);
+void olvidar_recientes(void);
+char *ruta_portada(const char *ruta);
+void apuntar_lectura(ventana *v, bool recien_abierto);
+void retomar_lectura(ventana *v, const reciente *r);
+void prever_apunte(ventana *v);
+void pedir_portada(ventana *v, bool del_fichero);
+/* Inicio */
+GtkWidget *pantalla_inicio(ventana *v);
+GtkWidget *pantalla_error(ventana *v);
+void mostrar_error(ventana *v, const char *razon);
+void ver_documento(ventana *v);
+void ver_inicio(ventana *v);
+void mostrar_inicio(ventana *v);
+void volver_al_inicio(ventana *v);
+GtkWidget *menu_aspecto(ventana *v);
+void ensenar_en_carpeta(ventana *v, const char *ruta);
+char *hace_cuanto(gint64 fecha, gint64 ahora);
+/* Barra de abajo */
+void instalar_flotante(ventana *v, GtkOverlay *encima);
+void ver_flotante(ventana *v, bool si);
+void encajar_flotante(ventana *v);
+void estado_flotante(ventana *v);
+void raton_en_hoja(ventana *v, double x, double y);
+void avisar_salto(ventana *v, int desde);
+void saltar_a(ventana *v, const kv_destino *destino);
+void saltar_a_pagina(ventana *v, int pagina);
+void mostrar_burbuja(ventana *v);
+void quitar_volver(ventana *v);
+char *nombre_pagina(const documento *d, int p);
+int pagina_pedida(const documento *d, const char *s);
+void pedir_etiquetas(ventana *v);
+void aplicar_disposicion(ventana *v, bool siempre);
+/* Panel que sube desde abajo */
+void instalar_hoja(ventana *v, GtkOverlay *encima);
+GtkWidget *abrir_hoja(ventana *v, const char *titulo);
+void cerrar_hoja(ventana *v);
+bool tecla_hoja(ventana *v, guint k, bool may);
+void ajustes_lectura(ventana *v);
+void acerca_de(ventana *v);
+/* Guardar */
+void no_guardado(ventana *v, const char *razon, tras_guardar luego);
+void guardar_cambios(ventana *v, tras_guardar luego);
+void con_cambios(ventana *v, tras_guardar luego);
+void terminar_despues(ventana *v, tras_guardar luego);
+void renovar_vigilia(ventana *v);
+void parar_vigilia(ventana *v);
 void tema_ventana(ventana *v, GtkWidget *w);
-GtkWidget *menu_colores(ventana *v);
+void tema_parte(ventana *v, GtkWidget *w);
 void cambiar_aspecto(ventana *v, modo_interfaz a);
 kv_tema papel_inicial(ventana *v);
 void cambiar_papel(ventana *v, kv_tema t);
@@ -213,6 +336,7 @@ void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, ace
                  gpointer datos, GDestroyNotify limpiar);
 void olvidar_clave(char *clave);
 GtkWidget *selector_pdf(GtkWindow *padre, const char *ruta, const char *titulo, const char *accion);
+void cerrar_selector(GtkDialog *dlg);
 void elegir(ventana *v);
 void imprimir(ventana *v, const char *salida);
 void propiedades(ventana *v);
@@ -262,6 +386,8 @@ void actualizar_indice(ventana *v);
 void limpiar_panel(ventana *v);
 void alternar_panel(ventana *v);
 void marcar_pagina(ventana *v);
+void estado_marcador(ventana *v);
+void renombrar_paginas(ventana *v);
 bool pagina_marcada(documento *d, int p);
 void leer_marcas(documento *d);
 void conectar_marcas(ventana *v);
@@ -302,9 +428,11 @@ bool permite_firma_visible(const documento *d, const kv_campo *k);
 void editar_campo(ventana *v, capa *c, const kv_campo *campo);
 void cambiar_campo(ventana *v, const kv_campo *campo, const char *valor);
 bool hay_cambios(const documento *d);
+bool esta_ocupado(const documento *d);
+void acabar_salida(ventana *v, documento *d, bool bien);
 GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo, const char *sufijo);
-void guardar_copia(ventana *v, bool cerrar);
-void guardar_en(ventana *v, const char *ruta, bool cerrar);
+void guardar_copia(ventana *v, tras_guardar luego);
+void guardar_en(ventana *v, const char *ruta, tras_guardar luego);
 gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v);
 GHashTable *copiar_cambios(documento *d);
 kv_cambio *valores_campos(GHashTable *cambios, int *n);
@@ -372,6 +500,10 @@ bool colocar_nota(ventana *v, double x, double y);
 bool iniciar_trazo(ventana *v, double x, double y);
 void mover_trazo(ventana *v, double x, double y, bool fin);
 void cancelar_trazo(ventana *v);
+bool iniciar_goma(ventana *v, double x, double y);
+void mover_goma(ventana *v, double x, double y, bool fin);
+char *titulo_nota(const kv_nota *n);
+char *fecha_nota(const kv_nota *n);
 void menu_seleccion(ventana *v, const GdkEvent *ev);
 GtkWidget *acciones_tactiles(ventana *v);
 void ocultar_acciones(ventana *v);
@@ -389,6 +521,7 @@ bool mover_texto(ventana *v, GdkEventMotion *e);
 bool soltar_texto(ventana *v, GdkEventButton *e);
 bool quitar_seleccion(ventana *v);
 void copiar_seleccion(ventana *v);
+void buscar_seleccion(ventana *v);
 void seleccionar_pagina(ventana *v);
 void seleccionar_documento(ventana *v);
 bool cancelar_copia(ventana *v);
@@ -396,7 +529,10 @@ bool encuadrar_bloque(ventana *v, double x, double y);
 void pintar_rango(ventana *v, cairo_t *cr, const capa *c, int desde, int hasta);
 void avisar_interfaz(void *ctx);
 kv_plataforma plataforma_cairo(avisador *avisos);
-GtkWidget *boton(ventana *v, const char *icono, const char *ayuda, const char *accion);
+GtkWidget *boton(ventana *v, const char *nombre, const char *ayuda, const char *accion);
+GtkWidget *boton_icono(ventana *v, const char *nombre, const char *ayuda, const char *accion);
+GtkWidget *boton_accion(ventana *v, const char *nombre, const char *rotulo, const char *ayuda, const char *accion);
+void asociar_accion(GtkWidget *b, ventana *v, const char *accion);
 void nombre_accesible(GtkWidget *w, const char *nombre);
 void anunciar(GtkWidget *w, const char *mensaje);
 void ayuda_filas(GtkWidget *arbol, int columna);

@@ -56,7 +56,7 @@ static void actualizar_filas(ventana *v) {
     int n = kv_doc_capas(v->doc->pdf, &lista);
     if (n != c->n) {
         kv_capas_liberar(lista, n);
-        aviso(v, "No se pudo actualizar la lista de capas.");
+        aviso(v, T("No se pudo actualizar la lista de capas."));
         return;
     }
     GArray *cambios = g_array_new(FALSE, FALSE, sizeof(cambio_capa));
@@ -79,21 +79,21 @@ static void actualizar_filas(ventana *v) {
 static void cambiar(ventana *v, const kv_capa *c) {
     documento *d = v->doc;
     if (!d || !d->opcionales || preparando_anotacion(v)) return;
-    if (v->impresiones) { aviso(v, "Espera a que termine la impresión para cambiar las capas."); return; }
-    if (c && c->bloqueada) { anunciar(v->opcionales.arbol, "Capa bloqueada por el documento"); return; }
+    if (v->impresiones) { aviso(v, T("Espera a que termine la impresión para cambiar las capas.")); return; }
+    if (c && c->bloqueada) { anunciar(v->opcionales.arbol, T("Capa bloqueada por el documento")); return; }
     int id = c ? c->id : 0;
     bool activa = c && !c->encendida;
     unsigned version = kv_doc_version(d->pdf);
     if (id) {
         if (kv_doc_capa_poner(d->pdf, id, activa) != KV_OK) {
-            aviso(v, "El documento no permite cambiar esta capa o una de las de su grupo.");
+            aviso(v, T("El documento no permite cambiar esta capa o una de las de su grupo."));
             return;
         }
     } else kv_doc_capas_reponer(d->pdf);
     if (version == kv_doc_version(d->pdf)) return;
     cambiar_capa_fondo(d, id, activa);
-    char *estado = id ? g_strdup_printf("%s, %s", *c->nombre ? c->nombre : "Capa",
-                                          activa ? "visible" : "oculta") : g_strdup("Capas restablecidas");
+    char *estado = id ? g_strdup_printf("%s, %s", *c->nombre ? c->nombre : T("Capa"),
+                                          activa ? T("visible") : T("oculta")) : g_strdup(T("Capas restablecidas"));
     actualizar_filas(v);
     cerrar_lectura(v);
     cerrar_interaccion(v);
@@ -154,14 +154,14 @@ static gboolean al_teclear(GtkTreeView *arbol, GdkEventKey *ev, ventana *v) {
 static void agregar(panel_capas *p, const kv_capa *c, int i) {
     GtkTreeStore *m = modelo(p);
     if (c->aparte && !p->aparte) {
-        gtk_tree_store_insert_with_values(m, &p->otras, NULL, -1, NOMBRE, "Otras capas",
+        gtk_tree_store_insert_with_values(m, &p->otras, NULL, -1, NOMBRE, T("Otras capas"),
                                           POSICION, -1, PESO, PANGO_WEIGHT_BOLD, -1);
         p->aparte = true;
     }
     int nivel = CLAMP(c->nivel, 0, MIN(p->nivel+1, (int)G_N_ELEMENTS(p->niveles)-1));
     GtkTreeIter *padre = c->aparte ? &p->otras : nivel ? p->niveles+nivel-1 : NULL;
-    char *nombre = *c->nombre ? g_strdup(c->nombre) : g_strdup_printf("Capa %d", i+1);
-    char *rotulo = c->bloqueada ? g_strdup_printf("%s (bloqueada)", nombre) : g_strdup(nombre);
+    char *nombre = *c->nombre ? g_strdup(c->nombre) : g_strdup_printf(T("Capa %d"), i+1);
+    char *rotulo = c->bloqueada ? g_strdup_printf(T("%s (bloqueada)"), nombre) : g_strdup(nombre);
     char *ayuda = g_markup_escape_text(rotulo, -1);
     gtk_tree_store_insert_with_values(m, &p->filas[i], padre, -1, NOMBRE, rotulo, POSICION, i,
         ACTIVA, c->encendida, CASILLA, c->id != 0, ELEGIBLE, !c->bloqueada && c->id != 0, GRUPO, c->grupo != 0,
@@ -244,13 +244,13 @@ void instalar_capas_pdf(ventana *v) {
     gtk_tree_view_set_activate_on_single_click(arbol, TRUE);
     gtk_tree_view_set_tooltip_column(arbol, AYUDA);
     gtk_tree_view_set_search_column(arbol, NOMBRE);
-    nombre_accesible(p->arbol, "Capas del documento");
+    nombre_accesible(p->arbol, T("Capas del documento"));
     GtkCellRenderer *casilla = gtk_cell_renderer_toggle_new();
-    gtk_tree_view_insert_column_with_attributes(arbol, -1, "Visible", casilla, "active", ACTIVA,
+    gtk_tree_view_insert_column_with_attributes(arbol, -1, T("Visible"), casilla, "active", ACTIVA,
         "activatable", ELEGIBLE, "sensitive", ELEGIBLE, "visible", CASILLA, "radio", GRUPO, NULL);
     GtkCellRenderer *texto = gtk_cell_renderer_text_new();
     g_object_set(texto, "ellipsize", PANGO_ELLIPSIZE_END, "ypad", 7, NULL);
-    gtk_tree_view_insert_column_with_attributes(arbol, -1, "Capa", texto, "text", NOMBRE, "weight", PESO, NULL);
+    gtk_tree_view_insert_column_with_attributes(arbol, -1, T("Capa"), texto, "text", NOMBRE, "weight", PESO, NULL);
     gtk_tree_view_column_set_expand(gtk_tree_view_get_column(arbol, 1), TRUE);
     g_signal_connect(casilla, "toggled", G_CALLBACK(alternar), v);
     g_signal_connect(arbol, "row-activated", G_CALLBACK(activar_fila), v);
@@ -259,13 +259,13 @@ void instalar_capas_pdf(ventana *v) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
     gtk_container_add(GTK_CONTAINER(scroll), p->arbol);
     gtk_box_pack_start(GTK_BOX(p->panel), scroll, TRUE, TRUE, 0);
-    p->reponer = gtk_button_new_with_label("Restablecer capas");
+    p->reponer = gtk_button_new_with_label(T("Dejarlas como estaban"));
     gtk_widget_set_margin_start(p->reponer, 8);
     gtk_widget_set_margin_end(p->reponer, 8);
     gtk_widget_set_margin_bottom(p->reponer, 8);
     g_signal_connect(p->reponer, "clicked", G_CALLBACK(reponer), v);
     gtk_box_pack_end(GTK_BOX(p->panel), p->reponer, FALSE, FALSE, 0);
-    gtk_stack_add_titled(GTK_STACK(v->paneles), p->panel, "capas", "Capas");
+    gtk_stack_add_titled(GTK_STACK(v->paneles), p->panel, "capas", T("Capas"));
     gtk_widget_show_all(p->panel);
     gtk_widget_hide(p->panel);
     gtk_widget_set_no_show_all(p->panel, TRUE);

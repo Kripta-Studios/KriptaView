@@ -214,12 +214,12 @@ static void responder(GtkDialog *dlg, int respuesta, rubrica *r) {
     if (im) {
         situar_imagen(v, im, pagina, pagina < 0 ? NULL : &caja);
         soltar_imagen(im);
-    } else if (respuesta == GTK_RESPONSE_ACCEPT) aviso(v, "No se pudo preparar la firma.");
+    } else if (respuesta == GTK_RESPONSE_ACCEPT) aviso(v, T("No se pudo preparar la firma."));
 }
 
 static GtkWidget *boton_de_trazo(rubrica *r, const char *icono, const char *nombre) {
     GtkWidget *b = icono ? boton_simbolo(icono) :
-                           gtk_button_new_with_mnemonic("_Borrar todo");
+                           gtk_button_new_with_mnemonic(T("_Borrar todo"));
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     gtk_widget_set_tooltip_text(b, nombre);
     nombre_accesible(b, nombre);
@@ -241,7 +241,7 @@ static void preparar_papel(GtkWidget *papel, gpointer datos) {
 static GtkWidget *zona_dibujo(rubrica *r) {
     GtkWidget *papel = r->papel = gtk_drawing_area_new();
     gtk_widget_set_size_request(papel, ANCHO, ALTO);
-    nombre_accesible(papel, "Zona para dibujar la firma");
+    nombre_accesible(papel, T("Zona para dibujar la firma"));
     atk_object_set_role(gtk_widget_get_accessible(papel), ATK_ROLE_CANVAS);
     gtk_widget_add_events(papel, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_BUTTON1_MOTION_MASK |
                           GDK_POINTER_MOTION_MASK | GDK_TOUCH_MASK);
@@ -260,19 +260,19 @@ static GtkWidget *zona_dibujo(rubrica *r) {
 
 static GtkWidget *herramientas(rubrica *r) {
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    GtkWidget *nombre = gtk_label_new_with_mnemonic("_Tinta");
+    GtkWidget *nombre = gtk_label_new_with_mnemonic(T("_Tinta"));
     gtk_widget_set_margin_end(nombre, 4);
     r->tinta = gtk_combo_box_text_new();
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(r->tinta), "Azul oscuro");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(r->tinta), "Negro");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(r->tinta), T("Azul oscuro"));
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(r->tinta), T("Negro"));
     gtk_combo_box_set_active(GTK_COMBO_BOX(r->tinta), 0);
     gtk_label_set_mnemonic_widget(GTK_LABEL(nombre), r->tinta);
     g_signal_connect_swapped(r->tinta, "changed", G_CALLBACK(gtk_widget_queue_draw), r->papel);
     gtk_box_pack_start(GTK_BOX(fila), nombre, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(fila), r->tinta, FALSE, FALSE, 0);
-    r->deshacer = boton_de_trazo(r, "edit-undo-symbolic", "Deshacer el último trazo (Ctrl+Z)");
-    r->rehacer = boton_de_trazo(r, "edit-redo-symbolic", "Rehacer el trazo (Ctrl+Mayús+Z)");
-    r->borrar = boton_de_trazo(r, NULL, "Borrar todos los trazos");
+    r->deshacer = boton_de_trazo(r, "edit-undo-symbolic", T("Deshacer el último trazo (Ctrl+Z)"));
+    r->rehacer = boton_de_trazo(r, "edit-redo-symbolic", T("Rehacer el trazo (Ctrl+Mayús+Z)"));
+    r->borrar = boton_de_trazo(r, NULL, T("Borrar todos los trazos"));
     gtk_box_pack_end(GTK_BOX(fila), r->borrar, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(fila), r->rehacer, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(fila), r->deshacer, FALSE, FALSE, 0);
@@ -288,25 +288,25 @@ void dibujar_firma(ventana *v, int pagina, kv_rect caja) {
     r->caja = caja;
     r->trazos = g_ptr_array_new_with_free_func((GDestroyNotify)g_array_unref);
     r->apartados = g_ptr_array_new_with_free_func((GDestroyNotify)g_array_unref);
-    GtkWidget *dlg = r->dialogo = v->notas.editor = gtk_dialog_new_with_buttons("Dibujar firma", GTK_WINDOW(v->marco),
+    GtkWidget *dlg = r->dialogo = v->notas.editor = gtk_dialog_new_with_buttons(T("Dibujar firma"), GTK_WINDOW(v->marco),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR,
-        "_Cancelar", GTK_RESPONSE_CANCEL, "_Colocar", GTK_RESPONSE_ACCEPT, NULL);
+        T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Colocar"), GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_resizable(GTK_WINDOW(dlg), FALSE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     GtkWidget *ok = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     gtk_style_context_add_class(gtk_widget_get_style_context(ok), "suggested-action");
-    gtk_widget_set_tooltip_text(ok, "Colocar sobre la página (Ctrl+Intro)");
+    gtk_widget_set_tooltip_text(ok, T("Colocar sobre la página (Ctrl+Intro)"));
     GtkWidget *c = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
     gtk_container_set_border_width(GTK_CONTAINER(c), 14);
     gtk_box_set_spacing(GTK_BOX(c), 10);
-    GtkWidget *guia = gtk_label_new("Dibuja tu firma con el ratón, el lápiz o el dedo.");
+    GtkWidget *guia = gtk_label_new(T("Dibuja tu firma con el ratón, el lápiz o el dedo."));
     gtk_label_set_xalign(GTK_LABEL(guia), 0);
     gtk_container_add(GTK_CONTAINER(c), guia);
     gtk_container_add(GTK_CONTAINER(c), zona_dibujo(r));
     gtk_container_add(GTK_CONTAINER(c), herramientas(r));
     GtkWidget *nota = gtk_label_new(pagina < 0 ?
-        "La firma se inserta como imagen. No se aplica una firma digital." :
-        "Se añadirá una imagen sobre el espacio de firma. La firma digital seguirá pendiente.");
+        T("La firma se inserta como imagen. No se aplica una firma digital.") :
+        T("Se añadirá una imagen sobre el espacio de firma. La firma digital seguirá pendiente."));
     gtk_label_set_xalign(GTK_LABEL(nota), 0);
     gtk_label_set_line_wrap(GTK_LABEL(nota), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(nota), 62);

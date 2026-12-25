@@ -147,19 +147,19 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, comparacion *c) {
 }
 
 static const char *tipo_de_cambio(diferencia f) {
-    if (f.clase == SOLO_ANTES) return "Solo en la versión firmada";
-    if (f.clase == SOLO_AHORA) return "Solo en el archivo abierto";
-    if (f.clase == OTRO_TAMANO) return "Cambió el tamaño de la página";
-    if (f.clase == SIN_COMPARAR) return "No se pudo comparar esta página por un error de dibujo";
+    if (f.clase == SOLO_ANTES) return T("Solo en la versión firmada");
+    if (f.clase == SOLO_AHORA) return T("Solo en el archivo abierto");
+    if (f.clase == OTRO_TAMANO) return T("Cambió el tamaño de la página");
+    if (f.clase == SIN_COMPARAR) return T("No se pudo comparar esta página por un error de dibujo");
     kv_rect r = f.zona;
-    if (r.x1-r.x0 > .6f || r.y1-r.y0 > .6f) return "Cambios en una zona amplia";
+    if (r.x1-r.x0 > .6f || r.y1-r.y0 > .6f) return T("Cambios en una zona amplia");
     static const char *zonas[3][3] = {
         { "Cambio arriba a la izquierda", "Cambio arriba en el centro", "Cambio arriba a la derecha" },
         { "Cambio en el lado izquierdo", "Cambio en el centro", "Cambio en el lado derecho" },
         { "Cambio abajo a la izquierda", "Cambio abajo en el centro", "Cambio abajo a la derecha" }
     };
     int x = (int)((r.x0+r.x1)*1.5f), y = (int)((r.y0+r.y1)*1.5f);
-    return zonas[CLAMP(y, 0, 2)][CLAMP(x, 0, 2)];
+    return T(zonas[CLAMP(y, 0, 2)][CLAMP(x, 0, 2)]);
 }
 
 static void mostrar_avance(comparacion *c) {
@@ -167,25 +167,25 @@ static void mostrar_avance(comparacion *c) {
     bool pausa = g_atomic_int_get(&c->parar);
     int n = (int)c->filas->len;
     char s[176];
-    if (!c->total) g_strlcpy(s, "Preparando la versión firmada…", sizeof(s));
-    else if (fin && !n) g_snprintf(s, sizeof(s), "Sin cambios visibles · %d %s", c->total,
-                                   c->total == 1 ? "página comparada" : "páginas comparadas");
+    if (!c->total) g_strlcpy(s, T("Preparando la versión firmada…"), sizeof(s));
+    else if (fin && !n) g_snprintf(s, sizeof(s), T(c->total == 1 ? "Sin cambios visibles · %d página comparada" :
+                                                "Sin cambios visibles · %d páginas comparadas"), c->total);
     else if (fin && c->errores)
-        g_snprintf(s, sizeof(s), "%d %s · %d sin comparar", n-c->errores,
-                   n-c->errores == 1 ? "página con cambios" : "páginas con cambios", c->errores);
-    else if (fin) g_snprintf(s, sizeof(s), "%d %s", n, n == 1 ? "página para revisar" : "páginas para revisar");
-    else g_snprintf(s, sizeof(s), "%s · %d de %d", pausa ? "En pausa" : "Comparando páginas", c->hasta, c->total);
+        g_snprintf(s, sizeof(s), T(n-c->errores == 1 ? "%d página con cambios · %d sin comparar" :
+                                                "%d páginas con cambios · %d sin comparar"), n-c->errores, c->errores);
+    else if (fin) g_snprintf(s, sizeof(s), T(n == 1 ? "%d página para revisar" : "%d páginas para revisar"), n);
+    else g_snprintf(s, sizeof(s), T("%s · %d de %d"), pausa ? T("En pausa") : T("Comparando páginas"), c->hasta, c->total);
     gtk_label_set_text(GTK_LABEL(c->resumen), s);
     gtk_widget_set_visible(c->avance, !fin);
     if (fin && !n) gtk_window_resize(GTK_WINDOW(c->dialogo), 590, 150);
     gtk_widget_set_sensitive(c->pausa, c->total > 0);
-    gtk_button_set_label(GTK_BUTTON(c->pausa), pausa ? "_Continuar" : "_Pausar");
+    gtk_button_set_label(GTK_BUTTON(c->pausa), pausa ? T("_Continuar") : T("_Pausar"));
     if (c->total) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(c->progreso), (double)c->hasta/c->total);
     if (fin || pausa) anunciar(c->dialogo, s);
     if (!n) return;
     c->ajustando = true;
     gtk_spin_button_set_range(GTK_SPIN_BUTTON(c->numero), 1, n);
-    g_snprintf(s, sizeof(s), "de %d", n);
+    g_snprintf(s, sizeof(s), T("de %d"), n);
     gtk_label_set_text(GTK_LABEL(c->cantidad), s);
     gtk_widget_set_sensitive(c->siguiente, c->indice+1 < n);
     gtk_widget_set_visible(gtk_widget_get_parent(c->numero), n > 1);
@@ -196,14 +196,14 @@ static void mostrar_vistas(comparacion *c) {
     diferencia f = elegida(c);
     bool lista = a_la_vista(c);
     for (int i = 0; i < 2; ++i) {
-        const char *lado = i ? "Archivo abierto" : "Versión firmada";
+        const char *lado = i ? T("Archivo abierto") : T("Versión firmada");
         bool existe = f.clase != (i ? SOLO_ANTES : SOLO_AHORA);
-        const char *estado = !existe ? " · Sin página" : !lista ? " · Cargando…" :
-                             c->vista[i] ? "" : " · Vista no disponible";
+        const char *estado = !existe ? T(" · Sin página") : !lista ? T(" · Cargando…") :
+                             c->vista[i] ? "" : T(" · Vista no disponible");
         char pie[160];
         g_snprintf(pie, sizeof(pie), "%s%s", lado, estado);
         gtk_label_set_text(GTK_LABEL(c->pie[i]), pie);
-        g_snprintf(pie, sizeof(pie), "%s · Página %d · %s%s", lado, f.pagina+1, tipo_de_cambio(f), estado);
+        g_snprintf(pie, sizeof(pie), T("%s · Página %d · %s%s"), lado, f.pagina+1, tipo_de_cambio(f), estado);
         nombre_accesible(c->papel[i], pie);
         gtk_widget_queue_draw(c->papel[i]);
         gtk_widget_set_sensitive(c->abrir[i], existe);
@@ -223,7 +223,7 @@ static void seleccionar(comparacion *c, int indice) {
     gtk_widget_set_visible(c->ampliar, marcar(c) && (r.x1-r.x0 < .999f || r.y1-r.y0 < .999f));
     c->ajustando = false;
     char titulo[200];
-    g_snprintf(titulo, sizeof(titulo), "Página %d · %s", f.pagina+1, tipo_de_cambio(f));
+    g_snprintf(titulo, sizeof(titulo), T("Página %d · %s"), f.pagina+1, tipo_de_cambio(f));
     gtk_label_set_text(GTK_LABEL(c->titulo), titulo);
     mostrar_vistas(c);
     anunciar(c->dialogo, titulo);
@@ -238,7 +238,7 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
     if (!c->dialogo) return;
     if (o->modo == PREPARAR) {
         if (!o->total) {
-            const char *mensaje = "No se pudieron abrir las dos versiones para compararlas.";
+            const char *mensaje = T("No se pudieron abrir las dos versiones para compararlas.");
             gtk_label_set_text(GTK_LABEL(c->resumen), mensaje);
             gtk_widget_hide(c->avance);
             anunciar(c->dialogo, mensaje);
@@ -382,14 +382,14 @@ static GtkWidget *paneles(comparacion *c) {
 static GtkWidget *navegacion(comparacion *c) {
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_halign(fila, GTK_ALIGN_CENTER);
-    c->anterior = gtk_button_new_with_mnemonic("_Anterior");
-    c->siguiente = gtk_button_new_with_mnemonic("_Siguiente");
-    gtk_widget_set_tooltip_text(c->anterior, "Página anterior para revisar (Ctrl+Re Pág)");
-    gtk_widget_set_tooltip_text(c->siguiente, "Página siguiente para revisar (Ctrl+Av Pág)");
+    c->anterior = gtk_button_new_with_mnemonic(T("_Anterior"));
+    c->siguiente = gtk_button_new_with_mnemonic(T("_Siguiente"));
+    gtk_widget_set_tooltip_text(c->anterior, T("Página anterior para revisar (Ctrl+Re Pág)"));
+    gtk_widget_set_tooltip_text(c->siguiente, T("Página siguiente para revisar (Ctrl+Av Pág)"));
     g_signal_connect(c->anterior, "clicked", G_CALLBACK(avanzar), c);
     g_signal_connect(c->siguiente, "clicked", G_CALLBACK(avanzar), c);
     c->numero = gtk_spin_button_new_with_range(1, 1, 1);
-    nombre_accesible(c->numero, "Posición entre las páginas que revisar");
+    nombre_accesible(c->numero, T("Posición entre las páginas que revisar"));
     g_signal_connect(c->numero, "value-changed", G_CALLBACK(saltar), c);
     c->cantidad = gtk_label_new(NULL);
     gtk_container_add(GTK_CONTAINER(fila), c->anterior);
@@ -407,9 +407,9 @@ static GtkWidget *resultados(comparacion *c) {
     gtk_box_pack_start(GTK_BOX(contenido), paneles(c), TRUE, TRUE, 0);
     GtkWidget *opciones = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
     gtk_widget_set_halign(opciones, GTK_ALIGN_CENTER);
-    c->marco = gtk_check_button_new_with_mnemonic("Mostrar _marco");
+    c->marco = gtk_check_button_new_with_mnemonic(T("Mostrar _marco"));
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(c->marco), TRUE);
-    c->ampliar = gtk_check_button_new_with_mnemonic("Ampliar _zona");
+    c->ampliar = gtk_check_button_new_with_mnemonic(T("Ampliar _zona"));
     g_signal_connect(c->marco, "toggled", G_CALLBACK(cambiar_vista), c);
     g_signal_connect(c->ampliar, "toggled", G_CALLBACK(cambiar_vista), c);
     gtk_container_add(GTK_CONTAINER(opciones), c->marco);
@@ -429,9 +429,10 @@ void comparar_firmado(ventana *v, int64_t largo) {
     GArray *capas = tomar_visibilidad(v->doc);
     c->restablecer_capas = capas && capas->len;
     if (capas) g_array_unref(capas);
-    GtkWidget *dlg = c->dialogo = gtk_dialog_new_with_buttons("Comparar páginas", GTK_WINDOW(v->firmas),
+    GtkWidget *dlg = c->dialogo = gtk_dialog_new_with_buttons(T("Comparar páginas"), GTK_WINDOW(v->firmas),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        "Abrir _versión firmada", IR_ANTES, "_Ir al archivo abierto", IR_AHORA, "_Cerrar", GTK_RESPONSE_CLOSE, NULL);
+        T("Abrir _versión firmada"), IR_ANTES, T("_Ir al archivo abierto"), IR_AHORA,
+        T("_Cerrar"), GTK_RESPONSE_CLOSE, NULL);
     g_object_set_data_full(G_OBJECT(dlg), "comparacion", c, soltar);
     g_signal_connect(dlg, "destroy", G_CALLBACK(al_cerrar), c);
     g_signal_connect(dlg, "response", G_CALLBACK(responder), c);
@@ -446,18 +447,18 @@ void comparar_firmado(ventana *v, int64_t largo) {
     gtk_container_add(GTK_CONTAINER(caja), c->resumen);
     c->avance = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     c->progreso = gtk_progress_bar_new();
-    nombre_accesible(c->progreso, "Páginas comparadas");
+    nombre_accesible(c->progreso, T("Páginas comparadas"));
     gtk_widget_set_valign(c->progreso, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(c->avance), c->progreso, TRUE, TRUE, 0);
-    c->pausa = gtk_button_new_with_mnemonic("_Pausar");
+    c->pausa = gtk_button_new_with_mnemonic(T("_Pausar"));
     g_signal_connect(c->pausa, "clicked", G_CALLBACK(pausar), c);
     gtk_container_add(GTK_CONTAINER(c->avance), c->pausa);
     gtk_container_add(GTK_CONTAINER(caja), c->avance);
     c->resultados = resultados(c);
     gtk_box_pack_start(caja, c->resultados, TRUE, TRUE, 0);
-    GtkWidget *nota = rotulo("Se compara la apariencia guardada por número de página. "
-        "No se incluyen enlaces, adjuntos ni ediciones de esta ventana. "
-        "Insertar una página puede desplazar las siguientes.", false);
+    GtkWidget *nota = rotulo(T("Se compara la apariencia guardada por número de página. "
+          "No se incluyen enlaces, adjuntos ni ediciones de esta ventana. "
+          "Insertar una página puede desplazar las siguientes."), false);
     /* Dar al texto un ancho de lectura antes del primer cálculo de alto.
      * De otro modo GTK lo mide al ancho mínimo del botón de cierre. */
     gtk_label_set_width_chars(GTK_LABEL(nota), 52);

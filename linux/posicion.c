@@ -65,12 +65,12 @@ static void confirmar(ventana *v) {
         agregar_sello(v, p, r, im);
         actualizar(v);
         soltar_imagen(im);
-        anunciar(v->hoja, "Imagen insertada. Ctrl+Z para deshacer");
+        anunciar(v->hoja, T("Imagen insertada. Ctrl+Z para deshacer"));
         return;
     }
     if (fabs(r.x0-o.x0) < .001 && fabs(r.y0-o.y0) < .001 &&
         fabs(r.x1-o.x1) < .001 && fabs(r.y1-o.y1) < .001) return;
-    if (mover_nota(v, p, id, r)) anunciar(v->hoja, "Anotación movida. Ctrl+Z para deshacer");
+    if (mover_nota(v, p, id, r)) anunciar(v->hoja, T("Anotación movida. Ctrl+Z para deshacer"));
 }
 
 static gboolean anunciar_posicion(gpointer datos) {
@@ -85,7 +85,7 @@ static gboolean anunciar_posicion(gpointer datos) {
 static void puntos(char *s, gsize n, double x) {
     g_snprintf(s, n, "%.1f", x);
     char *p = strpbrk(s, ".,");
-    if (p) *p = p[1] == '0' ? 0 : ',';
+    if (p) *p = p[1] == '0' ? 0 : *T(",");
 }
 
 static void mostrar(ventana *v, bool seguir) {
@@ -99,7 +99,7 @@ static void mostrar(ventana *v, bool seguir) {
         puntos(h, sizeof(h), r.y1-r.y0);
         g_snprintf(s, sizeof(s), "X %s   Y %s     %s × %s pt", x, y, w, h);
         gtk_label_set_text(GTK_LABEL(v->notas.coordenadas), s);
-        g_snprintf(s, sizeof(s), "Desde la izquierda %s, desde arriba %s. Ancho %s, alto %s puntos", x, y, w, h);
+        g_snprintf(s, sizeof(s), T("Desde la izquierda %s, desde arriba %s. Ancho %s, alto %s puntos"), x, y, w, h);
         atk_object_set_description(gtk_widget_get_accessible(v->notas.aceptar), s);
         if (u->aviso) g_source_remove(u->aviso);
         u->aviso = seguir ? g_timeout_add(330, anunciar_posicion, v) : 0;
@@ -191,8 +191,8 @@ static void modo_manual(ventana *v) {
     mostrar(v, false);
     gtk_widget_grab_focus(v->hoja);
     anunciar(v->hoja, u->clase == KV_NOTA_SELLO ?
-        "Mover sello con las flechas. Más o menos para cambiar el tamaño. Intro para aplicar. Esc para cancelar" :
-        "Mover con las flechas. Mayús para avanzar diez puntos. Intro para aplicar. Esc para cancelar");
+        T("Mover sello con las flechas. Más o menos para cambiar el tamaño. Intro para aplicar. Esc para cancelar") :
+        T("Mover con las flechas. Mayús para avanzar diez puntos. Intro para aplicar. Esc para cancelar"));
 }
 
 void situar_imagen(ventana *v, imagen_nota *im, int p, const kv_rect *hueco) {
@@ -325,7 +325,7 @@ GtkWidget *controles_posicion(ventana *v) {
     gtk_container_add(GTK_CONTAINER(fila), a->coordenadas);
     a->escalar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
     for (int i = 0; i < 2; i++) {
-        const char *nombre = i ? "Agrandar el sello (+)" : "Reducir el sello (−)";
+        const char *nombre = i ? T("Agrandar el sello (+)") : T("Reducir el sello (−)");
         GtkWidget *b = boton_simbolo(i ? "list-add-symbolic" : "list-remove-symbolic");
         gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
         nombre_accesible(b, nombre);
@@ -335,8 +335,8 @@ GtkWidget *controles_posicion(ventana *v) {
         gtk_container_add(GTK_CONTAINER(a->escalar), b);
     }
     gtk_container_add(GTK_CONTAINER(fila), a->escalar);
-    a->aceptar = gtk_button_new_with_mnemonic("_Aplicar");
-    gtk_widget_set_tooltip_text(a->aceptar, "Aplicar la posición (Intro)");
+    a->aceptar = gtk_button_new_with_mnemonic(T("_Aplicar"));
+    gtk_widget_set_tooltip_text(a->aceptar, T("Aplicar la posición (Intro)"));
     g_signal_connect_swapped(a->aceptar, "clicked", G_CALLBACK(confirmar), v);
     gtk_style_context_add_class(gtk_widget_get_style_context(a->aceptar), "suggested-action");
     gtk_container_add(GTK_CONTAINER(fila), a->aceptar);

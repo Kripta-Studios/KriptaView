@@ -86,40 +86,41 @@ static void soltar_dialogo(gpointer datos) {
 static const char *resumen(const kv_firma *f) {
     bool sello = f->marcas & KV_FIRMA_SOLO_FECHA;
     if (f->estado == KV_FIRMA_NO_CUADRA)
-        return sello ? "El sello de tiempo no coincide" : "La firma no coincide";
+        return sello ? T("El sello de tiempo no coincide") : T("La firma no coincide");
     if (f->estado != KV_FIRMA_CUADRA)
-        return sello ? "No se pudo comprobar el sello de tiempo" : "No se pudo comprobar la firma";
+        return sello ? T("No se pudo comprobar el sello de tiempo") : T("No se pudo comprobar la firma");
     if (f->marcas & KV_FIRMA_ENTERO)
-        return sello ? "El sello de tiempo cubre todo el archivo" : "La firma coincide con el archivo completo";
-    return sello ? "El sello cubre una versión anterior" : "La firma coincide con una versión anterior";
+        return sello ? T("El sello de tiempo cubre todo el archivo") : T("La firma coincide con el archivo completo");
+    return sello ? T("El sello cubre una versión anterior") : T("La firma coincide con una versión anterior");
 }
 
 static const char *descripcion(const kv_firma *f) {
     bool sello = f->marcas & KV_FIRMA_SOLO_FECHA;
     if (f->estado == KV_FIRMA_NO_CUADRA)
-        return "Los datos no coinciden. No se puede atribuir este documento a la identidad indicada.";
+        return T("Los datos no coinciden. No se puede atribuir este documento a la identidad indicada.");
     if (f->estado != KV_FIRMA_CUADRA)
-        return "Faltan datos o el formato de la firma no es compatible. No se ha confirmado la autoría.";
+        return T("Faltan datos o el formato de la firma no es compatible. No se ha confirmado la autoría.");
     if (sello) return f->marcas & KV_FIRMA_ENTERO ?
-        "El sello registra una fecha. No identifica al autor del documento." :
-        "Se añadieron datos después del sello. El sello no identifica al autor del documento.";
+        T("El sello registra una fecha. No identifica al autor del documento.") :
+        T("Se añadieron datos después del sello. El sello no identifica al autor del documento.");
     if (f->marcas & KV_FIRMA_ENTERO)
-        return "El contenido guardado coincide con lo firmado. La confianza en el certificado se indica aparte.";
-    return "Se añadieron datos después de firmar. Puedes comparar ambas versiones.";
+        return T("El contenido guardado coincide con lo firmado. La confianza en el certificado se indica aparte.");
+    return T("Se añadieron datos después de firmar. Puedes comparar ambas versiones.");
 }
 
 static const char *autoridad_local(confianza c, bool entonces) {
     switch (c) {
-    case CA_LOCAL: return entonces ? "La cadena llega a una autoridad local de confianza en la fecha del sello." :
-                                    "La cadena llega hoy a una autoridad de confianza de este equipo.";
-    case CA_CORREO: return "La cadena llega a una autoridad reconocida. Incluye un uso para correo, sin indicar firma de documentos.";
-    case CA_DESCONOCIDA: return "No se pudo confirmar la autoridad en este equipo.";
-    case CA_FECHA: return entonces ? "Un certificado de la cadena no estaba vigente en la fecha del sello." :
-                                    "Un certificado de la cadena no está vigente hoy.";
-    case CA_USO: return "El certificado no admite este uso.";
-    case CA_REVOCADO: return "La comprobación local indica que se ha revocado un certificado.";
-    case CA_RECHAZADO: return "La cadena de certificados no superó la comprobación local.";
-    default: return "Autoridad sin comprobar en este equipo.";
+    case CA_LOCAL: return entonces ? T("La cadena llega a una autoridad local de confianza en la fecha del sello.") :
+                                    T("La cadena llega hoy a una autoridad de confianza de este equipo.");
+    case CA_CORREO: return T("La cadena llega a una autoridad reconocida. "
+                             "Incluye un uso para correo, sin indicar firma de documentos.");
+    case CA_DESCONOCIDA: return T("No se pudo confirmar la autoridad en este equipo.");
+    case CA_FECHA: return entonces ? T("Un certificado de la cadena no estaba vigente en la fecha del sello.") :
+                                    T("Un certificado de la cadena no está vigente hoy.");
+    case CA_USO: return T("El certificado no admite este uso.");
+    case CA_REVOCADO: return T("La comprobación local indica que se ha revocado un certificado.");
+    case CA_RECHAZADO: return T("La cadena de certificados no superó la comprobación local.");
+    default: return T("Autoridad sin comprobar en este equipo.");
     }
 }
 
@@ -143,7 +144,7 @@ static void fecha(GtkGrid *g, int *i, const char *rotulo, const char *iso) {
     if (!t) { dato(g, i, rotulo, iso); return; }
     GDateTime *local = g_date_time_to_local(t);
     if (!local) { g_date_time_unref(t); dato(g, i, rotulo, iso); return; }
-    char *texto = g_date_time_format(local, "%d/%m/%Y · %H:%M:%S %Z");
+    char *texto = g_date_time_format(local, T("%d/%m/%Y · %H:%M:%S %Z"));
     dato(g, i, rotulo, texto);
     g_free(texto);
     g_date_time_unref(local);
@@ -154,31 +155,31 @@ static void certificado(GtkGrid *g, int *i, const kv_firma *f, autoridad a) {
     bool sello = f->marcas & KV_FIRMA_SOLO_FECHA;
     bool con_hora = f->marcas & KV_FIRMA_SELLO_TIEMPO;
     if (f->marcas & KV_FIRMA_AUTOFIRMADA)
-        dato(g, i, "Certificado", "Autofirmado. Por sí solo no confirma la identidad.");
+        dato(g, i, T("Certificado"), T("Autofirmado. Por sí solo no confirma la identidad."));
     if (f->marcas & KV_FIRMA_FUERA_DE_FECHA)
-        dato(g, i, "Vigencia", "El certificado no estaba en vigor en la fecha indicada.");
+        dato(g, i, T("Vigencia"), T("El certificado no estaba en vigor en la fecha indicada."));
     if (f->marcas & KV_FIRMA_DEBIL)
-        dato(g, i, "Método", "Se utilizó un algoritmo antiguo o una clave corta.");
-    if (!sello) dato(g, i, "Autoridad", autoridad_local(a.titular, a.historica));
+        dato(g, i, T("Método"), T("Se utilizó un algoritmo antiguo o una clave corta."));
+    if (!sello) dato(g, i, T("Autoridad"), autoridad_local(a.titular, a.historica));
     if (f->n_certificados > 0) {
-        dato(g, i, sello ? "Sellador" : "Titular del certificado", f->firmante);
-        dato(g, i, "Organización", f->organizacion);
-        dato(g, i, "Emisor", f->emisor);
+        dato(g, i, sello ? T("Sellador") : T("Titular del certificado"), f->firmante);
+        dato(g, i, T("Organización"), f->organizacion);
+        dato(g, i, T("Emisor"), f->emisor);
     }
-    fecha(g, i, con_hora || sello ? "Fecha del sello" : "Fecha declarada", f->fecha);
-    if (!sello && con_hora) dato(g, i, "Sellador", f->sellador);
-    if (sello || con_hora) dato(g, i, "Autoridad del sello", autoridad_local(a.sello, sello ? a.historica : con_hora));
+    fecha(g, i, con_hora || sello ? T("Fecha del sello") : T("Fecha declarada"), f->fecha);
+    if (!sello && con_hora) dato(g, i, T("Sellador"), f->sellador);
+    if (sello || con_hora) dato(g, i, T("Autoridad del sello"), autoridad_local(a.sello, sello ? a.historica : con_hora));
     if (f->marcas & KV_FIRMA_CERTIFICA) {
-        const char *cambios = f->permite == 1 ? "Ningún cambio." : f->permite == 2 ? "Rellenar y firmar." :
-                              f->permite == 3 ? "Rellenar, firmar y anotar." : "No se conocen.";
-        dato(g, i, "Cambios permitidos", cambios);
+        const char *cambios = f->permite == 1 ? T("Ningún cambio.") : f->permite == 2 ? T("Rellenar y firmar.") :
+                              f->permite == 3 ? T("Rellenar, firmar y anotar.") : T("No se conocen.");
+        dato(g, i, T("Cambios permitidos"), cambios);
     }
-    dato(g, i, "Motivo", f->motivo);
-    dato(g, i, "Lugar", f->lugar);
-    dato(g, i, "Contacto", f->contacto);
-    fecha(g, i, "Válido desde", f->desde);
-    fecha(g, i, "Válido hasta", f->hasta);
-    dato(g, i, "Alcance", "No se consultó por Internet si el certificado fue revocado.");
+    dato(g, i, T("Motivo"), f->motivo);
+    dato(g, i, T("Lugar"), f->lugar);
+    dato(g, i, T("Contacto"), f->contacto);
+    fecha(g, i, T("Válido desde"), f->desde);
+    fecha(g, i, T("Válido hasta"), f->hasta);
+    dato(g, i, T("Alcance"), T("No se consultó por Internet si el certificado fue revocado."));
 }
 
 static void quitar_fila(GtkWidget *hijo, gpointer datos) {
@@ -204,11 +205,11 @@ static void elegir_firma(GtkComboBox *c, firmas *p) {
         autoridad a = p->r.emisores ? p->r.emisores[k] : (autoridad){0};
         certificado(g, &i, f, a);
     }
-    dato(g, &i, "Campo", f->nombre);
+    dato(g, &i, T("Campo"), f->nombre);
     if (pagina) {
         char numero[32];
         g_snprintf(numero, sizeof(numero), "%d", f->pagina+1);
-        dato(g, &i, "Página", numero);
+        dato(g, &i, T("Página"), numero);
     }
     gtk_widget_show_all(p->detalle);
     gtk_widget_set_visible(p->scroll, i > 0);
@@ -224,11 +225,11 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
     gtk_spinner_stop(GTK_SPINNER(p->espera));
     gtk_widget_hide(p->espera);
     if (r->n < 1) {
-        const char *texto = r->n ? "No se pudieron leer las firmas" : "El archivo no contiene firmas digitales";
+        const char *texto = r->n ? T("No se pudieron leer las firmas") : T("El archivo no contiene firmas digitales");
         gtk_label_set_text(GTK_LABEL(p->titulo), texto);
         gtk_label_set_text(GTK_LABEL(p->cuerpo), r->n ?
-            "No se ha podido comprobar si el documento está firmado." :
-            "Una firma dibujada o insertada como imagen no acredita la autoría del PDF.");
+            T("No se ha podido comprobar si el documento está firmado.") :
+            T("Una firma dibujada o insertada como imagen no acredita la autoría del PDF."));
         gtk_window_resize(GTK_WINDOW(p->dialogo), 590, 160);
         anunciar(p->dialogo, texto);
         return;
@@ -239,9 +240,9 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
     for (int i = 0; i < p->r.n; i++) {
         const kv_firma *f = p->r.datos+i;
         char nombre[96];
-        g_snprintf(nombre, sizeof(nombre), "%d de %d · %s", i+1, p->r.n,
-                   f->marcas & KV_FIRMA_SOLO_FECHA ? "Sello de tiempo" :
-                   f->marcas & KV_FIRMA_CERTIFICA ? "Certificación" : "Firma digital");
+        g_snprintf(nombre, sizeof(nombre), T("%d de %d · %s"), i+1, p->r.n,
+                   f->marcas & KV_FIRMA_SOLO_FECHA ? T("Sello de tiempo") :
+                   f->marcas & KV_FIRMA_CERTIFICA ? T("Certificación") : T("Firma digital"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(p->elegir), nombre);
         if (p->campo > 0 && f->campo == p->campo && (f->pagina == p->pagina || f->pagina < 0)) elegida = i;
     }
@@ -310,10 +311,10 @@ void ver_firmas(ventana *v, int campo, int pagina) {
     p->v = v;
     p->campo = campo;
     p->pagina = pagina;
-    GtkWidget *dlg = p->dialogo = v->firmas = gtk_dialog_new_with_buttons("Firmas digitales", GTK_WINDOW(v->marco),
+    GtkWidget *dlg = p->dialogo = v->firmas = gtk_dialog_new_with_buttons(T("Firmas digitales"), GTK_WINDOW(v->marco),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        "_Ir a la página", MOSTRAR_PAGINA, "_Ver versión firmada", MOSTRAR_VERSION,
-        "Co_mparar páginas…", MOSTRAR_CAMBIOS, "_Cerrar", GTK_RESPONSE_CLOSE, NULL);
+        T("_Ir a la página"), MOSTRAR_PAGINA, T("_Ver versión firmada"), MOSTRAR_VERSION,
+        T("Co_mparar páginas…"), MOSTRAR_CAMBIOS, T("_Cerrar"), GTK_RESPONSE_CLOSE, NULL);
     p->ir = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), MOSTRAR_PAGINA);
     p->version = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), MOSTRAR_VERSION);
     p->comparar = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), MOSTRAR_CAMBIOS);
@@ -335,14 +336,14 @@ void ver_firmas(ventana *v, int campo, int pagina) {
     gtk_box_set_spacing(c, 10);
     gtk_window_set_default_size(GTK_WINDOW(dlg), 590, 180);
     p->elegir = gtk_combo_box_text_new();
-    nombre_accesible(p->elegir, "Firma o sello de tiempo");
-    gtk_widget_set_tooltip_text(p->elegir, "Cambiar de firma con Ctrl+Re Pág y Ctrl+Av Pág");
+    nombre_accesible(p->elegir, T("Firma o sello de tiempo"));
+    gtk_widget_set_tooltip_text(p->elegir, T("Cambiar de firma con Ctrl+Re Pág y Ctrl+Av Pág"));
     g_signal_connect(p->elegir, "changed", G_CALLBACK(elegir_firma), p);
     gtk_box_pack_start(c, p->elegir, FALSE, FALSE, 0);
-    p->titulo = rotulo(c, "Comprobando las firmas…", true);
-    p->cuerpo = rotulo(c, "Puedes cerrar esta ventana mientras se lee el archivo.", false);
+    p->titulo = rotulo(c, T("Comprobando las firmas…"), true);
+    p->cuerpo = rotulo(c, T("Puedes cerrar esta ventana mientras se lee el archivo."), false);
     gtk_label_set_width_chars(GTK_LABEL(p->cuerpo), 52);
-    p->aviso = rotulo(c, "Se comprueba el archivo abierto, sin las ediciones de esta ventana.", true);
+    p->aviso = rotulo(c, T("Se comprueba el archivo abierto, sin las ediciones de esta ventana."), true);
     p->espera = gtk_spinner_new();
     gtk_box_pack_start(c, p->espera, FALSE, FALSE, 0);
     gtk_spinner_start(GTK_SPINNER(p->espera));

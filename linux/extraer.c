@@ -63,17 +63,17 @@ static void liberar(gpointer datos) {
 static void confirmar(ventana *v, documento *d, gpointer datos) {
     extraccion *e = datos;
     d->extrayendo = false;
-    if (e->mismo) aviso(v, "Elige un nombre distinto para conservar el PDF.");
+    if (e->mismo) aviso(v, T("Elige un nombre distinto para conservar el PDF."));
     else if (e->error == KV_E_CONTRASENA) {
         gtk_widget_hide(v->aviso);
         e->refs++;
         pedir_clave(v, e->ruta, true, e->con_clave, iniciar, e, liberar);
-    } else if (e->limite) aviso(v, "El adjunto supera el límite elegido. Vuelve a guardarlo con un límite mayor.");
-    else if (e->error == KV_E_FICHERO) aviso(v, "No se pudo guardar el adjunto. Comprueba el espacio y los permisos.");
-    else if (e->error) aviso(v, "No se pudo leer el adjunto.");
+    } else if (e->limite) aviso(v, T("El adjunto supera el límite elegido. Vuelve a guardarlo con un límite mayor."));
+    else if (e->error == KV_E_FICHERO) aviso(v, T("No se pudo guardar el adjunto. Comprueba el espacio y los permisos."));
+    else if (e->error) aviso(v, T("No se pudo leer el adjunto."));
     else {
         char *tam = g_format_size(e->escritos);
-        char *texto = g_strdup_printf("Adjunto guardado · %s", tam);
+        char *texto = g_strdup_printf(T("Adjunto guardado · %s"), tam);
         aviso(v, texto);
         g_free(texto);
         g_free(tam);
@@ -88,7 +88,7 @@ static void iniciar(ventana *v, const char *clave, gpointer datos) {
     e->con_clave = clave != NULL;
     e->clave = g_strdup(clave);
     v->doc->extrayendo = true;
-    aviso(v, "Guardando el adjunto…");
+    aviso(v, T("Guardando el adjunto…"));
     tarea(v, v->doc, e, escribir, confirmar, liberar);
 }
 
@@ -123,14 +123,14 @@ static void elegir_destino(GtkDialog *dlg, int respuesta, destino *a) {
         extraer_adjunto(a->v, a->id, ruta, tope);
         g_free(ruta);
     }
-    gtk_widget_destroy(GTK_WIDGET(dlg));
+    cerrar_selector(dlg);
 }
 
 void proponer_adjunto(ventana *v, const kv_adjunto *a) {
     if (!v->doc || !a) return;
-    if (v->doc->extrayendo) { aviso(v, "Ya se está guardando un adjunto."); return; }
-    GtkWidget *dlg = gtk_file_chooser_dialog_new("Guardar adjunto", GTK_WINDOW(v->marco),
-        GTK_FILE_CHOOSER_ACTION_SAVE, "_Cancelar", GTK_RESPONSE_CANCEL, "_Guardar", GTK_RESPONSE_ACCEPT, NULL);
+    if (v->doc->extrayendo) { aviso(v, T("Ya se está guardando un adjunto.")); return; }
+    GtkWidget *dlg = gtk_file_chooser_dialog_new(T("Guardar adjunto"), GTK_WINDOW(v->marco),
+        GTK_FILE_CHOOSER_ACTION_SAVE, T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Guardar"), GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
     gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
@@ -143,18 +143,18 @@ void proponer_adjunto(ventana *v, const kv_adjunto *a) {
 
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     char *tam = a->tam >= 0 ? g_format_size(a->tam) : NULL;
-    char *s = tam ? g_strdup_printf("Tamaño indicado en el PDF · %s", tam) : NULL;
-    GtkWidget *rotulo = gtk_label_new(s ? s : "El PDF no indica el tamaño");
+    char *s = tam ? g_strdup_printf(T("Tamaño indicado en el PDF · %s"), tam) : NULL;
+    GtkWidget *rotulo = gtk_label_new(s ? s : T("El PDF no indica el tamaño"));
     gtk_label_set_xalign(GTK_LABEL(rotulo), 0);
     gtk_box_pack_start(GTK_BOX(fila), rotulo, TRUE, TRUE, 0);
     g_free(s);
     g_free(tam);
-    GtkWidget *etiqueta = gtk_label_new_with_mnemonic("_Límite");
+    GtkWidget *etiqueta = gtk_label_new_with_mnemonic(T("_Límite"));
     gtk_widget_set_margin_start(etiqueta, 16);
     GtkWidget *limite = gtk_combo_box_text_new();
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(limite), "256 MiB");
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(limite), "1 GiB");
-    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(limite), "Espacio disponible");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(limite), T("Espacio disponible"));
     gtk_combo_box_set_active(GTK_COMBO_BOX(limite), 0);
     gtk_label_set_mnemonic_widget(GTK_LABEL(etiqueta), limite);
     gtk_box_pack_start(GTK_BOX(fila), etiqueta, FALSE, FALSE, 0);

@@ -557,7 +557,7 @@ static void comprobar_selector(ventana *v, const char *nombre) {
     GList *ventanas = gtk_window_list_toplevels();
     GtkWidget *dlg = NULL;
     for (GList *p = ventanas; p; p = p->next)
-        if (GTK_IS_FILE_CHOOSER_DIALOG(p->data) &&
+        if (GTK_IS_FILE_CHOOSER_DIALOG(p->data) && gtk_widget_get_visible(p->data) &&
             gtk_window_get_transient_for(GTK_WINDOW(p->data)) == GTK_WINDOW(v->marco)) {
             dlg = p->data;
             break;
@@ -687,7 +687,7 @@ static gboolean continuar(gpointer datos) {
     guion *g = datos;
     ventana *v = g->v;
     documento *d = v->doc;
-    if (g_get_monotonic_time()-g->inicio > 45000000) {
+    if (g_get_monotonic_time()-g->inicio > 100*SALTO*G_USEC_PER_SEC) { /* todo el recorrido: 30 s, y el doble con carga */
         COMPROBAR(false, "espera agotada en el paso %d", g->paso);
         if (g->otra) gtk_widget_destroy(g->otra->marco);
         gtk_widget_destroy(v->marco);
@@ -1294,15 +1294,8 @@ int main(int argc, char **argv) {
     g_remove(g.copia);
     g_remove(g.entrada);
     COMPROBAR(marcas_en_disco(&g), "la última operación debe quedar escrita al cerrar las dos ventanas");
-    char *sub = g_path_get_dirname(g.marcas);
-    char *datos = g_path_get_dirname(sub);
-    char *recientes = g_build_filename(g.carpeta, "recently-used.xbel", NULL);
-    g_remove(g.marcas);
-    g_remove(recientes);
-    g_rmdir(sub);
-    g_rmdir(datos);
-    g_rmdir(g.carpeta);
-    g_free(g.marcas); g_free(sub); g_free(datos); g_free(recientes);
+    vaciar(g.carpeta);
+    g_free(g.marcas);
     g_free(g.entrada); g_free(g.salida); g_free(g.carpeta); g_free(g.copia);
     g_bytes_unref(g.original);
     trazar(&g, "fin");

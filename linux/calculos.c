@@ -15,7 +15,7 @@ void avisar_calculo(ventana *v, const capa *c) {
     for (int i = 0; i < c->n_campos; i++) {
         if (!(c->campos[i].marcas & KV_CAMPO_SIN_CALCULAR)) continue;
         d->aviso_calculo = true;
-        aviso(v, "Algunos campos de este formulario no se pueden calcular. Revisa los totales antes de guardar.");
+        aviso(v, T("Algunos campos de este formulario no se pueden calcular. Revisa los totales antes de guardar."));
         return;
     }
 }

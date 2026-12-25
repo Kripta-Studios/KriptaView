@@ -24,6 +24,7 @@ add_custom_command(OUTPUT "${recursos}.c" "${recursos}.h"
 add_library(kv_linux OBJECT ventana.c tema.c iconos.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
     formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
     extraer.c imagenes.c firma.c firmas.c confianza.c diferencias.c comparar.c orden.c organizar.c origenes.c vista_orden.c
+    trazos.c recientes.c inicio.c flotante.c hoja.c sitio.c guardado.c textos.c
     "${recursos}.c" "${recursos}.h")
 target_include_directories(kv_linux PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
@@ -42,6 +43,11 @@ if(KV_PRUEBAS)
     add_executable(kv_prueba_orden orden.c prueba_orden.c)
     target_include_directories(kv_prueba_orden PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include")
     add_test(NAME orden COMMAND kv_prueba_orden)
+
+    add_executable(kv_prueba_sitio sitio.c prueba_sitio.c)
+    target_compile_definitions(kv_prueba_sitio PRIVATE _GNU_SOURCE)
+    target_include_directories(kv_prueba_sitio PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include" "${PROJECT_SOURCE_DIR}/motor/include" "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    add_test(NAME sitio COMMAND kv_prueba_sitio)
 
     pkg_check_modules(DIBUJO REQUIRED IMPORTED_TARGET cairo glib-2.0)
     add_executable(kv_prueba_diferencias diferencias.c prueba_diferencias.c)
@@ -81,12 +87,30 @@ if(KV_PRUEBAS)
     add_test(NAME gtk_salida COMMAND kv_prueba_gtk --salida)
     set_tests_properties(gtk_salida PROPERTIES TIMEOUT 20 ENVIRONMENT "G_DEBUG=fatal-criticals")
     add_test(NAME gtk COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_gtk>)
-    set_tests_properties(gtk PROPERTIES TIMEOUT 90 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    set_tests_properties(gtk PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+
+    add_executable(kv_prueba_interfaz prueba_interfaz.c)
+    target_include_directories(kv_prueba_interfaz PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_link_libraries(kv_prueba_interfaz PRIVATE kv_linux)
+    target_compile_definitions(kv_prueba_interfaz PRIVATE
+        KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf"
+        KV_PDF_DOS_FIRMAS="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/firmas/dos.pdf"
+        KV_PDF_PROTEGIDO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256.pdf")
+    add_test(NAME gtk_interfaz COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_interfaz>)
+    set_tests_properties(gtk_interfaz PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
+    add_executable(kv_prueba_cierre prueba_cierre.c)
+    target_include_directories(kv_prueba_cierre PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_link_libraries(kv_prueba_cierre PRIVATE kv_linux)
+    add_test(NAME gtk_cierre COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_cierre>)
+    set_tests_properties(gtk_cierre PROPERTIES TIMEOUT 120 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
     # Ventanas del visor sobre el cuaderno de ejemplo, en una pantalla aislada.
     add_executable(kv_capturas EXCLUDE_FROM_ALL capturas.c)
     target_compile_definitions(kv_capturas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
     target_link_libraries(kv_capturas PRIVATE kv_linux)
+    add_executable(kv_pantallas EXCLUDE_FROM_ALL pantallas.c)
+    target_compile_definitions(kv_pantallas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
+    target_link_libraries(kv_pantallas PRIVATE kv_linux)
 
     # Se compila solo si se pide el objetivo. Mide los mismos objetos y observa las piezas que recibe el lienzo.
     add_executable(kv_medicion EXCLUDE_FROM_ALL medicion.c)

@@ -36,7 +36,7 @@ void iniciar_origenes(organizador *a) {
     f->paginas = a->modelo->originales;
     if (a->v->doc->version_firmada) {
         char *base = f->rotulo;
-        f->rotulo = g_strconcat(base, " · Versión firmada", NULL);
+        f->rotulo = g_strconcat(base, T(" · Versión firmada"), NULL);
         g_free(base);
     }
     a->pdfs = g_ptr_array_new_with_free_func(soltar_origen);
@@ -151,7 +151,7 @@ static void recibir_origen(ventana *v, documento *d, gpointer datos) {
     if (!a->dialogo) return;
     if (!i->modelo) {
         estado_organizador(a);
-        mensaje_organizador(a, i->error);
+        mensaje_organizador(a, T(i->error));
         gtk_widget_grab_focus(a->agregar);
         return;
     }
@@ -174,7 +174,7 @@ void agregar_pdf(organizador *a, const char *ruta) {
     i->nuevo = origen(ruta, numero_pdfs(a), a->modelo->originales);
     a->cargando = true;
     estado_organizador(a);
-    mensaje_organizador(a, "Abriendo el PDF…");
+    mensaje_organizador(a, T("Abriendo el PDF…"));
     tarea_previa(a->v, a->v->doc, i, abrir_origen, recibir_origen, soltar_incorporacion);
 }
 
@@ -182,16 +182,16 @@ static void respuesta(GtkDialog *dlg, int codigo, organizador *a) {
     if (codigo == GTK_RESPONSE_ACCEPT && a->dialogo) {
         char *ruta = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
         if (ruta) agregar_pdf(a, ruta);
-        else mensaje_organizador(a, "Elige un archivo del equipo.");
+        else mensaje_organizador(a, T("Elige un archivo del equipo."));
         g_free(ruta);
     }
-    gtk_widget_destroy(GTK_WIDGET(dlg));
+    cerrar_selector(dlg);
 }
 
 void elegir_pdf_orden(organizador *a) {
     if (!a->listo || a->escribiendo || a->cargando) return;
     origen_orden *ultimo = g_ptr_array_index(a->pdfs, numero_pdfs(a)-1);
-    GtkWidget *dlg = selector_pdf(GTK_WINDOW(a->dialogo), ultimo->ruta, "Añadir un PDF al final", "_Añadir");
+    GtkWidget *dlg = selector_pdf(GTK_WINDOW(a->dialogo), ultimo->ruta, T("Añadir un PDF al final"), T("_Añadir"));
     g_signal_connect(dlg, "response", G_CALLBACK(respuesta), a);
     gtk_widget_show(dlg);
 }

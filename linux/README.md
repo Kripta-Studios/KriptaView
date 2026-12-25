@@ -1,6 +1,8 @@
 # KriptaView en Linux
 
-Los dos paquetes para x86-64 contienen el mismo lector, las fuentes de sustitución, el lanzador de escritorio, el icono, la [guía de atajos](../docs/ATAJOS.md) y las licencias. Se enlazan con las bibliotecas de la distribución. Se prueban en Ubuntu 24.04 con GTK 3.24. Para ver los símbolos de los controles en Ubuntu instala `adwaita-icon-theme` y `librsvg2-common`. El paquete Debian ya los pide. Si faltan, se usan flechas y rótulos breves.
+Los paquetes contienen el mismo lector, las fuentes de sustitución, el lanzador de escritorio, el icono, la [guía de atajos](../docs/ATAJOS.md) y las licencias. Se enlazan con las bibliotecas de la distribución. Se prueban en Ubuntu 24.04 con GTK 3.24. Para ver todos los símbolos en Ubuntu instala `adwaita-icon-theme` y `librsvg2-common`. El paquete Debian ya los pide. Los iconos principales los dibuja el propio lector. En los demás, si faltan, se usan flechas y rótulos breves.
+
+La interfaz sale en español o en inglés, según el idioma del escritorio.
 
 ## Probarlo sin instalar
 
@@ -38,10 +40,10 @@ Abre el [Atlas de mareas](../docs/muestras/mareas.pdf). Este cuaderno ficticio c
 
 ![Organizador con una página girada, la vista previa y el botón Añadir PDF](../docs/capturas/linux-organizar.png)
 
-En el menú **Aspecto y color** puedes cambiar dos ajustes independientes.
+En **Ajustes de lectura**, en la barra de abajo, puedes cambiar dos cosas por separado.
 
-- **Aspecto** aplica el tema del sistema o elige controles claros u oscuros para todas las ventanas. El alto contraste del escritorio tiene prioridad.
-- **Color de la página** conserva de entrada los colores del PDF. La tecla **i** recorre los colores originales, sepia, gris oscuro e invertidos sobre fondo negro. También puedes elegir un fondo personalizado. El lector ajusta la tinta para que contraste. Al invertir la luminosidad mantiene el tono de los colores y también cambia las fotos.
+- **Aspecto** aplica el tema del sistema o elige controles claros u oscuros para todas las ventanas. El alto contraste del escritorio tiene prioridad. También está en la pantalla de inicio.
+- **Colores de la página** conserva de entrada los colores del PDF. La tecla **i** recorre original, sepia, gris e invertido sobre fondo negro. Con **Otro** eliges el fondo con tres barras: tono, saturación y brillo. El lector ajusta la tinta para que contraste. Al invertir la luminosidad mantiene el tono de los colores y también cambia las fotos.
 
 El papel se aplica a la ventana activa y sus miniaturas. Las demás ventanas mantienen su papel. El lector recuerda ambos ajustes al cerrar y usa el último papel elegido en los documentos que abras después. Estos cambios de vista no alteran las copias guardadas, la impresión ni el texto que copias.
 
@@ -63,6 +65,13 @@ Para reproducir las ilustraciones de la guía usa una carpeta de salida nueva o 
 ```sh
 cmake --build build --parallel 2 --target kv_capturas
 bash linux/pantalla.sh build/linux/kv_capturas capturas
+```
+
+`kv_pantallas` recorre de la misma forma todas las pantallas, desde el inicio vacío hasta la de error, y guarda una imagen de cada una. Admite `claro` u `oscuro` y el tamaño de la ventana. `GTK_THEME=HighContrast` y `GDK_DPI_SCALE=1.5` sirven para revisar el alto contraste y la letra grande.
+
+```sh
+cmake --build build --parallel 2 --target kv_pantallas
+bash linux/pantalla.sh build/linux/kv_pantallas pantallas oscuro 1100 780
 ```
 
 El lector y las pruebas usan el PDF incluido. Solo para regenerar el cuaderno se necesita Python con ReportLab. El original se generó con ReportLab 4.5.0 y `python3 docs/muestras/mareas.py`.

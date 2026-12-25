@@ -128,19 +128,19 @@ static char *rotulo(lectura *l, int i) {
     const capa *c = l->c;
     if (i < c->n_enlaces) {
         const kv_enlace *e = enlace_de(c, i);
-        return e->uri ? g_strdup_printf("Enlace · %s", e->uri) :
-                        g_strdup_printf("Enlace · Ir a la página %d", e->destino.pagina+1);
+        return e->uri ? g_strdup_printf(T("Enlace · %s"), e->uri) :
+                        g_strdup_printf(T("Enlace · Ir a la página %d"), e->destino.pagina+1);
     }
     i -= c->n_enlaces;
     if (i < l->n_notas) {
         const kv_nota *n = l->notas+i;
         return g_strdup_printf("%s · %s%s%s", clase_nota(n), n->autor ? n->autor : "",
-                               n->autor && *n->autor ? " · " : "", n->texto && *n->texto ? n->texto : "Sin comentario");
+                               n->autor && *n->autor ? " · " : "", n->texto && *n->texto ? n->texto : T("Sin comentario"));
     }
     i -= l->n_notas;
     if (i < c->n_campos) return describir_campo(l->c, i, l->v->doc);
     const kv_adjunto *a = c->adjuntos+i-c->n_campos;
-    return g_strdup_printf("Adjunto · %s%s%s", a->nombre, a->descripcion ? " · " : "",
+    return g_strdup_printf(T("Adjunto · %s%s%s"), a->nombre, a->descripcion ? " · " : "",
                            a->descripcion ? a->descripcion : "");
 }
 
@@ -235,10 +235,10 @@ static void leer_desde_el_principio(lectura *l) {
 }
 
 static void presentar_pagina(lectura *l, bool elementos) {
-    gtk_button_set_label(GTK_BUTTON(l->usar), "_Abrir elemento");
+    gtk_button_set_label(GTK_BUTTON(l->usar), T("_Abrir elemento"));
     if (l->nota && elementos && l->c) {
         l->nota = false;
-        gtk_button_set_label(GTK_BUTTON(l->modo), "Ver _texto (F7)");
+        gtk_button_set_label(GTK_BUTTON(l->modo), T("Ver _texto (F7)"));
         gtk_widget_show(l->usar);
         enfocar(l, l->lista);
         return;
@@ -248,16 +248,16 @@ static void presentar_pagina(lectura *l, bool elementos) {
     l->nota = false;
     l->agregado = 0;
     int n = l->c ? numero_elementos(l) : 0;
-    gtk_button_set_label(GTK_BUTTON(l->modo), elementos ? "Ver _texto (F7)" : "Ver _elementos (F8)");
+    gtk_button_set_label(GTK_BUTTON(l->modo), elementos ? T("Ver _texto (F7)") : T("Ver _elementos (F8)"));
     gtk_widget_set_visible(l->usar, elementos && n > 0);
-    const char *clase = elementos ? "Elementos" : "Texto";
-    char *s = g_strdup_printf("%s · Página %d de %d", clase, l->pagina+1, l->v->doc->paginas);
+    const char *clase = elementos ? T("Elementos") : T("Texto");
+    char *s = g_strdup_printf(T("%s · Página %d de %d"), clase, l->pagina+1, l->v->doc->paginas);
     gtk_window_set_title(GTK_WINDOW(l->dialogo), s);
     nombre_accesible(elementos ? l->lista : l->texto, s);
     g_free(s);
-    if (!l->c) { estado(l, "Preparando la página…"); return; }
+    if (!l->c) { estado(l, T("Preparando la página…")); return; }
     if (elementos) {
-        if (!n) { estado(l, "Esta página no contiene enlaces, notas, campos ni adjuntos."); return; }
+        if (!n) { estado(l, T("Esta página no contiene enlaces, notas, campos ni adjuntos.")); return; }
         gtk_list_store_clear(modelo(l));
         if (agregar_filas(l)) l->continuar = g_idle_add(agregar_filas, l);
         GtkTreePath *ruta = gtk_tree_path_new_first();
@@ -266,7 +266,7 @@ static void presentar_pagina(lectura *l, bool elementos) {
         enfocar(l, l->lista);
     } else {
         if (!l->contenido || !*l->contenido) {
-            estado(l, "Esta página no tiene texto seleccionable.");
+            estado(l, T("Esta página no tiene texto seleccionable."));
             return;
         }
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto)), "", 0);
@@ -335,12 +335,12 @@ static void usar_elemento(lectura *l) {
             return;
         }
         l->nota = true;
-        gtk_button_set_label(GTK_BUTTON(l->modo), "_Volver a la lista");
-        gtk_button_set_label(GTK_BUTTON(l->usar), "_Editar anotación…");
+        gtk_button_set_label(GTK_BUTTON(l->modo), T("_Volver a la lista"));
+        gtk_button_set_label(GTK_BUTTON(l->usar), T("_Editar anotación…"));
         gtk_widget_set_visible(l->usar, editable);
         nombre_accesible(l->texto, n->autor && *n->autor ? n->autor : clase_nota(n));
         gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto)),
-                                 n->texto && *n->texto ? n->texto : "Sin comentario", -1);
+                                 n->texto && *n->texto ? n->texto : T("Sin comentario"), -1);
         leer_desde_el_principio(l);
         return;
     }
@@ -378,13 +378,13 @@ static void anotar_lectura(lectura *l, kv_nota_clase clase) {
     GtkTextBuffer *buf = gtk_text_view_get_buffer(GTK_TEXT_VIEW(l->texto));
     GtkTextIter a, b;
     if (!gtk_text_buffer_get_selection_bounds(buf, &a, &b)) {
-        anunciar(l->texto, "Selecciona el texto que quieres anotar");
+        anunciar(l->texto, T("Selecciona el texto que quieres anotar"));
         return;
     }
     int desde = l->posiciones[gtk_text_iter_get_offset(&a)], hasta = l->posiciones[gtk_text_iter_get_offset(&b)];
-    if (desde == hasta) { anunciar(l->texto, "Selecciona también alguna letra"); return; }
+    if (desde == hasta) { anunciar(l->texto, T("Selecciona también alguna letra")); return; }
     ventana *v = l->v;
-    if (v->doc->guardable != KV_OK) { anunciar(l->texto, "Este documento no admite anotaciones"); return; }
+    if (v->doc->guardable != KV_OK) { anunciar(l->texto, T("Este documento no admite anotaciones")); return; }
     int p = l->pagina;
     cerrar_lectura(v);
     if (v->presentacion) presentar(v, false);
@@ -409,7 +409,7 @@ static void menu_lectura(GtkTextView *texto, GtkWidget *menu, lectura *l) {
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), separador);
     gtk_widget_show(separador);
     for (int i = KV_NOTA_RESALTADO; i <= KV_NOTA_ICONO; i++) {
-        GtkWidget *elemento = gtk_menu_item_new_with_label(acciones[i]);
+        GtkWidget *elemento = gtk_menu_item_new_with_label(T(acciones[i]));
         g_object_set_data(G_OBJECT(elemento), "clase", GINT_TO_POINTER(i));
         g_signal_connect(elemento, "activate", G_CALLBACK(anotar_desde_menu), l);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), elemento);
@@ -473,17 +473,17 @@ void abrir_lectura(ventana *v, bool elementos) {
     l->v = v;
     l->pagina = -1;
     l->elementos = elementos;
-    GtkWidget *dlg = l->dialogo = gtk_dialog_new_with_buttons("Lectura", GTK_WINDOW(v->marco),
+    GtkWidget *dlg = l->dialogo = gtk_dialog_new_with_buttons(T("Lectura"), GTK_WINDOW(v->marco),
             GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR, NULL, NULL);
     g_object_set_data_full(G_OBJECT(dlg), "lectura", l, g_free);
     gtk_window_set_default_size(GTK_WINDOW(dlg), 640, 520);
     GtkHeaderBar *barra = GTK_HEADER_BAR(gtk_dialog_get_header_bar(GTK_DIALOG(dlg)));
     gtk_header_bar_set_show_close_button(barra, TRUE);
-    l->anterior = boton_lector(l, NULL, "go-previous-symbolic", "Página anterior (Ctrl+Re Pág)");
-    l->siguiente = boton_lector(l, NULL, "go-next-symbolic", "Página siguiente (Ctrl+Av Pág)");
+    l->anterior = boton_lector(l, NULL, "go-previous-symbolic", T("Página anterior (Ctrl+Re Pág)"));
+    l->siguiente = boton_lector(l, NULL, "go-next-symbolic", T("Página siguiente (Ctrl+Av Pág)"));
     gtk_header_bar_pack_start(barra, l->anterior);
     gtk_header_bar_pack_start(barra, l->siguiente);
-    l->modo = boton_lector(l, "Ver _elementos (F8)", NULL, NULL);
+    l->modo = boton_lector(l, T("Ver _elementos (F8)"), NULL, NULL);
     gtk_header_bar_pack_end(barra, l->modo);
     gtk_widget_show_all(GTK_WIDGET(barra));
     GtkWidget *caja = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
@@ -521,7 +521,7 @@ void abrir_lectura(ventana *v, bool elementos) {
     gtk_tree_view_set_search_column(lista, ROTULO);
     GtkCellRenderer *celda = gtk_cell_renderer_text_new();
     g_object_set(celda, "ellipsize", PANGO_ELLIPSIZE_END, "xpad", 16, "ypad", 9, NULL);
-    GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes("Elemento", celda, "text", ROTULO, NULL);
+    GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes(T("Elemento"), celda, "text", ROTULO, NULL);
     gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_FIXED);
     gtk_tree_view_column_set_expand(col, TRUE);
     gtk_tree_view_append_column(lista, col);
@@ -529,7 +529,7 @@ void abrir_lectura(ventana *v, bool elementos) {
     ayuda_filas(l->lista, ROTULO);
     g_signal_connect(lista, "row-activated", G_CALLBACK(abrir_fila), l);
     desplazable(l, l->lista);
-    l->usar = boton_lector(l, "_Abrir elemento", NULL, NULL);
+    l->usar = boton_lector(l, T("_Abrir elemento"), NULL, NULL);
     gtk_widget_set_halign(l->usar, GTK_ALIGN_END);
     gtk_widget_set_margin_end(l->usar, 8);
     gtk_widget_set_margin_top(l->usar, 5);
@@ -546,11 +546,13 @@ void abrir_lectura(ventana *v, bool elementos) {
 
 void cambiar_foco(ventana *v, bool atras) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
-    GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->barra, v->aviso};
+    GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->flotante, v->barra, v->aviso};
     GtkWidget *anotar = colocando(v) ? v->notas.aceptar : v->notas.util[KV_NOTA_RESALTADO];
     GtkWidget *destinos[] = {v->hoja, v->consulta, anotar, v->miniaturas,
-                             v->alternar_panel, v->abrir_copia};
+                             v->alternar_panel, v->salir, v->abrir_copia};
     int n = (int)G_N_ELEMENTS(zonas), actual = 0;
+    /* Con el teclado se llega a la barra de abajo aunque se haya apartado. */
+    ver_flotante(v, true);
     for (int i = 0; i < n; i++)
         if (foco == zonas[i] || (foco && gtk_widget_is_ancestor(foco, zonas[i]))) actual = i;
     for (int i = 1; i <= n; i++) {
@@ -560,7 +562,6 @@ void cambiar_foco(ventana *v, bool atras) {
             else if (gtk_widget_get_mapped(v->marcas)) destinos[siguiente] = v->marcas;
             else if (gtk_widget_get_mapped(v->opcionales.arbol)) destinos[siguiente] = v->opcionales.arbol;
             else if (gtk_widget_get_mapped(v->adjuntos.lista)) destinos[siguiente] = v->adjuntos.lista;
-            else if (!gtk_widget_get_mapped(v->miniaturas)) destinos[siguiente] = v->boton_marca;
         }
         GtkWidget *w = destinos[siguiente];
         if (gtk_widget_get_mapped(w) && gtk_widget_is_sensitive(w)) {
@@ -577,18 +578,18 @@ static void grupo(GtkWidget *lista, const char *titulo, const tecla *teclas) {
         GtkWidget *fila = gtk_list_box_row_new();
         GtkWidget *contenido = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
         gtk_container_set_border_width(GTK_CONTAINER(contenido), 7);
-        GtkWidget *nombre = gtk_label_new(p->accion);
+        GtkWidget *nombre = gtk_label_new(T(p->accion));
         gtk_label_set_line_wrap(GTK_LABEL(nombre), TRUE);
         gtk_label_set_xalign(GTK_LABEL(nombre), 0);
-        GtkWidget *atajo = gtk_label_new(p->combinacion);
+        GtkWidget *atajo = gtk_label_new(T(p->combinacion));
         gtk_style_context_add_class(gtk_widget_get_style_context(atajo), "kv-tecla");
         gtk_box_pack_start(GTK_BOX(contenido), nombre, TRUE, TRUE, 3);
         gtk_box_pack_end(GTK_BOX(contenido), atajo, FALSE, FALSE, 3);
         gtk_container_add(GTK_CONTAINER(fila), contenido);
-        char *s = g_strdup_printf("%s · %s", p->accion, p->combinacion);
+        char *s = g_strdup_printf("%s · %s", T(p->accion), T(p->combinacion));
         nombre_accesible(fila, s);
         g_object_set_data_full(G_OBJECT(fila), "busqueda", g_utf8_casefold(s, -1), g_free);
-        g_object_set_data_full(G_OBJECT(fila), "grupo", g_strdup(titulo), g_free);
+        g_object_set_data_full(G_OBJECT(fila), "grupo", g_strdup(T(titulo)), g_free);
         gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(fila), FALSE);
         gtk_container_add(GTK_CONTAINER(lista), fila);
         g_free(s);
@@ -624,15 +625,15 @@ static void buscar_atajo(GtkEntry *e, GtkListBox *lista) {
 }
 
 void atajos(ventana *v) {
-    GtkWidget *w = gtk_dialog_new_with_buttons("Atajos de teclado", GTK_WINDOW(v->marco),
+    GtkWidget *w = gtk_dialog_new_with_buttons(T("Atajos de teclado"), GTK_WINDOW(v->marco),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR, NULL, NULL);
     gtk_window_set_default_size(GTK_WINDOW(w), 500, 530);
     gtk_header_bar_set_show_close_button(GTK_HEADER_BAR(gtk_dialog_get_header_bar(GTK_DIALOG(w))), TRUE);
     g_signal_connect_swapped(w, "response", G_CALLBACK(gtk_widget_destroy), w);
     GtkWidget *caja = gtk_dialog_get_content_area(GTK_DIALOG(w));
     GtkWidget *entrada = gtk_search_entry_new();
-    nombre_accesible(entrada, "Buscar un atajo de teclado");
-    gtk_entry_set_placeholder_text(GTK_ENTRY(entrada), "Buscar acción o tecla");
+    nombre_accesible(entrada, T("Buscar un atajo de teclado"));
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entrada), T("Buscar acción o tecla"));
     gtk_widget_set_margin_start(entrada, 10);
     gtk_widget_set_margin_end(entrada, 10);
     gtk_widget_set_margin_top(entrada, 8);
@@ -643,46 +644,49 @@ void atajos(ventana *v) {
     gtk_box_pack_start(GTK_BOX(caja), scroll, TRUE, TRUE, 0);
     GtkWidget *s = gtk_list_box_new();
     gtk_container_add(GTK_CONTAINER(scroll), s);
-    nombre_accesible(s, "Atajos de teclado");
-    gtk_list_box_set_placeholder(GTK_LIST_BOX(s), gtk_label_new("Sin coincidencias"));
+    nombre_accesible(s, T("Atajos de teclado"));
+    gtk_list_box_set_placeholder(GTK_LIST_BOX(s), gtk_label_new(T("Sin coincidencias")));
     gtk_list_box_set_header_func(GTK_LIST_BOX(s), encabezado, NULL, NULL);
     gtk_list_box_set_filter_func(GTK_LIST_BOX(s), filtrar, s, NULL);
     g_signal_connect(entrada, "changed", G_CALLBACK(buscar_atajo), s);
     g_signal_connect_swapped(entrada, "stop-search", G_CALLBACK(gtk_widget_destroy), w);
+    grupo(s, "Moverse", (const tecla[]){
+        {"Página anterior", "Ctrl+Re Pág"}, {"Página siguiente", "Ctrl+Av Pág"},
+        {"Principio del documento", "Ctrl+Inicio"}, {"Final del documento", "Ctrl+Fin"},
+        {"Ir a la página", "Ctrl+Alt+G"}, {"Volver a la página de antes", "Alt+←"}, {"Adelante", "Alt+→"},
+        {"Páginas, índice y marcadores", "F4"}, {"Añadir o quitar marcador", "Ctrl+D"},
+        {"Quitar el marcador elegido en la lista", "Supr"}, {NULL, NULL}});
+    grupo(s, "Ver", (const tecla[]){
+        {"Acercar", "Ctrl++"}, {"Alejar", "Ctrl+-"}, {"Tamaño real", "Ctrl+0"},
+        {"Ajustar al ancho", "Ctrl+9"}, {"Ajustar a la página", "Ctrl+8"},
+        {"Girar a la derecha", "r"}, {"Girar a la izquierda", "Mayús+R"},
+        {"Continua o por páginas", "c"}, {"Doble", "d"}, {"Primera página sola", "Mayús+D"}, {"Colores de la página", "i"},
+        {"Pantalla completa", "F11"}, {"Presentación", "F5"}, {NULL, NULL}});
     grupo(s, "Documento", (const tecla[]){
-        {"Abrir un PDF", "Ctrl+O"}, {"Guardar una copia", "Ctrl+S"}, {"Imprimir", "Ctrl+P"},
+        {"Abrir un PDF", "Ctrl+O"}, {"Volver a los recientes", "Alt+Inicio"},
+        {"Guardar", "Ctrl+S"}, {"Guardar una copia", "Ctrl+Mayús+S"}, {"Imprimir", "Ctrl+P"},
         {"Organizar páginas y unir PDF", "Ctrl+Mayús+O"}, {"Comprobar firmas digitales", "F12"},
-        {"Propiedades", "Ctrl+I"}, {"Volver a cargar", "Ctrl+R"}, {"Cerrar", "Ctrl+W"}, {NULL, NULL}});
+        {"Propiedades", "Ctrl+I"}, {"Volver a cargar", "Ctrl+R"}, {"Cerrar", "Ctrl+W"},
+        {"Ver atajos", "F1"}, {NULL, NULL}});
     grupo(s, "Leer con el teclado", (const tecla[]){
         {"Recorrer zonas", "F6"}, {"Recorrer en sentido inverso", "Mayús+F6"},
         {"Leer el texto", "F7"}, {"Enlaces, notas, campos y adjuntos", "F8"},
-        {"Página anterior", "Ctrl+Re Pág"}, {"Página siguiente", "Ctrl+Av Pág"},
         {"Volver al documento", "Escape"}, {NULL, NULL}});
-    grupo(s, "Navegar", (const tecla[]){
-        {"Panel lateral", "F4"}, {"Marcar la página", "Ctrl+D"}, {"Ir a página", "Ctrl+Alt+G"},
-        {"Primera página", "Ctrl+Inicio"}, {"Última página", "Ctrl+Fin"},
-        {"Atrás", "Alt+←"}, {"Adelante", "Alt+→"}, {NULL, NULL}});
     grupo(s, "Buscar y seleccionar", (const tecla[]){
         {"Buscar", "Ctrl+F"}, {"Siguiente resultado", "F3"}, {"Resultado anterior", "Mayús+F3"},
-        {"Seleccionar todo", "Ctrl+A"}, {"Seleccionar página", "Ctrl+Mayús+A"}, {"Copiar", "Ctrl+C"},
+        {"Seleccionar todo", "Ctrl+A"}, {"Toda la página", "Ctrl+Mayús+A"}, {"Copiar", "Ctrl+C"},
+        {"Menú de la selección", "Mayús+F10"},
         {"Herramienta de mano", "h"}, {"Seleccionar texto", "s"}, {NULL, NULL}});
     grupo(s, "Anotar", (const tecla[]){
         {"Resaltar", "Ctrl+Mayús+H"}, {"Subrayar", "Ctrl+U"}, {"Tachar", "Ctrl+Mayús+X"},
-        {"Comentar la selección o dejar una nota", "Ctrl+Mayús+M"}, {"Lápiz", "Ctrl+Mayús+P"},
+        {"Comentar o poner una nota", "Ctrl+Mayús+M"}, {"Dibujar", "Ctrl+Mayús+P"},
         {"Insertar imagen", "Ctrl+Mayús+I"}, {"Dibujar firma", "Ctrl+Mayús+D"},
         {"Colocar la nota en el centro", "Intro"}, {"Confirmar comentario", "Ctrl+Intro"},
-        {"Menú de la selección", "Mayús+F10"}, {"Editar la anotación abierta en F8", "Ctrl+E"},
+        {"Editar la anotación abierta en F8", "Ctrl+E"},
         {"Mover la anotación", "Flechas"}, {"Mover diez puntos", "Mayús+Flechas"},
         {"Tamaño del sello", "+ / −"}, {"Confirmar posición", "Intro"},
         {"Salir de la herramienta", "Escape"},
         {"Deshacer", "Ctrl+Z"}, {"Rehacer", "Ctrl+Mayús+Z"}, {NULL, NULL}});
-    grupo(s, "Escala y orientación", (const tecla[]){
-        {"Acercar", "Ctrl++"}, {"Alejar", "Ctrl+-"}, {"Tamaño real", "Ctrl+0"},
-        {"Ajustar página", "Ctrl+8"}, {"Ajustar ancho", "Ctrl+9"},
-        {"Girar a la derecha", "r"}, {"Girar a la izquierda", "Mayús+R"}, {NULL, NULL}});
-    grupo(s, "Vista", (const tecla[]){
-        {"Página o continuo", "c"}, {"Doble página", "d"}, {"Portada suelta", "Mayús+D"}, {"Tema del papel", "i"},
-        {"Pantalla completa", "F11"}, {"Presentación", "F5"}, {"Ver atajos", "F1"}, {NULL, NULL}});
     tema_ventana(v, w);
     gtk_widget_show_all(w);
     gtk_widget_grab_focus(entrada);

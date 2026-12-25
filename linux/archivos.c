@@ -145,6 +145,9 @@ static void destruir(documento *ignorado, gpointer datos) {
     if (d->pdf) kv_doc_cerrar(d->pdf);
     dejar_aviso(d->avisos);
     g_free(d->ultima_copia);
+    g_strfreev(d->etiquetas);
+    soltar_reciente(d->recuerdo);
+    g_free(d->ruta_antes);
     g_free(d->ruta);
     g_free(d);
 }
@@ -163,6 +166,9 @@ void desconectar(ventana *v) {
     cerrar_busqueda(v);
     cerrar_interaccion(v);
     cerrar_anotador(v);
+    apuntar_lectura(v, false);
+    if (v->doc && v->marco && !v->doc->con_portada) pedir_portada(v, false);
+    quitar_volver(v);
     limpiar_panel(v);
     if (!v->doc) return;
     /* Las disposiciones de Pango se crearon en el hilo de GTK. */
@@ -206,6 +212,9 @@ static void cargar(documento *origen, gpointer datos) {
     documento *d = a->nuevo;
     if (a->aparte) origen = a->aparte;
     a->con_clave = a->clave != NULL;
+    d->protegido = a->clave || (origen && origen->protegido);
+    /* Antes de abrir: si alguien cambia el fichero mientras se lee, al guardar se sabrá. */
+    d->apuntable = leer_huella(d->ruta, &d->huella) && !d->version_firmada;
     if (d->version_firmada) d->pdf = abrir_firmado(origen, d->version_firmada, &a->error);
     else if (a->clave) d->pdf = kv_doc_abrir_clave(d->ruta, -1, a->clave, &a->error);
     else if (origen) d->pdf = kv_doc_abrir_como(origen->pdf, d->ruta, -1, &a->error);
@@ -219,6 +228,13 @@ static void cargar(documento *origen, gpointer datos) {
     d->teselas = kv_teselas_nuevas(d->pdf, &p, 96 * MIB);
     if (!d->teselas) a->error = KV_E_MEMORIA;
     d->guardable = kv_doc_guardable(d->pdf);
+    d->escribible = d->apuntable && d->guardable == KV_OK && puede_escribirse(d->ruta);
+    if (d->apuntable) {
+        d->recuerdo = buscar_reciente(d->ruta, d->huella.tam);
+        /* Se ha movido o ha cambiado de nombre la carpeta: con él vienen sus marcadores. */
+        if (d->recuerdo && strcmp(d->recuerdo->ruta, d->ruta) && !g_file_test(d->recuerdo->ruta, G_FILE_TEST_EXISTS))
+            d->ruta_antes = g_strdup(d->recuerdo->ruta);
+    }
     leer_marcas(d);
 }
 
@@ -243,24 +259,26 @@ static void contestar_clave(GtkDialog *dlg, int respuesta, solicitud_clave *s) {
     GtkEntry *campo = GTK_ENTRY(s->entrada);
     if (respuesta == GTK_RESPONSE_OK && s->v->marco && s->v->doc == s->d)
         s->aceptar(s->v, gtk_entry_get_text(campo), s->datos);
+    else if (s->v->marco && !s->v->doc) mostrar_inicio(s->v);
     gtk_entry_set_text(campo, "");
     gtk_widget_destroy(GTK_WIDGET(dlg));
 }
 
 void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, aceptar_clave_fn aceptar,
                  gpointer datos, GDestroyNotify limpiar) {
-    GtkWidget *dlg = gtk_dialog_new_with_buttons(adjunto ? "Adjunto protegido" : "Documento protegido",
+    GtkWidget *dlg = gtk_dialog_new_with_buttons(T("Hace falta la contraseña"),
         GTK_WINDOW(v->marco), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        "_Cancelar", GTK_RESPONSE_CANCEL, adjunto ? "_Guardar" : "_Abrir", GTK_RESPONSE_OK, NULL);
+        T("_Cancelar"), GTK_RESPONSE_CANCEL, adjunto ? T("_Guardar") : T("_Abrir"), GTK_RESPONSE_OK, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
     GtkWidget *caja = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
     gtk_container_set_border_width(GTK_CONTAINER(caja), 18);
     gtk_box_set_spacing(GTK_BOX(caja), 10);
     char *nombre = g_filename_display_basename(ruta);
-    char *texto = g_strdup_printf(reintento ? "Contraseña incorrecta o cifrado no compatible.\n%s" :
-                                  adjunto ? "Para guardar «%s», introduce la contraseña del PDF." :
-                                            "Introduce la contraseña de «%s».", nombre);
-    GtkWidget *etiqueta = gtk_label_new(texto);
+    char *explica = g_strdup_printf(adjunto ? T("Para guardar «%s» hace falta la contraseña del PDF.") :
+                                              T("«%s» está protegido. La contraseña no se guarda en ningún sitio."), nombre);
+    char *mensaje = reintento ? g_strdup_printf(T("La contraseña no es correcta.\n%s"), explica) : g_strdup(explica);
+    g_free(explica);
+    GtkWidget *etiqueta = gtk_label_new(mensaje);
     gtk_label_set_line_wrap(GTK_LABEL(etiqueta), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(etiqueta), 44);
     gtk_container_add(GTK_CONTAINER(caja), etiqueta);
@@ -268,7 +286,8 @@ void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, ace
     gtk_entry_set_visibility(GTK_ENTRY(entrada), FALSE);
     gtk_entry_set_input_purpose(GTK_ENTRY(entrada), GTK_INPUT_PURPOSE_PASSWORD);
     gtk_entry_set_activates_default(GTK_ENTRY(entrada), TRUE);
-    nombre_accesible(entrada, "Contraseña del documento");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entrada), T("Contraseña"));
+    nombre_accesible(entrada, T("Contraseña del documento"));
     gtk_container_add(GTK_CONTAINER(caja), entrada);
     solicitud_clave *s = g_new(solicitud_clave, 1);
     *s = (solicitud_clave){v, v->doc, entrada, aceptar, datos, limpiar};
@@ -279,7 +298,7 @@ void pedir_clave(ventana *v, const char *ruta, bool adjunto, bool reintento, ace
     tema_ventana(v, dlg);
     gtk_widget_show_all(dlg);
     gtk_widget_grab_focus(entrada);
-    g_free(texto);
+    g_free(mensaje);
     g_free(nombre);
 }
 
@@ -300,7 +319,7 @@ static void recordar(const char *ruta) {
 char *nombre_del_pdf(const documento *d) {
     char *base = g_filename_display_basename(d->ruta);
     if (!d->version_firmada) return base;
-    char *s = g_strdup_printf("%s · Versión firmada", base);
+    char *s = g_strdup_printf(T("%s · Versión firmada"), base);
     g_free(base);
     return s;
 }
@@ -319,8 +338,33 @@ static bool conservar_lectura(documento *antes, documento *nuevo) {
     nuevo->modo = antes->modo;
     nuevo->columnas = antes->columnas;
     nuevo->portada = antes->portada;
+    nuevo->doble = antes->doble;
     nuevo->tema = antes->tema;
+    nuevo->abierto_en = antes->abierto_en;
     return true;
+}
+
+static gboolean asentar(gpointer datos) {
+    ventana *v = datos;
+    v->apunte_id = 0;
+    apuntar_lectura(v, false);
+    pedir_portada(v, false);
+    pedir_etiquetas(v);
+    return G_SOURCE_REMOVE;
+}
+
+/* Como se dejó este documento o, si no se conoce, como se esté leyendo lo demás. */
+static void disponer(ventana *v, documento *d) {
+    const preferencias *p = ajustes_de(v);
+    const reciente *r = d->recuerdo;
+    bool visto = r && r->columnas > 0;
+    d->tema = papel_inicial(v);
+    d->modo = visto ? r->modo : p->modo;
+    d->doble = visto ? r->columnas == 2 : p->doble;
+    d->portada = visto ? r->portada : p->portada;
+    aplicar_disposicion(v, true);
+    kv_vista_ajustar(d->vista, KV_AJUSTE_AUTO);
+    if (visto) retomar_lectura(v, r);
 }
 
 static void listo(ventana *v, documento *origen, gpointer datos) {
@@ -329,8 +373,7 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     gtk_spinner_stop(GTK_SPINNER(v->espera));
     gtk_widget_hide(v->espera);
     if (a->nuevo->version_firmada && a->error != KV_OK) {
-        cargar_recientes(v);
-        aviso(v, "No se pudo abrir la versión firmada. El documento original sigue intacto.");
+        mostrar_error(v, T("No se pudo abrir la versión firmada. El documento original sigue intacto."));
         return;
     }
     if (a->error == KV_E_CONTRASENA) {
@@ -338,17 +381,16 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
         return;
     }
     if (a->error != KV_OK || !a->nuevo->teselas) {
-        const char *razon = a->error == KV_E_MEMORIA ? "No hay suficiente memoria para abrir este documento." :
-                            a->error == KV_E_FICHERO ? "No se puede leer el archivo. Comprueba la ruta y sus permisos." :
-                            "No se pudo abrir el documento. Comprueba que sea un PDF válido.";
-        if (!v->doc) cargar_recientes(v);
-        aviso(v, razon);
+        mostrar_error(v, a->error == KV_E_MEMORIA ? T("No hay memoria suficiente para abrirlo.") :
+                         a->error == KV_E_FICHERO ? T("El fichero ya no existe, o no se puede leer.") :
+                         T("No es un PDF, o está demasiado dañado para leerlo."));
         return;
     }
     if (preparando_anotacion(v)) return;
     if (v->presentacion) presentar(v, false);
-    if (hay_cambios(v->doc)) {
-        aviso(v, "Guarda los cambios antes de sustituir el documento.");
+    cerrar_hoja(v); /* si no, el foco se iría detrás de ella */
+    if (esta_ocupado(v->doc)) {
+        aviso(v, T("Guarda los cambios antes de sustituir el documento."));
         return;
     }
     /* Quitar el foco de la entrada de página antes de traspasar la vista.
@@ -359,7 +401,6 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     documento *d = v->doc = a->nuevo;
     a->nuevo = NULL;
     d->avisos->v = v;
-    if (!recarga) d->tema = papel_inicial(v);
     v->primera_pintura = true;
     v->t_apertura = a->inicio;
     v->pagina_anterior = -1;
@@ -372,28 +413,50 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     char *nombre = nombre_del_pdf(d);
     char *titulo = g_strdup_printf("%s — KriptaView", nombre);
     gtk_window_set_title(GTK_WINDOW(v->marco), titulo);
-    gtk_widget_set_tooltip_text(v->herramientas, nombre);
+    gtk_label_set_text(GTK_LABEL(v->titulo), nombre);
+    char *camino = g_filename_display_name(d->ruta);
+    gtk_widget_set_tooltip_text(v->titulo, camino);
+    g_free(camino);
     g_free(titulo);
     g_free(nombre);
-    gtk_stack_set_visible_child_name(GTK_STACK(v->pila), "documento");
-    gtk_widget_show(v->herramientas);
-    gtk_widget_show(v->alternar_panel);
-    gtk_widget_show(v->lupa);
+    ver_documento(v);
     gtk_widget_set_visible(v->notas.alternar, d->guardable == KV_OK);
+    const char *guardar = d->escribible ? T("Guardar") : T("Guardar una copia");
+    gtk_button_set_label(GTK_BUTTON(v->guardar), guardar);
+    gtk_widget_set_tooltip_text(v->guardar, d->escribible ? T("Guardar los cambios (Ctrl+S)") :
+                                T("Guardar una copia con los cambios (Ctrl+S)"));
     estado_anotador(v);
     gtk_widget_hide(v->guardar);
     gtk_widget_hide(v->boton_firmas);
     conectar_marcas(v);
     actualizar_indice(v);
-    gtk_widget_set_sensitive(v->menu, TRUE);
     kv_vista_ventana(d->vista, v->ancho, v->alto, v->densidad);
-    if (!recarga) kv_vista_ajustar(d->vista, KV_AJUSTE_AUTO);
+    if (!recarga) disponer(v, d);
+    v->flotante_oculta = false;
+    estado_flotante(v);
+    encajar_flotante(v);
     if (d->version_firmada && a->pagina >= 0 && a->pagina < d->paginas)
         kv_vista_ir_pagina(d->vista, a->pagina);
     actualizar(v);
     gtk_widget_grab_focus(v->hoja);
-    if (d->version_firmada) aviso(v, "Estás viendo la versión firmada, anterior a los cambios del archivo.");
-    else recordar(d->ruta);
+    if (d->version_firmada) {
+        aviso(v, T("Estás viendo la versión firmada, anterior a los cambios del archivo."));
+        pedir_etiquetas(v);
+        return;
+    }
+    recordar(d->ruta);
+    heredar_escritorio(); /* antes de escribir la lista por primera vez */
+    apuntar_lectura(v, true);
+    /* Cuando ya se está leyendo: la portada y las etiquetas no compiten con la primera página. */
+    if (v->apunte_id) g_source_remove(v->apunte_id);
+    v->apunte_id = g_timeout_add(1200, asentar, v);
+}
+
+static gboolean ver_espera(gpointer datos) {
+    ventana *v = datos;
+    v->espera_id = 0;
+    gtk_widget_set_opacity(v->espera, 1);
+    return G_SOURCE_REMOVE;
 }
 
 static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, documento *aparte,
@@ -413,8 +476,12 @@ static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, do
     a->nuevo->version_firmada = version;
     a->nuevo->avisos = g_new0(avisador, 1);
     a->nuevo->avisos->refs = 1;
+    /* Abrir suele tardar menos que un parpadeo: la rueda solo se ve si pasa de un cuarto de segundo. */
+    gtk_widget_set_opacity(v->espera, 0);
     gtk_widget_show(v->espera);
     gtk_spinner_start(GTK_SPINNER(v->espera));
+    if (v->espera_id) g_source_remove(v->espera_id);
+    v->espera_id = g_timeout_add(250, ver_espera, v);
     /* Solo una recarga o la última copia de este documento comparten
      * la sesión de lectura. tarea() mantiene el original abierto. */
     documento *origen = v->doc;
@@ -425,13 +492,14 @@ static void iniciar_apertura(ventana *v, const char *ruta, const char *clave, do
 
 void abrir(ventana *v, const char *ruta, const char *clave) {
     if (preparando_anotacion(v)) return;
-    if (!ruta || !*ruta) { aviso(v, "Selecciona un archivo PDF local."); return; }
-    if (hay_cambios(v->doc)) {
+    if (!ruta || !*ruta) { aviso(v, T("Selecciona un archivo PDF local.")); return; }
+    if (esta_ocupado(v->doc)) {
         char *destino = g_canonicalize_filename(ruta, NULL);
         bool recarga = g_str_equal(v->doc->ruta, destino);
         g_free(destino);
         if (recarga) {
-            aviso(v, "Guarda una copia de los cambios antes de volver a cargar el documento.");
+            aviso(v, v->doc->guardando ? T("Ya se está guardando.") :
+                                         T("Guarda una copia de los cambios antes de volver a cargar el documento."));
             return;
         }
         /* Una apertura nueva no sustituye un formulario a medio rellenar. */
@@ -459,18 +527,29 @@ void ver_version_firmada(ventana *v, int64_t largo, int pagina) {
     iniciar_apertura(otra, d->ruta, NULL, d, largo, pagina);
 }
 
+static gboolean destruir_selector(gpointer dlg) {
+    gtk_widget_destroy(dlg);
+    return G_SOURCE_REMOVE;
+}
+
+/* Desaparece en el acto. GTK 3 usa todavía su lista al acabar de leer la carpeta, así que se destruye un poco después. */
+void cerrar_selector(GtkDialog *dlg) {
+    gtk_widget_hide(GTK_WIDGET(dlg));
+    g_timeout_add_full(G_PRIORITY_LOW, 1500, destruir_selector, g_object_ref(dlg), g_object_unref);
+}
+
 static void elegido(GtkDialog *dlg, int respuesta, ventana *v) {
     if (respuesta == GTK_RESPONSE_ACCEPT) {
         char *ruta = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
         abrir(v, ruta, NULL);
         g_free(ruta);
     }
-    gtk_widget_destroy(GTK_WIDGET(dlg));
+    cerrar_selector(dlg);
 }
 
 GtkWidget *selector_pdf(GtkWindow *padre, const char *ruta, const char *titulo, const char *accion) {
     GtkWidget *dlg = gtk_file_chooser_dialog_new(titulo, padre,
-        GTK_FILE_CHOOSER_ACTION_OPEN, "_Cancelar", GTK_RESPONSE_CANCEL, accion, GTK_RESPONSE_ACCEPT, NULL);
+        GTK_FILE_CHOOSER_ACTION_OPEN, T("_Cancelar"), GTK_RESPONSE_CANCEL, accion, GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
     gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
@@ -480,70 +559,19 @@ GtkWidget *selector_pdf(GtkWindow *padre, const char *ruta, const char *titulo, 
         g_free(carpeta);
     }
     GtkFileFilter *pdf = gtk_file_filter_new();
-    gtk_file_filter_set_name(pdf, "Documentos PDF");
+    gtk_file_filter_set_name(pdf, T("Documentos PDF"));
     gtk_file_filter_add_mime_type(pdf, "application/pdf");
     gtk_file_filter_add_pattern(pdf, "*.[Pp][Dd][Ff]");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), pdf);
     GtkFileFilter *todos = gtk_file_filter_new();
-    gtk_file_filter_set_name(todos, "Todos los archivos");
+    gtk_file_filter_set_name(todos, T("Todos los archivos"));
     gtk_file_filter_add_pattern(todos, "*");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), todos);
     return dlg;
 }
 
 void elegir(ventana *v) {
-    GtkWidget *dlg = selector_pdf(GTK_WINDOW(v->marco), v->doc ? v->doc->ruta : NULL, "Abrir un PDF", "_Abrir");
+    GtkWidget *dlg = selector_pdf(GTK_WINDOW(v->marco), v->doc ? v->doc->ruta : NULL, T("Abrir un PDF"), T("_Abrir"));
     g_signal_connect(dlg, "response", G_CALLBACK(elegido), v);
     gtk_widget_show(dlg);
-}
-
-static void reciente(GtkButton *boton, ventana *v) {
-    abrir(v, g_object_get_data(G_OBJECT(boton), "ruta"), NULL);
-}
-
-static gint mas_reciente(gconstpointer a, gconstpointer b) {
-    GtkRecentInfo *const *ia = a, *const *ib = b;
-    time_t ta = gtk_recent_info_get_modified(*ia);
-    time_t tb = gtk_recent_info_get_modified(*ib);
-    return ta < tb ? 1 : ta > tb ? -1 : 0;
-}
-
-void cargar_recientes(ventana *v) {
-    GList *hijos = gtk_container_get_children(GTK_CONTAINER(v->recientes));
-    for (GList *p = hijos; p; p = p->next) gtk_widget_destroy(p->data);
-    g_list_free(hijos);
-    GList *items = gtk_recent_manager_get_items(gtk_recent_manager_get_default());
-    GPtrArray *locales = g_ptr_array_new();
-    for (GList *it = items; it; it = it->next) {
-        GtkRecentInfo *info = it->data;
-        if (gtk_recent_info_is_local(info) && gtk_recent_info_has_application(info, "KriptaView"))
-            g_ptr_array_add(locales, info);
-    }
-    g_ptr_array_sort(locales, mas_reciente);
-    int cantidad = 0;
-    for (guint i = 0; i < locales->len && cantidad < 5; i++) {
-        GtkRecentInfo *info = g_ptr_array_index(locales, i);
-        char *ruta = g_filename_from_uri(gtk_recent_info_get_uri(info), NULL, NULL);
-        if (!ruta) continue;
-        if (!cantidad++) {
-            GtkWidget *titulo = gtk_label_new("Recientes");
-            gtk_widget_set_halign(titulo, GTK_ALIGN_START);
-            gtk_style_context_add_class(gtk_widget_get_style_context(titulo), "kv-seccion");
-            gtk_box_pack_start(GTK_BOX(v->recientes), titulo, FALSE, FALSE, 4);
-        }
-        char *nombre = g_filename_display_basename(ruta);
-        GtkWidget *b = gtk_button_new_with_label(nombre);
-        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
-        if (hay_icono("text-x-generic-symbolic"))
-            gtk_button_set_image(GTK_BUTTON(b), simbolo("text-x-generic-symbolic", GTK_ICON_SIZE_BUTTON));
-        gtk_button_set_always_show_image(GTK_BUTTON(b), TRUE);
-        gtk_widget_set_tooltip_text(b, gtk_recent_info_get_display_name(info));
-        g_object_set_data_full(G_OBJECT(b), "ruta", ruta, g_free);
-        g_signal_connect(b, "clicked", G_CALLBACK(reciente), v);
-        gtk_box_pack_start(GTK_BOX(v->recientes), b, FALSE, FALSE, 0);
-        g_free(nombre);
-    }
-    g_ptr_array_unref(locales);
-    g_list_free_full(items, (GDestroyNotify)gtk_recent_info_unref);
-    gtk_widget_show_all(v->recientes);
 }

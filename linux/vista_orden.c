@@ -48,10 +48,10 @@ static void recibir(ventana *v, documento *d, gpointer datos) {
     organizador *a = l->a;
     if (!a->dialogo) return;
     if (l->foto && !l->compuesto) {
-        gtk_label_set_text(GTK_LABEL(a->pie), "Vista previa no disponible");
+        gtk_label_set_text(GTK_LABEL(a->pie), T("Vista previa no disponible"));
         mensaje_organizador(a, l->error == KV_E_LETRA ?
-            "Hay caracteres que no se pueden dibujar. Revisa el texto añadido." :
-            "No se pudo preparar la copia con los cambios del documento.");
+            T("Hay caracteres que no se pueden dibujar. Revisa el texto añadido.") :
+            T("No se pudo preparar la copia con los cambios del documento."));
         return;
     }
     origen_de(a, 0)->rasgos = l->rasgos;
@@ -127,10 +127,10 @@ void pedir_muestra(organizador *a) {
     kv_copiada h = a->modelo->hojas[a->indice];
     bool espera = a->pintada != h.pagina;
     origen_orden *f = origen_de(a, h.pagina);
-    const char *estado = espera ? " · Cargando…" : a->vista ? "" : " · Sin vista previa";
+    const char *estado = espera ? T(" · Cargando…") : a->vista ? "" : T(" · Sin vista previa");
     char *texto = numero_pdfs(a) > 1 ?
-        g_strdup_printf("%s · Página %d · Giro %d°%s", f->rotulo, h.pagina-f->base+1, h.giro, estado) :
-        g_strdup_printf("Original %d · Giro %d°%s", h.pagina+1, h.giro, estado);
+        g_strdup_printf(T("%s · Página %d · Giro %d°%s"), f->rotulo, h.pagina-f->base+1, h.giro, estado) :
+        g_strdup_printf(T("Original %d · Giro %d°%s"), h.pagina+1, h.giro, estado);
     gtk_widget_set_tooltip_text(a->pie, texto);
     gtk_label_set_text(GTK_LABEL(a->pie), texto);
     nombre_accesible(a->papel, texto);
@@ -241,13 +241,15 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
         d->copia_aparte = true;
         if (a->dialogo) gtk_widget_destroy(a->dialogo);
         aviso_copia(v);
+        acabar_salida(v, d, true);
         return;
     }
-    const char *s = e->mismo ? "Elige un nombre distinto para conservar el original." :
-        e->error == KV_E_MEMORIA ? "Falta memoria para guardar estas páginas." :
-        e->error == KV_E_CONTRASENA ? "No se puede conservar la protección de este documento." :
-        e->error == KV_E_FORMATO ? "No se pueden organizar las páginas de este documento." :
-        "No se pudo guardar la copia. Comprueba el destino y sus permisos.";
+    acabar_salida(v, d, false);
+    const char *s = e->mismo ? T("Elige un nombre distinto para conservar el original.") :
+        e->error == KV_E_MEMORIA ? T("Falta memoria para guardar estas páginas.") :
+        e->error == KV_E_CONTRASENA ? T("No se puede conservar la protección de este documento.") :
+        e->error == KV_E_FORMATO ? T("No se pueden organizar las páginas de este documento.") :
+        T("No se pudo guardar la copia. Comprueba el destino y sus permisos.");
     if (!a->dialogo) { aviso(v, s); return; }
     estado_organizador(a);
     mensaje_organizador(a, s);
@@ -258,7 +260,7 @@ void copiar_orden_en(organizador *a, const char *ruta) {
     if (!a->dialogo || !a->listo || a->escribiendo || a->cargando || !ruta || !*ruta) return;
     documento *d = a->v->doc;
     if (d->guardando) {
-        mensaje_organizador(a, "Ya se está guardando una copia.");
+        mensaje_organizador(a, T("Ya se está guardando una copia."));
         return;
     }
     escritura_orden *e = g_new0(escritura_orden, 1);
@@ -269,6 +271,6 @@ void copiar_orden_en(organizador *a, const char *ruta) {
     if (a->espera) { g_source_remove(a->espera); a->espera = 0; }
     actualizar_estado(a->v);
     estado_organizador(a);
-    mensaje_organizador(a, "Guardando la copia… Puedes cerrar esta ventana mientras termina.");
+    mensaje_organizador(a, T("Guardando la copia… Puedes cerrar esta ventana mientras termina."));
     tarea(a->v, d, e, escribir, confirmar, soltar_escritura);
 }

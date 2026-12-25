@@ -35,6 +35,7 @@ void cerrar_busqueda(ventana *v) {
     if (gtk_widget_get_visible(v->buscar)) {
         gtk_widget_hide(v->buscar);
         situar_anotador(v);
+        estado_flotante(v);
         gtk_widget_grab_focus(v->hoja);
     }
 }
@@ -71,6 +72,7 @@ static void apartar_barra(ventana *v, int pagina, kv_rect r) {
         kv_vista_desplazar(a, 0., resto-dy, NULL, NULL);
         gtk_widget_set_valign(b, arriba ? GTK_ALIGN_END : GTK_ALIGN_START);
         situar_anotador(v);
+        estado_flotante(v);
     }
 }
 
@@ -97,12 +99,12 @@ static void contador(ventana *v) {
     gtk_widget_set_sensitive(v->previo, hay);
     gtk_widget_set_sensitive(v->proximo, hay);
     char texto[72];
-    if (hay) g_snprintf(texto, sizeof(texto), "%d de %d%s", v->resultado_elegido+1, n, v->buscando ? "…" : "");
-    else g_strlcpy(texto, v->buscando ? "Buscando…" : "Sin resultados", sizeof(texto));
+    if (hay) g_snprintf(texto, sizeof(texto), T("%d de %d%s"), v->resultado_elegido+1, n, v->buscando ? "…" : "");
+    else g_strlcpy(texto, v->buscando ? "…" : T("Sin resultados"), sizeof(texto));
     gtk_label_set_text(GTK_LABEL(v->resultado), texto);
     if (!v->buscando) {
         char mensaje[96];
-        if (hay) g_snprintf(mensaje, sizeof(mensaje), "Resultado %d de %d, página %d",
+        if (hay) g_snprintf(mensaje, sizeof(mensaje), T("Resultado %d de %d, página %d"),
                             v->resultado_elegido+1, n, v->actual.pagina+1);
         anunciar(v->consulta, hay ? mensaje : texto);
     }
@@ -177,8 +179,8 @@ static gboolean consultar(gpointer datos) {
         if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(v->opciones[i]))) op |= opciones[i];
     d->busqueda = kv_busqueda_nueva(d->pdf, s, op, v->origen_busqueda, avisar_interfaz, d->avisos);
     if (!d->busqueda) {
-        gtk_label_set_text(GTK_LABEL(v->resultado), "No disponible");
-        anunciar(v->consulta, "No se pudo iniciar la búsqueda.");
+        gtk_label_set_text(GTK_LABEL(v->resultado), T("No disponible"));
+        anunciar(v->consulta, T("No se pudo iniciar la búsqueda."));
         return G_SOURCE_REMOVE;
     }
     v->buscando = true;
@@ -192,7 +194,7 @@ static void al_cambiar(GtkWidget *w, ventana *v) {
     cancelar(v);
     if (v->doc && gtk_widget_get_visible(v->buscar) && *gtk_entry_get_text(GTK_ENTRY(v->consulta))) {
         v->origen_busqueda = kv_vista_pagina(v->doc->vista);
-        v->espera_busqueda = g_timeout_add(140, consultar, v);
+        v->espera_busqueda = g_timeout_add(200, consultar, v);
     }
 }
 
@@ -235,13 +237,13 @@ void resaltar_busqueda(ventana *v, cairo_t *cr, const capa *c) {
      * El resultado activo se pinta siempre y al final, también si es lejano. */
     kv_hallazgo lista[512];
     int m = kv_busqueda_pagina(b, c->pagina, lista, G_N_ELEMENTS(lista));
-    cairo_set_source_rgba(cr, 1., .82, .09, kv_tema_es_oscuro(v->doc->tema) ? .32 : .43);
+    cairo_set_source_rgba(cr, 1., .77, 0., kv_tema_es_oscuro(v->doc->tema) ? .32 : .40);
     for (int k = 0; k < m; k++) {
         if (v->actual.pagina == c->pagina && lista[k].desde == v->actual.desde) continue;
         pintar_rango(v, cr, c, lista[k].desde, lista[k].hasta);
     }
     if (v->actual.pagina == c->pagina) {
-        cairo_set_source_rgba(cr, 1., .37, .04, kv_tema_es_oscuro(v->doc->tema) ? .49 : .56);
+        cairo_set_source_rgba(cr, 1., .48, 0., kv_tema_es_oscuro(v->doc->tema) ? .49 : .60);
         pintar_rango(v, cr, c, v->actual.desde, v->actual.hasta);
     }
 }
@@ -266,8 +268,8 @@ void instalar_busqueda(ventana *v, GtkWidget *contenedor) {
     v->consulta = gtk_search_entry_new();
     gtk_entry_set_width_chars(GTK_ENTRY(v->consulta), 19);
     gtk_entry_set_max_length(GTK_ENTRY(v->consulta), 1024);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(v->consulta), "Buscar en el documento");
-    nombre_accesible(v->consulta, "Buscar en el documento");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(v->consulta), T("Buscar en el documento"));
+    nombre_accesible(v->consulta, T("Buscar en el documento"));
     gtk_box_pack_start(GTK_BOX(fila), v->consulta, TRUE, TRUE, 0);
     v->resultado = gtk_label_new(NULL);
     gtk_label_set_width_chars(GTK_LABEL(v->resultado), 11);
@@ -284,15 +286,15 @@ void instalar_busqueda(ventana *v, GtkWidget *contenedor) {
     gtk_button_set_relief(GTK_BUTTON(menu), GTK_RELIEF_NONE);
     GtkWidget *icono = simbolo("view-more-symbolic", GTK_ICON_SIZE_BUTTON);
     gtk_button_set_image(GTK_BUTTON(menu), icono);
-    nombre_accesible(menu, "Opciones de búsqueda");
-    gtk_widget_set_tooltip_text(menu, "Opciones de búsqueda");
+    nombre_accesible(menu, T("Opciones de búsqueda"));
+    gtk_widget_set_tooltip_text(menu, T("Opciones de búsqueda"));
     GtkWidget *pop = gtk_popover_new(menu);
     GtkWidget *opciones = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(opciones), 12);
     gtk_container_add(GTK_CONTAINER(pop), opciones);
-    const char *titulos[] = {"Distinguir mayúsculas", "Distinguir acentos", "Palabras completas"};
+    const char *titulos[] = {"Distinguir mayúsculas", "Distinguir acentos", "Palabras enteras"};
     for (guint i = 0; i < G_N_ELEMENTS(titulos); i++) {
-        v->opciones[i] = gtk_check_button_new_with_label(titulos[i]);
+        v->opciones[i] = gtk_check_button_new_with_label(T(titulos[i]));
         gtk_container_add(GTK_CONTAINER(opciones), v->opciones[i]);
         g_signal_connect(v->opciones[i], "toggled", G_CALLBACK(al_cambiar), v);
     }

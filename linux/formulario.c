@@ -90,19 +90,24 @@ estado_campo consultar_campo(const documento *d, const kv_campo *k) {
 }
 
 bool hay_cambios(const documento *d) {
-    /* Volver al valor inicial también modifica una copia ya guardada. */
-    return d && d->revision != d->guardada;
+    /* Volver al valor inicial también modifica una copia ya guardada. Pero si está como en su propio fichero, no falta nada. */
+    return d && d->revision != d->guardada && !(d->escribible && d->revision == d->en_sitio);
+}
+
+/* Mientras se guarda no se sabe todavía si los cambios están a salvo. */
+bool esta_ocupado(const documento *d) {
+    return hay_cambios(d) || (d && d->guardando);
 }
 
 void actualizar_estado(ventana *v) {
     documento *d = v->doc;
-    bool pendiente = hay_cambios(d);
+    bool pendiente = hay_cambios(d), falta = d->escribible ? d->revision != d->en_sitio : pendiente;
     if ((pendiente || d->guardando) && gtk_widget_get_visible(v->abrir_copia)) {
         gtk_widget_hide(v->abrir_copia);
         gtk_widget_hide(v->aviso);
     }
-    if (gtk_widget_get_visible(v->guardar) != pendiente) {
-        gtk_widget_set_visible(v->guardar, pendiente);
+    if (gtk_widget_get_visible(v->guardar) != falta) {
+        gtk_widget_set_visible(v->guardar, falta);
         /* Una cabecera de tamaño fijo puede conservar la asignación de
          * 1 × 1 del botón oculto hasta el próximo cambio de ventana. */
         gtk_widget_queue_allocate(v->barra);
@@ -197,7 +202,7 @@ static void mostrar_formato(GtkEntry *entrada, editor *e) {
     const char *s = gtk_entry_get_text(entrada);
     bool rojo;
     char *t = kv_campo_visto(e->campo, s, &rojo);
-    char *mensaje = g_strdup_printf("Vista previa · %s%s", t && *t ? t : "vacío", rojo ? " · negativo" : "");
+    char *mensaje = g_strdup_printf(T("Vista previa · %s%s"), t && *t ? t : T("vacío"), rojo ? T(" · negativo") : "");
     gtk_label_set_text(GTK_LABEL(e->muestra), mensaje);
     /* Leer una sola vez cuando se hace una pausa, no después de cada cifra. */
     if (gtk_widget_get_mapped(e->muestra)) {
@@ -208,8 +213,19 @@ static void mostrar_formato(GtkEntry *entrada, editor *e) {
     free(t);
 }
 
+enum { ANTERIOR = 1, SIGUIENTE = 2 };
+
+/* El que toca antes o después en la misma página. Las casillas no se abren: se marcan con un clic. */
+static const kv_campo *vecino(const editor *e, int paso) {
+    for (int i = (int)(e->campo-e->c->campos)+paso; i >= 0 && i < e->c->n_campos; i += paso) {
+        const kv_campo *k = e->c->campos+i;
+        if (editable(k) && !consultar_campo(e->d, k).casilla) return k;
+    }
+    return NULL;
+}
+
 static void respuesta_campo(GtkDialog *dlg, int respuesta, editor *e) {
-    if (respuesta != GTK_RESPONSE_OK || e->v->doc != e->d) {
+    if ((respuesta != GTK_RESPONSE_OK && respuesta != ANTERIOR && respuesta != SIGUIENTE) || e->v->doc != e->d) {
         gtk_widget_destroy(GTK_WIDGET(dlg));
         return;
     }
@@ -224,16 +240,26 @@ static void respuesta_campo(GtkDialog *dlg, int respuesta, editor *e) {
     } else s = g_strdup(gtk_entry_get_text(GTK_ENTRY(e->control)));
     const kv_campo *k = e->campo;
     if (!s || (k->largo && g_utf8_strlen(s, -1) > k->largo)) {
-        char *mensaje = s ? g_strdup_printf("Máximo de %d caracteres.", k->largo) : g_strdup("Elige una opción.");
+        char *mensaje = s ? g_strdup_printf(T("Máximo de %d caracteres."), k->largo) : g_strdup(T("Elige una opción."));
         gtk_label_set_text(GTK_LABEL(e->error), mensaje);
         gtk_widget_show(e->error);
         g_free(mensaje);
         g_free(s);
         return;
     }
-    if (strcmp(s, e->inicial)) cambiar_campo(e->v, k, s);
+    ventana *v = e->v;
+    capa *c = e->c;
+    const kv_campo *otro = respuesta == GTK_RESPONSE_OK ? NULL : vecino(e, respuesta == ANTERIOR ? -1 : 1);
+    g_atomic_int_inc(&c->refs);
+    if (strcmp(s, e->inicial)) cambiar_campo(v, k, s);
     g_free(s);
     gtk_widget_destroy(GTK_WIDGET(dlg));
+    if (otro) {
+        kv_vista_mostrar(v->doc->vista, c->pagina, otro->caja);
+        actualizar(v);
+        editar_campo(v, c, otro);
+    }
+    soltar_capa(c);
 }
 
 bool permite_firma_visible(const documento *d, const kv_campo *k) {
@@ -252,11 +278,11 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
         return;
     }
     if (!editable(k)) {
-        const char *s = "Este campo es de solo lectura.";
+        const char *s = T("Este campo es de solo lectura.");
         if (k->tipo == KV_CAMPO_FIRMA)
-            s = k->marcado ? "El documento contiene una firma sin verificar." : "Espacio reservado para una firma.";
-        else if (k->tipo == KV_CAMPO_BOTON) s = "Este botón del formulario no está disponible.";
-        else if (k->marcas & KV_CAMPO_CONTRASENA) s = "No se admiten campos de contraseña.";
+            s = k->marcado ? T("El documento contiene una firma sin verificar.") : T("Espacio reservado para una firma.");
+        else if (k->tipo == KV_CAMPO_BOTON) s = T("Este botón del formulario no está disponible.");
+        else if (k->marcas & KV_CAMPO_CONTRASENA) s = T("No se admiten campos de contraseña.");
         aviso(v, s);
         return;
     }
@@ -275,15 +301,27 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
     e->c = c;
     g_atomic_int_inc(&c->refs);
     e->inicial = g_strdup(estado.texto);
-    GtkWidget *dlg = gtk_dialog_new_with_buttons("Rellenar formulario", GTK_WINDOW(v->marco),
+    GtkWidget *dlg = gtk_dialog_new_with_buttons(T("Rellenar formulario"), GTK_WINDOW(v->marco),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        "_Cancelar", GTK_RESPONSE_CANCEL, "_Aplicar", GTK_RESPONSE_OK, NULL);
+        T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Aplicar"), GTK_RESPONSE_OK, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_OK);
+    if (vecino(e, -1) || vecino(e, 1)) {
+        GtkWidget *b[] = {gtk_dialog_add_button(GTK_DIALOG(dlg), T("Campo anterior"), ANTERIOR),
+                          gtk_dialog_add_button(GTK_DIALOG(dlg), T("Campo siguiente"), SIGUIENTE)};
+        for (int i = 0; i < 2; i++) {
+            GtkWidget *accion = gtk_widget_get_parent(b[i]);
+            if (GTK_IS_BUTTON_BOX(accion)) {
+                gtk_button_box_set_child_secondary(GTK_BUTTON_BOX(accion), b[i], TRUE);
+                gtk_button_box_set_child_non_homogeneous(GTK_BUTTON_BOX(accion), b[i], TRUE);
+            }
+            gtk_widget_set_sensitive(b[i], vecino(e, i ? 1 : -1) != NULL);
+        }
+    }
     GtkWidget *caja = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
     gtk_container_set_border_width(GTK_CONTAINER(caja), 18);
     gtk_box_set_spacing(GTK_BOX(caja), 10);
-    const char *nombre = k->rotulo && *k->rotulo ? k->rotulo : *k->nombre ? k->nombre : "Campo de formulario";
-    char *titulo = g_strdup_printf("%s%s", nombre, k->marcas & KV_CAMPO_OBLIGATORIO ? " (obligatorio)" : "");
+    const char *nombre = k->rotulo && *k->rotulo ? k->rotulo : *k->nombre ? k->nombre : T("Campo de formulario");
+    char *titulo = g_strdup_printf("%s%s", nombre, k->marcas & KV_CAMPO_OBLIGATORIO ? T(" (obligatorio)") : "");
     GtkWidget *rotulo = gtk_label_new(titulo);
     g_free(titulo);
     gtk_label_set_line_wrap(GTK_LABEL(rotulo), TRUE);
@@ -331,7 +369,7 @@ void editar_campo(ventana *v, capa *c, const kv_campo *k) {
         g_signal_connect(e->muestra, "destroy", G_CALLBACK(ocultar_formato), e);
     }
     if (k->marcas & KV_CAMPO_CALCULADO) {
-        GtkWidget *aviso = gtk_label_new("Si cambias este valor, se usará en lugar del cálculo automático.");
+        GtkWidget *aviso = gtk_label_new(T("Si cambias este valor, se usará en lugar del cálculo automático."));
         gtk_label_set_max_width_chars(GTK_LABEL(aviso), 42);
         gtk_label_set_line_wrap(GTK_LABEL(aviso), TRUE);
         gtk_label_set_xalign(GTK_LABEL(aviso), 0);
@@ -353,7 +391,8 @@ typedef struct guardado {
     char *ruta;
     foto_edicion *foto;
     guint64 revision;
-    bool cerrar, mismo;
+    tras_guardar luego;
+    bool mismo;
     kv_err error;
 } guardado;
 
@@ -383,9 +422,19 @@ static void guardar(documento *d, gpointer datos) {
     g->error = g->mismo ? KV_E_ARGUMENTO : guardar_foto(d, g->foto, g->ruta, -1);
 }
 
+static const char *razon_copia(const guardado *g) {
+    if (g->mismo) return T("Elige un nombre distinto para conservar el original.");
+    if (g->error == KV_E_CONTRASENA) return T("Este documento está protegido y no se puede modificar.");
+    if (g->error == KV_E_LETRA) return T("Algún texto lleva caracteres que no se pueden escribir en este documento.");
+    if (g->error == KV_E_ARGUMENTO) return T("Revisa los valores del formulario y las anotaciones.");
+    return T("No se pudo guardar la copia. Comprueba el destino y sus permisos.");
+}
+
 static void confirmar(ventana *v, documento *d, gpointer datos) {
     guardado *g = datos;
     d->guardando = false;
+    if (d->tras != SEGUIR) g->luego = (tras_guardar)d->tras;
+    d->tras = SEGUIR;
     if (g->error == KV_OK) {
         d->guardada = g->revision;
         d->copia_aparte = false;
@@ -393,13 +442,10 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
         d->ultima_copia = g_steal_pointer(&g->ruta);
     }
     actualizar_estado(v);
-    if (g->mismo) aviso(v, "Elige un nombre distinto para conservar el original.");
-    else if (g->error == KV_E_CONTRASENA) aviso(v, "No se pueden guardar cambios con este tipo de cifrado.");
-    else if (g->error == KV_E_LETRA) aviso(v, "El texto sobre la página contiene caracteres que no se pueden dibujar.");
-    else if (g->error == KV_E_ARGUMENTO) aviso(v, "Revisa los valores del formulario y las anotaciones.");
-    else if (g->error != KV_OK) aviso(v, "No se pudo guardar la copia. Comprueba el destino y sus permisos.");
-    else if (g->cerrar && !hay_cambios(d)) gtk_window_close(GTK_WINDOW(v->marco));
-    else if (hay_cambios(d)) aviso(v, "Copia guardada. Hay cambios posteriores sin guardar.");
+    if (g->error != KV_OK && g->luego != SEGUIR) no_guardado(v, razon_copia(g), g->luego);
+    else if (g->error != KV_OK) aviso(v, razon_copia(g));
+    else if (g->luego != SEGUIR) con_cambios(v, g->luego);
+    else if (hay_cambios(d)) aviso(v, T("Copia guardada. Hay cambios posteriores sin guardar."));
     else aviso_copia(v);
 }
 
@@ -410,12 +456,12 @@ static void liberar_guardado(gpointer datos) {
     g_free(g);
 }
 
-void guardar_en(ventana *v, const char *ruta, bool cerrar) {
+void guardar_en(ventana *v, const char *ruta, tras_guardar luego) {
     documento *d = v->doc;
     if (!d || d->guardando || !ruta || !*ruta) return;
     guardado *g = g_new0(guardado, 1);
     g->ruta = g_canonicalize_filename(ruta, NULL);
-    g->cerrar = cerrar;
+    g->luego = luego;
     g->revision = d->revision;
     g->foto = tomar_foto(d);
     d->guardando = true;
@@ -425,17 +471,17 @@ void guardar_en(ventana *v, const char *ruta, bool cerrar) {
 
 static void elegir_destino(GtkDialog *dlg, int respuesta, ventana *v) {
     if (respuesta == GTK_RESPONSE_ACCEPT && v->doc == g_object_get_data(G_OBJECT(dlg), "documento")) {
-        bool cerrar = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(dlg), "cerrar"));
+        tras_guardar luego = (tras_guardar)GPOINTER_TO_INT(g_object_get_data(G_OBJECT(dlg), "luego"));
         char *ruta = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
-        guardar_en(v, ruta, cerrar);
+        guardar_en(v, ruta, luego);
         g_free(ruta);
     }
-    gtk_widget_destroy(GTK_WIDGET(dlg));
+    cerrar_selector(dlg);
 }
 
 GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo, const char *sufijo) {
     GtkWidget *dlg = gtk_file_chooser_dialog_new(titulo, padre,
-        GTK_FILE_CHOOSER_ACTION_SAVE, "_Cancelar", GTK_RESPONSE_CANCEL, "_Guardar", GTK_RESPONSE_ACCEPT, NULL);
+        GTK_FILE_CHOOSER_ACTION_SAVE, T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Guardar"), GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
     gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
@@ -454,41 +500,18 @@ GtkWidget *selector_copia(GtkWindow *padre, const char *ruta, const char *titulo
     return dlg;
 }
 
-void guardar_copia(ventana *v, bool cerrar) {
+void guardar_copia(ventana *v, tras_guardar luego) {
     if (!v->doc) return;
     if (preparando_anotacion(v)) return;
-    if (v->doc->guardando) { aviso(v, "Ya se está guardando una copia."); return; }
-    GtkWidget *dlg = selector_copia(GTK_WINDOW(v->marco), v->doc->ruta, "Guardar una copia", "copia");
+    if (v->doc->guardando) { aviso(v, T("Ya se está guardando una copia.")); return; }
+    GtkWidget *dlg = selector_copia(GTK_WINDOW(v->marco), v->doc->ruta, T("Guardar una copia"), T("copia"));
     if (v->doc->revision) {
-        GtkWidget *advertencia = gtk_label_new("Las firmas existentes solo cubren el documento original.");
+        GtkWidget *advertencia = gtk_label_new(T("Las firmas existentes solo cubren el documento original."));
         gtk_label_set_line_wrap(GTK_LABEL(advertencia), TRUE);
         gtk_file_chooser_set_extra_widget(GTK_FILE_CHOOSER(dlg), advertencia);
     }
-    g_object_set_data(G_OBJECT(dlg), "cerrar", GINT_TO_POINTER(cerrar));
+    g_object_set_data(G_OBJECT(dlg), "luego", GINT_TO_POINTER(luego));
     g_object_set_data(G_OBJECT(dlg), "documento", v->doc);
     g_signal_connect(dlg, "response", G_CALLBACK(elegir_destino), v);
     gtk_widget_show_all(dlg);
-}
-
-static void al_cerrar(GtkDialog *dlg, int respuesta, ventana *v) {
-    gtk_widget_destroy(GTK_WIDGET(dlg));
-    if (respuesta == GTK_RESPONSE_ACCEPT) guardar_copia(v, true);
-    else if (respuesta == GTK_RESPONSE_REJECT) gtk_widget_destroy(v->marco);
-}
-
-gboolean confirmar_cierre(GtkWidget *w, GdkEvent *ev, ventana *v) {
-    (void)ev;
-    if (preparando_anotacion(v)) return TRUE;
-    if (!hay_cambios(v->doc)) return FALSE;
-    GtkWidget *dlg = gtk_message_dialog_new(GTK_WINDOW(w), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-        GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "¿Guardar los cambios antes de cerrar?");
-    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
-        "El documento original se conservará. Si descartas los cambios se perderán las ediciones pendientes.");
-    gtk_dialog_add_buttons(GTK_DIALOG(dlg), "_Descartar", GTK_RESPONSE_REJECT, "_Cancelar", GTK_RESPONSE_CANCEL,
-                           "_Guardar una copia…", GTK_RESPONSE_ACCEPT, NULL);
-    gtk_dialog_set_default_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
-    g_signal_connect(dlg, "response", G_CALLBACK(al_cerrar), v);
-    tema_ventana(v, dlg);
-    gtk_widget_show(dlg);
-    return TRUE;
 }

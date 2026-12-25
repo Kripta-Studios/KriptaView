@@ -36,7 +36,7 @@ static const char *alternativa(const char *nombre) {
         {"window-close-symbolic", "×"}, {"application-certificate-symbolic", "Firmas"}
     };
     for (guint i = 0; i < G_N_ELEMENTS(lista); i++)
-        if (g_str_equal(nombre, lista[i].icono)) return lista[i].texto;
+        if (g_str_equal(nombre, lista[i].icono)) return T(lista[i].texto);
     return "…";
 }
 

@@ -8,9 +8,9 @@
 const char *disponer_texto(kv_doc *pdf, const kv_nota_nueva *q, bool colocar, kv_nota_renglones **r) {
     kv_err error = kv_nota_lineas(pdf, q, r);
     if (error == KV_E_LETRA)
-        return "Hay caracteres que la fuente del PDF no puede dibujar. Puedes escribirlos en una nota.";
-    if (error == KV_E_ARGUMENTO) return "Escribe un texto para la anotación.";
-    if (error != KV_OK) return "No se pudo preparar el texto.";
+        return T("Hay caracteres que la fuente del PDF no puede dibujar. Puedes escribirlos en una nota.");
+    if (error == KV_E_ARGUMENTO) return T("Escribe un texto para la anotación.");
+    if (error != KV_OK) return T("No se pudo preparar el texto.");
     if (!colocar) return NULL;
     float w, h;
     kv_doc_tam(pdf, q->pagina, &w, &h);
@@ -21,11 +21,11 @@ const char *disponer_texto(kv_doc *pdf, const kv_nota_nueva *q, bool colocar, kv
     free(*r);
     *r = NULL;
     float alto = caja.y1-caja.y0;
-    if (alto > h+.01f) return "El texto no cabe en la página. Acórtalo o usa una nota.";
+    if (alto > h+.01f) return T("El texto no cabe en la página. Acórtalo o usa una nota.");
     kv_nota_nueva corregida = *q;
     corregida.caja.y0 = fmaxf(0, h-alto);
     corregida.caja.y1 = h;
-    if (kv_nota_lineas(pdf, &corregida, r) != KV_OK) return "No se pudo colocar el texto.";
+    if (kv_nota_lineas(pdf, &corregida, r) != KV_OK) return T("No se pudo colocar el texto.");
     return NULL;
 }
 

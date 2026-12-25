@@ -31,19 +31,21 @@ static void advertencias(organizador *a) {
         }
     }
     bool omitidas = a->primero->paginas > o->n-o->repetidas;
-    const char *firma = rasgos & KV_DOC_FIRMADO ? "Las firmas digitales pierden su validez. " : "";
+    const char *firma = rasgos & KV_DOC_FIRMADO ? T("Las firmas digitales pierden su validez. ") : "";
     const char *etiquetas = "";
     if (rasgos & KV_DOC_ETIQUETADO) {
-        if (varios) etiquetas = "Solo el primer PDF puede conservar su estructura de accesibilidad y requiere todas sus páginas. ";
-        else if (omitidas) etiquetas = "Al quitar páginas se pierde la estructura de accesibilidad. ";
+        if (varios) etiquetas = T("Solo el primer PDF puede conservar su estructura de accesibilidad "
+                                 "y requiere todas sus páginas. ");
+        else if (omitidas) etiquetas = T("Al quitar páginas se pierde la estructura de accesibilidad. ");
     }
     const char *repetidas = o->repetidas ?
-        "Las copias de una página comparten sus campos y se actualizan a la vez. Los enlaces apuntan a la primera copia." : "";
+        T("Las copias de una página comparten sus campos y se actualizan a la vez. "
+          "Los enlaces apuntan a la primera copia.") : "";
     const char *estructura = o->repetidas && !varios && !omitidas && (rasgos & KV_DOC_ETIQUETADO) ?
-        " Solo la primera conserva las etiquetas de accesibilidad." : "";
+        T(" Solo la primera conserva las etiquetas de accesibilidad.") : "";
     char *union_pdf = varios ? g_strdup_printf(
-        "La copia usa las propiedades y la protección del PDF %d. Los campos con el mismo nombre se separan. "
-        "Los formularios XFA no se conservan. ", a->primero->indice+1) : NULL;
+        T("La copia usa las propiedades y la protección del PDF %d. Los campos con el mismo nombre se separan. "
+          "Los formularios XFA no se conservan. "), a->primero->indice+1) : NULL;
     char *s = g_strconcat(union_pdf ? union_pdf : "", firma, etiquetas, repetidas, estructura, NULL);
     g_free(union_pdf);
     g_strchomp(s);
@@ -61,11 +63,11 @@ void estado_organizador(organizador *a) {
     int pos = primera(o);
     int ultimo = o->n - 1;
     while (ultimo >= 0 && !o->sel[ultimo]) ultimo--;
-    char *s = g_strdup_printf("%d %s de %d", k, k == 1 ? "seleccionada" : "seleccionadas", o->n);
+    char *s = g_strdup_printf(T(k == 1 ? "%d seleccionada de %d" : "%d seleccionadas de %d"), k, o->n);
     gtk_label_set_text(GTK_LABEL(a->resumen), s);
     g_free(s);
     GtkWidget *cancelar = gtk_dialog_get_widget_for_response(GTK_DIALOG(a->dialogo), GTK_RESPONSE_CANCEL);
-    gtk_button_set_label(GTK_BUTTON(cancelar), a->escribiendo ? "_Cerrar" : "_Cancelar");
+    gtk_button_set_label(GTK_BUTTON(cancelar), a->escribiendo ? T("_Cerrar") : T("_Cancelar"));
     bool libre = !a->cargando && !a->escribiendo;
     gtk_widget_set_sensitive(a->contenido, libre);
     gtk_widget_set_sensitive(a->agregar, a->listo);
@@ -175,7 +177,7 @@ static void presentar_lista(organizador *a, int indice) {
 }
 
 void registrar_orden(organizador *a, orden *o, const char *error) {
-    if (!o) { mensaje_organizador(a, error); return; }
+    if (!o) { mensaje_organizador(a, T(error)); return; }
     if (!orden_recordar(&a->historia, o)) { mensaje_organizador(a, NULL); return; }
     a->modelo = o;
     g_ptr_array_set_size(a->pdfs, numero_pdfs(a));
@@ -217,9 +219,9 @@ static void usar_intervalos(organizador *a, bool agregar) {
         gtk_widget_grab_focus(a->lista);
     } else {
         GtkWidget *nota = g_object_get_data(G_OBJECT(a->numeros), "nota");
-        gtk_label_set_text(GTK_LABEL(nota), error);
+        gtk_label_set_text(GTK_LABEL(nota), T(error));
         gtk_widget_grab_focus(a->numeros);
-        anunciar(a->numeros, error);
+        anunciar(a->numeros, T(error));
     }
 }
 
@@ -290,13 +292,13 @@ static void destino_elegido(GtkDialog *dlg, int respuesta, organizador *a) {
         copiar_orden_en(a, ruta);
         g_free(ruta);
     }
-    gtk_widget_destroy(GTK_WIDGET(dlg));
+    cerrar_selector(dlg);
 }
 
 static void respuesta(GtkDialog *dlg, int codigo, organizador *a) {
     if (codigo != GTK_RESPONSE_ACCEPT) { gtk_widget_destroy(GTK_WIDGET(dlg)); return; }
     if (!a->listo || a->escribiendo || a->cargando) return;
-    GtkWidget *w = selector_copia(GTK_WINDOW(dlg), a->v->doc->ruta, "Guardar las páginas organizadas", "páginas");
+    GtkWidget *w = selector_copia(GTK_WINDOW(dlg), a->v->doc->ruta, T("Guardar las páginas organizadas"), T("páginas"));
     g_signal_connect(w, "response", G_CALLBACK(destino_elegido), a);
     gtk_widget_show_all(w);
 }
@@ -326,14 +328,14 @@ static void actualizar_rango(organizador *a) {
     if (i < 0 || i >= numero_pdfs(a)) return;
     const origen_orden *f = g_ptr_array_index(a->pdfs, i);
     int n = f->paginas;
-    char *t = g_strdup_printf("Páginas del PDF, de 1 a %d", n);
+    char *t = g_strdup_printf(T("Páginas del PDF, de 1 a %d"), n);
     gtk_label_set_text(GTK_LABEL(a->rango), t);
     nombre_accesible(a->numeros, t);
     g_free(t);
     gtk_entry_set_placeholder_text(GTK_ENTRY(a->numeros), n == 1 ? "1, 1" : n == 2 ? "2, 1" :
                                    n < 11 ? "3-1, 2" : "1-3, 8, 11-9");
     GtkWidget *nota = g_object_get_data(G_OBJECT(a->numeros), "nota");
-    gtk_label_set_text(GTK_LABEL(nota), "Intro reemplaza la lista y los giros. Ctrl+Z deshace el cambio.");
+    gtk_label_set_text(GTK_LABEL(nota), T("Intro reemplaza la lista y los giros. Ctrl+Z deshace el cambio."));
 }
 
 static void elegir_origen(organizador *a) {
@@ -351,14 +353,14 @@ static void elegir_origen(organizador *a) {
 
 static GtkWidget *intervalos(organizador *a) {
     GtkWidget *b = gtk_menu_button_new();
-    gtk_button_set_label(GTK_BUTTON(b), "Intervalos…");
-    gtk_widget_set_tooltip_text(b, "Indicar páginas e intervalos de un PDF (Ctrl+L)");
+    gtk_button_set_label(GTK_BUTTON(b), T("Intervalos…"));
+    gtk_widget_set_tooltip_text(b, T("Indicar páginas e intervalos de un PDF (Ctrl+L)"));
     a->intervalos = gtk_popover_new(b);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(b), a->intervalos);
     GtkWidget *c = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(c), 12);
     a->elegir_pdf = gtk_combo_box_text_new();
-    nombre_accesible(a->elegir_pdf, "PDF de origen");
+    nombre_accesible(a->elegir_pdf, T("PDF de origen"));
     GList *celdas = gtk_cell_layout_get_cells(GTK_CELL_LAYOUT(a->elegir_pdf));
     for (GList *p = celdas; p; p = p->next) if (GTK_IS_CELL_RENDERER_TEXT(p->data))
         g_object_set(p->data, "ellipsize", PANGO_ELLIPSIZE_MIDDLE, "max-width-chars", 34, NULL);
@@ -372,8 +374,8 @@ static GtkWidget *intervalos(organizador *a) {
     gtk_container_add(GTK_CONTAINER(c), nota);
     g_object_set_data(G_OBJECT(a->numeros), "nota", nota);
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *usar = gtk_button_new_with_mnemonic("_Reemplazar lista");
-    GtkWidget *sumar = gtk_button_new_with_mnemonic("Añadir al _final");
+    GtkWidget *usar = gtk_button_new_with_mnemonic(T("_Reemplazar lista"));
+    GtkWidget *sumar = gtk_button_new_with_mnemonic(T("Añadir al _final"));
     gtk_container_add(GTK_CONTAINER(fila), usar);
     gtk_container_add(GTK_CONTAINER(fila), sumar);
     gtk_container_add(GTK_CONTAINER(c), fila);
@@ -390,7 +392,7 @@ static GtkWidget *intervalos(organizador *a) {
 
 static GtkWidget *herramientas(organizador *a) {
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    a->agregar = boton_orden(a, "_Añadir PDF…", NULL, "Incorporar otro documento al final (Ctrl+O)");
+    a->agregar = boton_orden(a, T("_Añadir PDF…"), NULL, T("Incorporar otro documento al final (Ctrl+O)"));
     gtk_container_add(GTK_CONTAINER(fila), a->agregar);
     gtk_container_add(GTK_CONTAINER(fila), intervalos(a));
     struct accion { paso_orden paso; const char *texto, *icono, *ayuda; };
@@ -405,7 +407,7 @@ static GtkWidget *herramientas(organizador *a) {
     };
     for (guint i = 0; i < G_N_ELEMENTS(acciones); i++) {
         const struct accion *p = acciones+i;
-        GtkWidget *b = a->acciones[p->paso] = boton_orden(a, p->texto, p->icono, p->ayuda);
+        GtkWidget *b = a->acciones[p->paso] = boton_orden(a, T(p->texto), p->icono, T(p->ayuda));
         if (p->paso == OR_SUBIR || p->paso == OR_ANTIHORARIO) gtk_widget_set_margin_start(b, 5);
         gtk_container_add(GTK_CONTAINER(fila), b);
     }
@@ -425,16 +427,16 @@ static GtkWidget *lista(organizador *a) {
     GtkWidget *c = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     GtkWidget *fila = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     a->resumen = gtk_label_new(NULL);
-    gtk_widget_set_tooltip_text(a->resumen, "Páginas seleccionadas del total de la copia");
+    gtk_widget_set_tooltip_text(a->resumen, T("Páginas seleccionadas del total de la copia"));
     gtk_container_add(GTK_CONTAINER(fila), a->resumen);
-    a->acciones[OR_MOVER] = boton_orden(a, "_Mover a", NULL, "Mover la selección a la posición indicada");
-    a->destino = numero("Posición de la primera página de la selección");
+    a->acciones[OR_MOVER] = boton_orden(a, T("_Mover a"), NULL, T("Mover la selección a la posición indicada"));
+    a->destino = numero(T("Posición de la primera página de la selección"));
     g_signal_connect_swapped(a->destino, "activate", G_CALLBACK(mover_numero), a);
     gtk_box_pack_end(GTK_BOX(fila), a->destino, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(fila), a->acciones[OR_MOVER], FALSE, FALSE, 0);
     gtk_container_add(GTK_CONTAINER(c), fila);
     GtkWidget *t = a->lista = gtk_tree_view_new();
-    nombre_accesible(t, "Páginas de la copia");
+    nombre_accesible(t, T("Páginas de la copia"));
     gtk_style_context_add_class(gtk_widget_get_style_context(t), "kv-orden");
     ayuda_filas(t, DOCUMENTO);
     gtk_tree_view_set_enable_search(GTK_TREE_VIEW(t), FALSE);
@@ -446,7 +448,7 @@ static GtkWidget *lista(organizador *a) {
         int i = columnas[j];
         GtkCellRenderer *r = gtk_cell_renderer_text_new();
         g_object_set(r, "xalign", i == DOCUMENTO ? 0.f : .5f, "ypad", 5u, NULL);
-        GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes(titulos[i], r, "text", i, NULL);
+        GtkTreeViewColumn *col = gtk_tree_view_column_new_with_attributes(T(titulos[i]), r, "text", i, NULL);
         if (i == DOCUMENTO) {
             a->columna_pdf = col;
             g_object_set(r, "ellipsize", PANGO_ELLIPSIZE_MIDDLE, NULL);
@@ -467,16 +469,16 @@ static GtkWidget *lista(organizador *a) {
     gtk_container_add(GTK_CONTAINER(scroll), t);
     gtk_box_pack_start(GTK_BOX(c), scroll, TRUE, TRUE, 0);
     a->tramos = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    a->anterior = boton_orden(a, NULL, "go-previous-symbolic", "Tramo anterior (Ctrl+Re Pág)");
-    a->siguiente = boton_orden(a, NULL, "go-next-symbolic", "Tramo siguiente (Ctrl+Av Pág)");
-    a->ir = numero("Ir a la posición de la copia");
+    a->anterior = boton_orden(a, NULL, "go-previous-symbolic", T("Tramo anterior (Ctrl+Re Pág)"));
+    a->siguiente = boton_orden(a, NULL, "go-next-symbolic", T("Tramo siguiente (Ctrl+Av Pág)"));
+    a->ir = numero(T("Ir a la posición de la copia"));
     g_signal_connect_swapped(a->ir, "activate", G_CALLBACK(ir_numero), a);
     gtk_container_add(GTK_CONTAINER(a->tramos), a->anterior);
-    gtk_container_add(GTK_CONTAINER(a->tramos), gtk_label_new("Ir a"));
+    gtk_container_add(GTK_CONTAINER(a->tramos), gtk_label_new(T("Ir a")));
     gtk_box_pack_start(GTK_BOX(a->tramos), a->ir, TRUE, TRUE, 0);
     gtk_container_add(GTK_CONTAINER(a->tramos), a->siguiente);
     gtk_container_add(GTK_CONTAINER(c), a->tramos);
-    gtk_container_add(GTK_CONTAINER(c), etiqueta("Usa Ctrl o Mayús para seleccionar varias.", 44));
+    gtk_container_add(GTK_CONTAINER(c), etiqueta(T("Usa Ctrl o Mayús para seleccionar varias."), 44));
     return c;
 }
 
@@ -488,11 +490,11 @@ static void al_cerrar(GtkWidget *dlg, organizador *a) {
 
 void organizar_paginas(ventana *v) {
     if (!v->doc || v->organizador || v->presentacion || preparando_anotacion(v)) return;
-    if (v->doc->guardando) { aviso(v, "Ya se está guardando una copia."); return; }
+    if (v->doc->guardando) { aviso(v, T("Ya se está guardando una copia.")); return; }
     int pagina = kv_vista_pagina(v->doc->vista);
     const char *error = NULL;
     orden *o = orden_inicial(v->doc->paginas, pagina, &error);
-    if (!o) { aviso(v, error); return; }
+    if (!o) { aviso(v, T(error)); return; }
     detener_gestos(v);
     organizador *a = g_new0(organizador, 1);
     a->refs = 1;
@@ -501,9 +503,9 @@ void organizar_paginas(ventana *v) {
     a->modelo = o;
     orden_recordar(&a->historia, o);
     iniciar_origenes(a);
-    GtkWidget *dlg = a->dialogo = v->organizador = gtk_dialog_new_with_buttons("Organizar páginas",
+    GtkWidget *dlg = a->dialogo = v->organizador = gtk_dialog_new_with_buttons(T("Organizar páginas"),
         GTK_WINDOW(v->marco), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR,
-        "_Cancelar", GTK_RESPONSE_CANCEL, "_Guardar copia…", GTK_RESPONSE_ACCEPT, NULL);
+        T("_Cancelar"), GTK_RESPONSE_CANCEL, T("_Guardar copia…"), GTK_RESPONSE_ACCEPT, NULL);
     gtk_window_set_default_size(GTK_WINDOW(dlg), 764, 562);
     g_object_set_data_full(G_OBJECT(dlg), "organizador", a, soltar_organizador);
     g_signal_connect(dlg, "destroy", G_CALLBACK(al_cerrar), a);
@@ -512,8 +514,8 @@ void organizar_paginas(ventana *v) {
     a->guardar = gtk_dialog_get_widget_for_response(GTK_DIALOG(dlg), GTK_RESPONSE_ACCEPT);
     gtk_style_context_add_class(gtk_widget_get_style_context(a->guardar), "suggested-action");
     GtkHeaderBar *barra = GTK_HEADER_BAR(gtk_dialog_get_header_bar(GTK_DIALOG(dlg)));
-    a->deshacer = boton_orden(a, NULL, "edit-undo-symbolic", "Deshacer (Ctrl+Z)");
-    a->rehacer = boton_orden(a, NULL, "edit-redo-symbolic", "Rehacer (Ctrl+Mayús+Z)");
+    a->deshacer = boton_orden(a, NULL, "edit-undo-symbolic", T("Deshacer (Ctrl+Z)"));
+    a->rehacer = boton_orden(a, NULL, "edit-redo-symbolic", T("Rehacer (Ctrl+Mayús+Z)"));
     gtk_header_bar_pack_start(barra, a->deshacer);
     gtk_header_bar_pack_start(barra, a->rehacer);
     gtk_widget_show_all(GTK_WIDGET(barra));
@@ -533,7 +535,7 @@ void organizar_paginas(ventana *v) {
     atk_object_set_role(gtk_widget_get_accessible(a->papel), ATK_ROLE_IMAGE);
     g_signal_connect(a->papel, "draw", G_CALLBACK(mostrar_muestra), a);
     gtk_box_pack_start(GTK_BOX(derecha), a->papel, TRUE, TRUE, 0);
-    a->pie = gtk_label_new("Preparando la vista previa…");
+    a->pie = gtk_label_new(T("Preparando la vista previa…"));
     gtk_label_set_ellipsize(GTK_LABEL(a->pie), PANGO_ELLIPSIZE_MIDDLE);
     gtk_label_set_max_width_chars(GTK_LABEL(a->pie), 36);
     gtk_container_add(GTK_CONTAINER(derecha), a->pie);

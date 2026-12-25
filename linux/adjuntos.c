@@ -42,10 +42,10 @@ static void estado(ventana *v) {
     p->proximo_aviso = ahora + 80000;
     char mensaje[96];
     if (!p->terminado) {
-        if (p->siguiente <= 0) g_strlcpy(mensaje, "Buscando adjuntos…", sizeof(mensaje));
-        else g_snprintf(mensaje, sizeof(mensaje), "Buscando… %d de %d", p->siguiente, v->doc->paginas);
-    } else if (p->total == 0) g_strlcpy(mensaje, "No hay adjuntos", sizeof(mensaje));
-    else g_snprintf(mensaje, sizeof(mensaje), "%d %s", p->total, p->total == 1 ? "adjunto" : "adjuntos");
+        if (p->siguiente <= 0) g_strlcpy(mensaje, T("Buscando adjuntos…"), sizeof(mensaje));
+        else g_snprintf(mensaje, sizeof(mensaje), T("Buscando… %d de %d"), p->siguiente, v->doc->paginas);
+    } else if (p->total == 0) g_strlcpy(mensaje, T("No hay adjuntos"), sizeof(mensaje));
+    else g_snprintf(mensaje, sizeof(mensaje), T(p->total == 1 ? "%d adjunto" : "%d adjuntos"), p->total);
     gtk_label_set_text(GTK_LABEL(p->estado), mensaje);
     if (p->terminado && activa(v)) anunciar(p->lista, mensaje);
 }
@@ -78,8 +78,8 @@ static void leer(documento *d, gpointer datos) {
 
 static void fila(panel_adjuntos *p, const kv_adjunto *a, int pagina) {
     char origen[48];
-    if (pagina < 0) g_strlcpy(origen, "Documento", sizeof(origen));
-    else g_snprintf(origen, sizeof(origen), "Página %d", pagina+1);
+    if (pagina < 0) g_strlcpy(origen, T("Documento"), sizeof(origen));
+    else g_snprintf(origen, sizeof(origen), T("Página %d"), pagina+1);
     char *tam = a->tam >= 0 ? g_format_size(a->tam) : NULL;
     char *rotulo = g_markup_printf_escaped("%s\n<small>%s%s%s</small>", a->nombre,
                                             origen, tam ? " · " : "", tam ? tam : "");
@@ -219,10 +219,10 @@ void instalar_adjuntos(ventana *v) {
     gtk_tree_view_set_headers_visible(lista, FALSE);
     gtk_tree_view_set_search_column(lista, NOMBRE);
     gtk_tree_view_set_tooltip_column(lista, AYUDA);
-    nombre_accesible(p->lista, "Archivos adjuntos");
+    nombre_accesible(p->lista, T("Archivos adjuntos"));
     GtkCellRenderer *texto = gtk_cell_renderer_text_new();
     g_object_set(texto, "ellipsize", PANGO_ELLIPSIZE_MIDDLE, "xpad", 10, "ypad", 7, NULL);
-    gtk_tree_view_insert_column_with_attributes(lista, -1, "Adjunto", texto, "markup", ROTULO, NULL);
+    gtk_tree_view_insert_column_with_attributes(lista, -1, T("Adjunto"), texto, "markup", ROTULO, NULL);
     GtkTreeViewColumn *col = gtk_tree_view_get_column(lista, 0);
     gtk_tree_view_column_set_sizing(col, GTK_TREE_VIEW_COLUMN_FIXED);
     gtk_tree_view_column_set_expand(col, TRUE);
@@ -232,11 +232,11 @@ void instalar_adjuntos(ventana *v) {
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_container_add(GTK_CONTAINER(scroll), p->lista);
     gtk_box_pack_start(GTK_BOX(p->panel), scroll, TRUE, TRUE, 0);
-    p->estado = gtk_label_new("Buscando adjuntos…");
+    p->estado = gtk_label_new(T("Buscando adjuntos…"));
     gtk_label_set_ellipsize(GTK_LABEL(p->estado), PANGO_ELLIPSIZE_END);
     gtk_style_context_add_class(gtk_widget_get_style_context(p->estado), "dim-label");
     gtk_box_pack_start(GTK_BOX(p->panel), p->estado, FALSE, FALSE, 0);
-    p->guardar = gtk_button_new_with_label("Guardar adjunto…");
+    p->guardar = gtk_button_new_with_label(T("Guardar adjunto…"));
     gtk_widget_set_margin_start(p->guardar, 8);
     gtk_widget_set_margin_end(p->guardar, 8);
     gtk_widget_set_margin_bottom(p->guardar, 8);
@@ -245,7 +245,7 @@ void instalar_adjuntos(ventana *v) {
     g_signal_connect_object(gtk_tree_view_get_selection(lista), "changed", G_CALLBACK(al_seleccionar),
                             p->guardar, 0);
     gtk_box_pack_end(GTK_BOX(p->panel), p->guardar, FALSE, FALSE, 0);
-    gtk_stack_add_titled(GTK_STACK(v->paneles), p->panel, "adjuntos", "Adjuntos");
+    gtk_stack_add_titled(GTK_STACK(v->paneles), p->panel, "adjuntos", T("Adjuntos"));
     gtk_widget_show_all(p->panel);
     gtk_widget_hide(p->panel);
     gtk_widget_set_no_show_all(p->panel, TRUE);

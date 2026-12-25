@@ -44,35 +44,35 @@ static rotulo_campo *rotulo_de(capa *c, int i, const documento *d, estado_campo 
 char *describir_campo(capa *c, int indice, const documento *d) {
     const kv_campo *k = c->campos+indice;
     estado_campo e = consultar_campo(d, k);
-    const char *nombre = k->rotulo && *k->rotulo ? k->rotulo : *k->nombre ? k->nombre : "Sin nombre";
-    const char *tipo = "Campo", *detalle = "";
+    const char *nombre = k->rotulo && *k->rotulo ? k->rotulo : *k->nombre ? k->nombre : T("Sin nombre");
+    const char *tipo = T("Campo"), *detalle = "";
     const char *s = e.texto;
-    if (k->marcas & KV_CAMPO_CONTRASENA) s = "contenido oculto";
+    if (k->marcas & KV_CAMPO_CONTRASENA) s = T("contenido oculto");
     else if (e.casilla) {
-        tipo = k->tipo == KV_CAMPO_RADIO ? "Opción" : "Casilla";
-        s = e.marcado ? "marcada" : "sin marcar";
+        tipo = k->tipo == KV_CAMPO_RADIO ? T("Opción") : T("Casilla");
+        s = e.marcado ? T("marcada") : T("sin marcar");
     } else if (k->tipo == KV_CAMPO_FIRMA) {
-        tipo = "Firma digital";
-        s = k->marcado ? "sin verificar" : "sin firmar";
-    } else if (k->tipo == KV_CAMPO_BOTON) tipo = "Botón";
-    else if (k->tipo == KV_CAMPO_LISTA || k->tipo == KV_CAMPO_DESPLEGABLE) tipo = "Lista";
+        tipo = T("Firma digital");
+        s = k->marcado ? T("sin verificar") : T("sin firmar");
+    } else if (k->tipo == KV_CAMPO_BOTON) tipo = T("Botón");
+    else if (k->tipo == KV_CAMPO_LISTA || k->tipo == KV_CAMPO_DESPLEGABLE) tipo = T("Lista");
     else {
         const rotulo_campo *r = rotulo_de(c, indice, d, e);
         if (r->texto) s = r->texto;
-        if (r->rojo) detalle = " · negativo";
-        if (k->marcas & KV_CAMPO_SIN_CALCULAR) tipo = "Campo sin cálculo automático";
+        if (r->rojo) detalle = T(" · negativo");
+        if (k->marcas & KV_CAMPO_SIN_CALCULAR) tipo = T("Campo sin cálculo automático");
         else if (k->marcas & KV_CAMPO_CALCULADO) {
-            tipo = e.manual ? "Campo editado manualmente" : "Campo calculado";
+            tipo = e.manual ? T("Campo editado manualmente") : T("Campo calculado");
             if (e.espera) {
-                s = "calculando…";
+                s = T("calculando…");
                 detalle = "";
             }
         }
     }
-    return g_strdup_printf("%s · %s · %s%s%s%s", tipo, nombre, s && *s ? s : "vacío", detalle,
-                           k->marcas & KV_CAMPO_OBLIGATORIO ? " · obligatorio" : "",
-                           permite_firma_visible(d, k) ? " · Intro para colocar una imagen de la firma" :
-                           e.editable ? "" : " · solo lectura");
+    return g_strdup_printf("%s · %s · %s%s%s%s", tipo, nombre, s && *s ? s : T("vacío"), detalle,
+                           k->marcas & KV_CAMPO_OBLIGATORIO ? T(" · obligatorio") : "",
+                           permite_firma_visible(d, k) ? T(" · Intro para colocar una imagen de la firma") :
+                           e.editable ? "" : T(" · solo lectura"));
 }
 
 static void marcar(cairo_t *cr, bool radio, double w, double h, bool si) {

@@ -4,6 +4,19 @@
 
 #include "lector.h"
 #include "prueba.h"
+#include <glib/gstdio.h>
+
+/* Borra una carpeta temporal que ha creado la propia prueba. */
+static inline void vaciar(const char *ruta) {
+    GDir *d = g_file_test(ruta, G_FILE_TEST_IS_SYMLINK) ? NULL : g_dir_open(ruta, 0, NULL);
+    for (const char *n; d && (n = g_dir_read_name(d));) {
+        char *s = g_build_filename(ruta, n, NULL);
+        vaciar(s);
+        g_free(s);
+    }
+    if (d) g_dir_close(d);
+    g_remove(ruta);
+}
 
 GtkWidget *foco_dialogo(ventana *v);
 void pulsar_tecla(GtkWidget *w, guint tecla, guint estado);

@@ -90,10 +90,11 @@ void ocultar_acciones(ventana *v) {
 
 void mostrar_acciones(ventana *v) {
     cursor a, b;
-    if (!v->dedo.tiradores || !limites_seleccion(v, &a, &b)) return;
+    if (v->presentacion || !limites_seleccion(v, &a, &b)) return;
     tirador p, q;
     bool primero = situar(v, a, false, &p), ultimo = situar(v, b, true, &q);
     if (!primero && !ultimo) return;
+    if (v->dedo.acciones && !gtk_widget_get_visible(v->dedo.acciones)) ocultar_acciones(v);
     if (!primero) p = q;
     if (!ultimo) q = p;
     double arriba = MIN(p.y, q.y), abajo = MAX(p.y, q.y);

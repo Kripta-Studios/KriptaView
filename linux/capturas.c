@@ -125,13 +125,12 @@ static gboolean avanzar(gpointer datos) {
         break;
     case 7:
         if (!asentada(r, nitida(v))) return G_SOURCE_CONTINUE;
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->menu), TRUE);
-        g_object_set(gtk_menu_button_get_popover(GTK_MENU_BUTTON(v->menu)), "visible-submenu", "color", NULL);
+        ajustes_lectura(v);
         break;
     case 8:
         if (!asentada(r, nitida(v))) return G_SOURCE_CONTINUE;
         if (!capturar(r, v->marco, "color.png")) goto fin;
-        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(v->menu), FALSE);
+        cerrar_hoja(v);
         gtk_window_resize(GTK_WINDOW(v->marco), 1080, 786);
         cambiar_aspecto(v, INTERFAZ_SISTEMA);
         ir_a(v, 7);
