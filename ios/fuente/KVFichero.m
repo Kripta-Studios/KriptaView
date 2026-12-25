@@ -70,7 +70,7 @@ static NSRange tramo(int desde, int hasta) { return NSMakeRange((NSUInteger)MAX(
     for (const char *s = _ruta.UTF8String; s && *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211u;
     return [NSString stringWithFormat:@"%016llx", h];
 }
-- (float)avance { return _paginas <= 1 ? 1 : (float)_pagina / (float)(_paginas - 1); }
+- (float)avance { return _paginas <= 1 ? 1 : (float)_leida / (float)(_paginas - 1); }
 - (NSURL *)url { return urlDe(_permiso); }
 - (KVReciente *)copia { /* con los mismos marcadores, que los comparten las ventanas */
     KVReciente *x = self.soloMarcas;
@@ -78,6 +78,7 @@ static NSRange tramo(int desde, int hasta) { return NSMakeRange((NSUInteger)MAX(
     x.fecha = _fecha;
     x.paginas = _paginas;
     x.pagina = _pagina;
+    x.leida = _leida;
     x.giro = _giro;
     x.y = _y;
     x.zoom = _zoom;
@@ -105,7 +106,7 @@ static NSRange tramo(int desde, int hasta) { return NSMakeRange((NSUInteger)MAX(
     NSMutableArray *m = [NSMutableArray new];
     [self.marcas.paginas enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *b) { (void)b; [m addObject:@(i)]; }];
     NSMutableDictionary *d = [@{@"ruta": _ruta, @"nombre": _nombre, @"tamano": @(_tamano), @"fecha": @(_fecha), @"paginas": @(_paginas),
-        @"pagina": @(_pagina), @"y": @(_y), @"zoom": @(_zoom), @"giro": @(_giro), @"marcas": m} mutableCopy];
+        @"pagina": @(_pagina), @"leida": @(_leida), @"y": @(_y), @"zoom": @(_zoom), @"giro": @(_giro), @"marcas": m} mutableCopy];
     d[@"permiso"] = _permiso;
     return d;
 }
@@ -119,6 +120,7 @@ static NSRange tramo(int desde, int hasta) { return NSMakeRange((NSUInteger)MAX(
     x.fecha = [d[@"fecha"] doubleValue];
     x.paginas = [d[@"paginas"] intValue];
     x.pagina = MAX(0, [d[@"pagina"] intValue]);
+    x.leida = MAX(0, [d[@"leida"] ?: d[@"pagina"] intValue]);
     x.y = [d[@"y"] floatValue];
     x.zoom = [d[@"zoom"] floatValue];
     x.giro = [d[@"giro"] intValue];
@@ -346,6 +348,7 @@ KVHuella KVHuellaDe(NSURL *u) {
     KVReciente *x = [a buscar:_url.path nombre:_nombre tamano:_tamano], *y = [KVReciente new];
     if (x) {
         y.pagina = MIN(x.pagina, _doc.paginas - 1);
+        y.leida = MIN(x.leida, _doc.paginas - 1);
         y.y = x.y;
         y.zoom = x.zoom;
         y.giro = x.giro;

@@ -23,6 +23,7 @@ extern NSNotificationName const KVMarcasHanCambiado;
 @property (nonatomic) int64_t tamano;
 @property (nonatomic) double fecha;                     /* segundos desde 1970 */
 @property (nonatomic) int paginas, pagina, giro;
+@property (nonatomic) int leida;                        /* la que decía la barra: `pagina` puede ser la que asomaba por detrás de ella */
 @property (nonatomic) float y;                          /* altura de la página (puntos) que quedaba arriba */
 @property (nonatomic) float zoom;                       /* 0: ajustado; si no, respecto a ese ajuste */
 @property (atomic, strong) KVMarcas *marcas;

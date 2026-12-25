@@ -55,7 +55,7 @@ NSString *const KVActividadDocumento = @"com.kriptastudios.kriptaview.documento"
     static NSRelativeDateTimeFormatter *f;
     static dispatch_once_t una;
     dispatch_once(&una, ^{ f = [NSRelativeDateTimeFormatter new]; });
-    _detalle.text = [NSString stringWithFormat:@"%@ · %@", LF(@"pagina_de", x.pagina + 1, x.paginas),
+    _detalle.text = [NSString stringWithFormat:@"%@ · %@", LF(@"pagina_de", x.leida + 1, x.paginas),
         fabs(hace) < 60 ? L(@"ahora") : [f localizedStringForDate:[NSDate dateWithTimeIntervalSince1970:x.fecha] relativeToDate:NSDate.date]];
     _avance.progress = x.avance;
     self.accessibilityLabel = x.nombre;

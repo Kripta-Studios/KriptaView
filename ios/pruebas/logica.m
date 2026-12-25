@@ -193,7 +193,8 @@ static void recientes(void) {
         x.tamano = 1000 + i;
         x.permiso = [@"p" dataUsingEncoding:NSUTF8StringEncoding];
         x.paginas = 11;
-        x.pagina = 5;
+        x.pagina = 4;
+        x.leida = 5;
         if (i == 3) [x.marcas alternarDe:7 a:8];
         [a apuntar:x];
     }
@@ -201,6 +202,7 @@ static void recientes(void) {
     COMPROBAR(a.visibles.count == 100 && [a.visibles[0].nombre isEqualToString:@"129.pdf"] && a.visibles[0].avance == 0.5f, "los 100 últimos: %d", (int)a.visibles.count);
     KVAlmacen *b = [[KVAlmacen alloc] initEn:c];
     COMPROBAR(b.visibles.count == 100 && [[b buscar:@"/a/3.pdf" nombre:@"" tamano:-1].marcas hayDe:7 a:8] && ![b buscar:@"/a/4.pdf" nombre:@"" tamano:-1], "de los demás, solo los marcadores");
+    COMPROBAR(b.visibles[0].pagina == 4 && b.visibles[0].leida == 5, "se vuelve al sitio y se enseña la que se leía");
     COMPROBAR([[b buscar:@"/otro/50.pdf" nombre:@"50.pdf" tamano:1050].ruta isEqualToString:@"/a/50.pdf"], "por nombre y tamaño");
     KVReciente *x = [KVReciente new];
     x.ruta = @"/otro/50.pdf";

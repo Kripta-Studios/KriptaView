@@ -247,6 +247,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     if (!x || !_vista.listo) return;
     float y = 0;
     x.pagina = [_vista altura:&y];
+    x.leida = _vista.pagina;
     x.y = y;
     x.zoom = _vista.zoomRelativo;
     x.giro = _vista.giro;
