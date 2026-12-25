@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Los paneles: una hoja que sube desde abajo en el iPhone y un globo junto al botón en el iPad. */
 #import "KVComun.h"
+#import "KVFirmas.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -26,6 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 UIView *KVPanelAjustes(void (^alTema)(int tema), void (^alModo)(void), void (^alGirar)(void));
 UIView *KVPanelCapas(KVDoc *d, void (^alCambiar)(void));
 UIView *KVPanelAdjuntos(NSArray<KVAdjunto *> *v, void (^al)(KVAdjunto *a));
+UIView *KVPanelFirmas(NSArray<KVFirma *> *v, void (^alPagina)(int p));
 UIView *KVPanelPropiedades(NSArray<NSArray<NSString *> *> *v);   /* nombre y valor */
 /* `escribir`: hay también «Escribir otro valor…», que da nil. */
 UIView *KVPanelOpciones(NSString *_Nullable titulo, NSArray<NSString *> *v, NSString *_Nullable puesta, BOOL escribir, void (^al)(NSString *_Nullable s));

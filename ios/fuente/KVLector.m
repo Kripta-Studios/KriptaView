@@ -91,7 +91,7 @@ static void sombra(UIView *v) {
     KVGuardado *_guardado;
     NSArray *_etiquetas;                /* NSNull donde no hay; nil: las de siempre */
     NSArray<KVEntrada *> *_indice;
-    BOOL _conCapas;
+    BOOL _conCapas, _firmado, _firmaAceptada;
     NSArray<KVAdjunto *> *_adjuntos;
     int _saltos;
 
@@ -593,19 +593,21 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _deAntes = nil;
     [self olvidarSesion];
 }
-/* Si tiene capas y adjuntos, para ofrecerlos en el menú. */
+/* Si tiene capas, adjuntos y firmas, para ofrecerlos en el menú. */
 - (void)leerPiezas:(KVDoc *)d {
     __weak KVLector *yo = self;
     dispatch_async(KVFondo(), ^{
         BOOL capas = [KVCapa leer:d.d].count > 0;
         NSArray *v = [KVAdjunto leer:d.d pagina:-1];
-        dispatch_async(dispatch_get_main_queue(), ^{ [yo piezas:capas adjuntos:v de:d]; });
+        BOOL firmado = (kv_doc_rasgos(d.d) & KV_DOC_FIRMADO) != 0;
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo piezas:capas adjuntos:v firmado:firmado de:d]; });
     });
 }
-- (void)piezas:(BOOL)capas adjuntos:(NSArray *)v de:(KVDoc *)d {
+- (void)piezas:(BOOL)capas adjuntos:(NSArray *)v firmado:(BOOL)firmado de:(KVDoc *)d {
     if (d != _ap.doc) return;
     _conCapas = capas;
     _adjuntos = v;
+    _firmado = firmado;
 }
 - (void)leerEtiquetas:(KVDoc *)d {
     if (d.paginas > 5000) return;
@@ -1212,6 +1214,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         [b addObject:[self accion:L(@"imprimir") imagen:nil al:^{ [yo imprimir]; }]];
         if (_conCapas) [b addObject:[self accion:L(@"capas") imagen:nil al:^{ [yo abrirCapas]; }]];
         if (_adjuntos.count) [b addObject:[self accion:L(@"adjuntos") imagen:nil al:^{ [yo abrirAdjuntos]; }]];
+        if (_firmado) [b addObject:[self accion:L(@"firmas") imagen:nil al:^{ [yo abrirFirmas]; }]];
         [b addObject:[self accion:L(@"propiedades") imagen:nil al:^{ [yo propiedades]; }]];
         [c addObject:[self accion:L(@"pantalla_completa") imagen:nil al:^{ [yo barras:NO animar:YES]; }]];
         if (_guardado.hay && _ap.escribible) [c addObject:[self accion:L(@"guardar_copia") imagen:nil al:^{ [yo guardarCopia]; }]];
@@ -1285,6 +1288,28 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
             if (y.abierto) [y hoja:KVPanelPropiedades(v) nombre:L(@"propiedades") alta:NO de:y->_mas caja:y->_mas.bounds detras:NO];
         });
     });
+}
+/* Puede tardar: hay que leer el fichero entero por cada una. */
+- (void)abrirFirmas {
+    if (!self.abierto || _guardado.enMarcha) return;
+    KVDoc *d = _ap.doc;
+    __weak KVLector *yo = self;
+    [self performSelector:@selector(mirandoFirmas) withObject:nil afterDelay:0.4];
+    dispatch_async(KVFondo(), ^{
+        NSArray<KVFirma *> *v = [KVFirma leer:d.d];
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo firmas:v de:d]; });
+    });
+}
+- (void)mirandoFirmas { [self avisar:L(@"firmas_mirando")]; }
+- (void)firmas:(NSArray<KVFirma *> *)v de:(KVDoc *)d {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(mirandoFirmas) object:nil];
+    if (!self.abierto || d != _ap.doc) return;
+    if (!v.count) {
+        [self avisar:L(@"firmas_no")];
+        return;
+    }
+    __weak KVLector *yo = self;
+    [self hoja:KVPanelFirmas(v, ^(int p) { [yo saltarA:p]; }) nombre:L(@"firmas") alta:NO de:_mas caja:_mas.bounds detras:NO];
 }
 - (void)pedirPagina {
     if (!self.abierto) return;
@@ -1555,11 +1580,31 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         [self guardarCopia];
         return;
     }
+    if (_firmado && !_firmaAceptada) {
+        [self preguntarPorFirma];
+        return;
+    }
     [self cerrarHojaY:nil];
     _finGuardar = KVSinCortar();
     [_guardado guardar:_ap almacen:KVAlmacen.comun aunqueHayaCambiado:NO];
     [self alCambiarFormulario];
 }
+/* Lo firmado no se pierde, pero deja de ser la última versión del fichero. Una vez por documento. */
+- (void)preguntarPorFirma {
+    __weak KVLector *yo = self;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"firmado_titulo") message:L(@"firmado_texto") preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *copia = KVAccion(L(@"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo guardarCopia]; });
+    [a addAction:copia];
+    [a addAction:KVAccion(L(@"guardar_igual"), UIAlertActionStyleDefault, ^{ [yo guardarFirmado]; })];
+    [a addAction:KVAccion(L(@"cancelar"), UIAlertActionStyleCancel, ^{ [yo olvidarTrasGuardar]; })];
+    a.preferredAction = copia;
+    [self ensenar:a];
+}
+- (void)guardarFirmado {
+    _firmaAceptada = YES;
+    [self pedirGuardar];
+}
+- (void)olvidarTrasGuardar { _trasGuardar = nil; }
 - (void)guardarCopia {
     if (!self.abierto || _guardado.enMarcha) return;
     [self acabarCampo];

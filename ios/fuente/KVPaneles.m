@@ -733,9 +733,7 @@ UIView *KVPanelAdjuntos(NSArray<KVAdjunto *> *v, void (^al)(KVAdjunto *)) {
     return l;
 }
 
-UIView *KVPanelPropiedades(NSArray<NSArray<NSString *> *> *v) {
-    UIStackView *l = KVColumna(@[]);
-    l.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 24, 16, 24);
+static void datos(UIStackView *l, NSArray<NSArray<NSString *> *> *v) {
     for (NSArray<NSString *> *x in v) {
         UILabel *a = KVRotulo(12, KVTextoSuave, YES);
         a.text = x[0];
@@ -751,6 +749,34 @@ UIView *KVPanelPropiedades(NSArray<NSArray<NSString *> *> *v) {
         b.text = x[1];
         [l addArrangedSubview:a];
         [l addArrangedSubview:b];
+    }
+}
+UIView *KVPanelPropiedades(NSArray<NSArray<NSString *> *> *v) {
+    UIStackView *l = KVColumna(@[]);
+    l.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 24, 16, 24);
+    datos(l, v);
+    return l;
+}
+UIView *KVPanelFirmas(NSArray<KVFirma *> *v, void (^alPagina)(int)) {
+    UIStackView *l = KVColumna(@[]);
+    l.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 24, 16, 24);
+    for (KVFirma *f in v) {
+        UILabel *c = KVRotulo(12, KVTextoSuave, YES), *t = KVRotulo(17, f.estado == KV_FIRMA_NO_CUADRA ? KVError : KVTexto, YES), *x = KVRotulo(15, KVTexto, NO);
+        c.text = v.count > 1 ? [NSString stringWithFormat:@"%d / %d · %@", (int)[v indexOfObjectIdenticalTo:f] + 1, (int)v.count, f.clase] : f.clase;
+        t.text = f.titulo;
+        t.accessibilityTraits = UIAccessibilityTraitHeader;
+        x.text = f.texto;
+        t.numberOfLines = x.numberOfLines = 0;
+        for (UIView *y in @[c, t, x]) [l addArrangedSubview:y];
+        [l setCustomSpacing:4 afterView:c];
+        [l setCustomSpacing:4 afterView:t];
+        [l setCustomSpacing:16 afterView:x];
+        datos(l, f.datos);
+        if (f.pagina >= 0) {
+            UIStackView *b = KVFila(@[KVBoton(L(@"f_ir"), NO, ^(UIButton *q) { (void)q; alPagina(f.pagina); }), [UIView new]]);
+            [l addArrangedSubview:b];
+            [l setCustomSpacing:24 afterView:b];
+        }
     }
     return l;
 }

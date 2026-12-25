@@ -257,12 +257,12 @@ void KVGuionEmpezar(UIWindow *w) {
         } else if ([q isEqual:@"primero"]) { /* desde que se pide abrir hasta que la primera página está nítida */
             double t0 = ya();
             [(id)_w.windowScene.delegate performSelector:NSSelectorFromString(@"abrir:") withObject:[NSURL fileURLWithPath:r]];
-            [self hasta:^BOOL { return [[self.lector pagina] nitida]; } desde:t0 que:"primera página nítida"];
+            [self hasta:^BOOL { return [[self.lector pagina] llena]; } desde:t0 que:"primera página" y:^{ [self hasta:^BOOL { return [[self.lector pagina] nitida]; } desde:t0 que:"nítida" y:nil]; }];
             return;
         } else if ([q isEqual:@"salto"]) {
             double t0 = ya();
             [v irPagina:r.intValue - 1];
-            [self hasta:^BOOL { return v.nitida; } desde:t0 que:"salto nítido"];
+            [self hasta:^BOOL { return v.llena; } desde:t0 que:"salto" y:^{ [self hasta:^BOOL { return v.nitida; } desde:t0 que:"nítido" y:nil]; }];
             return;
         } else if ([q isEqual:@"voz"]) { /* lo que lee VoiceOver, en orden */
             [self voz:self.arriba.view nivel:0];
@@ -388,14 +388,15 @@ void KVGuionEmpezar(UIWindow *w) {
         }
     }
 }
-- (void)hasta:(BOOL (^)(void))c desde:(double)t0 que:(const char *)n {
+- (void)hasta:(BOOL (^)(void))c desde:(double)t0 que:(const char *)n y:(dispatch_block_t)luego {
     [_w layoutIfNeeded];
     if (!c() && ya() - t0 < 15) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self hasta:c desde:t0 que:n]; });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self hasta:c desde:t0 que:n y:luego]; });
         return;
     }
     printf("  %s: %.0f ms\n", n, (ya() - t0) * 1e3);
-    [self sigue];
+    if (luego) luego();
+    else [self sigue];
 }
 /* Desplaza como un dedo que no para y mide cada fotograma en el hilo de interfaz. */
 - (void)cuadro:(CADisplayLink *)c {
@@ -406,13 +407,14 @@ void KVGuionEmpezar(UIWindow *w) {
     [v layoutIfNeeded];
     [CATransaction flush];
     double d = ya() - a;
+    if (!v.llena) _huecos++;
     _peor = MAX(_peor, d);
     _suma += d;
     _hechos++;
     if (_hechos < _quedan) return;
     [_reloj invalidate];
     _reloj = nil;
-    printf("  %d fotogramas: media %.2f ms, peor %.2f ms, cpu %.3f s\n", _hechos, _suma / _hechos * 1e3, _peor * 1e3, cpu() - _antes);
+    printf("  %d fotogramas: media %.2f ms, peor %.2f ms, cpu %.3f s, con huecos %d\n", _hechos, _suma / _hechos * 1e3, _peor * 1e3, cpu() - _antes, _huecos);
     [self sigue];
 }
 - (void)captura:(NSString *)f {

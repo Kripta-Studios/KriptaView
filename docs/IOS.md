@@ -89,13 +89,25 @@ TestFlight también distribuye la aplicación a otras personas, así que la duda
 | — | Varias ventanas en el iPad, y menús con los atajos de `ATAJOS.md` |
 | Si falla a mitad un guardado sobre un fichero de otra aplicación, avisa | Lo termina o lo deshace al volver a abrirse |
 
+| No enseña las firmas digitales | «Firmas digitales», en Más opciones, si el documento las tiene |
+| Guarda en un documento firmado sin decir nada | Pregunta antes, una vez, y propone una copia |
+| Si el fichero cambia de tamaño con la aplicación cerrada, los cambios sin guardar se pierden | Pregunta si se recuperan |
+
+**Las firmas** se comprueban sin conectarse a la red. Se dice por separado si lo firmado sigue igual y si el certificado llega a una autoridad de las que trae el sistema. No se comprueba si se ha revocado.
+
 Si otra aplicación ha cambiado el fichero desde que se abrió, KriptaView pregunta antes de guardar encima.
+
+## Qué queda en el teléfono
+
+- **Recientes:** nombre, sitio, página y marcadores de cada documento, y la portada, salvo si tiene contraseña.
+- **Cambios sin guardar**, para no perderlos si el sistema cierra la aplicación. Llevan lo que se haya escrito en el documento, también si tiene contraseña. iOS los cifra mientras el teléfono está bloqueado, si tiene código; no van en la copia de seguridad y se borran al guardar o descartar, o a los 30 días.
+- **Un guardado cortado a mitad** en el fichero de otra aplicación, hasta que se termina. Si el fichero ha cambiado después, no se toca: lo que se guardaba aparece en la carpeta KriptaView de Archivos, con «(recuperado)» en el nombre.
 
 ## Lo que no llega
 
 Nada de esto tiene botón:
 
-- Comprobar las firmas digitales. El núcleo sabe hacerlo; Android tampoco lo enseña.
+- Abrir la versión que se firmó y compararla con la actual, como en Linux.
 - Traducir la selección.
 - La presentación a pantalla completa, los atajos de una sola letra y ⌘8, que están en macOS.
 - Una extensión propia para el menú de compartir. Desde otra aplicación se usa «Abrir en KriptaView».

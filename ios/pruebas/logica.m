@@ -3,6 +3,7 @@
  * en los que el original tiene que quedar byte a byte como estaba. Se pasa en macOS y con el destino de Catalyst.
  *   logica CIFRADO.pdf [VOLUMEN_PEQUEÑO]     (el volumen, de unos 2 MB: ios/compilar.sh pruebas lo crea) */
 #import "KVFichero.h"
+#import "KVFirmas.h"
 #include "KVFisica.h"
 #include "prueba.h"
 
@@ -34,7 +35,7 @@ static NSData *documento(int relleno) {
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 12 0 R 13 0 R 14 0 R] /DA (/Helv 0 Tf 0 g) /CO [14 0 R] >> >>",
         "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 300] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
         "<< /Type /Page /Parent 2 0 R /Contents 10 0 R /Annots [5 0 R 6 0 R 8 0 R 9 0 R 11 0 R 12 0 R 13 0 R 14 0 R] >>",
-        "<< /Type /Page /Parent 2 0 R /Contents 10 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 10 0 R /Annots [16 0 R] >>",
         "<< /Subtype /Widget /FT /Tx /F 4 /T (nombre) /V (Ana) /MaxLen 20 /Rect [10 270 110 290] >>",
         "<< /Subtype /Widget /FT /Btn /T (casilla) /Rect [10 150 30 170] /AS /Off /AP << /N << /Si 15 0 R /Off 15 0 R >> >> >>",
         "<< /FT /Btn /Ff 32768 /T (radio) /V /b /Kids [8 0 R 9 0 R] >>",
@@ -46,12 +47,13 @@ static NSData *documento(int relleno) {
         "<< /Subtype /Widget /FT /Tx /F 4 /T (b) /V (3) /Rect [150 240 200 260] >>",
         "<< /Subtype /Widget /FT /Tx /F 4 /T (total) /V (5) /Rect [150 210 200 230] /AA << /C << /S /JavaScript /JS (AFSimple_Calculate\\(\"SUM\", new Array\\(\"a\", \"b\"\\)\\);) >> >> >>",
         "<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0 >>\nstream\n\nendstream",
+        "<< /Type /Annot /Subtype /Text /F 192 /Rect [250 10 270 30] /C [1 0 0] >>", /* bloqueada */
         NULL,
     };
-    trozo v[16];
-    for (int i = 0; i < 16; i++) v[i] = o[i] ? (trozo){(const uint8_t *)o[i], strlen(o[i])} : (trozo){bulto.bytes, bulto.length};
+    trozo v[17];
+    for (int i = 0; i < 17; i++) v[i] = o[i] ? (trozo){(const uint8_t *)o[i], strlen(o[i])} : (trozo){bulto.bytes, bulto.length};
     size_t n;
-    uint8_t *b = pdf_trozos(v, 16, "/Root 1 0 R", &n);
+    uint8_t *b = pdf_trozos(v, 17, "/Root 1 0 R", &n);
     return [NSData dataWithBytesNoCopy:b length:n];
 }
 
@@ -125,6 +127,8 @@ static void notas(KVDoc *d) {
     KVFicha *f = [a en:0 notas:v seGuarda:YES punto:en_punto(30, 195) margen:2];
     COMPROBAR(f && f.antes == v[0] && !a.hay, "tocar una sin cambiarla no es un cambio");
     COMPROBAR(![a en:0 notas:v seGuarda:YES punto:en_punto(200, 20) margen:2], "fuera");
+    NSArray<KVNota *> *w = [KVNota leer:d.d pagina:1];
+    COMPROBAR(w.count == 1 && w[0].num <= 0 && !w[0].cambiable && ![w[0] tocable:YES], "una bloqueada no se cambia: %d", w.count ? w[0].num : -9);
     [a cambiar:f color:KV_CLAROS[1] texto:@"otro"];
     COMPROBAR(a.hay && a.puedeDeshacer && [a deshacer] == 0 && !a.hay && [a rehacer] == 0 && a.hay, "deshacer y rehacer");
     [a borrar:f];
@@ -246,6 +250,9 @@ static NSUInteger temporales(void) {
     return n;
 }
 
+static NSArray<KVNota *> *deTrazo(KVDoc *d) { /* en la segunda página, que trae además una nota bloqueada */
+    return [[KVNota leer:d.d pagina:1] filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(KVNota *n, NSDictionary *b) { return n.clase == KV_NOTA_TRAZO; }]];
+}
 static void guardarBien(KVAlmacen *a) {
     NSURL *u = en(@"bien.pdf");
     [documento(1000) writeToURL:u atomically:YES];
@@ -261,11 +268,11 @@ static void guardarBien(KVAlmacen *a) {
     KVDoc *d = abrirDoc(u);
     COMPROBAR([campo([KVCampo leer:d.d pagina:0], @"nombre").valor isEqualToString:@"Eva"], "el campo");
     COMPROBAR([KVNota leer:d.d pagina:0].count == 0, "la nota borrada");
-    NSArray<KVNota *> *n = [KVNota leer:ap.doc.d pagina:1];
+    NSArray<KVNota *> *n = deTrazo(ap.doc);
     COMPROBAR(n.count == 1 && n[0].clase == KV_NOTA_TRAZO && n[0].color == KV_VIVOS[1], "el trazo");
     /* seguir con lo mismo: borrar el trazo recién guardado y deshacerlo */
     COMPROBAR([g.notas ahora:n[0]] && [g.notas deshacer] == 1 && g.hay, "deshacer lo guardado");
-    COMPROBAR(guardar(g, ap, a, NO).que == KVGuardadoBien && [KVNota leer:ap.doc.d pagina:1].count == 0, "y volver a guardar");
+    COMPROBAR(guardar(g, ap, a, NO).que == KVGuardadoBien && !deTrazo(ap.doc).count, "y volver a guardar");
     COMPROBAR([g.notas deshacer] == 0 && guardar(g, ap, a, NO).que == KVGuardadoBien, "la que traía el documento se puede recuperar");
     n = [KVNota leer:ap.doc.d pagina:0];
     COMPROBAR(n.count == 1 && [n[0].texto isEqualToString:@"de antes"] && n[0].color == 0xffdb38, "igual que estaba: %06x", n.count ? n[0].color : 0);
@@ -498,6 +505,35 @@ static void despuesDelCorte(const char *yo) {
     COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && apuntados(diario) == 0 && v.count == 1, "y a la semana va aparte: %d", (int)v.count);
     COMPROBAR([KVNombreFichero(@"Informe 12/30.pdf") isEqualToString:@"Informe 12:30.pdf"], "nombres con dos puntos");
 }
+static void firmas(NSURL *datos) {
+    NSArray<KVFirma *> *(^de)(NSString *) = ^(NSString *n) {
+        KVDoc *d = abrirDoc([datos URLByAppendingPathComponent:n]);
+        return d ? [KVFirma leer:d.d] : nil;
+    };
+    NSString *(^dato)(KVFirma *, NSString *) = ^NSString *(KVFirma *f, NSString *k) {
+        for (NSArray<NSString *> *x in f.datos) if ([x[0] isEqualToString:k]) return x[1];
+        return nil;
+    };
+    KVFirma *f = de(@"rsa.pdf").firstObject;
+    COMPROBAR(f.estado == KV_FIRMA_CUADRA && [f.titulo isEqualToString:@"f_firma_bien"] && [f.texto isEqualToString:@"f_firma_bien_texto"], "cuadra: %s", f.titulo.UTF8String);
+    COMPROBAR(f.titular == KVDesconocida && dato(f, @"f_titular").length && [dato(f, @"f_autoridad") isEqualToString:@"f_desconocida"], "pero de una autoridad que el sistema no conoce: %d", (int)f.titular);
+    for (NSString *n in @[@"mal_contenido.pdf", @"mal_firma.pdf", @"mal_impostor.pdf"]) {
+        f = de(n).firstObject;
+        COMPROBAR(f && f.estado != KV_FIRMA_CUADRA && f.titular == KVSinComprobar && !dato(f, @"f_titular"), "%s: ni cuadra ni se dice de quién parece", n.UTF8String);
+    }
+    f = de(@"ampliada.pdf").firstObject;
+    COMPROBAR(f.estado == KV_FIRMA_CUADRA && [f.titulo isEqualToString:@"f_firma_antes"], "se añadió algo después: %s", f.titulo.UTF8String);
+    f = de(@"sellada.pdf").firstObject;
+    COMPROBAR((f.marcas & KV_FIRMA_SELLO_TIEMPO) && f.sello == KVDesconocida && [dato(f, @"f_autoridad") isEqualToString:@"f_desconocida"] && dato(f, @"f_autoridad_sello"), "un sello de cualquiera no acredita la fecha: %d", (int)f.sello);
+    f = de(@"sello.pdf").lastObject; /* detrás de una firma, que ya no llega al final */
+    COMPROBAR([f.titulo isEqualToString:@"f_sello_bien"] && !dato(f, @"f_titular") && dato(f, @"f_sellador"), "solo sello: %s", f.titulo.UTF8String);
+    f = de(@"certifica.pdf").firstObject;
+    COMPROBAR([f.clase isEqualToString:@"f_certificacion"] && [dato(f, @"f_permite") hasPrefix:@"f_permite_"], "certificación");
+    COMPROBAR([dato(de(@"autofirmada.pdf").firstObject, @"f_certificado") isEqualToString:@"f_autofirmado"], "autofirmada");
+    COMPROBAR(de(@"dos.pdf").count == 2, "dos firmas");
+    COMPROBAR(de(@"vacia.pdf").firstObject.estado == KV_FIRMA_NO_CUADRA, "sin nada dentro no cuadra");
+}
+
 /* Dos ficheros que solo se parecen no son el mismo; uno que se ha movido, sí. */
 static void parecidos(void) {
     NSFileManager *f = NSFileManager.defaultManager;
@@ -625,6 +661,7 @@ int main(int c, char **v) {
         guardarBien(a);
         copia(a);
         if (c > 1) cifrado(@(v[1]), a);
+        if (c > 1) firmas([[NSURL fileURLWithPath:@(v[1])].URLByDeletingLastPathComponent URLByAppendingPathComponent:@"firmas"]);
         fallosAlGuardar(c > 2 ? [NSURL fileURLWithPath:@(v[2])] : nil, a);
         parecidos();
         despuesDelCorte(v[0]);

@@ -61,7 +61,7 @@ if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
 endif()
 
 # ---------- la aplicación ----------
-set(LOGICA fuente/KVDatos.m fuente/KVDoc.m fuente/KVFichero.m fuente/KVFisica.c)
+set(LOGICA fuente/KVDatos.m fuente/KVFirmas.m fuente/KVDoc.m fuente/KVFichero.m fuente/KVFisica.c)
 set(ENCUADRE "${PROJECT_SOURCE_DIR}/android/jni/encuadre.c") # el mismo que en Android: dónde cae cada página y cómo se mueve
 set(SUELTOS recursos/PrivacyInfo.xcprivacy ${ICONOS})
 if(CMAKE_GENERATOR STREQUAL "Xcode")
@@ -89,7 +89,7 @@ set_source_files_properties("${G}/es.lproj/Localizable.strings" PROPERTIES MACOS
 # En iOS la firma de los delegados y los bloques viene dada, y a menudo sobra algún parámetro
 set(OPCIONES $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc> ${KV_AVISOS} -Wno-unused-parameter $<$<COMPILE_LANGUAGE:OBJC>:-Wundeclared-selector>)
 set(MARCOS "-framework UIKit" "-framework Foundation" "-framework QuartzCore" "-framework IOSurface" "-framework CoreGraphics" "-framework CoreText"
-    "-framework ImageIO" "-framework UniformTypeIdentifiers" "-framework SafariServices")
+    "-framework ImageIO" "-framework Security" "-framework UniformTypeIdentifiers" "-framework SafariServices")
 set(APOYO)
 if(CATALYST) # las cabeceras y las bibliotecas de iOS que lleva el SDK de macOS
     execute_process(COMMAND xcrun --sdk macosx --show-sdk-path OUTPUT_VARIABLE SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -128,6 +128,6 @@ if(KV_PRUEBAS AND CATALYST)
     target_include_directories(kv_ios_logica PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_compile_definitions(kv_ios_logica PRIVATE _DARWIN_C_SOURCE)
     target_compile_options(kv_ios_logica PRIVATE ${OPCIONES} ${APOYO})
-    target_link_libraries(kv_ios_logica PRIVATE kriptaview "-framework Foundation" "-framework CoreGraphics" "-framework IOSurface" "-framework ImageIO")
+    target_link_libraries(kv_ios_logica PRIVATE kriptaview "-framework Foundation" "-framework CoreGraphics" "-framework IOSurface" "-framework ImageIO" "-framework Security")
     target_link_options(kv_ios_logica PRIVATE ${APOYO_ENLACE})
 endif()

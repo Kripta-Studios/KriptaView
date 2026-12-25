@@ -447,7 +447,9 @@ static const float LADO_ICONO = 24;
 static BOOL iguales(id a, id b) { return a == b || [a isEqual:b]; }
 static int cuantos(NSData *d, size_t tam) { return (int)(d.length / tam); }
 
-@implementation KVNota
+@implementation KVNota {
+    BOOL _leida;
+}
 + (KVNota *)nueva:(kv_nota_clase)k pagina:(int)p color:(int)color texto:(NSString *)s {
     KVNota *n = [self new];
     n->_clase = k;
@@ -518,7 +520,8 @@ static int cuantos(NSData *d, size_t tam) { return (int)(d.length / tam); }
 - (BOOL)marca { return _clase >= KV_NOTA_RESALTADO && _clase <= KV_NOTA_TACHADO; }
 - (BOOL)completa { return _color >= 0 && (_clase == KV_NOTA_ICONO || _cuadros || _puntos); } /* se sabe todo para volver a crearla */
 - (BOOL)conTexto { return _texto.length > 0; }
-- (BOOL)cambiable { return _num > 0 || (_clase != KV_NOTA_OTRA && self.completa); }
+/* Las del documento sin número están bloqueadas. */
+- (BOOL)cambiable { return _num > 0 || (!_leida && _clase != KV_NOTA_OTRA && self.completa); }
 - (BOOL)tocable:(BOOL)si { return (self.conTexto || (si && self.cambiable)) && self.caja.x1 > self.caja.x0 && self.caja.y1 > self.caja.y0; }
 + (NSArray<NSNumber *> *)coloresDe:(kv_nota_clase)k {
     const int *v = k == KV_NOTA_RESALTADO || k == KV_NOTA_ICONO ? KV_CLAROS : KV_VIVOS;
@@ -559,6 +562,7 @@ static int cuantos(NSData *d, size_t tam) { return (int)(d.length / tam); }
         const kv_nota *q = &v[i];
         KVNota *x = [self nueva:q->clase pagina:p color:q->color texto:copia(q->texto)];
         x->_num = q->id;
+        x->_leida = YES;
         x->_opacidad = q->opacidad;
         x->_grosor = q->grosor;
         x->_autor = copia(q->autor);

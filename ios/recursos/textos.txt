@@ -17,3 +17,59 @@ recuperar_titulo | Recover unsaved changes? | ¿Recuperar los cambios sin guarda
 recuperar_texto | “%@” has changed since you made them. Some may end up out of place. | «%@» ha cambiado desde que los hiciste. Puede que alguno no quede en su sitio.
 recuperados | Unsaved changes recovered | Cambios sin guardar recuperados
 quedan_cambios | There are unsaved changes in “%@”. Open it to recover them. | Hay cambios sin guardar en «%@». Ábrelo para recuperarlos.
+firmas | Digital signatures | Firmas digitales
+firmas_mirando | Checking the signatures… | Comprobando las firmas…
+firmas_no | Couldn’t read the signatures | No se pudieron leer las firmas
+firmado_titulo | This document is signed | Este documento está firmado
+firmado_texto | Existing signatures only cover the original document. If you save your changes to it, other apps will warn that it was modified after signing. | Las firmas existentes solo cubren el documento original. Si guardas los cambios en él, otros programas avisarán de que se ha modificado después de firmarlo.
+f_firma | Digital signature | Firma digital
+f_sello | Timestamp | Sello de tiempo
+f_certificacion | Certification | Certificación
+f_firma_bien | The signature matches the whole file | La firma coincide con el archivo completo
+f_firma_antes | The signature matches an earlier version | La firma coincide con una versión anterior
+f_firma_mal | The signature doesn’t match | La firma no coincide
+f_firma_no | Couldn’t check the signature | No se pudo comprobar la firma
+f_sello_bien | The timestamp covers the whole file | El sello de tiempo cubre todo el archivo
+f_sello_antes | The timestamp covers an earlier version | El sello cubre una versión anterior
+f_sello_mal | The timestamp doesn’t match | El sello de tiempo no coincide
+f_sello_no | Couldn’t check the timestamp | No se pudo comprobar el sello de tiempo
+f_firma_bien_texto | The saved content matches what was signed. Trust in the certificate is shown separately. | El contenido guardado coincide con lo firmado. La confianza en el certificado se indica aparte.
+f_firma_antes_texto | Data was added after signing. | Se añadieron datos después de firmar.
+f_sello_bien_texto | The timestamp records a date. It does not identify the author of the document. | El sello registra una fecha. No identifica al autor del documento.
+f_sello_antes_texto | Data was added after the timestamp. The timestamp does not identify the author of the document. | Se añadieron datos después del sello. El sello no identifica al autor del documento.
+f_mal_texto | The data doesn’t match. This document can’t be attributed to the identity shown. | Los datos no coinciden. No se puede atribuir este documento a la identidad indicada.
+f_no_texto | Data is missing or the signature format is not supported. Authorship has not been confirmed. | Faltan datos o el formato de la firma no es compatible. No se ha confirmado la autoría.
+f_conocida | The chain currently leads to an authority trusted on this device. | La cadena llega hoy a una autoridad de confianza de este dispositivo.
+f_conocida_entonces | The chain leads to an authority trusted on this device on the date of the timestamp. | La cadena llega a una autoridad de confianza de este dispositivo en la fecha del sello.
+f_desconocida | Couldn’t confirm the authority on this device. | No se pudo confirmar la autoridad en este dispositivo.
+f_fuera | A certificate in the chain is not valid today. | Un certificado de la cadena no está vigente hoy.
+f_fuera_entonces | A certificate in the chain was not valid on the date of the timestamp. | Un certificado de la cadena no estaba vigente en la fecha del sello.
+f_sin_comprobar | Authority not checked on this device. | Autoridad sin comprobar en este dispositivo.
+f_titular | Certificate holder | Titular del certificado
+f_organizacion | Organisation | Organización
+f_emisor | Issuer | Emisor
+f_autoridad | Authority | Autoridad
+f_certificado | Certificate | Certificado
+f_autofirmado | Self-signed. On its own it does not confirm the identity. | Autofirmado. Por sí solo no confirma la identidad.
+f_vigencia | Validity | Vigencia
+f_no_vigente | The certificate was not valid on the date shown. | El certificado no estaba en vigor en la fecha indicada.
+f_metodo | Method | Método
+f_debil | An old algorithm or a short key was used. | Se utilizó un algoritmo antiguo o una clave corta.
+f_fecha_sello | Timestamp date | Fecha del sello
+f_fecha_dicha | Date stated by the signer | Fecha declarada
+f_sellador | Timestamped by | Sellador
+f_autoridad_sello | Timestamp authority | Autoridad del sello
+f_permite | Changes allowed | Cambios permitidos
+f_permite_1 | No changes. | Ningún cambio.
+f_permite_2 | Filling in and signing. | Rellenar y firmar.
+f_permite_3 | Filling in, signing and annotating. | Rellenar, firmar y anotar.
+f_permite_no | Unknown. | No se conocen.
+f_motivo | Reason | Motivo
+f_lugar | Location | Lugar
+f_contacto | Contact | Contacto
+f_desde | Valid from | Válido desde
+f_hasta | Valid until | Válido hasta
+f_alcance | Scope | Alcance
+f_sin_red | The Internet was not consulted to see whether the certificate was revoked. | No se consultó por Internet si el certificado fue revocado.
+f_campo | Field | Campo
+f_ir | Go to its page | Ir a su página

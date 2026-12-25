@@ -80,6 +80,7 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 
 /* seleccionar y buscar */
 @property (nonatomic, readonly) KVSeleccion *seleccion;
+@property (nonatomic, readonly) BOOL llena;                  /* en el último fotograma no había huecos, aunque algo se viera borroso */
 @property (nonatomic, readonly) BOOL nitida;                 /* todo lo que se ve, ya a su tamaño. Para las medidas */
 @property (nonatomic, readonly) BOOL manejando;
 @property (nonatomic, strong, nullable) KVHallazgos *hallazgos;

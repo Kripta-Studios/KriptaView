@@ -178,7 +178,7 @@ typedef NS_ENUM(int, Manejo) { M_NADA = 0, M_TIRADOR, M_PALABRAS, M_RATON };
     kv_hoja *_hojas;
     kv_pieza *_piezas;
     kv_cuad *_cuads;
-    int _nh;
+    int _nh, _np;                       /* hojas y piezas del último fotograma */
     CALayer *_papeles, *_teselas, *_mezclas, *_bordes, *_encimas, *_tiradores;
     NSDictionary<NSString *, id> *_mezcladas;   /* las del último fotograma */
     unsigned _versiones;
@@ -286,7 +286,7 @@ typedef NS_ENUM(int, Manejo) { M_NADA = 0, M_TIRADOR, M_PALABRAS, M_RATON };
     _conVentana = NO;
     _columnas = 0;
     _hallazgos = nil;
-    _nh = 0;
+    _nh = _np = 0;
     [self vaciarCapas];
     [self ventana];
     [self accesibleReiniciar];
@@ -397,18 +397,21 @@ typedef NS_ENUM(int, Manejo) { M_NADA = 0, M_TIRADOR, M_PALABRAS, M_RATON };
 /* ¿Tiene ya el nuevo dibujado lo que se está viendo? Lo pide con el encuadre de ahora. */
 - (BOOL)calentar { return [self nitidaEn:_siguiente]; }
 - (BOOL)nitida { return self.listo && [self nitidaEn:_doc]; }
+- (BOOL)llena { return self.listo && [self cubren:_np hojas:_nh nitidas:NO]; }
 - (BOOL)nitidaEn:(KVDoc *)d {
     int vis = 0;
     kva_hojas(_e, 0, 0, _hojas, HOJAS, &vis);
     kv_fotograma f = {.hojas = _hojas, .n = vis, .n_visibles = vis, .ventana_w = _e->vw, .ventana_h = _e->vh, .giro = kv_vista_giro_actual(_e->v),
         .tema = (kv_tema)_tema};
-    int m = kv_teselas_fotograma(d.teselas, &f, _piezas, PIEZAS);
+    return [self cubren:kv_teselas_fotograma(d.teselas, &f, _piezas, PIEZAS) hojas:vis nitidas:YES];
+}
+- (BOOL)cubren:(int)m hojas:(int)vis nitidas:(BOOL)si {
     double falta = 0;
 #define DENTRO(q, w, h) (fmax(0, fmin((q).x + (w), _e->vw) - fmax((q).x, 0)) * fmax(0, fmin((q).y + (h), _e->vh) - fmax((q).y, 0)))
     for (int i = 0; i < vis; i++) falta += DENTRO(_hojas[i], _hojas[i].ancho, _hojas[i].alto);
     if (falta <= 0) return NO;
     double toda = falta;
-    for (int i = 0; i < m; i++) if (_piezas[i].nitida && _piezas[i].textura) falta -= DENTRO(_piezas[i], _piezas[i].w, _piezas[i].h);
+    for (int i = 0; i < m; i++) if ((_piezas[i].nitida || !si) && _piezas[i].textura) falta -= DENTRO(_piezas[i], _piezas[i].w, _piezas[i].h);
     return falta <= toda * 0.005;
 }
 
@@ -474,7 +477,7 @@ static void colocar(CALayer *c, double x, double y, double w, double h) {
     int vis = 0, n = kva_hojas(_e, 1.5 * _e->vh, _velocidad, _hojas, HOJAS, &vis);
     kv_fotograma f = {.hojas = _hojas, .n = n, .n_visibles = vis, .ventana_w = _e->vw, .ventana_h = _e->vh, .giro = kv_vista_giro_actual(_e->v),
         .tema = (kv_tema)_tema, .velocidad = _velocidad, .en_gesto = gesto};
-    int m = kv_teselas_fotograma(_doc.teselas, &f, _piezas, PIEZAS);
+    int m = _np = kv_teselas_fotograma(_doc.teselas, &f, _piezas, PIEZAS);
     _nh = vis;
     double k = 1 / _escala, tx = -round(_x.tira) * k, ty = -round(_y.tira) * k;
     KVTinte tinte = KVTinteDe(_tema, exp2(round(log2(kv_vista_zoom_actual(_e->v)) * 2) / 2));
