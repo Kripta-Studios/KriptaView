@@ -5,7 +5,7 @@
 /* ==================== Escribir un comentario ==================== */
 
 /* Un toque de más no tira lo escrito: solo se cierra con sus botones. */
-@interface KVEscribir : UIViewController
+@interface KVEscribir : UIViewController <KVAcabable>
 - (instancetype)initCon:(NSString *)titulo texto:(nullable NSString *)t al:(void (^)(NSString *s))al;
 @end
 @implementation KVEscribir {
@@ -71,6 +71,7 @@
     return @[[UIKeyCommand keyCommandWithInput:@"\r" modifierFlags:UIKeyModifierCommand action:@selector(hecho)],
              [UIKeyCommand keyCommandWithInput:UIKeyInputEscape modifierFlags:0 action:@selector(cancelarTecla)]];
 }
+- (void)acabarYa { [self hecho]; }
 - (void)cancelarTecla { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)hecho {
     NSString *s = [_t.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];

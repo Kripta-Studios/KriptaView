@@ -64,13 +64,33 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
 #endif
     NSUserActivity *a = nil;
     for (NSUserActivity *x in o.userActivities) if ([x.activityType isEqualToString:KVActividadDocumento]) a = x;
-    if (!a && !o.URLContexts.count) a = q.stateRestorationActivity;
+    if (!a) a = q.stateRestorationActivity;
     [_window makeKeyAndVisible];
-    if (o.URLContexts.count) [self scene:s openURLContexts:o.URLContexts];
-    else if (a.userInfo) [self poner:[[KVLector alloc] initConSesion:a.userInfo] animar:NO];
+    [self decirRescatados];
+    if (o.URLContexts.count) {
+        [self scene:s openURLContexts:o.URLContexts];
+        /* se abre el que se pide, pero lo que quedó sin guardar en el de antes no se calla */
+        NSString *n = a.userInfo ? [KVLector conCambios:a.userInfo] : nil;
+        if (n) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo.lector avisar:LF(@"quedan_cambios", n)]; });
+    } else if (a.userInfo) [self poner:[[KVLector alloc] initConSesion:a.userInfo] animar:NO];
 #ifdef KV_GUION
     KVGuionEmpezar(_window);
 #endif
+}
+/* Versiones que se quedaron a medio guardar en un fichero que luego ha cambiado: están en la carpeta de la aplicación. */
+- (void)decirRescatados {
+    __weak KVEscena *yo = self;
+    dispatch_async(KVFondo(), ^{
+        NSArray *v = KVRescatados();
+        if (v.count) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo rescatados:v]; });
+    });
+}
+- (void)rescatados:(NSArray<NSString *> *)v {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"rescatado_titulo") message:LF(@"rescatado_texto", [v componentsJoinedByString:@"\n"]) preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:KVAccion(L(@"aceptar"), UIAlertActionStyleDefault, nil)];
+    UIViewController *c = _nav;
+    while (c.presentedViewController && !c.presentedViewController.isBeingDismissed) c = c.presentedViewController;
+    [c presentViewController:a animated:YES completion:nil];
 }
 - (NSUserActivity *)stateRestorationActivityForScene:(UIScene *)s {
     (void)s;
@@ -92,7 +112,10 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
 - (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)v {
     (void)s;
     UIOpenURLContext *c = v.anyObject;
-    if (c.URL.isFileURL) [self abrir:c.options.openInPlace ? c.URL : aDocumentos(c.URL)];
+    if (!c.URL.isFileURL) return;
+    NSURL *u = c.options.openInPlace ? c.URL : aDocumentos(c.URL);
+    if (!self.lector && _nav.presentedViewController && !_nav.presentedViewController.isBeingDismissed) [_nav dismissViewControllerAnimated:NO completion:^{ [self abrir:u]; }];
+    else [self abrir:u];
 }
 /* Una copia para nosotros, que el sistema deja en Documents/Inbox: a la carpeta que se ve en Archivos. */
 static NSURL *aDocumentos(NSURL *u) {
@@ -116,7 +139,8 @@ static NSURL *aDocumentos(NSURL *u) {
         [self poner:[[KVLector alloc] initCon:u] animar:YES];
         return;
     }
-    [l conCambios:L(@"descartar") seguir:^{ [yo poner:[[KVLector alloc] initCon:u] animar:NO]; }];
+    __weak KVLector *este = l;
+    [l despejarY:^{ [este conCambios:L(@"descartar") seguir:^{ [yo poner:[[KVLector alloc] initCon:u] animar:NO]; }]; }];
 }
 - (void)poner:(KVLector *)l animar:(BOOL)si {
     if (!l) return;
@@ -175,16 +199,6 @@ static void limpiar(void) {
     c.delegateClass = KVEscena.class;
     return c;
 }
-- (void)application:(UIApplication *)a didDiscardSceneSessions:(NSSet<UISceneSession *> *)v {
-    (void)a;
-    for (UISceneSession *s in v) {
-        NSString *n = s.stateRestorationActivity.userInfo[@"fichero"];
-        if (![n isKindOfClass:NSString.class] || !n.length) continue;
-        NSURL *c = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"sesiones"];
-        [NSFileManager.defaultManager removeItemAtURL:[c URLByAppendingPathComponent:n.lastPathComponent] error:NULL];
-    }
-}
-
 /* ---------- menús: los atajos de docs/ATAJOS.md para Mac ---------- */
 
 static UIKeyCommand *orden(NSString *t, SEL s, NSString *k, UIKeyModifierFlags m) {

@@ -6,12 +6,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* ---------- recientes ---------- */
 
+/* Con `alternarDe:`, en su hilo, que es el principal; `object`, el KVMarcas. */
+extern NSNotificationName const KVMarcasHanCambiado;
 /* Marcadores de un documento, compartidos por todas las ventanas que lo tengan abierto. Cada cambio da una lista nueva, y
  * así se puede escribir en otro hilo la de antes. */
 @interface KVMarcas : NSObject
 @property (atomic, copy) NSIndexSet *paginas;
 - (BOOL)hayDe:(int)desde a:(int)hasta;          /* en [desde, hasta): en doble página, las dos que se ven */
 - (void)alternarDe:(int)desde a:(int)hasta;     /* quita los que haya o, si no hay ninguno, marca la primera */
+- (void)unir:(NSIndexSet *)v;
 @end
 
 @interface KVReciente : NSObject
@@ -22,7 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) int paginas, pagina, giro;
 @property (nonatomic) float y;                          /* altura de la página (puntos) que quedaba arriba */
 @property (nonatomic) float zoom;                       /* 0: ajustado; si no, respecto a ese ajuste */
-@property (nonatomic, strong) KVMarcas *marcas;
+@property (atomic, strong) KVMarcas *marcas;
 @property (nonatomic, readonly) NSString *clave;        /* nombre de fichero para su miniatura */
 @property (nonatomic, readonly) float avance;           /* de 0 a 1 */
 - (nullable NSURL *)url;                                /* puede bloquear: pregunta a quien lo guarda */
@@ -35,7 +38,7 @@ NS_ASSUME_NONNULL_BEGIN
 /* Bloquean la primera vez. */
 - (NSArray<KVReciente *> *)visibles;
 - (nullable KVReciente *)buscar:(NSString *)ruta nombre:(NSString *)n tamano:(int64_t)t;
-/* En su cola; el aviso, en el hilo principal. */
+/* En su cola, y tal como está ahora; el aviso, en el hilo principal. */
 - (void)apuntar:(KVReciente *)x;
 - (void)quitar:(KVReciente *)x;
 @property (nonatomic, copy, nullable) dispatch_block_t alCambiar;
@@ -55,7 +58,7 @@ KVHuella KVHuellaDe(NSURL *u);
 @property (nonatomic, readonly) int64_t tamano;
 @property (nonatomic, strong, nullable) KVDoc *doc;
 @property (nonatomic, strong, nullable) KVReciente *entrada;
-@property (nonatomic, readonly) BOOL protegido;         /* con contraseña: de lo que contiene no se guarda nada, tampoco la miniatura */
+@property (nonatomic, readonly) BOOL protegido;         /* con contraseña: no se le hace miniatura */
 @property (nonatomic, readonly) BOOL escribible;        /* se puede guardar en el mismo sitio */
 @property (nonatomic, readonly) KVHuella huella;
 - (instancetype)initCon:(NSURL *)u;
@@ -74,6 +77,7 @@ typedef NS_ENUM(NSInteger, KVGuardar) {
     KVGuardarNucleo,        /* no se ha podido escribir el documento: `error` */
     KVGuardarSinSitio,      /* disco lleno, sin permiso, solo lectura... */
     KVGuardarCambiado,      /* otro lo ha cambiado desde que se abrió */
+    KVGuardarCortado,       /* se ha quedado a medias y no se ha podido deshacer: está en el diario */
 };
 
 /* Pone `nuevo` en el sitio de `destino`, que queda entero de una versión o de la otra, pase lo que pase. `antes`: cómo
@@ -82,11 +86,16 @@ KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, const KVHuella *_Nullable ante
 /* Lo mismo donde no se deja sustituir el fichero, solo escribir en él: con la versión nueva y la de antes apuntadas en
  * `diario`, para acabar o deshacer aunque se corte a mitad. */
 KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario);
-/* Al arrancar: acaba lo que se cortó. Devuelve cuántos. */
-int KVAcabarPendientes(NSURL *diario);
+/* Al arrancar: acaba lo que se cortó, y solo si el fichero sigue a medias: si otro lo ha cambiado después, no se toca.
+ * Entonces, y cuando en una semana no se ha podido llegar a él, la versión que se guardaba va a `rescate` con otro nombre.
+ * Devuelve cuántos ha acabado; en `rescatados`, esos nombres. */
+int KVAcabarPendientes(NSURL *diario, NSURL *rescate, NSMutableArray<NSString *> *_Nullable rescatados);
 NSURL *KVDiario(void);
 /* Eso mismo una sola vez, con el diario de la aplicación; quien llegue mientras, espera. Bloquea. */
 void KVAcabarAntes(void);
+NSArray<NSString *> *KVRescatados(void);     /* los nombres de lo que ha ido a Documents, una sola vez. Bloquea */
+/* El nombre que se lee de un fichero, como hay que escribirlo en una ruta. */
+NSString *KVNombreFichero(NSString *n);
 /* Para las pruebas: se llama con lo que lleva escrito encima. */
 extern void (^_Nullable KVAlEscribir)(int64_t escritos);
 

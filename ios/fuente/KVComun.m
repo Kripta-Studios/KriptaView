@@ -314,6 +314,16 @@ static const UIEdgeInsets AIRE = {10, 18, 10, 18};
 }
 @end
 
+dispatch_block_t KVSinCortar(void) {
+    __block UIBackgroundTaskIdentifier t = UIBackgroundTaskInvalid;
+    dispatch_block_t fin = ^{
+        if (t == UIBackgroundTaskInvalid) return;
+        [UIApplication.sharedApplication endBackgroundTask:t];
+        t = UIBackgroundTaskInvalid;
+    };
+    t = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:fin];
+    return fin;
+}
 void KVAviso(UIView *en, NSString *s) {
     UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, s);
     if (!en) return;

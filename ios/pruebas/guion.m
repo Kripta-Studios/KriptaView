@@ -3,7 +3,9 @@
  *   abrir RUTA | espera SEGUNDOS | tam ANCHO ALTO | captura FICHERO.png | lector MENSAJE | pagina MENSAJE | anotador MENSAJE
  *   ir PÁGINA | buscar TEXTO | mira CLAVE (de la página) | toca X Y | pulsa TEXTO DE ACCESIBILIDAD | desplaza PUNTOS FOTOGRAMAS | movil | hoja FICHERO.png
  *   rellena N TEXTO | marca N | campos | notas | ficha N QUÉ | pon X Y | resalta TIPO COLOR | letra CATEGORÍA | opciones [CUÁL] | voz | primero RUTA | salto PÁGINA | acerca | dialogo | escribe TEXTO | responde BOTÓN | sesion | recupera
- *   menus | manda MENSAJE (como un atajo) | copiado | papel FICHERO.pdf | provisionales | ajuste CLAVE VALOR | tema N | aspecto N | arbol | inicio | memoria | salir */
+ *   menus | manda MENSAJE (como un atajo) | copiado | adjuntos [N] | papel FICHERO.pdf | provisionales | ajuste CLAVE VALOR | tema N | aspecto N | arbol | inicio | memoria | salir
+ *   lee CLAVE (del lector) | encima (qué hay) | arriba MENSAJE | comenta TEXTO (en el comentario abierto) | anade FICHERO (un byte)
+ *   panel PESTAÑA | fila N | desfila N | marcador N (como si lo cambiara otra ventana) | sinpaneles (uno de mentira al elegir ficheros) | elige RUTA */
 #import "KVLector.h"
 #import "KVPagina.h"
 #import "KVAnotador.h"
@@ -26,6 +28,21 @@
     return nil;
 }
 @end
+
+/* El de elegir ficheros es del sistema y saldría en el Mac. */
+@interface KVDeMentira : UIViewController
+@property (nonatomic, weak) id<UIDocumentPickerDelegate> delegate;
+@property (nonatomic) BOOL shouldShowFileExtensions;
+@property (nonatomic, copy) NSArray<NSURL *> *lleva;
+@end
+@implementation KVDeMentira
+@end
+__attribute__((ns_returns_retained)) static id deMentira(__attribute__((ns_consumed)) id yo, SEL s, NSArray *v, BOOL copia) {
+    (void)yo, (void)s, (void)copia;
+    KVDeMentira *m = [KVDeMentira new];
+    m.lleva = v;
+    return m;
+}
 
 @interface KVGuion : NSObject
 @end
@@ -222,8 +239,12 @@ void KVGuionEmpezar(UIWindow *w) {
             }] writeToFile:r atomically:YES];
             printf("  %ld de %ld páginas\n", (long)n, (long)g.numberOfPages);
         } else if ([q isEqual:@"provisionales"]) { /* las copias que se hacen para compartir e imprimir */
-            for (NSString *x in [NSFileManager.defaultManager subpathsAtPath:NSTemporaryDirectory()]) if ([x hasPrefix:@"copia-"]) printf("  %s\n", x.UTF8String);
+            for (NSString *x in [NSFileManager.defaultManager subpathsAtPath:NSTemporaryDirectory()]) if ([x hasPrefix:@"copia-"] || [x hasPrefix:@"adjunto-"]) printf("  %s\n", x.UTF8String);
             printf("  encima: %s\n", object_getClassName(self.arriba));
+        } else if ([q isEqual:@"adjuntos"]) { /* y con un número detrás, pide dónde guardarlo */
+            NSArray *a = [self.lector valueForKey:@"_adjuntos"];
+            if (r.length) ((void (*)(id, SEL, id))objc_msgSend)(self.lector, NSSelectorFromString(@"pedirSitio:"), a[(NSUInteger)r.intValue]);
+            else for (id x in a) printf("  «%s»\n", [[x valueForKey:@"nombre"] UTF8String]);
         } else if ([q isEqual:@"copiado"]) {
             NSString *s = [UIPasteboard pasteboardWithName:@"com.kriptastudios.kriptaview.guion" create:YES].string;
             printf("  %lu letras: %s\n", (unsigned long)s.length, [s substringToIndex:MIN(60u, s.length)].UTF8String);
@@ -247,6 +268,47 @@ void KVGuionEmpezar(UIWindow *w) {
             [self voz:self.arriba.view nivel:0];
         } else if ([q isEqual:@"letra"]) {
             if (@available(iOS 17, *)) _w.windowScene.traitOverrides.preferredContentSizeCategory = r;
+        } else if ([q isEqual:@"lee"]) {
+            printf("  %s = %s\n", r.UTF8String, [[self.lector valueForKeyPath:r] description].UTF8String);
+        } else if ([q isEqual:@"encima"]) {
+            printf("  %s, en %s\n", object_getClassName(self.arriba), object_getClassName(self.lector ?: (id)_w.rootViewController));
+        } else if ([q isEqual:@"arriba"]) {
+            [self manda:r a:self.arriba];
+        } else if ([q isEqual:@"comenta"]) {
+            ((UITextView *)[self.arriba valueForKey:@"_t"]).text = r;
+        } else if ([q isEqual:@"anade"]) {
+            NSFileHandle *f = [NSFileHandle fileHandleForWritingAtPath:r];
+            [f seekToEndOfFile];
+            [f writeData:[NSData dataWithBytes:"\n" length:1]];
+            [f closeFile];
+        } else if ([q isEqual:@"panel"]) {
+            KVAjustes.pestana = r.intValue;
+            [self.lector performSelector:NSSelectorFromString(@"abrirPanel:") withObject:v];
+        } else if ([q isEqual:@"fila"] || [q isEqual:@"desfila"]) {
+            id panel = [self.lector valueForKey:@"_panel"];
+            UITableView *t = [panel valueForKey:@"_lista"];
+            NSIndexPath *i = [NSIndexPath indexPathForRow:r.integerValue - 1 inSection:0];
+            printf("  %ld filas\n", (long)[t numberOfRowsInSection:0]);
+            if (i.row < [t numberOfRowsInSection:0]) {
+                if (q.length == 4) [t.delegate tableView:t didSelectRowAtIndexPath:i];
+                else [t.dataSource tableView:t commitEditingStyle:UITableViewCellEditingStyleDelete forRowAtIndexPath:i];
+            }
+            printf("  quedan %ld\n", (long)[t numberOfRowsInSection:0]);
+        } else if ([q isEqual:@"marcador"]) {
+            [(KVMarcas *)[self.lector valueForKeyPath:@"ap.entrada.marcas"] alternarDe:r.intValue - 1 a:r.intValue];
+        } else if ([q isEqual:@"sinpaneles"]) {
+            Method m = class_getInstanceMethod(UIDocumentPickerViewController.class, @selector(initForExportingURLs:asCopy:));
+            method_setImplementation(m, (IMP)deMentira);
+        } else if ([q isEqual:@"elige"]) {
+            KVDeMentira *m = (KVDeMentira *)self.arriba;
+            NSURL *u = [NSURL fileURLWithPath:r];
+            if (![m isKindOfClass:KVDeMentira.class]) printf("  no está eligiendo: %s\n", object_getClassName(m));
+            else {
+                [NSFileManager.defaultManager moveItemAtURL:m.lleva.firstObject toURL:u error:NULL];
+                id<UIDocumentPickerDelegate> d = m.delegate;
+                [m dismissViewControllerAnimated:YES completion:nil];
+                [d documentPicker:(id)m didPickDocumentsAtURLs:@[u]];
+            }
         } else if ([q isEqual:@"acerca"]) {
             [(UINavigationController *)_w.rootViewController pushViewController:[NSClassFromString(@"KVAcerca") new] animated:NO];
         } else if ([q isEqual:@"dialogo"]) { /* lo que se ve de un aviso */

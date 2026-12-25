@@ -49,6 +49,12 @@ UIView *KVApartado(NSString *texto);
 
 /* Aviso corto que se va solo; VoiceOver lo lee. */
 void KVAviso(UIView *en, NSString *texto);
+/* Lo que, si hay que quitarlo de en medio, se da por hecho en vez de perderse. */
+@protocol KVAcabable <NSObject>
+- (void)acabarYa;
+@end
+/* Tiempo para acabar aunque se pase a otra aplicación; al terminar se llama a lo que devuelve. Hilo principal. */
+dispatch_block_t KVSinCortar(void);
 UIAlertAction *KVAccion(NSString *texto, UIAlertActionStyle estilo, void (^_Nullable al)(void));
 
 /* ---------- ajustes de la aplicación ---------- */

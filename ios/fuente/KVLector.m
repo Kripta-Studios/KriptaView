@@ -14,16 +14,25 @@ static const NSTimeInterval DESPIERTA = 10 * 60;
 /* ==================== Elegir ficheros ==================== */
 
 @interface KVSelectorFichero : NSObject <UIDocumentPickerDelegate>
-@property (nonatomic, copy) void (^al)(NSURL *_Nullable u);
+@property (nonatomic, copy) void (^al)(NSURL *_Nullable u); /* se llama siempre, una sola vez */
++ (nullable instancetype)de:(UIViewController *)p;
+- (void)dar:(nullable NSURL *)u;
 @end
+static const char SUYO;
 @implementation KVSelectorFichero
 + (void)sacar:(UIDocumentPickerViewController *)p desde:(UIViewController *)v al:(void (^)(NSURL *))al {
     KVSelectorFichero *y = [self new];
     y.al = al;
     p.delegate = y;
     p.shouldShowFileExtensions = YES;
-    objc_setAssociatedObject(p, _cmd, y, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(p, &SUYO, y, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [v presentViewController:p animated:YES completion:nil];
+    if (!p.presentingViewController) dispatch_async(dispatch_get_main_queue(), ^{ [y dar:nil]; }); /* no ha podido salir */
+}
++ (instancetype)de:(UIViewController *)p { return objc_getAssociatedObject(p, &SUYO); }
+- (void)dealloc {
+    void (^b)(NSURL *) = _al;
+    if (b) dispatch_async(dispatch_get_main_queue(), ^{ b(nil); });
 }
 - (void)dar:(NSURL *)u {
     void (^b)(NSURL *) = _al;
@@ -111,9 +120,11 @@ static void sombra(UIView *v) {
     unsigned _opciones;
     BOOL _mostrarPendiente;
 
-    dispatch_block_t _trasGuardar;
-    NSDictionary *_deAntes;             /* cambios de antes de que el sistema cerrase la aplicación */
+    dispatch_block_t _trasGuardar, _finGuardar;
+    NSDictionary *_deAntes;             /* cambios de antes de que se cerrase la aplicación, sin recuperar aún */
     NSString *_ficheroSesion;
+    NSDictionary *_sesion;              /* de la que se viene, hasta dar con el fichero */
+    BOOL _deOtraVez, _soltado;          /* los cambios los dejó otra ventana, que ya no está */
     BOOL _delante;
 }
 
@@ -121,43 +132,69 @@ static void sombra(UIView *v) {
     if (!(self = [super init])) return nil;
     _url = u;
     _ap = [[KVApertura alloc] initCon:u];
-    _paginaMostrada = -1;
-    _conBarras = YES;
-    _ficheroSesion = NSUUID.UUID.UUIDString;
+    [self empezar:NSUUID.UUID.UUIDString];
     return self;
 }
+- (void)empezar:(NSString *)sesion {
+    _paginaMostrada = -1;
+    _conBarras = YES;
+    _ficheroSesion = sesion;
+    [enUso() addObject:sesion];
+}
+- (void)dealloc { if (_ficheroSesion) [enUso() removeObject:_ficheroSesion]; }
 - (id)pagina { return _vista; }
 - (BOOL)abierto { return _ap.doc != nil && _textos != nil; }
 
 /* ==================== Sesión ==================== */
 
-static NSURL *deSesion(NSString *n) {
+/* En `sesiones/`, los cambios sin guardar de cada ventana, para cuando se cierre la aplicación. Los que nadie reclama se
+ * ofrecen al volver a abrir ese documento, y a los 30 días se borran (KVEscena.m). */
+static NSURL *carpetaSesiones(void) {
     NSURL *c = [[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"sesiones"];
-    [NSFileManager.defaultManager createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL];
-    return [c URLByAppendingPathComponent:n.lastPathComponent];
+    static dispatch_once_t una;
+    dispatch_once(&una, ^{
+        [NSFileManager.defaultManager createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL];
+        [c setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL]; /* lo escrito en un documento no sale del teléfono */
+    });
+    return c;
+}
+static NSURL *deSesion(NSString *n) { return [carpetaSesiones() URLByAppendingPathComponent:n.lastPathComponent]; }
+static NSDictionary *leerSesion(NSString *n) {
+    NSData *q = [n isKindOfClass:NSString.class] && n.length ? [NSData dataWithContentsOfURL:deSesion(n)] : nil;
+    id x = q ? [NSPropertyListSerialization propertyListWithData:q options:0 format:NULL error:NULL] : nil;
+    return [x isKindOfClass:NSDictionary.class] ? x : nil;
+}
+/* Por la ruta o, si ha cambiado (pasa al actualizar la aplicación, con lo que está en su carpeta), por el nombre y la huella. */
+static BOOL esDe(NSDictionary *s, KVApertura *ap) {
+    return [s[@"ruta"] isEqual:ap.url.path] || ([s[@"nombre"] isEqual:ap.nombre] && [s[@"tamano"] isEqual:@(ap.huella.tam)] && [s[@"ns"] isEqual:@(ap.huella.ns)]);
+}
+static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas */
+    static NSMutableSet *s;
+    static dispatch_once_t una;
+    dispatch_once(&una, ^{ s = [NSMutableSet new]; });
+    return s;
+}
++ (NSString *)conCambios:(NSDictionary *)d {
+    NSString *n = leerSesion(d[@"fichero"])[@"nombre"];
+    return [n isKindOfClass:NSString.class] ? n : nil;
 }
 - (instancetype)initConSesion:(NSDictionary *)d {
-    NSData *permiso = d[@"permiso"];
+    if (![d[@"permiso"] isKindOfClass:NSData.class] || !(self = [super init])) return nil;
     NSString *n = d[@"fichero"];
-    BOOL viejo = NO;
-    NSURL *u = [permiso isKindOfClass:NSData.class] ? [NSURL URLByResolvingBookmarkData:permiso options:0 relativeToURL:nil bookmarkDataIsStale:&viejo error:NULL] : nil;
-    if (!u || !(self = [self initCon:u])) return nil;
-    if ([n isKindOfClass:NSString.class] && n.length) {
-        _ficheroSesion = n.lastPathComponent;
-        NSData *q = [NSData dataWithContentsOfURL:deSesion(_ficheroSesion)];
-        id x = q ? [NSPropertyListSerialization propertyListWithData:q options:0 format:NULL error:NULL] : nil;
-        _deAntes = [x isKindOfClass:NSDictionary.class] ? x : nil;
-    }
+    _sesion = d;
+    [self empezar:[n isKindOfClass:NSString.class] && n.length ? n.lastPathComponent : NSUUID.UUID.UUIDString];
+    _deAntes = leerSesion(_ficheroSesion);
     return self;
 }
 - (NSDictionary *)sesion {
+    if (_sesion && !_soltado) return _sesion;
     if (!_ap.url) return nil;
     NSData *permiso = _ap.entrada.permiso ?: [_ap.url bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL];
     if (!permiso) return nil;
     NSURL *f = deSesion(_ficheroSesion);
-    if (self.abierto) {
+    if (self.abierto && !_deAntes) {
         if (_guardado.hay) {
-            NSDictionary *x = @{@"tamano": @(_ap.tamano), @"campos": [_guardado.formulario aLista], @"notas": [_guardado.notas aLista]};
+            NSDictionary *x = @{@"ruta": _ap.url.path ?: @"", @"nombre": _ap.nombre, @"tamano": @(_ap.huella.tam), @"ns": @(_ap.huella.ns), @"campos": [_guardado.formulario aLista], @"notas": [_guardado.notas aLista]};
             /* con lo escrito en el documento dentro: cifrado por el sistema mientras el teléfono está bloqueado */
             NSData *q = [NSPropertyListSerialization dataWithPropertyList:x format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
             [q writeToURL:f options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUnlessOpen error:NULL];
@@ -165,14 +202,17 @@ static NSURL *deSesion(NSString *n) {
             [NSFileManager.defaultManager removeItemAtURL:f error:NULL];
         }
     }
-    return @{@"permiso": permiso, @"fichero": _ficheroSesion};
+    return @{@"permiso": permiso, @"fichero": _ficheroSesion, @"nombre": _ap.nombre};
 }
-- (void)olvidarSesion { [NSFileManager.defaultManager removeItemAtURL:deSesion(_ficheroSesion) error:NULL]; }
+/* Los que no se han llegado a recuperar se quedan, para la próxima vez. */
+- (void)olvidarSesion { if (!_deAntes) [NSFileManager.defaultManager removeItemAtURL:deSesion(_ficheroSesion) error:NULL]; }
 
 - (void)aSegundoPlano {
     _delante = NO;
     [self despertar];
+    dispatch_block_t fin = KVSinCortar();
     [self guardarPosicion:YES];
+    dispatch_async(KVFicheros(), ^{ dispatch_async(dispatch_get_main_queue(), fin); });
     [_ap.doc tope:0];
     [_textos recortar:4];
     KVDoc *d = _ap.doc;
@@ -222,6 +262,7 @@ static NSURL *deSesion(NSString *n) {
     r.backgroundColor = KVPintura(KVMesa);
     __weak KVLector *yo = self;
     _guardado = [KVGuardado new];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(marcasDeOtra:) name:KVMarcasHanCambiado object:nil];
     _hallazgos = [KVHallazgos new];
     _hallazgos.alEncontrar = ^{ [yo leerHallazgos]; };
     _vista = [[KVPagina alloc] initWithFrame:r.bounds];
@@ -242,7 +283,7 @@ static NSURL *deSesion(NSString *n) {
     /* arriba */
     _titulo = KVRotulo(17, KVTexto, YES);
     _titulo.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    _titulo.text = _ap.nombre;
+    _titulo.text = _ap.nombre ?: _sesion[@"nombre"];
     _titulo.accessibilityTraits = UIAccessibilityTraitHeader;
     [_titulo setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [_titulo setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
@@ -434,6 +475,7 @@ static NSURL *deSesion(NSString *n) {
     [_ap.doc parar];
     _textos = nil;
     _ap = nil;
+    _soltado = YES;
 }
 - (BOOL)prefersStatusBarHidden { return !_conBarras; }
 - (UIStatusBarAnimation)preferredStatusBarUpdateAnimation { return UIStatusBarAnimationFade; }
@@ -445,18 +487,40 @@ static NSURL *deSesion(NSString *n) {
 - (void)abrir:(NSMutableData *)clave {
     BOOL conClave = clave != nil;
     [self performSelector:@selector(esperar) withObject:nil afterDelay:0.25];
-    KVApertura *ap = _ap;
+    KVApertura *ya = _ap;
+    NSData *permiso = _sesion[@"permiso"];
+    NSSet *usadas = _deAntes ? nil : [enUso() copy];
     __weak KVLector *yo = self;
     dispatch_async(KVFondo(), ^{
         KVAcabarAntes();
-        kv_err e = [ap abrir:clave almacen:KVAlmacen.comun];
-        dispatch_async(dispatch_get_main_queue(), ^{ [yo abierta:ap error:e conClave:conClave]; });
+        KVApertura *ap = ya;
+        if (!ap) { /* de una sesión: dar con el fichero puede tardar si lo guarda otra aplicación */
+            NSURL *u = [NSURL URLByResolvingBookmarkData:permiso options:0 relativeToURL:nil bookmarkDataIsStale:NULL error:NULL];
+            ap = u ? [[KVApertura alloc] initCon:u] : nil;
+        }
+        kv_err e = ap ? [ap abrir:clave almacen:KVAlmacen.comun] : KV_E_FICHERO;
+        NSString *suya = nil;
+        if (e == KV_OK && usadas) for (NSString *n in [NSFileManager.defaultManager contentsOfDirectoryAtPath:carpetaSesiones().path error:NULL])
+            if (![usadas containsObject:n] && esDe(leerSesion(n), ap)) suya = n;
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo abierta:ap error:e conClave:conClave cambios:suya]; });
     });
 }
 - (void)esperar { [self aviso:nil]; }
-- (void)abierta:(KVApertura *)ap error:(kv_err)e conClave:(BOOL)conClave {
+- (void)abierta:(KVApertura *)ap error:(kv_err)e conClave:(BOOL)conClave cambios:(NSString *)n {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(esperar) object:nil];
-    if (ap != _ap) return;
+    if (_soltado || (_ap && ap != _ap)) return;
+    if (ap) {
+        _ap = ap;
+        _url = ap.url;
+        _sesion = nil;
+    }
+    if (n && ![enUso() containsObject:n]) { /* los dejó una ventana que ya no está: pasan a esta */
+        [enUso() removeObject:_ficheroSesion];
+        [enUso() addObject:n];
+        _ficheroSesion = n;
+        _deAntes = leerSesion(n);
+        _deOtraVez = YES;
+    }
     if (e == KV_OK) {
         [self enlazar];
     } else if (e == KV_E_CONTRASENA) {
@@ -481,11 +545,8 @@ static NSURL *deSesion(NSString *n) {
     _vista.formulario = _guardado.formulario;
     _vista.notas = _guardado.notas;
     _vista.tema = KVAjustes.tema;
-    if (_deAntes && [_deAntes[@"tamano"] isEqual:@(_ap.tamano)]) {
-        if ([_deAntes[@"campos"] isKindOfClass:NSArray.class]) [_guardado.formulario deLista:_deAntes[@"campos"]];
-        if ([_deAntes[@"notas"] isKindOfClass:NSArray.class]) [_guardado.notas deLista:_deAntes[@"notas"]];
-    }
-    _deAntes = nil;
+    BOOL cambiado = _deAntes && !([_deAntes[@"tamano"] isEqual:@(_ap.huella.tam)] && [_deAntes[@"ns"] isEqual:@(_ap.huella.ns)]);
+    if (_deAntes && !cambiado) [self recuperar];
     [self alCambiarFormulario];
     KVReciente *x = _ap.entrada;
     [self.view layoutIfNeeded];
@@ -504,6 +565,33 @@ static NSURL *deSesion(NSString *n) {
     [self leerPiezas:d];
     [self despertar];
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _vista);
+    if (cambiado) [self preguntarRecuperar];
+}
+- (void)recuperar {
+    if ([_deAntes[@"campos"] isKindOfClass:NSArray.class]) [_guardado.formulario deLista:_deAntes[@"campos"]];
+    if ([_deAntes[@"notas"] isKindOfClass:NSArray.class]) [_guardado.notas deLista:_deAntes[@"notas"] paginas:_ap.doc.paginas];
+    _deAntes = nil;
+    if (_deOtraVez && _guardado.hay) [self avisar:L(@"recuperados")];
+}
+/* El fichero ya no es el mismo en el que se hicieron: que decida quien los hizo. */
+- (void)preguntarRecuperar {
+    __weak KVLector *yo = self;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"recuperar_titulo") message:LF(@"recuperar_texto", _ap.nombre) preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *si = KVAccion(L(@"recuperar"), UIAlertActionStyleDefault, ^{ [yo recuperarIgual]; });
+    [a addAction:si];
+    [a addAction:KVAccion(L(@"descartar"), UIAlertActionStyleDestructive, ^{ [yo descartarDeAntes]; })];
+    a.preferredAction = si;
+    [self ensenar:a];
+}
+- (void)recuperarIgual {
+    if (!self.abierto || !_deAntes) return;
+    [self recuperar];
+    [self alCambiarFormulario];
+    [_vista repintar];
+}
+- (void)descartarDeAntes {
+    _deAntes = nil;
+    [self olvidarSesion];
 }
 /* Si tiene capas y adjuntos, para ofrecerlos en el menú. */
 - (void)leerPiezas:(KVDoc *)d {
@@ -966,6 +1054,32 @@ static NSURL *deSesion(NSString *n) {
     }
     [self presentViewController:c animated:YES completion:nil];
 }
+- (void)despejarY:(dispatch_block_t)seguir {
+    __weak KVLector *yo = self;
+    if (_hoja) {
+        [self cerrarHojaY:^{ [yo despejarY:seguir]; }];
+        return;
+    }
+    UIViewController *c = self.presentedViewController;
+    if (!c) {
+        seguir();
+        return;
+    }
+    if (c.isBeingDismissed || c.isBeingPresented) { /* a mitad de una animación no se puede ni quitar ni poner otra */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo despejarY:seguir]; });
+        return;
+    }
+    if ([c conformsToProtocol:@protocol(KVAcabable)]) {
+        [(id<KVAcabable>)c acabarYa];
+        dispatch_async(dispatch_get_main_queue(), ^{ [yo despejarY:seguir]; });
+        return;
+    }
+    KVSelectorFichero *s = [KVSelectorFichero de:c];
+    [self dismissViewControllerAnimated:YES completion:^{
+        [s dar:nil];
+        [yo despejarY:seguir];
+    }];
+}
 - (void)cerrarHojaY:(dispatch_block_t)despues {
     KVHoja *h = _hoja;
     if (!h) {
@@ -1044,6 +1158,7 @@ static NSURL *deSesion(NSString *n) {
     [self guardarPosicion:YES];
     [self pintarMarca];
 }
+- (void)marcasDeOtra:(NSNotification *)n { if (_ap.entrada && n.object == _ap.entrada.marcas) [self pintarMarca]; }
 - (void)pintarMarca {
     if (!self.abierto || !_vista.listo) return;
     BOOL si = [_ap.entrada.marcas hayDe:_vista.pagina a:_vista.finDeFila];
@@ -1242,6 +1357,7 @@ static NSURL *deSesion(NSString *n) {
         dispatch_async(dispatch_get_main_queue(), ^{
             KVLector *y = yo;
             if (mal || !y) {
+                if (!mal) KVTirar(u);
                 [y avisar:L(mal ?: @"adjunto_no")];
                 return;
             }
@@ -1440,6 +1556,7 @@ static NSURL *deSesion(NSString *n) {
         return;
     }
     [self cerrarHojaY:nil];
+    _finGuardar = KVSinCortar();
     [_guardado guardar:_ap almacen:KVAlmacen.comun aunqueHayaCambiado:NO];
     [self alCambiarFormulario];
 }
@@ -1447,20 +1564,29 @@ static NSURL *deSesion(NSString *n) {
     if (!self.abierto || _guardado.enMarcha) return;
     [self acabarCampo];
     __weak KVLector *yo = self;
+    [self despejarY:^{ [yo prepararCopia]; }];
+}
+- (void)prepararCopia {
+    if (!self.abierto || _guardado.enMarcha) return;
+    __weak KVLector *yo = self;
     KVGuardado *g = _guardado;
+    dispatch_block_t fin = KVSinCortar();
     [_guardado prepararCopia:_ap nombre:_ap.nombre lista:^(NSURL *t) {
+        fin();
         KVLector *y = yo;
         if (!t) return;
         if (!y) {
             [g llevada:nil almacen:KVAlmacen.comun];
             return;
         }
-        llevar(t, y, ^(NSURL *z) { [yo copiaLlevada:z]; });
+        /* mientras se escribía ha podido salir otra cosa. Pase lo que pase hay que acabar con «llevada»: hasta entonces no se puede ni salir */
+        [y despejarY:^{ llevar(t, y, ^(NSURL *z) { [y copiaLlevada:z]; }); }];
     }];
     [self alCambiarFormulario];
 }
 - (void)copiaLlevada:(NSURL *)u {
     if (!u) _trasGuardar = nil;
+    else _finGuardar = KVSinCortar();
     [_guardado llevada:u almacen:KVAlmacen.comun];
     [self alCambiarFormulario];
 }
@@ -1487,12 +1613,14 @@ static NSURL *deSesion(NSString *n) {
 - (void)alGuardar:(KVGuardar)que error:(kv_err)e {
     dispatch_block_t seguir = _trasGuardar;
     _trasGuardar = nil;
+    if (_finGuardar) _finGuardar();
+    _finGuardar = nil;
     __weak KVLector *yo = self;
     [self alCambiarFormulario];
     if (que != KVGuardadoBien) {
-        NSString *m = que == KVGuardarCambiado ? @"cambiado_fuera" : que == KVGuardarSinSitio ? @"no_guardado_sitio" : e == KV_E_CONTRASENA ? @"no_rellenable"
+        NSString *m = que == KVGuardarCambiado ? @"cambiado_fuera" : que == KVGuardarSinSitio ? @"no_guardado_sitio" : que == KVGuardarCortado ? @"guardar_cortado" : e == KV_E_CONTRASENA ? @"no_rellenable"
             : e == KV_E_LETRA ? @"no_guardado_letra" : @"no_guardado_campos";
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"no_guardado") message:L(m) preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"no_guardado") message:que == KVGuardarCortado ? LF(m, _ap.nombre) : L(m) preferredStyle:UIAlertControllerStyleAlert];
         UIAlertAction *copia = KVAccion(L(@"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo copiaY:seguir]; });
         [a addAction:copia];
         if (que == KVGuardarCambiado) [a addAction:KVAccion(L(@"guardar_igual"), UIAlertActionStyleDestructive, ^{ [yo guardarIgualY:seguir]; })];
@@ -1518,6 +1646,7 @@ static NSURL *deSesion(NSString *n) {
 }
 - (void)guardarIgualY:(dispatch_block_t)seguir {
     _trasGuardar = seguir;
+    _finGuardar = KVSinCortar();
     [_guardado guardar:_ap almacen:KVAlmacen.comun aunqueHayaCambiado:YES];
     [self alCambiarFormulario];
 }

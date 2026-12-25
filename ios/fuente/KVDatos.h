@@ -181,7 +181,7 @@ extern const int KV_CLAROS[4], KV_VIVOS[4];
 - (int)rehacer;
 - (void)noGuardadas;
 - (NSArray *)aLista;
-- (void)deLista:(NSArray *)v;
+- (void)deLista:(NSArray *)v paginas:(int)n;                /* sin las que caigan fuera */
 @end
 
 /* ---------- guardar ---------- */

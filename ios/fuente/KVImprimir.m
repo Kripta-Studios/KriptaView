@@ -8,7 +8,7 @@ void KVTirar(NSURL *u) {
 void KVCopiaPara(KVDoc *d, NSString *nombre, void (^lista)(NSURL *)) {
     dispatch_async(KVFondo(), ^{
         NSURL *c = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:[@"copia-" stringByAppendingString:NSUUID.UUID.UUIDString]];
-        NSURL *u = [c URLByAppendingPathComponent:nombre];
+        NSURL *u = [c URLByAppendingPathComponent:KVNombreFichero(nombre)];
         [NSFileManager.defaultManager createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL];
         BOOL si = kv_doc_copiar(d.d, u.fileSystemRepresentation, -1) == KV_OK;
         if (!si) KVTirar(u);

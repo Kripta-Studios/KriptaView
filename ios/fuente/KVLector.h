@@ -8,13 +8,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initCon:(NSURL *)u;
 - (nullable instancetype)initConSesion:(NSDictionary *)d;   /* lo que dio `sesion`, tras cerrar el sistema la aplicación */
 - (nullable NSDictionary *)sesion;                          /* y los cambios sin guardar, en un fichero. nil: nada abierto */
-@property (nonatomic, readonly) NSURL *url;
+@property (nonatomic, readonly, nullable) NSURL *url;      /* nil: aún se está buscando */
++ (nullable NSString *)conCambios:(NSDictionary *)sesion; /* el nombre del documento, si en esa sesión quedaron cambios sin guardar */
 @property (nonatomic, copy) void (^alSalir)(void);
 @property (nonatomic, copy) void (^alAbrirOtro)(NSURL *u);
 - (BOOL)puedeSalir;                 /* NO: hay cambios, y ya ha empezado a preguntar */
 - (BOOL)dejaVolver;                 /* con el gesto desde el borde */
 - (void)aSegundoPlano;
 - (void)aPrimerPlano;
+- (void)avisar:(NSString *)texto;
+- (void)despejarY:(dispatch_block_t)seguir;                 /* quita lo que haya encima y sigue cuando ya no esté */
 - (void)conCambios:(NSString *)sinGuardar seguir:(dispatch_block_t)seguir;
 @property (nonatomic, readonly) id pagina;                  /* KVPagina: para las medidas */
 @end

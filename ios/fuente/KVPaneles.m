@@ -199,6 +199,8 @@
     UILabel *_sinIndice, *_sinMarcas;
     UIActivityIndicatorView *_espera;
     BOOL _colocada;
+    NSArray<NSNumber *> *_filas;        /* lo que enseña _lista: los marcadores pueden cambiar en otra ventana */
+    BOOL _quitando;
 }
 - (instancetype)initCon:(KVDoc *)d actual:(int)p etiquetas:(NSArray *)e indice:(NSArray<KVEntrada *> *)i marcas:(KVMarcas *)m pestana:(NSInteger)cual
                  alLeer:(void (^)(NSArray<KVEntrada *> *))leido {
@@ -207,6 +209,8 @@
     _actual = p;
     _etiquetas = e;
     _marcas = m;
+    _filas = self.marcadas;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(otrasMarcas) name:KVMarcasHanCambiado object:m];
     __weak KVPanelPaginas *yo = self;
     KVSelector *s = [[KVSelector alloc] initCon:@[L(@"paginas"), L(@"indice"), L(@"marcadores")] iconos:nil elegido:cual al:^(NSInteger k) { [yo ensenar:k]; }];
     s.translatesAutoresizingMaskIntoConstraints = NO;
@@ -375,11 +379,22 @@ static UIView *centrado(UILabel *t) {
     [_marcas.paginas enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *s) { (void)s; if ((int)i < n) [v addObject:@(i)]; }];
     return v;
 }
-- (void)mirarMarcas { _lista.backgroundView = self.marcadas.count ? nil : centrado(_sinMarcas); }
+- (void)otrasMarcas {
+    if (_quitando) return;
+    _filas = self.marcadas;
+    [_lista reloadData];
+    [self mirarMarcas];
+}
+- (void)mirarMarcas { _lista.backgroundView = _filas.count ? nil : centrado(_sinMarcas); }
 - (void)quitar:(int)p {
-    NSUInteger i = [self.marcadas indexOfObject:@(p)];
+    NSUInteger i = [_filas indexOfObject:@(p)];
     if (i == NSNotFound) return;
+    _quitando = YES;
     _alQuitarMarca(p);
+    _quitando = NO;
+    NSMutableArray *v = [_filas mutableCopy];
+    [v removeObjectAtIndex:i];
+    _filas = v;
     [_lista deleteRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:(NSInteger)i inSection:0]] withRowAnimation:UITableViewRowAnimationAutomatic];
     [self mirarMarcas];
 }
@@ -397,7 +412,7 @@ static UIView *centrado(UILabel *t) {
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
     (void)s;
-    return (NSInteger)(t == _indice ? _visibles.count : self.marcadas.count);
+    return (NSInteger)(t == _indice ? _visibles.count : _filas.count);
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)i {
     UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -437,7 +452,7 @@ static UIView *centrado(UILabel *t) {
             return YES;
         }]];
     } else {
-        int p = self.marcadas[(NSUInteger)i.row].intValue;
+        int p = _filas[(NSUInteger)i.row].intValue;
         UILabel *a = KVRotulo(15, p == _actual ? KVAcento : KVTexto, NO), *b = KVRotulo(13, KVTextoSuave, NO);
         a.text = LF(@"pagina_n", [self etiqueta:p]);
         b.text = [self apartado:p];
@@ -460,11 +475,11 @@ static UIView *centrado(UILabel *t) {
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)i {
     [t deselectRowAtIndexPath:i animated:YES];
     if (t == _indice) _alEntrada(_entradas[_visibles[(NSUInteger)i.row].unsignedIntegerValue]);
-    else _alPagina(self.marcadas[(NSUInteger)i.row].intValue);
+    else _alPagina(_filas[(NSUInteger)i.row].intValue);
 }
 - (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)i { (void)i; return t == _lista; }
 - (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)e forRowAtIndexPath:(NSIndexPath *)i {
-    if (t == _lista && e == UITableViewCellEditingStyleDelete) [self quitar:self.marcadas[(NSUInteger)i.row].intValue];
+    if (t == _lista && e == UITableViewCellEditingStyleDelete) [self quitar:_filas[(NSUInteger)i.row].intValue];
 }
 - (NSString *)tableView:(UITableView *)t titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)i { (void)t; (void)i; return L(@"desmarcar"); }
 @end

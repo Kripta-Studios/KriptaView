@@ -138,10 +138,13 @@ static void notas(KVDoc *d) {
     COMPROBAR([a nuevas:1].count == 2, "otro dibujo");
     KVAnotaciones *b = [KVAnotaciones new];
     NSData *q = [NSPropertyListSerialization dataWithPropertyList:a.aLista format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
-    [b deLista:[NSPropertyListSerialization propertyListWithData:q options:0 format:NULL error:NULL]];
+    [b deLista:[NSPropertyListSerialization propertyListWithData:q options:0 format:NULL error:NULL] paginas:2];
     COMPROBAR([b nuevas:1].count == 2 && ![b ahora:v[0]], "a un fichero y de vuelta");
-    [b deLista:@[@3, @[@1, @{@"caja": @[@1]}, @NO]]];
+    [b deLista:@[@3, @[@1, @{@"caja": @[@1]}, @NO]] paginas:2];
     COMPROBAR(b.fichas.count == 3, "una lista estropeada no añade nada");
+    KVAnotaciones *k = [KVAnotaciones new]; /* si el documento tiene ahora una página menos */
+    [k deLista:a.aLista paginas:1];
+    COMPROBAR(k.fichas.count == 1 && ![k nuevas:1].count, "las de páginas que ya no están no se recuperan: %d", (int)k.fichas.count);
 }
 
 static void busqueda(KVDoc *d) {
@@ -427,9 +430,96 @@ static void cortes(const char *yo) {
         COMPROBAR(WIFEXITED(st) && WEXITSTATUS(st) == 7, "se corta donde toca: %d", WEXITSTATUS(st));
         NSData *hay = [NSData dataWithContentsOfURL:u];
         COMPROBAR(![hay isEqual:antes] && ![hay isEqual:despues], "ha quedado a medias");
-        COMPROBAR(KVAcabarPendientes(diario) == 1 && [[NSData dataWithContentsOfURL:u] isEqual:despues], "al arrancar, se acaba");
-        COMPROBAR(KVAcabarPendientes(diario) == 0, "y no queda nada pendiente");
+        COMPROBAR(KVAcabarPendientes(diario, en(@"rescate"), nil) == 1 && [[NSData dataWithContentsOfURL:u] isEqual:despues], "al arrancar, se acaba");
+        COMPROBAR(KVAcabarPendientes(diario, en(@"rescate"), nil) == 0, "y no queda nada pendiente");
     }
+}
+
+static int cortado(const char *yo, NSURL *n, NSURL *u, NSURL *diario, int tras) { /* 7: se ha cortado donde se pedía */
+    char t[16];
+    snprintf(t, sizeof(t), "%d", tras);
+    pid_t h = fork();
+    if (h == 0) {
+        execl(yo, yo, "corte", n.fileSystemRepresentation, u.fileSystemRepresentation, diario.fileSystemRepresentation, t, (char *)NULL);
+        _exit(9);
+    }
+    int st = 0;
+    waitpid(h, &st, 0);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+static NSUInteger apuntados(NSURL *diario) { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:diario.path error:NULL].count; }
+/* Lo que pasa entre un corte y el arranque siguiente: que no se pise nada más nuevo ni se pierda lo que se guardaba. */
+static void despuesDelCorte(const char *yo) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    NSURL *u = en(@"d/informe 12:30.pdf"), *n = en(@"d-nuevo.pdf"), *diario = en(@"d-diario"), *rescate = en(@"d-rescate");
+    [f createDirectoryAtURL:u.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSData *antes = documento(900000), *nuevo = documento(1200000), *otro = documento(1000000);
+    NSMutableData *cambiado = [otro mutableCopy];
+    for (NSUInteger i = 0; i < cambiado.length; i++) ((uint8_t *)cambiado.mutableBytes)[i] ^= 0x5a;
+    NSMutableArray<NSString *> *v = [NSMutableArray new];
+    void (^cortar)(void) = ^{
+        [antes writeToURL:u atomically:NO];
+        [nuevo writeToURL:n atomically:YES];
+        int c = cortado(yo, n, u, diario, 300000);
+        COMPROBAR(c == 7 && apuntados(diario) == 1, "cortado: %d", c);
+    };
+    /* otra aplicación lo escribe después */
+    cortar();
+    [cambiado writeToURL:u atomically:NO];
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && [[NSData dataWithContentsOfURL:u] isEqual:cambiado], "lo que ha escrito otro no se pisa");
+    COMPROBAR(v.count == 1 && [[NSData dataWithContentsOfURL:[rescate URLByAppendingPathComponent:v.firstObject ?: @"-"]] isEqual:nuevo] && apuntados(diario) == 0, "y lo que se guardaba está aparte: %s", v.firstObject.UTF8String);
+    [v removeAllObjects];
+    /* se guarda otra vez y sale bien */
+    cortar();
+    [otro writeToURL:n atomically:YES];
+    COMPROBAR(KVColocar(n, u, NULL, diario) == KVGuardadoBien && apuntados(diario) == 0, "un guardado bueno deja sin efecto el cortado: %d", (int)apuntados(diario));
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && [[NSData dataWithContentsOfURL:u] isEqual:otro] && !v.count, "y el fichero sigue siendo el bueno");
+    /* lo mismo, escribiendo encima */
+    cortar();
+    [otro writeToURL:n atomically:YES];
+    COMPROBAR(KVEscribirEncima(n, u, diario) == KVGuardadoBien && apuntados(diario) == 0, "encima, igual");
+    /* cortado y sin poder deshacer: se dice, y al arrancar se acaba */
+    [antes writeToURL:u atomically:NO];
+    [nuevo writeToURL:n atomically:YES];
+    KVAlEscribir = ^(int64_t e) { if (e > 200000) truncate(n.fileSystemRepresentation, 100000), chmod(u.fileSystemRepresentation, 0); };
+    KVGuardar q = KVEscribirEncima(n, u, diario);
+    KVAlEscribir = nil;
+    chmod(u.fileSystemRepresentation, 0644);
+    COMPROBAR(q == KVGuardarCortado && apuntados(diario) == 1 && KVAcabarPendientes(diario, rescate, v) == 1 && !v.count, "se dice, y al arrancar se acaba: %d", (int)q);
+    NSData *hay = [NSData dataWithContentsOfURL:u];
+    COMPROBAR([hay isEqual:nuevo] && apuntados(diario) == 0, "con lo que se guardaba: %d bytes", (int)hay.length);
+    /* ya no existe: se espera una semana y va aparte */
+    cortar();
+    [v removeAllObjects];
+    [f removeItemAtURL:u error:NULL];
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && apuntados(diario) == 1 && !v.count, "si no está, se espera");
+    NSURL *c = [f contentsOfDirectoryAtURL:diario includingPropertiesForKeys:nil options:0 error:NULL].firstObject;
+    [[c URLByAppendingPathComponent:@"sitio"] setResourceValue:[NSDate dateWithTimeIntervalSinceNow:-8 * 86400] forKey:NSURLContentModificationDateKey error:NULL];
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && apuntados(diario) == 0 && v.count == 1, "y a la semana va aparte: %d", (int)v.count);
+    COMPROBAR([KVNombreFichero(@"Informe 12/30.pdf") isEqualToString:@"Informe 12:30.pdf"], "nombres con dos puntos");
+}
+/* Dos ficheros que solo se parecen no son el mismo; uno que se ha movido, sí. */
+static void parecidos(void) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    KVAlmacen *a = [[KVAlmacen alloc] initEn:en(@"parecidos")];
+    NSURL *u[3] = {en(@"uno/factura.pdf"), en(@"dos/factura.pdf"), en(@"tres/factura.pdf")};
+    for (int i = 0; i < 3; i++) [f createDirectoryAtURL:u[i].URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    for (int i = 0; i < 2; i++) {
+        [documento(5000) writeToURL:u[i] atomically:NO];
+        KVApertura *p = [[KVApertura alloc] initCon:u[i]];
+        COMPROBAR([p abrir:nil almacen:a] == KV_OK, "abre");
+        if (i == 0) [p.entrada.marcas alternarDe:0 a:1];
+        else COMPROBAR(!p.entrada.marcas.paginas.count, "sin los marcadores del otro");
+        [a apuntar:p.entrada];
+        dispatch_sync(KVFicheros(), ^{});
+    }
+    COMPROBAR(a.visibles.count == 2, "los dos en recientes: %d", (int)a.visibles.count);
+    [f moveItemAtURL:u[0] toURL:u[2] error:NULL];
+    KVApertura *p = [[KVApertura alloc] initCon:u[2]];
+    COMPROBAR([p abrir:nil almacen:a] == KV_OK && [p.entrada.marcas hayDe:0 a:1], "el que se ha movido conserva los suyos");
+    [a apuntar:p.entrada];
+    dispatch_sync(KVFicheros(), ^{});
+    COMPROBAR(a.visibles.count == 2, "y no sale dos veces: %d", (int)a.visibles.count);
 }
 
 /* ==================== Desplazamiento ==================== */
@@ -536,6 +626,8 @@ int main(int c, char **v) {
         copia(a);
         if (c > 1) cifrado(@(v[1]), a);
         fallosAlGuardar(c > 2 ? [NSURL fileURLWithPath:@(v[2])] : nil, a);
+        parecidos();
+        despuesDelCorte(v[0]);
         cortes(v[0]);
         dispatch_barrier_sync(KVCierre(), ^{});
         [NSFileManager.defaultManager removeItemAtURL:carpeta error:NULL];

@@ -766,14 +766,15 @@ enum { TOPE_PASOS = 200 };
     for (KVFicha *f in _fichas) if (f.pendiente) [v addObject:@[@(f->num), [f.antes aLista] ?: @NO, [f.ahora aLista] ?: @NO]];
     return v;
 }
-- (void)deLista:(NSArray *)v {
+- (void)deLista:(NSArray *)v paginas:(int)n {
     for (NSArray *x in v) {
         if (![x isKindOfClass:NSArray.class] || x.count != 3) continue;
         KVFicha *f = [KVFicha new];
         f->num = [x[0] intValue];
         [f ponerAntes:[KVNota deLista:x[1]]];
         [f ponerAhora:[KVNota deLista:x[2]]];
-        if (f.antes || f.ahora) [_fichas addObject:f];
+        int p = (f.ahora ?: f.antes).pagina;
+        if ((f.antes || f.ahora) && p >= 0 && p < n) [_fichas addObject:f];
     }
     _version++;
 }
