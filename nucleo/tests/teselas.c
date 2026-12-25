@@ -106,9 +106,9 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     if (p->pagina != d->pagina_ultima) d->a_la_vez = 0;
     d->pagina_ultima = p->pagina;
     if (++d->a_la_vez > d->a_la_vez_max) d->a_la_vez_max = d->a_la_vez;
-    struct timespec demora = {0, d->demora * 1000000L};
+    const double fin = segundos() + d->demora * 1e-3;
     pthread_mutex_unlock(&d->mu);
-    if (demora.tv_nsec) nanosleep(&demora, NULL);
+    ESPERAR(segundos() >= fin);
     pthread_mutex_lock(&d->mu);
     if (p->pagina == d->pagina_ultima && d->a_la_vez) d->a_la_vez--;
     pthread_mutex_unlock(&d->mu);

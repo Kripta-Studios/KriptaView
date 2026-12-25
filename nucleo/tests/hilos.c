@@ -4,8 +4,8 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
-#include <time.h>
 
+#include "esperar.h"
 #include "prueba.h"
 
 enum { N = 600, LADO = 48, VUELTAS = 300 };
@@ -108,8 +108,8 @@ static void cerrar_a_medias(void) {
                               .velocidad = i % 3 == 2 ? 8000 : 0, .en_gesto = i % 5 == 4};
             kv_teselas_fotograma(t, &f, z, 64);
             kv_teselas_miniatura(t, i % PAG, 90, NULL, NULL);
-            struct timespec s = {0, (v * 7 % 13) * 3000000L};
-            nanosleep(&s, NULL);
+            const double fin = segundos() + v * 7 % 13 * 3e-3; /* para cerrar cada vez en un momento distinto */
+            ESPERAR(segundos() >= fin);
         }
         kv_teselas_liberar(t);
         kv_doc_cerrar(d);
