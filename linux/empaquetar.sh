@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Genera los dos paquetes a partir de una compilación nativa de Linux.
 set -euo pipefail
+umask 022 # las carpetas de los paquetes, iguales en cualquier equipo
 build=$(cd "${1:-build}" && pwd -P)
 salida=${2:-"$build/paquetes"}
 mkdir -p "$salida"
