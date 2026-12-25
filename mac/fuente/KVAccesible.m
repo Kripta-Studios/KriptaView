@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* VoiceOver: el documento es un grupo con un texto por página. */
 #import "KVFormulario.h"
+#import "KVNotas.h"
 
 #import <objc/runtime.h>
 
@@ -12,6 +13,7 @@
     NSString *_s;
     NSMutableData *_mapa; /* de cada carácter del núcleo a su posición en _s; uno más al final */
     KVDatos *_deCosas;
+    NSArray *_deNotas;
     NSArray *_cosas;
 }
 - (KVHoja)hoja;
@@ -164,7 +166,7 @@
     __weak KVPaginaAccesible *en;
     KVDatos *datos; /* dueño de lo que se señala */
     const kv_enlace *enlace;
-    const kv_nota *nota;
+    KVNota *nota;
     KVAdjunto *adjunto;
 }
 @end
@@ -191,12 +193,13 @@ static NSString *textoEn(const kv_texto *t, kv_rect r) {
 - (id)accessibilityTopLevelUIElement { return en->lienzo.window; }
 - (NSString *)accessibilityLabel {
     if (adjunto) return [NSString stringWithFormat:L(@"Adjunto: %@"), adjunto.nombre];
-    if (nota) return nota->autor && *nota->autor ? [NSString stringWithFormat:L(@"Nota de %@"), @(nota->autor)] : L(@"Nota");
+    if (nota) return nota.nombre;
     NSString *s = textoEn(datos.texto, enlace->caja);
     if (s.length) return s;
     return enlace->uri ? @(enlace->uri) : [NSString stringWithFormat:L(@"Ir a la página %@"), @(enlace->destino.pagina + 1)];
 }
-- (id)accessibilityValue { return nota ? @(nota->texto ?: "") : nil; }
+/* sin comentario, lo que marca */
+- (id)accessibilityValue { return !nota ? nil : nota->texto.length ? nota->texto : nota->cuadros && datos ? textoEn(datos.texto, nota->caja) ?: @"" : @""; }
 - (NSString *)accessibilityHelp {
     if (adjunto) return L(@"Guardar el adjunto…");
     if (!enlace) return nil;
@@ -212,9 +215,9 @@ static NSString *textoEn(const kv_texto *t, kv_rect r) {
     return [p enPantalla:CGRectMake(fmin(a.x, b.x), fmin(a.y, b.y), fabs(a.x - b.x), fabs(a.y - b.y))];
 }
 - (BOOL)accessibilityPerformPress {
-    if (adjunto) { [en->lienzo guardarAdjunto:adjunto]; return YES; }
-    if (!enlace) return NO;
-    [en->lienzo seguirEnlace:enlace];
+    if (adjunto) [en->lienzo guardarAdjunto:adjunto];
+    else if (enlace) [en->lienzo seguirEnlace:enlace];
+    else [en->lienzo.notas abrir:nota];
     return YES;
 }
 - (void)setAccessibilityFocused:(BOOL)f { [en setAccessibilityFocused:f]; }
@@ -223,15 +226,17 @@ static NSString *textoEn(const kv_texto *t, kv_rect r) {
 @implementation KVPaginaAccesible (Cosas)
 - (NSArray *)cosas {
     KVDatos *d = [lienzo datos:pagina];
-    if (d == _deCosas) return _cosas;
+    NSArray<KVNota *> *notas = [lienzo.notas de:pagina];
+    if (d == _deCosas && notas == _deNotas) return _cosas;
     _deCosas = d;
+    _deNotas = notas;
     NSMutableArray *v = [NSMutableArray new];
-    for (int i = 0; i < d.nEnlaces + d.nNotas; i++) {
+    for (int i = 0; i < d.nEnlaces + (int)notas.count; i++) {
         KVCosaAccesible *c = [KVCosaAccesible new];
         c->en = self;
         c->datos = d;
         if (i < d.nEnlaces) c->enlace = &d.enlaces[i];
-        else c->nota = &d.notas[i - d.nEnlaces];
+        else c->nota = notas[(NSUInteger)(i - d.nEnlaces)];
         [v addObject:c];
     }
     for (KVAdjunto *a in d.adjuntos) {

@@ -15,13 +15,14 @@
 @property (nonatomic, readonly) NSArray<KVAdjunto *> *adjuntos; /* los que se ven en la página */
 @end
 
-@class KVFormulario;
+@class KVFormulario, KVNotas;
 
 /* Lo que se hace encima de las páginas: ratón, teclado, selección, resaltados y accesibilidad. */
 @interface KVLienzo : NSView <NSServicesMenuRequestor, NSMenuItemValidation, KVOrdenesLienzo>
 - (instancetype)initConVisor:(KVVisor *)v;
 @property (nonatomic, weak, readonly) KVVisor *visor;
 @property (nonatomic, readonly) KVFormulario *formulario;
+@property (nonatomic, readonly) KVNotas *notas;
 - (void)documentoCambiado:(BOOL)recarga;
 - (void)colocarMarcas; /* en cada fotograma */
 
@@ -34,6 +35,7 @@
 - (void)guardarAdjunto:(KVAdjunto *)a;
 - (void)dobleToque:(NSPoint)p; /* en el lienzo */
 - (void)textoSeleccionado:(void (^)(NSString *))listo;
+- (void)cuadrosSeleccionados:(void (^)(NSDictionary<NSNumber *, NSData *> *))listo; /* los kv_cuad de cada página */
 - (NSString *)textoSeleccionadoYa; /* solo de las páginas que ya tienen su texto */
 /* De la página: [desde, hasta) seleccionado. */
 - (BOOL)seleccionEn:(int)pagina de:(int)n desde:(int *)desde hasta:(int *)hasta;

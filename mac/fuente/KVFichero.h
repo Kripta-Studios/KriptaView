@@ -11,6 +11,8 @@
 }
 @end
 
+@class KVEdicion;
+
 /* Un kv_doc con cuenta de referencias: se cierra en segundo plano cuando ya no lo usa nadie. */
 @interface KVFichero : NSObject
 @property (nonatomic, readonly) kv_doc *doc;
@@ -19,8 +21,9 @@
 - (NSString *)etiqueta:(int)pagina;
 /* ¿Se puede escribir una copia con cambios? No, si va cifrado de una forma que no conocemos o está dañado. Bloquea la primera vez. */
 - (BOOL)rellenable;
+@property (nonatomic, readonly) BOOL editable; /* lo mismo sin bloquear: NO mientras no se sepa */
 /* Escribe en `url` el documento con los cambios: el único sitio desde el que se guarda. Bloquea. */
-- (kv_err)guardar:(NSArray<KVCambio *> *)cambios en:(NSURL *)url;
+- (kv_err)guardar:(KVEdicion *)e en:(NSURL *)url;
 /* Bloquea. `clave` puede ser NULL; no se guarda. */
 + (instancetype)abrir:(NSURL *)url clave:(const char *)clave error:(kv_err *)err;
 /* Lo guardado desde `de`, o el mismo fichero cambiado, sin volver a pedir la contraseña. */

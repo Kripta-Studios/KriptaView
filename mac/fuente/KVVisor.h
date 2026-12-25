@@ -46,6 +46,8 @@ typedef struct KVHoja { int pagina; CGRect caja; } KVHoja;
 /* `estado`: el de otra sesión; nil, desde el principio. */
 - (void)ponerFichero:(KVFichero *)f estado:(NSDictionary *)estado;
 - (void)recargar:(KVFichero *)f;           /* el mismo documento, que ha cambiado: no se mueve de sitio */
+/* Las páginas, dibujadas desde una copia con cambios sin guardar; lo demás sigue saliendo de `fichero`. */
+- (void)dibujarCon:(KVFichero *)copia;
 - (NSDictionary *)estado;
 - (void)capasCambiadas;                    /* se han encendido o apagado: todo se vuelve a pedir */
 - (void)cerrar;

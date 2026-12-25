@@ -4,6 +4,7 @@
 #import "KVFormulario.h"
 #import "KVImpresion.h"
 #import "KVInicio.h"
+#import "KVNotas.h"
 #import "KVOrdenes.h"
 #import "KVRecientes.h"
 #import "KVVentana.h"
@@ -47,7 +48,7 @@ void KVAbrir(NSURL *u) {
 @implementation KVDocumento {
     KVVigia *_vigia;
     BOOL _recargando;
-    NSArray<KVCambio *> *_guardando; /* los cambios que se están escribiendo */
+    KVEdicion *_guardando;           /* los cambios que se están escribiendo */
     NSMutableIndexSet *_marcadores;
     KVFichero *_paraImprimir;        /* una copia con lo que aún no se ha guardado */
     BOOL _conClave;                  /* de lo protegido no queda ninguna imagen fuera del documento */
@@ -69,6 +70,14 @@ void KVAbrir(NSURL *u) {
 }
 
 - (KVFormulario *)formulario { return self.ventana.visor.lienzo.formulario; }
+- (KVNotas *)notas { return self.ventana.visor.lienzo.notas; }
+
+/* Lo que aún no está en el fichero. */
+- (KVEdicion *)edicion:(NSArray<KVCambio *> *)campos {
+    KVEdicion *e = self.notas.edicion ?: [KVEdicion new];
+    e->campos = campos;
+    return e;
+}
 
 static NSError *errorDe(kv_err e, NSURL *u) {
     NSString *por = e == KV_E_FICHERO ? L(@"El fichero ya no existe, o no se puede leer.")
@@ -117,6 +126,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
                 self->_fichero = f;
                 self->_conClave = YES;
                 [KVRecientes sinPortada:u];
+                [self.notas olvidar];
                 if (otra) [self.ventana.visor recargar:f];
                 else [self.ventana.visor ponerFichero:f estado:self.estadoInicial];
                 [self.ventana documentoListo:otra];
@@ -149,12 +159,13 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 - (void)saveToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o completionHandler:(void (^)(NSError *))fin {
     [_vigia pausar];
     [super saveToURL:u ofType:t forSaveOperation:o completionHandler:^(NSError *e) {
-        NSArray *v = self->_guardando;
+        KVEdicion *v = self->_guardando;
         self->_guardando = nil;
         [self->_vigia reanudar];
         /* se vuelve a abrir para que dibujo, texto y búsqueda sean los de lo guardado */
-        if (!e && v.count && (o == NSSaveOperation || o == NSSaveAsOperation)) [self recargarCon:v];
-        if (!e && (o == NSSaveOperation || o == NSSaveAsOperation)) [self.ventana decir:L(@"Guardado")];
+        BOOL aqui = !e && (o == NSSaveOperation || o == NSSaveAsOperation);
+        if (aqui && v && !v.vacia) [self recargarCon:v];
+        if (aqui) [self.ventana decir:L(@"Guardado")];
         fin(e ? [self noGuardado:e] : nil);
     }];
 }
@@ -178,11 +189,11 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 }
 
 - (BOOL)writeToURL:(NSURL *)u ofType:(NSString *)t forSaveOperation:(NSSaveOperationType)o originalContentsURL:(NSURL *)de error:(NSError **)err { /* fuera del hilo principal */
-    NSArray *v = _guardando = self.formulario.cambiosParaGuardar; /* el principal espera hasta la línea de abajo */
+    KVEdicion *v = _guardando = [self edicion:self.formulario.cambiosParaGuardar]; /* el principal espera hasta la línea de abajo */
     KVFichero *f = _fichero;
     [self unblockUserInteraction];
     /* sin cambios, el original tal cual: también vale para los cifrados */
-    if (!v.count && de) return [NSFileManager.defaultManager copyItemAtURL:de toURL:u error:err];
+    if (v.vacia && de) return [NSFileManager.defaultManager copyItemAtURL:de toURL:u error:err];
     kv_err e = [f guardar:v en:u];
     if (e == KV_OK) return YES;
     NSString *por = e == KV_E_FICHERO ? L(@"No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.")
@@ -198,6 +209,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     (void)u; (void)t; (void)err;
     [self.undoManager removeAllActions];
     [self.formulario olvidar];
+    [self.notas olvidar];
     [self updateChangeCount:NSChangeCleared];
     [self recargarCon:nil];
     return YES;
@@ -226,7 +238,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 }
 
 /* `guardados`: los cambios que ya lleva el fichero, si lo hemos escrito nosotros. */
-- (void)recargarCon:(NSArray<KVCambio *> *)guardados {
+- (void)recargarCon:(KVEdicion *)guardados {
     if (_recargando) { [_vigia reintentar]; return; }
     if (!_fichero) return;
     _recargando = YES;
@@ -242,7 +254,12 @@ static NSError *errorDe(kv_err e, NSURL *u) {
             if (f) {
                 KVMarca("recargado");
                 self->_fichero = f;
-                if (guardados) [self.formulario guardados:guardados];
+                if (guardados) {
+                    [self.formulario guardados:guardados->campos];
+                    [self.notas guardadas:guardados];
+                } else {
+                    [self.notas olvidar]; /* puede ser otro: lo que se sabía de las suyas ya no vale */
+                }
                 NSDate *fecha;
                 [u removeCachedResourceValueForKey:NSURLContentModificationDateKey];
                 if (!guardados && [u getResourceValue:&fecha forKey:NSURLContentModificationDateKey error:NULL]) self.fileModificationDate = fecha;
@@ -307,10 +324,10 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 
 /* Con cambios sin guardar se imprime una copia que ya los lleva. */
 - (void)printDocumentWithSettings:(NSDictionary *)a showPrintPanel:(BOOL)panel delegate:(id)d didPrintSelector:(SEL)s contextInfo:(void *)x {
-    NSArray *v = self.formulario.cambios;
+    KVEdicion *v = [self edicion:self.formulario.cambios];
     KVFichero *f = _fichero;
     _paraImprimir = nil;
-    if (!v.count || !f) {
+    if (v.vacia || !f) {
         [super printDocumentWithSettings:a showPrintPanel:panel delegate:d didPrintSelector:s contextInfo:x];
         return;
     }

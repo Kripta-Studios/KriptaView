@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVFormulario.h"
+#import "KVNotas.h"
 
 /* ---------- datos de una página ---------- */
 
@@ -66,7 +67,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
 
     NSString *_aviso;
     NSPopover *_globo;
-    const kv_nota *_notaGlobo;
+    KVNota *_notaGlobo;
     kv_ajuste _ajusteAntes;  /* del doble toque */
     double _g;               /* cuándo se pulsó la primera g de «gg» */
 }
@@ -81,6 +82,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     _esperan = [NSMutableDictionary new];
     _actual = -1;
     _formulario = [[KVFormulario alloc] initEn:self];
+    _notas = [[KVNotas alloc] initEn:self];
     _cola = dispatch_queue_create("texto", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
         options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
@@ -97,6 +99,11 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
 - (void)updateLayer { }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+/* Mientras se dibuja, un campo del formulario no se queda con el ratón. */
+- (NSView *)hitTest:(NSPoint)p {
+    NSView *v = [super hitTest:p];
+    return v && _notas.activo ? self : v;
+}
 - (NSFocusRingType)focusRingType { return NSFocusRingTypeNone; }
 
 - (void)documentoCambiado:(BOOL)recarga {
@@ -110,6 +117,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     _version++;
     if (!recarga) for (NSNumber *k in _marcas.allKeys) [self quitarMarcas:k];
     [_formulario documentoCambiado:recarga];
+    [_notas documentoCambiado:recarga];
     [self accesibleCambio];
 }
 
@@ -233,6 +241,7 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
 - (void)colocarMarcas {
     [self pedirVisibles];
     [_formulario colocar];
+    [_notas colocar];
     BOOL clips = NO;
     for (int i = 0; i < _visor.nHojas && !clips; i++) clips = _datos[@(_visor.hojas[i].pagina)].adjuntos.count > 0;
     if (!_hay && !_hallazgos && !clips && _marcas.count == 0) return;
@@ -359,6 +368,28 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     });
 }
 
+- (void)cuadrosSeleccionados:(void (^)(NSDictionary<NSNumber *, NSData *> *))listo {
+    if (!self.haySeleccion) { listo(@{}); return; }
+    lugar a, b;
+    [self extremos:&a :&b];
+    KVFichero *f = _visor.fichero;
+    __weak KVLienzo *yo = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableDictionary *d = [NSMutableDictionary new];
+        for (int p = a.p; p <= b.p; p++) {
+            @autoreleasepool {
+                const kv_texto *t = kv_doc_texto(f.doc, p);
+                int n = kv_texto_n(t), i = p == a.p ? MIN(a.i, n) : 0, j = p == b.p ? MIN(b.i, n) : n;
+                int k = t && i < j ? kv_texto_cajas(t, i, j, NULL, 0) : 0;
+                NSMutableData *v = [NSMutableData dataWithLength:(size_t)MAX(k, 0) * sizeof(kv_cuad)];
+                if (k > 0 && kv_texto_cajas(t, i, j, v.mutableBytes, k) > 0) d[@(p)] = v;
+                if (t) kv_texto_soltar(t);
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ if (yo.visor.fichero == f) listo(d); });
+    });
+}
+
 - (NSString *)textoSeleccionadoYa {
     NSMutableString *s = [NSMutableString new];
     for (NSNumber *k in [_datos.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
@@ -465,6 +496,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 - (void)mouseDown:(NSEvent *)e {
     [self.window makeFirstResponder:self];
     [self cerrarGlobo];
+    if ([_notas raton:e]) return;
     _donde = e.locationInWindow;
     _pulsado = YES;
     _arrastrando = NO;
@@ -480,6 +512,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 }
 
 - (void)mouseDragged:(NSEvent *)e {
+    if ([_notas raton:e]) return;
     if (!_pulsado) return;
     NSPoint q = e.locationInWindow;
     if (!_arrastrando) {
@@ -511,6 +544,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 }
 
 - (void)mouseUp:(NSEvent *)e {
+    if ([_notas raton:e]) return;
     BOOL clic = _pulsado && !_arrastrando;
     _pulsado = _arrastrando = NO;
     [_rodar invalidate];
@@ -521,6 +555,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     KVAdjunto *a = l ? nil : [self adjuntoEn:p];
     if (l) [self seguirEnlace:l];
     else if (a) [self guardarAdjunto:a];
+    else [_notas pulsar:p];
 }
 
 - (void)seguirEnlace:(const kv_enlace *)l {
@@ -572,6 +607,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 - (void)apuntar:(NSPoint)enVentana {
     NSPoint p = [self convertPoint:enVentana fromView:nil];
     if (!_visor.vista || !NSPointInRect(p, self.visibleRect)) return;
+    if ([_notas cursorEn:p]) return;
     BOOL escribir;
     NSString *para;
     if ([_formulario campoEn:p escribir:&escribir rotulo:&para]) { /* encima no hay enlaces ni notas que valgan */
@@ -604,28 +640,24 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     float x, y;
     BOOL dentro = [_visor punto:p enPagina:&pag x:&x y:&y];
     KVDatos *d = dentro ? _datos[@(pag)] : nil;
-    const kv_nota *nota = NULL;
-    for (int i = d.nNotas - 1; i >= 0 && !nota; i--) {
-        kv_rect c = d.notas[i].caja;
-        if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) nota = &d.notas[i];
-    }
+    KVNota *nota = dentro && !_notas.abierta ? [_notas notaEn:p] : nil;
     if (nota) [self globo:nota pagina:pag];
     else [self cerrarGlobo];
     if (d.texto && kv_texto_en_punto(d.texto, x, y, 3.0f) >= 0) [NSCursor.IBeamCursor set];
     else [NSCursor.arrowCursor set];
 }
 
-- (void)globo:(const kv_nota *)n pagina:(int)pag {
+- (void)globo:(KVNota *)n pagina:(int)pag {
     if (n == _notaGlobo) return;
     [self cerrarGlobo];
     const KVHoja *h = NULL;
     for (int i = 0; i < _visor.nHojas; i++) if (_visor.hojas[i].pagina == pag) h = &_visor.hojas[i];
-    if (!h || (!n->texto && !n->autor)) return;
+    if (!h || (!n->texto.length && !n->autor.length)) return;
     NSMutableAttributedString *s = [NSMutableAttributedString new];
-    if (n->autor && *n->autor)
-        [s appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n", @(n->autor)]
+    if (n->autor.length)
+        [s appendAttributedString:[[NSAttributedString alloc] initWithString:[n->autor stringByAppendingString:@"\n"]
             attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold], NSForegroundColorAttributeName: NSColor.secondaryLabelColor}]];
-    [s appendAttributedString:[[NSAttributedString alloc] initWithString:@(n->texto ?: "") ?: @""
+    [s appendAttributedString:[[NSAttributedString alloc] initWithString:n->texto ?: @""
         attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.5], NSForegroundColorAttributeName: NSColor.labelColor}]];
     NSTextField *t = [NSTextField wrappingLabelWithString:@""];
     t.attributedStringValue = s;
@@ -649,7 +681,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 - (void)cerrarGlobo {
     [_globo close];
     _globo = nil;
-    _notaGlobo = NULL;
+    _notaGlobo = nil;
 }
 
 - (void)magnifyWithEvent:(NSEvent *)e { [self cerrarGlobo]; [_visor gestoZoom:e]; }
@@ -676,6 +708,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 /* ---------- menú contextual y servicios ---------- */
 
 - (NSMenu *)menuForEvent:(NSEvent *)e {
+    if (_notas.activo) return nil;
     NSMenu *m = [NSMenu new];
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     const kv_enlace *l = [self enlaceEn:p pagina:NULL];
@@ -693,6 +726,8 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
             [m addItem:NSMenuItem.separatorItem];
         }
         [m addItemWithTitle:L(@"Copiar") action:@selector(copy:) keyEquivalent:@""];
+        [m addItemWithTitle:L(@"Compartir…") action:@selector(compartirEsto:) keyEquivalent:@""].representedObject = @[@(p.x), @(p.y)];
+        [_notas alMenu:m];
     }
     [m addItemWithTitle:L(@"Seleccionar todo") action:@selector(selectAll:) keyEquivalent:@""];
     [m addItem:NSMenuItem.separatorItem];
@@ -704,6 +739,12 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 - (void)copiarEnlace:(NSMenuItem *)i {
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard writeObjects:@[i.representedObject]];
+}
+- (void)compartirEsto:(NSMenuItem *)i {
+    NSArray<NSNumber *> *p = i.representedObject;
+    [self textoSeleccionado:^(NSString *s) {
+        if (s.length) [[[NSSharingServicePicker alloc] initWithItems:@[s]] showRelativeToRect:NSMakeRect(p[0].doubleValue, p[1].doubleValue, 1, 1) ofView:self preferredEdge:NSMaxYEdge];
+    }];
 }
 - (void)buscarEsto:(NSMenuItem *)i { [_visor.delegado visor:_visor buscar:i.representedObject]; }
 
@@ -746,7 +787,7 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
 /* ---------- teclado ---------- */
 
 - (void)keyDown:(NSEvent *)e {
-    if ([_visor.delegado visor:_visor tecla:e]) return;
+    if ([_notas tecla:e] || [_visor.delegado visor:_visor tecla:e]) return;
     NSEventModifierFlags m = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption);
     NSString *s = e.charactersIgnoringModifiers;
     if (m != 0 || s.length != 1 || !_visor.vista) { [super keyDown:e]; return; }

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVMenus.h"
 #import "KVAcerca.h"
-#import "KVOrdenes.h"
+#import "KVNotas.h"
 #import "KVRecientes.h"
 
 /* Los recientes se ponen al abrir el submenú. */
@@ -56,6 +56,17 @@ void KVMenusDeColor(NSMenu *m) {
     opciones(p, @[L(@"Original"), L(@"Sepia"), L(@"Gris"), L(@"Invertir")], @selector(ponerTema:));
     cosa(p, L(@"Otro…"), @selector(otroFondo:), @"", 0);
     opciones(menu(m, L(@"Aspecto")), @[L(@"Sistema"), L(@"Claro"), L(@"Oscuro")], @selector(ponerAspecto:));
+}
+
+static void menuAnotar(NSMenu *barra) {
+    NSMenu *m = menu(barra, L(@"Anotar"));
+    KVNotasColores(m, @"h");
+    raya(m);
+    cosa(m, L(@"Subrayar"), @selector(subrayar:), @"u", CMD);
+    cosa(m, L(@"Tachar"), @selector(tachar:), @"x", MAY);
+    cosa(m, L(@"Comentar"), @selector(comentar:), @"m", MAY);
+    raya(m);
+    cosa(m, L(@"Dibujar"), @selector(dibujar:), @"p", OPC);
 }
 
 void KVPonerMenus(void) {
@@ -150,6 +161,8 @@ void KVPonerMenus(void) {
     cosa(m, L(@"Adelante"), @selector(irAdelante:), @"]", CMD);
     raya(m);
     cosa(m, L(@"Añadir marcador"), @selector(marcar:), @"d", CMD);
+
+    menuAnotar(b);
 
     m = menu(b, L(@"Ventana"));
     cosa(m, L(@"Minimizar"), @selector(performMiniaturize:), @"m", CMD);

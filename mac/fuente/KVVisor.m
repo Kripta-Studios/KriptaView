@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVVisor.h"
 #import "KVFormulario.h"
+#import "KVNotas.h"
 
 enum { HOJAS = 256, PIEZAS = 1024 };
 
@@ -173,19 +174,32 @@ static double densidad(NSScreen *s, double escala) {
     [self vistaCambio];
 }
 
+- (void)dibujarCon:(KVFichero *)f {
+    if (!_fichero) return;
+    _vieja = CACurrentMediaTime() + 0.8;
+    _nueva = YES;
+    [self pintorDe:f];
+    [self ajustarTope];
+    [self fotograma];
+}
+
 - (void)pintarDe:(KVFichero *)f recarga:(BOOL)recarga {
-    [_pintor cerrar];
     _fichero = f;
-    _pintor = [[KVPintor alloc] initCon:f];
+    [self pintorDe:f];
     _dichaPagina = -1;
+    [_lienzo documentoCambiado:recarga];
+    [self ajustarTope];
+    [self esperarTamanos:12];
+}
+
+- (void)pintorDe:(KVFichero *)f {
+    [_pintor cerrar];
+    _pintor = [[KVPintor alloc] initCon:f];
     __weak KVVisor *yo = self;
     _pintor.alRepintar = ^{
         [yo fotograma];
         [yo.delegado visorHayDibujo:yo];
     };
-    [_lienzo documentoCambiado:recarga];
-    [self ajustarTope];
-    [self esperarTamanos:12];
 }
 
 - (void)capasCambiadas {
@@ -503,6 +517,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     if (cubierto) {
         _nueva = NO;
         [_lienzo.formulario dibujoListo];
+        [_lienzo.notas dibujoListo];
     }
     [CATransaction commit];
     if (k > 0) {

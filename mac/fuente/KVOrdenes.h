@@ -44,6 +44,14 @@
 - (void)verAdjuntos:(id)s;
 @end
 
+@protocol KVOrdenesNotas
+- (void)resaltar:(id)s; /* `tag`: cuál de los cuatro colores */
+- (void)subrayar:(id)s;
+- (void)tachar:(id)s;
+- (void)comentar:(id)s; /* lo seleccionado o, si no hay nada, donde se pulse */
+- (void)dibujar:(id)s;
+@end
+
 @protocol KVOrdenesAplicacion
 - (void)ponerAspecto:(id)s;
 - (void)acercaDe:(id)s;

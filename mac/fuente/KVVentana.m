@@ -8,7 +8,7 @@
 #import "KVInicio.h"
 #import "KVLateral.h"
 #import "KVMenus.h"
-#import "KVLienzo.h"
+#import "KVNotas.h"
 #import "KVPropiedades.h"
 
 NSView *KVCristal(NSView *dentro, CGFloat radio) {
@@ -677,6 +677,9 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
         i.image = simbolo(s, nil);
         i.target = quien;
     };
+    mas(L(@"Dibujar"), @"pencil.tip", @selector(dibujar:), _visor.lienzo.notas);
+    mas(L(@"Añadir una nota"), @"note.text", @selector(comentar:), _visor.lienzo.notas);
+    [m addItem:NSMenuItem.separatorItem];
     mas(L(@"Compartir…"), @"square.and.arrow.up", @selector(compartir:), self);
     mas(L(@"Imprimir…"), @"printer", @selector(printDocument:), _doc);
     if (_lateral.hayCapas) mas(L(@"Capas"), @"square.3.layers.3d", @selector(verCapas:), self);
@@ -850,6 +853,11 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     else if (a == @selector(usarSeleccion:)) return _visor.lienzo.haySeleccion;
     else if (a == @selector(presentar:)) i.title = _presentando ? L(@"Salir de la presentación") : L(@"Presentación");
     return YES;
+}
+
+/* Las órdenes de anotar valen con el foco en cualquier parte de la ventana. */
+- (id)supplementalTargetForAction:(SEL)a sender:(id)s {
+    return [_visor.lienzo.notas respondsToSelector:a] ? _visor.lienzo.notas : [super supplementalTargetForAction:a sender:s];
 }
 
 /* ---------- presentación ---------- */

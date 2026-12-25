@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* El núcleo no lee el PDF original, sino un clon (o una copia en memoria si es pequeño): ver kv_doc.c. Aquí se cubre el
  * caso que queda: un fichero grande en un volumen que no permite clonarlo, y al que otro programa le quita un trozo. */
-#import "KVFichero.h"
+#import "KVNotas.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -32,21 +32,17 @@ static void protegerDeTruncados(const char *ruta) {
 
 @implementation KVFichero {
     atomic_bool _etiquetas; /* leídas */
-    int _rellenable;        /* 0: sin saber; 1, sí; -1, no */
+    atomic_int _rellenable; /* 0: sin saber; 1, sí; -1, no */
 }
 
 - (BOOL)rellenable {
-    @synchronized (self) {
-        if (!_rellenable) { /* escribir sin cambios dice si se podría */
-            int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-            _rellenable = fd >= 0 && kv_doc_rellenar(_doc, NULL, 0, NULL, fd) == KV_OK ? 1 : -1;
-            if (fd >= 0) close(fd);
-        }
-        return _rellenable > 0;
-    }
+    if (!atomic_load(&_rellenable)) atomic_store(&_rellenable, kv_doc_guardable(_doc) == KV_OK ? 1 : -1);
+    return self.editable;
 }
+- (BOOL)editable { return atomic_load(&_rellenable) > 0; }
 
-- (kv_err)guardar:(NSArray<KVCambio *> *)v en:(NSURL *)url {
+- (kv_err)guardar:(KVEdicion *)ed en:(NSURL *)url {
+    NSArray<KVCambio *> *v = ed->campos;
     size_t n = v.count;
     kv_cambio *c = calloc(n + 1, sizeof(*c));
     if (!c) return KV_E_MEMORIA;
@@ -54,7 +50,10 @@ static void protegerDeTruncados(const char *ruta) {
         const char *s = v[i]->valor.UTF8String;
         c[i] = (kv_cambio){v[i]->ident, !v[i]->boton ? s ?: "" : !v[i]->valor ? "" : s && *s ? s : "Yes"};
     }
-    kv_err e = kv_doc_rellenar(_doc, c, (int)n, url.fileSystemRepresentation, -1);
+    kv_edicion todo = ed.notas;
+    todo.campos = c;
+    todo.n_campos = (int)n;
+    kv_err e = kv_doc_guardar(_doc, &todo, url.fileSystemRepresentation, -1);
     free(c);
     return e;
 }
@@ -80,6 +79,7 @@ static void protegerDeTruncados(const char *ruta) {
     dispatch_async(KVFondo(), ^{ /* la primera lectura tarda; las demás, no */
         free(kv_doc_etiqueta(f.doc, 0));
         atomic_store(&f->_etiquetas, true);
+        (void)f.rellenable;
     });
     return f;
 }

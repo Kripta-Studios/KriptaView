@@ -46,6 +46,7 @@ Para que sea el lector de PDF habitual: en el Finder, selecciona un PDF, ⌘I, *
 | `KVVisor`, `KVPintor` | el documento en pantalla: `NSScrollView`, y teselas en `IOSurface` puestas tal cual en capas |
 | `KVLienzo`, `KVAccesible` | ratón, teclado, selección, enlaces, notas y VoiceOver |
 | `KVFormulario` | campos de formulario, como controles nativos encima de la página |
+| `KVNotas` | anotaciones: crearlas, su ficha, el dibujo a mano y lo que aún no se ha guardado |
 | `KVFichero`, `KVDocumento` | abrir, recargar si el fichero cambia, guardar y recordar la posición |
 | `KVVentana`, `KVLateral`, `KVBuscador`, `KVIndicador` | ventana, panel lateral, búsqueda y número de página |
 | `KVImpresion`, `KVPropiedades`, `KVBienvenida`, `KVMenus` | lo demás |

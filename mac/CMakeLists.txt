@@ -41,6 +41,7 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/KVLateral.m
     fuente/KVLienzo.m
     fuente/KVMenus.m
+    fuente/KVNotas.m
     fuente/KVPintor.m
     fuente/KVPropiedades.m
     fuente/KVRecientes.m
