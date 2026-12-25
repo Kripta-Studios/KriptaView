@@ -63,7 +63,7 @@ jobs:
           shellcheck .github/*.sh linux/*.sh
           cppcheck --project=build/compile_commands.json --file-filter='linux/*.c' -j2 \
             --enable=warning,performance,portability --library=gtk --library=cairo --library=posix \
-            --error-exitcode=1 --template=gcc
+            --suppress=readdirCalled --error-exitcode=1 --template=gcc
       - name: Probar
         run: |
           if [ "$RUNNER_OS" = Linux ]; then

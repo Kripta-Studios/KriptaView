@@ -20,7 +20,7 @@ typedef struct foto_edicion foto_edicion;
 typedef struct capas_pdf capas_pdf;
 
 /* Los textos se escriben en español. traducir() da el inglés si es el idioma del escritorio. */
-const char *traducir(const char *es) G_GNUC_FORMAT(1);
+const char *traducir(const char *es) __attribute__((format_arg(1)));
 #define T(s) traducir(s)
 
 /* Lo que se recuerda de un documento. */

@@ -188,12 +188,16 @@ int main(int argc, char **argv) {
     }
     recorrido r = {.salida=argv[1], .aspecto=argc > 2 && !strcmp(argv[2], "oscuro") ? INTERFAZ_OSCURA : INTERFAZ_CLARA,
                    .ancho=argc > 4 ? atoi(argv[3]) : 1100, .alto=argc > 4 ? atoi(argv[4]) : 780};
-    char *datos;
+    char *datos = NULL;
     gsize n;
     r.copia = g_build_filename(g_get_tmp_dir(), "Cuaderno de campo con un nombre largo para ver cómo se corta.pdf", NULL);
-    if (g_mkdir_with_parents(r.salida, 0700) || !g_file_get_contents(KV_CUADERNO, &datos, &n, NULL) ||
-        !g_file_set_contents(r.copia, datos, (gssize)n, NULL)) return 1;
+    bool copiado = !g_mkdir_with_parents(r.salida, 0700) && g_file_get_contents(KV_CUADERNO, &datos, &n, NULL) &&
+        g_file_set_contents(r.copia, datos, (gssize)n, NULL);
     g_free(datos);
+    if (!copiado) {
+        g_free(r.copia);
+        return 1;
+    }
     GtkApplication *app = nueva_aplicacion();
     g_application_set_flags(G_APPLICATION(app), G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(comenzar), &r);
