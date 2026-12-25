@@ -119,9 +119,9 @@ enum { KV_TOPE_ADJUNTO = 1 << 30 };
 - (NSArray<KVCambio *> *)cambios;
 - (void)guardados;
 - (void)noGuardados;
-/* Por si el sistema cierra la aplicación: datos para una lista de propiedades. */
+/* Por si el sistema cierra la aplicación, para una lista de propiedades: [clave, número, marcable, marca, valor]. */
 - (NSArray *)aLista;
-- (void)deLista:(NSArray *)v;
+- (void)deLista:(NSArray *)v;           /* lo que ya se haya cambiado aquí se queda como está */
 @end
 
 /* ---------- anotaciones ---------- */
@@ -151,6 +151,8 @@ extern const int KV_CLAROS[4], KV_VIVOS[4];
 /* Los colores entre los que se elige; el primero, el de su clase. */
 + (NSArray<NSNumber *> *)coloresDe:(kv_nota_clase)k;
 + (NSArray<KVNota *> *)leer:(kv_doc *)d pagina:(int)p;      /* bloquea */
+- (NSDictionary *)aLista;
++ (nullable KVNota *)deLista:(id)d;
 @end
 
 /* Una anotación de principio a fin, aunque al guardarla cambie de sitio en el fichero. */
@@ -159,6 +161,7 @@ extern const int KV_CLAROS[4], KV_VIVOS[4];
 @property (nonatomic, readonly, nullable) KVNota *ahora;    /* como se quiere; nil si se ha borrado */
 @property (nonatomic, readonly) BOOL pendiente;
 @property (nonatomic, readonly) int pagina;
+@property (nonatomic, readonly) NSString *clave;            /* la misma si pasa por el fichero de sesión */
 @end
 
 /* Las que se han tocado: cómo están en el documento y cómo tienen que quedar. Lo pendiente de guardar es la diferencia,
@@ -180,8 +183,12 @@ extern const int KV_CLAROS[4], KV_VIVOS[4];
 - (int)deshacer;                                            /* la página en la que ha cambiado algo, o -1 */
 - (int)rehacer;
 - (void)noGuardadas;
+/* La que se está escribiendo, que aún no cuenta: solo va en `aLista`. `f`, si es de una que ya estaba; nil, ya no hay. */
+- (void)borrador:(nullable KVNota *)n de:(nullable KVFicha *)f clave:(nullable NSString *)clave;
+@property (nonatomic, readonly, nullable) KVNota *borrador;
+/* Cada una, [número, antes, ahora, clave], con @NO donde no hay. */
 - (NSArray *)aLista;
-- (void)deLista:(NSArray *)v paginas:(int)n;                /* sin las que caigan fuera */
+- (void)deLista:(NSArray *)v paginas:(int)n;                /* sin las que caigan fuera ni las que ya estén */
 @end
 
 /* ---------- guardar ---------- */

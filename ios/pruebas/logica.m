@@ -4,6 +4,7 @@
  *   logica CIFRADO.pdf [VOLUMEN_PEQUEÑO]     (el volumen, de unos 2 MB: ios/compilar.sh pruebas lo crea) */
 #import "KVFichero.h"
 #import "KVFirmas.h"
+#import "KVSesion.h"
 #include "KVFisica.h"
 #include "prueba.h"
 
@@ -24,8 +25,10 @@ static BOOL esperar(BOOL (^c)(void)) {
     return c();
 }
 
+/* `otro`: el mismo, rehecho por otra aplicación. Los campos «nombre» y «a» y las dos notas se han cambiado los números, y ya
+ * no está «casilla». */
 /* Dos páginas: campos (texto, casilla, radio y un total que se calcula), una nota que ya estaba y texto. */
-static NSData *documento(int relleno) {
+static NSData *documentoDe(int relleno, BOOL otro) {
     static char texto[] = "<< /Length 87 >>\nstream\nBT /F1 12 Tf 20 100 Td (Hola mundo, esto es una prueba de busqueda) Tj 0 -20 Td (hola) Tj ET\nendstream";
     NSMutableData *g = [NSMutableData dataWithLength:(NSUInteger)relleno];
     arc4random_buf(g.mutableBytes, g.length);
@@ -51,12 +54,22 @@ static NSData *documento(int relleno) {
         "<< /Type /Annot /Subtype /Text /F 192 /Rect [250 10 270 30] /C [1 0 0] >>", /* bloqueada */
         NULL,
     };
+    if (otro) {
+        const char *t = o[4];
+        o[4] = o[11], o[11] = t;
+        t = o[10], o[10] = o[15], o[15] = t;
+        o[2] = "<< /Type /Page /Parent 2 0 R /Contents 10 0 R /Annots [5 0 R 6 0 R 8 0 R 9 0 R 16 0 R 12 0 R 13 0 R 14 0 R] >>";
+        o[3] = "<< /Type /Page /Parent 2 0 R /Contents 10 0 R /Annots [11 0 R] >>";
+        o[5] = "<< /Subtype /Widget /FT /Btn /T (otra) /Rect [10 150 30 170] /AS /Off /AP << /N << /Si 15 0 R /Off 15 0 R >> >> >>";
+    }
     trozo v[17];
     for (int i = 0; i < 17; i++) v[i] = o[i] ? (trozo){(const uint8_t *)o[i], strlen(o[i])} : (trozo){bulto.bytes, bulto.length};
     size_t n;
     uint8_t *b = pdf_trozos(v, 17, "/Root 1 0 R", &n);
     return [NSData dataWithBytesNoCopy:b length:n];
 }
+
+static NSData *documento(int relleno) { return documentoDe(relleno, NO); }
 
 static KVDoc *abrirDoc(NSURL *u) {
     kv_err e = KV_OK;
@@ -508,6 +521,182 @@ static void despuesDelCorte(const char *yo) {
     COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && apuntados(diario) == 0 && v.count == 1, "y a la semana va aparte: %d", (int)v.count);
     COMPROBAR([KVNombreFichero(@"Informe 12/30.pdf") isEqualToString:@"Informe 12:30.pdf"], "nombres con dos puntos");
 }
+/* Con dos del mismo fichero, vale el último; lo que no se puede leer, espera; y un nombre que no cabe se recorta. */
+static void diario(const char *yo) {
+    NSFileManager *f = NSFileManager.defaultManager;
+    NSURL *u = en(@"e.pdf"), *n = en(@"e-nuevo.pdf"), *diario = en(@"e-diario"), *rescate = en(@"e-rescate");
+    NSData *antes = documento(900000);
+    for (int i = 0; i < 6; i++) { /* el orden en que salen de la carpeta es cualquiera */
+        NSData *uno = documento(1000000), *dos = documento(1100000);
+        [antes writeToURL:u atomically:NO];
+        [uno writeToURL:n atomically:YES];
+        int x = cortado(yo, n, u, diario, 300000);
+        [dos writeToURL:n atomically:YES];
+        int y = cortado(yo, n, u, diario, 500000);
+        COMPROBAR(x == 7 && y == 7 && apuntados(diario) == 2, "dos cortados: %d %d", x, y);
+        COMPROBAR(KVAcabarPendientes(diario, rescate, nil) == 1 && [[NSData dataWithContentsOfURL:u] isEqual:dos] && apuntados(diario) == 0, "vale el último");
+    }
+    COMPROBAR(![f fileExistsAtPath:rescate.path], "y no se rescata nada");
+    /* un error al leer no es que otro lo haya cambiado */
+    NSMutableArray<NSString *> *v = [NSMutableArray new];
+    [antes writeToURL:u atomically:NO];
+    COMPROBAR(cortado(yo, n, u, diario, 300000) == 7, "cortado");
+    NSURL *c = [f contentsOfDirectoryAtURL:diario includingPropertiesForKeys:nil options:0 error:NULL].firstObject, *w = [c URLByAppendingPathComponent:@"antes"], *z = en(@"e-antes");
+    [f moveItemAtURL:w toURL:z error:NULL];
+    [f createDirectoryAtURL:w withIntermediateDirectories:NO attributes:nil error:NULL]; /* se abre, y leerla da error */
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && apuntados(diario) == 1 && !v.count, "si no se puede leer, se espera");
+    [f removeItemAtURL:w error:NULL];
+    [f moveItemAtURL:z toURL:w error:NULL];
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 1 && [[NSData dataWithContentsOfURL:u] isEqual:[NSData dataWithContentsOfURL:n]], "y luego se acaba");
+    /* nombre largo */
+    u = en([[@"" stringByPaddingToLength:120 withString:@"ñ" startingAtIndex:0] stringByAppendingString:@"12345678.pdf"]);
+    COMPROBAR([antes writeToURL:u atomically:NO] && cortado(yo, n, u, diario, 300000) == 7, "cortado, de nombre largo");
+    [documento(5000) writeToURL:u atomically:NO];
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && v.count == 1 && strlen(v[0].fileSystemRepresentation) <= 255 && [v[0] hasSuffix:@" (recuperado).pdf"] && apuntados(diario) == 0, "se rescata: %d", (int)v.count);
+    COMPROBAR([KVNombreCon(@"a", @".pdf") isEqualToString:@"a.pdf"], "el corto, entero");
+    /* escribir encima, sin poder y deshecho: la siguiente vez no se culpa a otro */
+    NSURL *k = en(@"e-cerrada");
+    [f createDirectoryAtURL:k withIntermediateDirectories:YES attributes:nil error:NULL];
+    u = [k URLByAppendingPathComponent:@"x.pdf"];
+    [antes writeToURL:u atomically:NO];
+    chmod(k.fileSystemRepresentation, 0555);
+    KVHuella h = KVHuellaDe(u);
+    KVAlEscribir = ^(int64_t e) { if (e > 200000) truncate(n.fileSystemRepresentation, 100000); };
+    COMPROBAR(KVColocar(n, u, &h, diario) == KVGuardarSinSitio && [[NSData dataWithContentsOfURL:u] isEqual:antes], "no ha podido, y queda el de antes");
+    KVAlEscribir = nil;
+    [documento(1000000) writeToURL:n atomically:YES];
+    COMPROBAR(KVColocar(n, u, &h, diario) == KVGuardadoBien, "a la segunda, sin preguntar por otro");
+    chmod(k.fileSystemRepresentation, 0755);
+}
+
+/* ==================== Cambios sin guardar de antes ==================== */
+
+static NSArray<KVRecuperable *> *hay(KVApertura *ap, NSString *propia) { return [KVRecuperable para:ap propia:propia salvo:[NSSet setWithObject:@"abierta"]]; }
+static NSUInteger enSesiones(void) {
+    dispatch_sync(KVFicheros(), ^{});
+    return [NSFileManager.defaultManager contentsOfDirectoryAtPath:KVSesiones().path error:NULL].count;
+}
+static NSArray<KVNota *> *de(KVDoc *d, int p, kv_nota_clase k) {
+    NSMutableArray *v = [NSMutableArray new];
+    for (KVNota *n in [KVNota leer:d.d pagina:p]) if (n.clase == k) [v addObject:n];
+    return v;
+}
+static void sesiones(KVAlmacen *a) {
+    NSURL *u = en(@"sesion.pdf");
+    [documento(1000) writeToURL:u atomically:NO];
+    KVApertura *ap = abrir(u, a, NULL);
+    NSArray<KVCampo *> *c = [KVCampo leer:ap.doc.d pagina:0];
+    KVGuardado *g = [KVGuardado new];
+    COMPROBAR([KVSesiones().path hasPrefix:carpeta.path] && [KVDiario().path hasPrefix:carpeta.path], "en su carpeta: %s", KVSesiones().path.UTF8String);
+    COMPROBAR(!KVSesionDe(ap, g), "sin cambios no hay nada que apuntar");
+    [g.formulario escribir:@"Eva" en:campo(c, @"nombre")];
+    [g.formulario pulsar:campo(c, @"casilla") de:c];
+    KVNota *vieja = [KVNota leer:ap.doc.d pagina:0][0];
+    [g.notas cambiar:[g.notas ficha:vieja] color:vieja.color texto:@"cambiada"];
+    [g.notas trazar:1 color:KV_VIVOS[1] grosor:2 puntos:puntos(10)];
+    KVNota *medio = [KVNota iconoEn:0 punto:en_punto(50, 50) ancho:300 alto:300 texto:@"a medio escribir"];
+    [g.notas borrador:medio de:nil clave:@"medio"];
+    NSDictionary *s = KVSesionDe(ap, g);
+    COMPROBAR([s[@"campos"] count] == 2 && [s[@"notas"] count] == 3, "lo pendiente y lo que se escribe: %d", (int)[s[@"notas"] count]);
+    [g.notas borrador:nil de:nil clave:nil];
+    COMPROBAR([KVSesionDe(ap, g)[@"notas"] count] == 2, "cancelado, ya no");
+    /* el mismo documento: se recupera todo, y una vez */
+    KVSesionEscribir(@"uno", s);
+    COMPROBAR(enSesiones() == 1 && [KVSesionNombre(@"uno") isEqualToString:@"sesion.pdf"] && [KVSesionRuta(@"uno") isEqualToString:u.path], "apuntada");
+    NSArray<KVRecuperable *> *v = hay(ap, nil);
+    COMPROBAR(v.count == 1 && !v[0].cambiado, "la hay");
+    KVGuardado *o = [KVGuardado new];
+    KVCampo *nombre = campo(c, @"nombre");
+    [o.formulario escribir:@"Luz" en:nombre];
+    for (int i = 0; i < 2; i++) {
+        [o.formulario deLista:v[0].campos];
+        [o.notas deLista:v[0].notas paginas:2];
+    }
+    COMPROBAR(o.formulario.cambios.count == 2 && o.notas.fichas.count == 3, "sin repetir: %d", (int)o.notas.fichas.count);
+    COMPROBAR([[o.formulario valor:nombre] isEqualToString:@"Luz"], "lo que ya se había escrito aquí manda");
+    COMPROBAR([hay(ap, nil) count] == 1 && ![KVRecuperable para:ap propia:nil salvo:[NSSet setWithObject:@"uno"]].count, "la de otra ventana no se toca");
+    /* rehecho por otra aplicación: cada cosa a su sitio, y lo que no lo tiene se dice */
+    [documentoDe(2000, YES) writeToURL:u atomically:NO];
+    KVApertura *b = abrir(u, a, NULL);
+    v = hay(b, nil);
+    COMPROBAR(v.count == 1 && v[0].cambiado, "cambiado: se pregunta");
+    [v[0] ajustar:b.doc.d];
+    COMPROBAR(v[0].perdidos.count == 1 && [v[0].perdidos[0] isEqualToString:@"casilla"], "sin sitio: %s", [v[0].perdidos componentsJoinedByString:@","].UTF8String);
+    o = [KVGuardado new];
+    [o.formulario deLista:v[0].campos];
+    [o.notas deLista:v[0].notas paginas:b.doc.paginas];
+    COMPROBAR(guardar(o, b, a, NO).que == KVGuardadoBien && !o.hay, "se guarda");
+    KVDoc *d = abrirDoc(u);
+    c = [KVCampo leer:d.d pagina:0];
+    COMPROBAR([campo(c, @"nombre").valor isEqualToString:@"Eva"] && [campo(c, @"a").valor isEqualToString:@"2"], "en su campo, y no en el que ahora tiene ese número: %s %s", campo(c, @"nombre").valor.UTF8String, campo(c, @"a").valor.UTF8String);
+    COMPROBAR(de(d, 0, KV_NOTA_RESALTADO).count == 1 && [de(d, 0, KV_NOTA_RESALTADO)[0].texto isEqualToString:@"cambiada"], "la nota, cambiada y sin repetir");
+    COMPROBAR(de(d, 1, KV_NOTA_TRAZO).count == 1 && de(d, 0, KV_NOTA_ICONO).count == 1, "lo nuevo");
+    /* otra vez lo mismo: ya está todo */
+    v = hay(b, nil);
+    if (v.count) [v[0] ajustar:b.doc.d];
+    COMPROBAR(v.count == 1 && !v[0].campos.count && !v[0].notas.count, "lo que ya está no se repite: %d", (int)v[0].notas.count);
+    KVSesionEscribir(@"uno", nil);
+    COMPROBAR(enSesiones() == 0, "borrada");
+
+    /* cerrada justo después de guardar, antes de olvidar la sesión */
+    for (int mas = 0; mas < 2; mas++) {
+        [documento(1000) writeToURL:u atomically:NO];
+        ap = abrir(u, a, NULL);
+        g = conCambios(ap.doc);
+        nombre = campo([KVCampo leer:ap.doc.d pagina:0], @"nombre");
+        s = KVSesionDe(ap, g);
+        KVSesionEscribir(@"dos", s);
+        __block BOOL llamado = NO;
+        g.antesDeColocar = ^(NSURL *n) {
+            llamado = YES;
+            KVSesionGuardando(@"dos", s, n);
+        };
+        NSDictionary *despues = nil;
+        g.alGuardar = nil;
+        if (mas) { /* con algo hecho mientras se guardaba */
+            __block BOOL fin = NO;
+            g.alGuardar = ^(KVGuardar q, kv_err e) { (void)e; fin = q == KVGuardadoBien; };
+            [g guardar:ap almacen:a aunqueHayaCambiado:NO];
+            [g.formulario escribir:@"Luz" en:nombre];
+            [g.notas acabarDibujo];
+            [g.notas trazar:0 color:KV_VIVOS[2] grosor:2 puntos:puntos(100)];
+            despues = @{@"ruta": s[@"ruta"], @"nombre": s[@"nombre"], @"tamano": s[@"tamano"], @"ns": s[@"ns"], @"campos": [g.formulario aLista], @"notas": [g.notas aLista]};
+            KVSesionEscribir(@"dos", despues);
+            COMPROBAR(esperar(^BOOL { return fin; }), "guardado");
+        } else {
+            COMPROBAR(guardar(g, ap, a, NO).que == KVGuardadoBien, "guardado");
+        }
+        COMPROBAR(llamado && enSesiones() == 2, "queda la sesión y lo que se guardaba: %d", (int)enSesiones());
+        b = abrir(u, a, NULL);
+        v = hay(b, @"dos");
+        if (!mas) {
+            COMPROBAR(!v.count && enSesiones() == 0, "ya está dentro: ni se pregunta ni se repite");
+            continue;
+        }
+        COMPROBAR(v.count == 1 && !v[0].cambiado && v[0].campos.count == 1 && v[0].notas.count == 1 && !v[0].perdidos.count, "solo lo de después: %d %d", (int)v[0].campos.count, (int)v[0].notas.count);
+        o = [KVGuardado new];
+        [o.formulario deLista:v[0].campos];
+        [o.notas deLista:v[0].notas paginas:2];
+        COMPROBAR(guardar(o, b, a, NO).que == KVGuardadoBien, "y se guarda");
+        d = abrirDoc(u);
+        COMPROBAR([campo([KVCampo leer:d.d pagina:0], @"nombre").valor isEqualToString:@"Luz"] && de(d, 0, KV_NOTA_TRAZO).count == 1 && de(d, 1, KV_NOTA_TRAZO).count == 1, "todo, una vez");
+    }
+    /* pasar de una a otra */
+    KVSesionPasar(@"tres", s, @"dos");
+    COMPROBAR(enSesiones() == 1 && KVSesionNombre(@"tres") && !KVSesionNombre(@"dos"), "pasada a otra: %d", (int)enSesiones());
+    /* las de hace más de un mes, salvo las de ventanas que pueden volver */
+    KVSesionEscribir(@"cuatro", s);
+    KVSesionGuardando(@"cuatro", s, u);
+    KVSesionEscribir(@"cinco", s);
+    KVSesionEscribir(@"seis", s);
+    COMPROBAR(enSesiones() == 5, "cinco: %d", (int)enSesiones());
+    for (NSString *n in @[@"tres", @"cuatro", @"cuatro.guardando", @"cinco"])
+        [[KVSesiones() URLByAppendingPathComponent:n] setResourceValue:[NSDate dateWithTimeIntervalSinceNow:-31 * 86400] forKey:NSURLContentModificationDateKey error:NULL];
+    KVSesionesLimpiar([NSSet setWithObject:@"cuatro"]);
+    COMPROBAR(enSesiones() == 3 && KVSesionNombre(@"cuatro") && KVSesionNombre(@"seis") && !KVSesionNombre(@"cinco"), "limpiar: %d", (int)enSesiones());
+    [@"no es una lista" writeToURL:[KVSesiones() URLByAppendingPathComponent:@"siete"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    COMPROBAR(!KVSesionNombre(@"siete") && !KVSesionNombre(nil) && !KVSesionNombre(@"") && !hay(b, @"siete").firstObject.perdidos.count, "una estropeada no da nada");
+}
 static void firmas(NSURL *datos) {
     NSArray<KVFirma *> *(^de)(NSString *) = ^(NSString *n) {
         KVDoc *d = abrirDoc([datos URLByAppendingPathComponent:n]);
@@ -694,9 +883,10 @@ int main(int c, char **v) {
             KVEscribirEncima([NSURL fileURLWithPath:@(v[2])], [NSURL fileURLWithPath:@(v[3])], [NSURL fileURLWithPath:@(v[4])]);
             return 1;
         }
-        KVPrepararMotor(nil);
         carpeta = [[NSURL fileURLWithPath:NSTemporaryDirectory()].URLByResolvingSymlinksInPath URLByAppendingPathComponent:[@"kv-logica-" stringByAppendingString:NSUUID.UUID.UUIDString]];
         [NSFileManager.defaultManager createDirectoryAtURL:carpeta withIntermediateDirectories:YES attributes:nil error:NULL];
+        setenv("CFFIXED_USER_HOME", carpeta.fileSystemRepresentation, 1); /* ni sesiones ni diario en los de quien prueba */
+        KVPrepararMotor(nil);
         KVAlmacen *a = [[KVAlmacen alloc] initEn:en(@"almacen")];
         NSURL *u = en(@"doc.pdf");
         [documento(1000) writeToURL:u atomically:YES];
@@ -719,7 +909,9 @@ int main(int c, char **v) {
         fallosAlGuardar(c > 2 ? [NSURL fileURLWithPath:@(v[2])] : nil, a);
         parecidos();
         pocaMemoria();
+        sesiones(a);
         despuesDelCorte(v[0]);
+        diario(v[0]);
         cortes(v[0]);
         dispatch_barrier_sync(KVCierre(), ^{});
         [NSFileManager.defaultManager removeItemAtURL:carpeta error:NULL];

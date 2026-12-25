@@ -2,6 +2,7 @@
 /* El arranque, las ventanas (una en el iPhone; las que se quieran en el iPad) y los menús del teclado. */
 #import "KVInicio.h"
 #import "KVLector.h"
+#import "KVSesion.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 /* Lo que aplica un menú lo hace quien esté delante: el lector o el inicio. */
@@ -72,7 +73,9 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
     if (o.URLContexts.count) {
         [self scene:s openURLContexts:o.URLContexts];
         /* se abre el que se pide, pero lo que quedó sin guardar en el de antes no se calla */
-        NSString *n = a.userInfo ? [KVLector conCambios:a.userInfo] : nil;
+        id f = a.userInfo[@"fichero"];
+        NSString *n = KVSesionNombre(f);
+        for (UIOpenURLContext *c in o.URLContexts) if ([c.URL.path isEqual:KVSesionRuta(f)]) n = nil; /* es ese mismo: al abrirse se recuperan */
         if (n) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo.lector avisar:LF(@"quedan_cambios", n)]; });
     } else if (a.userInfo) [self poner:[[KVLector alloc] initConSesion:a.userInfo] animar:NO];
 #ifdef KV_GUION
@@ -82,10 +85,7 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
 /* Versiones que se quedaron a medio guardar en un fichero que luego ha cambiado: están en la carpeta de la aplicación. */
 - (void)decirRescatados {
     __weak KVEscena *yo = self;
-    dispatch_async(KVFondo(), ^{
-        NSArray *v = KVRescatados();
-        if (v.count) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo rescatados:v]; });
-    });
+    KVRescatados(^(NSArray *v) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 800 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo rescatados:v]; }); });
 }
 - (void)rescatados:(NSArray<NSString *> *)v {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"rescatado_titulo") message:LF(@"rescatado_texto", [v componentsJoinedByString:@"\n"]) preferredStyle:UIAlertControllerStyleAlert];
@@ -127,7 +127,7 @@ static NSURL *aDocumentos(NSURL *u, BOOL copia) {
     NSURL *c = [f URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSString *n = u.URLByDeletingPathExtension.lastPathComponent, *e = u.pathExtension;
     for (int i = 1; i < 1000; i++) {
-        NSURL *d = [c URLByAppendingPathComponent:i == 1 ? u.lastPathComponent : [[NSString stringWithFormat:@"%@ %d", n, i] stringByAppendingPathExtension:e] ?: n];
+        NSURL *d = [c URLByAppendingPathComponent:i == 1 ? u.lastPathComponent : KVNombreCon(n, [NSString stringWithFormat:e.length ? @" %d.%@" : @" %d", i, e])];
         if ([f fileExistsAtPath:d.path]) continue;
         if (copia ? [f copyItemAtURL:u toURL:d error:NULL] : [f moveItemAtURL:u toURL:d error:NULL]) return d;
         break;
@@ -168,7 +168,7 @@ static NSURL *deBuzon(NSURL *u) {
 }
 - (void)abrir:(NSURL *)u {
     KVLector *l = self.lector;
-    if (l && [l.url.URLByStandardizingPath isEqual:u.URLByStandardizingPath] && [l pagina]) return; /* ya está delante */
+    if (l && !l.fallido && [l.url.URLByStandardizingPath isEqual:u.URLByStandardizingPath]) return; /* ya está delante */
     __weak KVEscena *yo = self;
     if (!l) {
         [self poner:[[KVLector alloc] initCon:u] animar:YES];
@@ -202,22 +202,22 @@ static NSURL *deBuzon(NSURL *u) {
 
 @implementation KVAplicacion
 - (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o {
-    (void)a;
     (void)o;
     KVPrepararMotor([NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"fuentes"]);
     KVAlmacen.comun.alCambiar = ^{ [NSNotificationCenter.defaultCenter postNotificationName:KVHanCambiadoRecientes object:nil]; };
-    dispatch_async(KVFondo(), ^{ KVAcabarAntes(); });
-    dispatch_async(KVFicheros(), ^{ limpiar(); });
+    KVAcabarAntes();
+    NSMutableSet *vuelven = [NSMutableSet new]; /* ventanas de antes, que se pueden volver a abrir cuando sea */
+    for (UISceneSession *q in a.openSessions) {
+        id n = q.stateRestorationActivity.userInfo[@"fichero"];
+        if ([n isKindOfClass:NSString.class]) [vuelven addObject:n];
+    }
+    dispatch_async(KVFicheros(), ^{ limpiar(vuelven); });
     return YES;
 }
 /* Los cambios sin guardar de ventanas que ya no volverán. */
-static void limpiar(void) {
+static void limpiar(NSSet<NSString *> *vuelven) {
     NSFileManager *f = NSFileManager.defaultManager;
-    NSURL *c = [[f URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject URLByAppendingPathComponent:@"sesiones"];
-    for (NSURL *u in [f contentsOfDirectoryAtURL:c includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 error:NULL]) {
-        NSDate *d = nil;
-        if ([u getResourceValue:&d forKey:NSURLContentModificationDateKey error:NULL] && d.timeIntervalSinceNow < -30 * 86400) [f removeItemAtURL:u error:NULL];
-    }
+    KVSesionesLimpiar(vuelven);
     /* y las copias para compartir, imprimir o guardar que se quedaron al cerrarse la aplicación en medio */
     NSURL *t = [NSURL fileURLWithPath:NSTemporaryDirectory()];
     for (NSURL *u in [f contentsOfDirectoryAtURL:t includingPropertiesForKeys:@[NSURLContentModificationDateKey] options:0 error:NULL]) {

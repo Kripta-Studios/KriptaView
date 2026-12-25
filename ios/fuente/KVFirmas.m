@@ -47,9 +47,11 @@ static KVConfianza confianza(const kv_certificado *v, int n, NSDate *cuando, BOO
     _marcas = f->marcas;
     _pagina = f->pagina;
     BOOL solo = (_marcas & KV_FIRMA_SOLO_FECHA) != 0, sellada = (_marcas & KV_FIRMA_SELLO_TIEMPO) != 0, entero = (_marcas & KV_FIRMA_ENTERO) != 0;
+    BOOL fechado = NO;  /* el sello se ha mirado en su fecha */
     BOOL entonces = NO; /* la fecha de la firma está acreditada, y se mira si el certificado valía ese día */
     if (_estado == KV_FIRMA_CUADRA) {
         NSDate *cuando = sellada ? KVFecha(cadena(f->fecha)) : nil;
+        fechado = cuando != nil;
         if (solo) {
             _sello = confianza(f->certificados, f->n_certificados, cuando, YES);
         } else {
@@ -64,7 +66,7 @@ static KVConfianza confianza(const kv_certificado *v, int n, NSDate *cuando, BOO
     NSString *e = _estado == KV_FIRMA_NO_CUADRA ? @"mal" : _estado != KV_FIRMA_CUADRA ? @"no" : entero ? @"bien" : @"antes";
     _titulo = T([s stringByAppendingString:e]);
     _texto = T([_estado == KV_FIRMA_CUADRA ? s : @"f_" stringByAppendingFormat:@"%@_texto", e]);
-    [self contar:f solo:solo sellada:sellada entonces:entonces];
+    [self contar:f solo:solo sellada:sellada fechado:fechado entonces:entonces];
     return self;
 }
 static NSString *segun(KVConfianza c, BOOL entonces) {
@@ -75,7 +77,7 @@ static NSString *segun(KVConfianza c, BOOL entonces) {
     default: return T(@"f_sin_comprobar");
     }
 }
-- (void)contar:(const kv_firma *)f solo:(BOOL)solo sellada:(BOOL)sellada entonces:(BOOL)entonces {
+- (void)contar:(const kv_firma *)f solo:(BOOL)solo sellada:(BOOL)sellada fechado:(BOOL)fechado entonces:(BOOL)entonces {
     NSMutableArray<NSArray<NSString *> *> *v = [NSMutableArray new];
     void (^dato)(NSString *, NSString *) = ^(NSString *k, NSString *s) {
         s = [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -100,7 +102,7 @@ static NSString *segun(KVConfianza c, BOOL entonces) {
         if (_marcas & KV_FIRMA_DEBIL) dato(@"f_metodo", T(@"f_debil"));
         fecha(solo || sellada ? @"f_fecha_sello" : @"f_fecha_dicha", f->fecha);
         if (!solo && sellada) dato(@"f_sellador", cadena(f->sellador));
-        if (solo || sellada) dato(@"f_autoridad_sello", segun(_sello, YES));
+        if (solo || sellada) dato(@"f_autoridad_sello", segun(_sello, fechado));
         if (_marcas & KV_FIRMA_CERTIFICA) dato(@"f_permite", T(f->permite == 1 ? @"f_permite_1" : f->permite == 2 ? @"f_permite_2" : f->permite == 3 ? @"f_permite_3" : @"f_permite_no"));
         dato(@"f_motivo", cadena(f->motivo));
         dato(@"f_lugar", cadena(f->lugar));

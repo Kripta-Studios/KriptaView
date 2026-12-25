@@ -88,8 +88,7 @@ TestFlight también distribuye la aplicación a otras personas, así que la duda
 | — | Apple Pencil: dibuja al apoyarlo; el doble toque cambia a la goma |
 | — | Soltar un PDF en la ventana lo abre |
 | — | Varias ventanas en el iPad, y menús con los atajos de `ATAJOS.md` |
-| Si falla a mitad un guardado sobre un fichero de otra aplicación, avisa | Lo termina o lo deshace al volver a abrirse |
-
+| Si falla a mitad un guardado sobre un fichero de otra aplicación, avisa | Lo termina al volver a abrirse; si otro ha cambiado el fichero mientras, no lo toca y deja aparte lo que se guardaba |
 | No enseña las firmas digitales | «Firmas digitales», en Más opciones, si el documento las tiene |
 | Guarda en un documento firmado sin decir nada | Pregunta antes, una vez, y propone una copia |
 | Si el fichero cambia de tamaño con la aplicación cerrada, los cambios sin guardar se pierden | Pregunta si se recuperan |
@@ -101,7 +100,7 @@ Si otra aplicación ha cambiado el fichero desde que se abrió, KriptaView pregu
 ## Qué queda en el teléfono
 
 - **Recientes:** nombre, sitio, página y marcadores de cada documento, y la portada, salvo si tiene contraseña.
-- **Cambios sin guardar**, para no perderlos si el sistema cierra la aplicación. Llevan lo que se haya escrito en el documento, también si tiene contraseña. iOS los cifra mientras el teléfono está bloqueado, si tiene código; no van en la copia de seguridad y se borran al guardar o descartar, o a los 30 días.
+- **Cambios sin guardar**, por si el sistema cierra la aplicación: se apuntan a los dos segundos de cada cambio, también un comentario a medio escribir, y se ofrecen al volver a abrir el documento. Llevan lo que se haya escrito en el documento, también si tiene contraseña. iOS los cifra mientras el teléfono está bloqueado, si tiene código; no van en la copia de seguridad y se borran al guardar o descartar, o a los 30 días.
 - **Un guardado cortado a mitad** en el fichero de otra aplicación, hasta que se termina. Si el fichero ha cambiado después, no se toca: lo que se guardaba aparece en la carpeta KriptaView de Archivos, con «(recuperado)» en el nombre.
 
 ## Lo que no llega

@@ -5,10 +5,14 @@
  *   rellena N TEXTO | marca N | campos | notas | ficha N QUÉ | pon X Y | resalta TIPO COLOR | letra CATEGORÍA | opciones [CUÁL] | voz | primero RUTA | salto PÁGINA | acerca | dialogo | escribe TEXTO | responde BOTÓN | sesion | recupera
  *   menus | manda MENSAJE (como un atajo) | copiado | adjuntos [N] | papel FICHERO.pdf | provisionales | ajuste CLAVE VALOR | tema N | aspecto N | arbol | inicio | memoria | salir
  *   lee CLAVE (del lector) | encima (qué hay) | arriba MENSAJE | comenta TEXTO (en el comentario abierto) | anade FICHERO (un byte)
- *   panel PESTAÑA | fila N | desfila N | marcador N (como si lo cambiara otra ventana) | sinpaneles (uno de mentira al elegir ficheros) | elige RUTA | suelta RUTA [datos] */
+ *   panel PESTAÑA | fila N | desfila N | marcador N (como si lo cambiara otra ventana) | sinpaneles (uno de mentira al elegir ficheros) | elige RUTA | suelta RUTA [datos]
+ *   fondo (como al pasar a segundo plano) | sesiones | rescata NOMBRE (ese aviso) | cambia CLAVE NÚMERO | duplica DE A | quita RUTA
+ *   cancela (el de elegir ficheros) | piezas (vuelve a leer capas, adjuntos y firmas) | muere (sin avisar)
+ *   muerealponer (al ir a relevar el documento, ya guardado) | muerealescribir BYTES (a mitad, escribiendo encima) */
 #import "KVLector.h"
 #import "KVPagina.h"
 #import "KVAnotador.h"
+#import "KVSesion.h"
 #include <mach/mach.h>
 #include <objc/message.h>
 #include <objc/objc-exception.h>
@@ -275,7 +279,9 @@ void KVGuionEmpezar(UIWindow *w) {
         } else if ([q isEqual:@"arriba"]) {
             [self manda:r a:self.arriba];
         } else if ([q isEqual:@"comenta"]) {
-            ((UITextView *)[self.arriba valueForKey:@"_t"]).text = r;
+            UITextView *t = [self.arriba valueForKey:@"_t"];
+            t.text = r;
+            [NSNotificationCenter.defaultCenter postNotificationName:UITextViewTextDidChangeNotification object:t];
         } else if ([q isEqual:@"anade"]) {
             NSFileHandle *f = [NSFileHandle fileHandleForWritingAtPath:r];
             [f seekToEndOfFile];
@@ -323,6 +329,43 @@ void KVGuionEmpezar(UIWindow *w) {
                 [m dismissViewControllerAnimated:YES completion:nil];
                 [d documentPicker:(id)m didPickDocumentsAtURLs:@[u]];
             }
+        } else if ([q isEqual:@"cancela"]) {
+            KVDeMentira *m = (KVDeMentira *)self.arriba;
+            id<UIDocumentPickerDelegate> d = [m isKindOfClass:KVDeMentira.class] ? m.delegate : nil;
+            if (d) [m dismissViewControllerAnimated:YES completion:^{ [d documentPickerWasCancelled:(id)m]; }];
+            else printf("  no está eligiendo: %s\n", object_getClassName(m));
+        } else if ([q isEqual:@"piezas"]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(self.lector, NSSelectorFromString(@"leerPiezas:"), v.doc);
+        } else if ([q isEqual:@"fondo"]) {
+            id<UIWindowSceneDelegate> d = (id)_w.windowScene.delegate;
+            [d sceneDidEnterBackground:_w.windowScene];
+            _sesion = [d stateRestorationActivityForScene:_w.windowScene].userInfo;
+            [_sesion writeToURL:[NSURL fileURLWithPath:[NSHomeDirectory() stringByAppendingPathComponent:@"guion.sesion"]] error:NULL];
+        } else if ([q isEqual:@"sesiones"]) {
+            dispatch_sync(KVFicheros(), ^{});
+            for (NSString *x in [NSFileManager.defaultManager contentsOfDirectoryAtPath:KVSesiones().path error:NULL]) {
+                NSDictionary *d = [NSDictionary dictionaryWithContentsOfURL:[KVSesiones() URLByAppendingPathComponent:x]];
+                NSMutableArray *m = [NSMutableArray new];
+                for (NSArray *k in d[@"campos"]) [m addObject:[NSString stringWithFormat:@"%@=%@", k[0], k[4]]];
+                printf("  sesión de %s%s: campos [%s], %d notas\n", [d[@"nombre"] UTF8String], x.pathExtension.length ? " guardándose" : "", [m componentsJoinedByString:@", "].UTF8String, (int)[d[@"notas"] count]);
+            }
+        } else if ([q isEqual:@"rescata"]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(_w.windowScene.delegate, NSSelectorFromString(@"rescatados:"), @[r]);
+        } else if ([q isEqual:@"cambia"]) {
+            [self.lector setValue:@(p[1].doubleValue) forKey:p[0]];
+        } else if ([q isEqual:@"duplica"]) {
+            [NSFileManager.defaultManager removeItemAtPath:p[1] error:NULL];
+            [NSFileManager.defaultManager copyItemAtPath:p[0] toPath:p[1] error:NULL];
+        } else if ([q isEqual:@"quita"]) {
+            [NSFileManager.defaultManager removeItemAtPath:r error:NULL];
+        } else if ([q isEqual:@"muere"]) {
+            fflush(stdout);
+            _exit(7);
+        } else if ([q isEqual:@"muerealescribir"]) {
+            int64_t tras = r.longLongValue;
+            KVAlEscribir = ^(int64_t van) { if (van > tras) _exit(7); };
+        } else if ([q isEqual:@"muerealponer"]) {
+            [[self.lector valueForKey:@"_guardado"] setValue:^{ _exit(7); } forKey:@"relevar"];
         } else if ([q isEqual:@"acerca"]) {
             [(UINavigationController *)_w.rootViewController pushViewController:[NSClassFromString(@"KVAcerca") new] animated:NO];
         } else if ([q isEqual:@"dialogo"]) { /* lo que se ve de un aviso */

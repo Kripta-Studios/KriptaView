@@ -6,6 +6,7 @@
 
 /* Un toque de más no tira lo escrito: solo se cierra con sus botones. */
 @interface KVEscribir : UIViewController <KVAcabable>
+@property (nonatomic, copy) void (^alCambiar)(NSString *_Nullable s); /* nil: se ha cerrado */
 - (instancetype)initCon:(NSString *)titulo texto:(nullable NSString *)t al:(void (^)(NSString *s))al;
 @end
 @implementation KVEscribir {
@@ -45,7 +46,7 @@
     _hueco.text = L(@"escribe_aqui");
     _hueco.isAccessibilityElement = NO;
     __weak KVEscribir *yo = self;
-    UIButton *no = KVBoton(L(@"cancelar"), NO, ^(UIButton *b) { (void)b; [yo dismissViewControllerAnimated:YES completion:nil]; });
+    UIButton *no = KVBoton(L(@"cancelar"), NO, ^(UIButton *b) { (void)b; [yo cancelarTecla]; });
     UIButton *si = KVBoton(L(@"hecho"), YES, ^(UIButton *b) { (void)b; [yo hecho]; });
     UIStackView *pie = KVFila(@[[UIView new], no, si]);
     pie.spacing = 8;
@@ -60,9 +61,13 @@
         [c.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-24], [c.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12],
         [_hueco.topAnchor constraintEqualToAnchor:_t.topAnchor constant:12], [_hueco.leadingAnchor constraintEqualToAnchor:_t.leadingAnchor constant:15]]];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(cambia) name:UITextViewTextDidChangeNotification object:_t];
-    [self cambia];
+    _hueco.hidden = _t.hasText;
 }
-- (void)cambia { _hueco.hidden = _t.hasText; }
+- (void)cambia {
+    _hueco.hidden = _t.hasText;
+    if (_alCambiar) _alCambiar(self.escrito);
+}
+- (NSString *)escrito { return [_t.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]; }
 - (void)viewDidAppear:(BOOL)a {
     [super viewDidAppear:a];
     [_t becomeFirstResponder];
@@ -72,10 +77,14 @@
              [UIKeyCommand keyCommandWithInput:UIKeyInputEscape modifierFlags:0 action:@selector(cancelarTecla)]];
 }
 - (void)acabarYa { [self hecho]; }
-- (void)cancelarTecla { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)cancelarTecla {
+    if (_alCambiar) _alCambiar(nil);
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
 - (void)hecho {
-    NSString *s = [_t.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *s = self.isViewLoaded ? self.escrito : _inicial ?: @"";
     void (^al)(NSString *) = _al;
+    if (_alCambiar) _alCambiar(nil);
     [self dismissViewControllerAnimated:YES completion:nil];
     al(s);
 }
@@ -137,8 +146,9 @@ NSString *KVNombreNota(KVNota *n) {
     int p = _vista.seleccion.pagina;
     KVAnotaciones *notas = _vista.notas;
     [_vista quitarSeleccion];
-    [self escribir:L(@"comentario") texto:nil al:^(NSString *s) {
-        if (s.length) [notas anadir:[KVNota marca:KV_NOTA_RESALTADO pagina:p color:KV_CLAROS[0] cuadros:q texto:s]];
+    KVNota *(^con)(NSString *) = ^(NSString *s) { return s.length ? [KVNota marca:KV_NOTA_RESALTADO pagina:p color:KV_CLAROS[0] cuadros:q texto:s] : nil; };
+    [self escribir:L(@"comentario") de:nil con:con al:^(NSString *s) {
+        if (s.length) [notas anadir:con(s)];
     }];
 }
 - (void)ponerNota:(int)p punto:(kv_punto)x {
@@ -146,17 +156,26 @@ NSString *KVNombreNota(KVNota *n) {
     float w, h;
     kv_doc_tam(_vista.doc.d, p, &w, &h);
     KVAnotaciones *notas = _vista.notas;
-    [self escribir:L(@"n_icono") texto:nil al:^(NSString *s) {
-        if (s.length) [notas anadir:[KVNota iconoEn:p punto:x ancho:w alto:h texto:s]];
+    KVNota *(^con)(NSString *) = ^(NSString *s) { return s.length ? [KVNota iconoEn:p punto:x ancho:w alto:h texto:s] : nil; };
+    [self escribir:L(@"n_icono") de:nil con:con al:^(NSString *s) {
+        if (s.length) [notas anadir:con(s)];
     }];
 }
-/* Lo escrito se recorta por los lados; vacío: nada. */
-- (void)escribir:(NSString *)titulo texto:(NSString *)t al:(void (^)(NSString *))al {
+/* Lo escrito se recorta por los lados; vacío: nada. `con`: la nota tal como quedaría, para no perderla si la aplicación se
+ * cierra a medio escribir. */
+- (void)escribir:(NSString *)titulo de:(KVFicha *)f con:(KVNota *(^)(NSString *))con al:(void (^)(NSString *))al {
     __weak id<KVSitio> sitio = _sitio;
-    [_sitio ensenar:[[KVEscribir alloc] initCon:titulo texto:t al:^(NSString *s) {
+    KVAnotaciones *notas = _vista.notas;
+    KVEscribir *e = [[KVEscribir alloc] initCon:titulo texto:f.ahora.texto al:^(NSString *s) {
         al(s);
         [sitio alCambiarNotas];
-    }]];
+    }];
+    NSString *clave = NSUUID.UUID.UUIDString;
+    e.alCambiar = ^(NSString *s) {
+        [notas borrador:s ? con(s) : nil de:f clave:clave];
+        [sitio alEscribirNota];
+    };
+    [_sitio ensenar:e];
 }
 
 /* ---------- una que ya está ---------- */
@@ -212,7 +231,7 @@ NSString *KVNombreNota(KVNota *n) {
     BOOL suelto = f.ahora.clase == KV_NOTA_TEXTO;
     __weak KVAnotador *yo = self;
     [_sitio cerrarHojaY:^{
-        [yo escribir:L(suelto ? @"n_texto" : @"comentario") texto:f.ahora.texto al:^(NSString *s) {
+        [yo escribir:L(suelto ? @"n_texto" : @"comentario") de:f con:^(NSString *s) { return [f.ahora conColor:f.ahora.color texto:s.length ? s : nil]; } al:^(NSString *s) {
             if (!f.ahora) return;
             if (!s.length && suelto) [notas borrar:f]; /* no queda nada que ver */
             else [notas cambiar:f color:f.ahora.color texto:s.length ? s : nil];

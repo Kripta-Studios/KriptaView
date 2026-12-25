@@ -13,6 +13,8 @@ recuperado | recovered | recuperado
 rescatado_titulo | Recovered a version | Versión recuperada
 rescatado_texto | KriptaView was closed while saving, and the file has changed since then or can no longer be reached. What you were saving is in the KriptaView folder, in the Files app:\n%@ | KriptaView se cerró mientras guardaba, y el fichero ha cambiado después o ya no se puede llegar a él. Lo que guardabas está en la carpeta KriptaView, en la aplicación Archivos:\n%@
 recuperar | Recover | Recuperar
+perdidos_titulo | Some changes could not be recovered | Hay cambios que no se han podido recuperar
+perdidos_texto | The part of the document they belonged to is no longer there. | Ya no está la parte del documento en la que iban.
 recuperar_titulo | Recover unsaved changes? | ¿Recuperar los cambios sin guardar?
 recuperar_texto | “%@” has changed since you made them. Some may end up out of place. | «%@» ha cambiado desde que los hiciste. Puede que alguno no quede en su sitio.
 recuperados | Unsaved changes recovered | Cambios sin guardar recuperados

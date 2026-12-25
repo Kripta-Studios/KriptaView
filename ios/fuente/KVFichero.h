@@ -69,6 +69,7 @@ KVHuella KVHuellaDe(NSURL *u);
 - (KVApertura *)mudadaA:(NSURL *)u doc:(KVDoc *)d almacen:(KVAlmacen *)a;
 /* Pasa a ser la otra, que ya no vale. Hilo de interfaz. */
 - (void)tomar:(KVApertura *)otra;
+- (void)tocada:(KVHuella)h;                             /* la hemos cambiado nosotros, sin llegar a guardar */
 @end
 
 /* ---------- guardar ---------- */
@@ -82,19 +83,24 @@ typedef NS_ENUM(NSInteger, KVGuardar) {
 };
 
 /* Pone `nuevo` en el sitio de `destino`, que queda entero de una versión o de la otra, pase lo que pase. `antes`: cómo
- * estaba al abrirlo; NULL, no se mira. Bloquea. */
-KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, const KVHuella *_Nullable antes, NSURL *diario);
+ * estaba al abrirlo; NULL, no se mira. Si se ha tenido que escribir encima y no ha salido, vuelve con la de ahora. Bloquea. */
+KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, KVHuella *_Nullable antes, NSURL *diario);
 /* Lo mismo donde no se deja sustituir el fichero, solo escribir en él: con la versión nueva y la de antes apuntadas en
  * `diario`, para acabar o deshacer aunque se corte a mitad. */
 KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario);
-/* Al arrancar: acaba lo que se cortó, y solo si el fichero sigue a medias: si otro lo ha cambiado después, no se toca.
- * Entonces, y cuando en una semana no se ha podido llegar a él, la versión que se guardaba va a `rescate` con otro nombre.
- * Devuelve cuántos ha acabado; en `rescatados`, esos nombres. */
+/* Al arrancar: acaba lo que se cortó, empezando por lo último, y solo si el fichero sigue a medias: si otro lo ha cambiado
+ * después, no se toca. Entonces, y cuando en una semana no se ha podido leer, la versión que se guardaba va a `rescate` con
+ * otro nombre. Devuelve cuántos ha acabado; en `rescatados`, esos nombres. */
 int KVAcabarPendientes(NSURL *diario, NSURL *rescate, NSMutableArray<NSString *> *_Nullable rescatados);
 NSURL *KVDiario(void);
-/* Eso mismo una sola vez, con el diario de la aplicación; quien llegue mientras, espera. Bloquea. */
+/* Eso mismo una sola vez y aparte, con el diario de la aplicación. */
 void KVAcabarAntes(void);
-NSArray<NSString *> *KVRescatados(void);     /* los nombres de lo que ha ido a Documents, una sola vez. Bloquea */
+/* Espera a que acabe si `u` puede ser uno de los que quedaron a medias, 20 segundos como mucho: quien guarda otro puede no
+ * responder. Bloquea. */
+void KVAcabarAntesDe(NSURL *u);
+void KVRescatados(void (^al)(NSArray<NSString *> *nombres)); /* si algo ha ido a Documents, una sola vez, en el hilo principal */
+/* `base` recortada hasta que con `cola` quepa en un nombre de fichero. */
+NSString *KVNombreCon(NSString *base, NSString *cola);
 /* El nombre que se lee de un fichero, como hay que escribirlo en una ruta. */
 NSString *KVNombreFichero(NSString *n);
 /* Para las pruebas: se llama con lo que lleva escrito encima. */
@@ -110,6 +116,8 @@ extern void (^_Nullable KVAlEscribir)(int64_t escritos);
 /* Cambia el documento que se ve por este y, hecho el cambio, llama a `hecho`. */
 @property (nonatomic, copy, nullable) void (^relevar)(KVDoc *nuevo, dispatch_block_t hecho);
 @property (nonatomic, copy, nullable) void (^alGuardar)(KVGuardar que, kv_err error);
+/* En otro hilo, con la versión nueva ya escrita aparte y antes de ponerla en su sitio. */
+@property (nonatomic, copy, nullable) void (^antesDeColocar)(NSURL *nuevo);
 - (void)guardar:(KVApertura *)ap almacen:(KVAlmacen *)a aunqueHayaCambiado:(BOOL)si;
 /* Escribe la copia en un temporal con ese nombre, para llevarla con el selector del sistema; nil si no se ha podido (y se
  * avisa por alGuardar). Después, `llevada:` con el sitio, o nil si se ha cancelado. */

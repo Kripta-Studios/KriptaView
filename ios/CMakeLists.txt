@@ -61,7 +61,7 @@ if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
 endif()
 
 # ---------- la aplicación ----------
-set(LOGICA fuente/KVDatos.m fuente/KVFirmas.m fuente/KVDoc.m fuente/KVFichero.m fuente/KVFisica.c)
+set(LOGICA fuente/KVDatos.m fuente/KVFirmas.m fuente/KVDoc.m fuente/KVFichero.m fuente/KVSesion.m fuente/KVFisica.c)
 set(ENCUADRE "${PROJECT_SOURCE_DIR}/android/jni/encuadre.c") # el mismo que en Android: dónde cae cada página y cómo se mueve
 set(SUELTOS recursos/PrivacyInfo.xcprivacy ${ICONOS})
 if(CMAKE_GENERATOR STREQUAL "Xcode")

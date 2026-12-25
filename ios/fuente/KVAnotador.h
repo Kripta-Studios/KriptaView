@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)cerrarHojaY:(nullable dispatch_block_t)despues;
 - (void)ensenar:(UIViewController *)c;
 - (void)alCambiarNotas;
+- (void)alEscribirNota;                         /* ha cambiado el texto de una que no está acabada */
 - (void)alCambiarModo;                          /* ha empezado o acabado el de dibujar o el de poner una nota */
 - (void)avisar:(NSString *)texto;
 @end

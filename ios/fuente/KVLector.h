@@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initConSesion:(NSDictionary *)d;   /* lo que dio `sesion`, tras cerrar el sistema la aplicación */
 - (nullable NSDictionary *)sesion;                          /* y los cambios sin guardar, en un fichero. nil: nada abierto */
 @property (nonatomic, readonly, nullable) NSURL *url;      /* nil: aún se está buscando */
-+ (nullable NSString *)conCambios:(NSDictionary *)sesion; /* el nombre del documento, si en esa sesión quedaron cambios sin guardar */
+@property (nonatomic, readonly) BOOL fallido;              /* no se ha podido abrir */
 @property (nonatomic, copy) void (^alSalir)(void);
 @property (nonatomic, copy) void (^alAbrirOtro)(NSURL *u);
 - (BOOL)puedeSalir;                 /* NO: hay cambios, y ya ha empezado a preguntar */

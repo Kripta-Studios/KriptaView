@@ -434,7 +434,7 @@ static NSArray<NSString *> *partir(NSString *s, float tope, bool fija) {
 - (void)deLista:(NSArray *)v {
     for (NSArray *x in v) {
         if (![x isKindOfClass:NSArray.class] || x.count != 5 || ![x[0] isKindOfClass:NSString.class] || ![x[4] isKindOfClass:NSString.class]) continue;
-        _cambios[x[0]] = [[KVCambio alloc] initConNum:[x[1] intValue] valor:x[4] marcable:[x[2] boolValue] marca:[x[3] boolValue]];
+        if (!_cambios[x[0]]) _cambios[x[0]] = [[KVCambio alloc] initConNum:[x[1] intValue] valor:x[4] marcable:[x[2] boolValue] marca:[x[3] boolValue]];
     }
 }
 @end
@@ -590,7 +590,8 @@ static int cuantos(NSData *d, size_t tam) { return (int)(d.length / tam); }
     d[@"tramos"] = _tramos;
     return d;
 }
-+ (KVNota *)deLista:(NSDictionary *)d {
++ (KVNota *)deLista:(id)x {
+    NSDictionary *d = x;
     if (![d isKindOfClass:NSDictionary.class]) return nil;
     NSArray *c = d[@"caja"];
     NSData *q = d[@"cuadros"], *p = d[@"puntos"], *t = d[@"tramos"];
@@ -619,6 +620,11 @@ static int cuantos(NSData *d, size_t tam) { return (int)(d.length / tam); }
     BOOL enMarcha;
     int num;
 }
+- (instancetype)init {
+    if ((self = [super init])) _clave = NSUUID.UUID.UUIDString;
+    return self;
+}
+- (void)ponerClave:(NSString *)s { _clave = [s copy]; }
 - (void)ponerAntes:(KVNota *)a { _antes = a; }
 - (void)ponerAhora:(KVNota *)a { _ahora = a; }
 - (BOOL)pendiente { return ![KVNota igual:_antes a:_ahora]; }
@@ -640,6 +646,9 @@ static int cuantos(NSData *d, size_t tam) { return (int)(d.length / tam); }
     NSMutableArray<KVPaso *> *_pasos;
     NSUInteger _hechos;
     KVFicha *_dibujo;   /* la del último trazo, mientras se sigue dibujando */
+    KVNota *_borrador;
+    KVFicha *_deBorrador;
+    NSString *_claveBorrador;
 }
 enum { TOPE_PASOS = 200 };
 
@@ -765,16 +774,28 @@ enum { TOPE_PASOS = 200 };
     }
     _version++;
 }
+- (void)borrador:(KVNota *)n de:(KVFicha *)f clave:(NSString *)clave {
+    _borrador = n;
+    _deBorrador = n ? f : nil;
+    _claveBorrador = [clave copy];
+}
 - (NSArray *)aLista {
     NSMutableArray *v = [NSMutableArray new];
-    for (KVFicha *f in _fichas) if (f.pendiente) [v addObject:@[@(f->num), [f.antes aLista] ?: @NO, [f.ahora aLista] ?: @NO]];
+    for (KVFicha *f in _fichas) {
+        BOOL medio = f == _deBorrador;
+        if (medio || f.pendiente) [v addObject:@[@(f->num), [f.antes aLista] ?: @NO, [medio ? _borrador : f.ahora aLista] ?: @NO, f.clave]];
+    }
+    if (_borrador && !_deBorrador) [v addObject:@[@0, @NO, [_borrador aLista], _claveBorrador ?: @""]];
     return v;
 }
 - (void)deLista:(NSArray *)v paginas:(int)n {
+    NSMutableSet *ya = [NSMutableSet new];
+    for (KVFicha *f in _fichas) [ya addObject:f.clave];
     for (NSArray *x in v) {
-        if (![x isKindOfClass:NSArray.class] || x.count != 3) continue;
+        if (![x isKindOfClass:NSArray.class] || x.count != 4 || ![x[3] isKindOfClass:NSString.class] || [ya containsObject:x[3]]) continue;
         KVFicha *f = [KVFicha new];
         f->num = [x[0] intValue];
+        [f ponerClave:x[3]];
         [f ponerAntes:[KVNota deLista:x[1]]];
         [f ponerAhora:[KVNota deLista:x[2]]];
         int p = (f.ahora ?: f.antes).pagina;
