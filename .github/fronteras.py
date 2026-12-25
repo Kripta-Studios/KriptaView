@@ -7,7 +7,7 @@ import sys
 
 
 RAIZ = Path(__file__).resolve().parents[1]
-APPS = {"android", "linux", "mac"}
+APPS = {"android", "linux", "mac", "windows"}
 CABECERAS = {".h", ".hpp", ".inc"}
 FUENTES = CABECERAS | {".c", ".m", ".mm", ".cc", ".cpp", ".java", ".kt"}
 INCLUIR = re.compile(r'^\s*#\s*(?:include|import)\b\s*(.*)')
@@ -25,6 +25,10 @@ ESPERAS = {
     "nucleo/herramientas/mutar.c": 1,
     "mac/fuente/KVGuion.m": 2,
 }
+
+
+# Las que Windows no trae y ponen el motor y el núcleo: en los demás sistemas son del sistema
+DE_SISTEMA = {"pthread.h", "dlfcn.h", "random.h", "resource.h", "unistd.h"}
 
 
 def dependencia(ruta, nombre, cabeceras):
@@ -93,17 +97,22 @@ def revisar(ruta, fuente, cabeceras):
                 esperas -= 1
 
 
+def de_sistema(ruta):
+    return ruta.name in DE_SISTEMA and ruta.parts[:2] in {("nucleo", "windows"), ("motor", "src"), ("motor", "tests")} \
+        and "windows" in ruta.parts
+
+
 def main():
     datos = subprocess.check_output(["git", "ls-files", "-z", "--", *sorted(APPS), "nucleo", "CMakeLists.txt"],
                                     cwd=RAIZ)
     rutas = [Path(p) for p in datos.decode().split("\0") if p]
     cabeceras = {p.name: "publica" if p.parent == Path("nucleo/include") else p.parts[0]
-                 for p in rutas if p.suffix in CABECERAS}
+                 for p in rutas if p.suffix in CABECERAS and not de_sistema(p)}
     motor = RAIZ / "motor"
     if not (motor / "CMakeLists.txt").is_file():
         sys.exit("Falta el submódulo del motor.")
     for p in motor.rglob("*"):
-        if p.suffix in CABECERAS:
+        if p.suffix in CABECERAS and not de_sistema(p.relative_to(RAIZ)):
             cabeceras.setdefault(p.name, "motor")
     errores = 0
     for ruta in rutas:

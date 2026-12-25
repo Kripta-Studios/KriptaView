@@ -1,0 +1,23 @@
+# Rellenar, anotar y guardar en el propio fichero; y con el disco lleno, el original no se toca
+ventana 1000 760 1
+orden PONER_ASPECTO 1
+abrir ligero.pdf
+orden IR_PAGINA 7
+clic 330 530
+tecla ctrl+a
+escribe Faro de Lúa
+tecla esc
+hay Guardar
+tecla ctrl+mayus+m
+clic 800 250
+escribe Una nota: áéñ
+pulsa Hecho
+lleno 20000
+tecla ctrl+s
+hay No se ha guardado
+hay Guardar
+hay Guardar una copia
+lleno -1
+elige copia.pdf
+pulsa Guardar una copia
+falta Guardar

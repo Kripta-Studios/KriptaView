@@ -1,0 +1,95 @@
+# Abrir, cambiar y cerrar con todo a medias
+ventana 1000 760 1
+lanza pesado.pdf
+pausa 0
+lanza ligero.pdf
+pausa 0
+lanza
+pausa 0
+lanza pesado.pdf
+pausa 0
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+pausa 0.01
+lanza
+lanza pesado.pdf
+pausa 0.005
+lanza ligero.pdf
+pausa 0.005
+lanza
+pausa 0.005
+lanza pesado.pdf
+pausa 0.005
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+pausa 0.01
+lanza
+lanza pesado.pdf
+pausa 0.02
+lanza ligero.pdf
+pausa 0.02
+lanza
+pausa 0.02
+lanza pesado.pdf
+pausa 0.02
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+pausa 0.01
+lanza
+lanza pesado.pdf
+pausa 0.06
+lanza ligero.pdf
+pausa 0.06
+lanza
+pausa 0.06
+lanza pesado.pdf
+pausa 0.06
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+pausa 0.01
+lanza
+lanza pesado.pdf
+pausa 0.15
+lanza ligero.pdf
+pausa 0.15
+lanza
+pausa 0.15
+lanza pesado.pdf
+pausa 0.15
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+pausa 0.01
+lanza
+lanza pesado.pdf
+pausa 0.3
+lanza ligero.pdf
+pausa 0.3
+lanza
+pausa 0.3
+lanza pesado.pdf
+pausa 0.3
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+pausa 0.01
+lanza
+lanza pesado.pdf
+pausa 0.7
+lanza ligero.pdf
+pausa 0.7
+lanza
+pausa 0.7
+lanza pesado.pdf
+pausa 0.7
+orden BUSCAR
+escribe a
+orden AJUSTAR_ANCHO
+rueda 500 400 -5 0
+lanza
+abrir pesado.pdf
+lanza pesado.pdf

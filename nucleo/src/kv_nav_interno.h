@@ -11,7 +11,10 @@ typedef struct kv_buf { char *s; size_t n, cap; bool mal; } kv_buf; /* mal: falt
 void kv_buf_mas(kv_buf *b, const void *s, size_t n);
 void kv_buf_car(kv_buf *b, uint32_t u); /* en UTF-8 */
 #if defined(__GNUC__)
-__attribute__((format(printf, 2, 3)))
+#ifndef KV_PRINTF /* en Windows lo da windows/kv_windows.h */
+#define KV_PRINTF printf
+#endif
+__attribute__((format(KV_PRINTF, 2, 3)))
 #endif
 void kv_buf_f(kv_buf *b, const char *formato, ...);
 char *kv_buf_fin(kv_buf *b); /* se libera con free(); NULL si está vacío o faltó memoria */

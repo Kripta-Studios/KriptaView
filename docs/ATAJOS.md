@@ -1,6 +1,6 @@
 # Atajos y gestos
 
-`Mod` es ⌘ en macOS y Ctrl en Linux y Android con teclado. Las tablas recogen los atajos comunes y las excepciones de cada sistema. La disponibilidad de las funciones depende de la versión y la plataforma.
+`Mod` es ⌘ en macOS y Ctrl en Windows, Linux y Android con teclado. Las tablas recogen los atajos comunes y las excepciones de cada sistema. La disponibilidad de las funciones depende de la versión y la plataforma.
 
 ## Moverse
 
@@ -60,6 +60,24 @@ Estos son los atajos acordados para los lectores con edición de anotaciones. La
 | Esc | salir de la herramienta activa |
 
 El resaltador usa un 45 % de opacidad. El color inicial es amarillo (`#FFDC38`). También se puede elegir verde (`#7ED87E`), azul (`#7CC0FF`) o rosa (`#FF8FBC`). El subrayado azul (`#2866CD`), el tachado rojo (`#C43830`), la nota amarilla (`#FFD85C`) y el lápiz azul (`#245FBB`) usan un 100 % de opacidad.
+
+## En Windows
+
+| Tecla | Acción |
+|---|---|
+| F1 | ver los atajos |
+| Tab / ⇧Tab | recorrer los controles y los campos del formulario |
+| Ctrl+Re Pág / Ctrl+Av Pág | página anterior o siguiente |
+| Ctrl+Inicio / Ctrl+Fin | principio o final |
+| Ctrl+Mayús+A | seleccionar solo la página actual |
+| Mayús+F10 o tecla de menú | las acciones de la selección o, sin ella, **Más opciones** |
+| Ctrl+Y | rehacer, como Ctrl+Mayús+Z |
+| Ctrl+S | guardar los cambios en el propio fichero |
+| Ctrl+Mayús+S | guardar una copia |
+| F12 | comprobar las firmas digitales |
+| ⇧D | alternar la portada suelta en la vista doble |
+
+Si **Guardar** no puede sustituir el fichero, este queda como estaba, los cambios siguen en la ventana y se ofrece guardar una copia.
 
 ## Lectura y teclado en Linux
 

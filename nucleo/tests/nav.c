@@ -286,7 +286,7 @@ static void notas(void) {
 
 /* ---------- grandes y hostiles ---------- */
 
-__attribute__((format(printf, 2, 3))) static const char *formato(char **s, const char *f, ...) {
+__attribute__((format(KV_PRINTF, 2, 3))) static const char *formato(char **s, const char *f, ...) {
     va_list v;
     *s = malloc(400);
     va_start(v, f);

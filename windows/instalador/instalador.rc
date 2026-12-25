@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#pragma code_page(65001)
+#define TEXTO_(...) #__VA_ARGS__
+#define TEXTO(...) TEXTO_(__VA_ARGS__)
+#define VERSION TEXTO(KV_V1.KV_V2.KV_V3)
+
+1 ICON "../recursos/kriptaview.ico"
+1 24 "../recursos/kriptaview.manifest"
+
+1 VERSIONINFO
+FILEVERSION KV_V1,KV_V2,KV_V3,0
+PRODUCTVERSION KV_V1,KV_V2,KV_V3,0
+FILEOS 0x40004
+FILETYPE 1
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "0c0a04b0"
+        {
+            VALUE "CompanyName", "Kripta Studios"
+            VALUE "FileDescription", "Instalador de KriptaView"
+            VALUE "FileVersion", VERSION
+            VALUE "InternalName", "Instalador de KriptaView"
+            VALUE "LegalCopyright", "© 2026 Kripta Studios. AGPL-3.0-only"
+            VALUE "ProductName", "KriptaView"
+            VALUE "ProductVersion", VERSION
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0xc0a, 1200
+    }
+}

@@ -949,7 +949,8 @@ static void poner_fecha(taller *t) {
     struct tm m;
     clock_gettime(CLOCK_REALTIME, &z);
     localtime_r(&z.tv_sec, &m);
-    int k = (int)(m.tm_gmtoff / 60), s = k < 0 ? -k : k;
+    int k = (int)((timegm(&(struct tm){.tm_year = m.tm_year, .tm_mon = m.tm_mon, .tm_mday = m.tm_mday, .tm_hour = m.tm_hour,
+                                       .tm_min = m.tm_min, .tm_sec = m.tm_sec}) - z.tv_sec) / 60), s = k < 0 ? -k : k;
     snprintf(t->fecha, sizeof(t->fecha), "D:%04d%02d%02d%02d%02d%02d%c%02d'%02d'", (m.tm_year + 1900) % 10000, m.tm_mon + 1,
              m.tm_mday, m.tm_hour, m.tm_min, m.tm_sec, k < 0 ? '-' : '+', s / 60 % 24, s % 60);
     t->sello = ((uint64_t)z.tv_sec * 1000000007u ^ (uint64_t)z.tv_nsec) * 1099511628211u ^ t->o->l->b->data_len;

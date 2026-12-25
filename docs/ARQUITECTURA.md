@@ -1,9 +1,9 @@
 # Arquitectura
 
-Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se ve y **cuándo** se pinta; la plataforma pone la ventana, la entrada, las texturas y los diálogos.
+Un núcleo en C11 y cuatro interfaces nativas finas. El núcleo decide **qué** se ve y **cuándo** se pinta; la plataforma pone la ventana, la entrada, las texturas y los diálogos.
 
 ```
- interfaz (AppKit · vistas de Android · GTK 3)          hilo de interfaz: nunca espera
+ interfaz (AppKit · Win32 · vistas de Android · GTK 3)  hilo de interfaz: nunca espera
    │  entrada                      ▲ piezas que dibujar
    ▼                               │
  kv_vista  ── hojas visibles ──▶ kv_teselas ──▶ hilo de dibujo ──▶ kv_doc_pintar ──▶ KriptaPDF
@@ -22,7 +22,7 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 **El fichero se abre hasta tres veces en el motor**: una para leer texto, enlaces e índice, y una o dos para dibujar. El motor lleva la cuenta de lo gastado en cada página dentro del documento; compartirlo haría que buscar texto quitase presupuesto al dibujo. Tampoco admite dos dibujos a la vez sobre el mismo documento, ni interrumpir uno: si una página tarda segundos, la segunda instancia de dibujo, que se abre solo entonces, sigue con las demás.
 
-**Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue.
+**Se lee de una copia fija.** Si otro programa trunca el fichero abierto (LaTeX al recompilar), leer una proyección en memoria mata el proceso. En APFS se abre un clon, que no ocupa ni copia nada; en Linux y Android, los ficheros de hasta 16 MiB se leen a memoria. Los mayores se proyectan, y ahí el riesgo sigue. Windows no deja truncar un fichero proyectado; si lo que falla es el disco o la red, lo que no se puede leer se da como ceros y el programa sigue.
 
 **Con páginas pesadas, primero una vista rápida.** El planificador mide lo que tarda en llenar la pantalla, contando como mucho una página. Si una página lleva 40 ms a la vista sin nada que enseñar (100 en equipos con menos de cuatro núcleos), o si el documento viene tardando más que eso, dibuja antes la página entera en pequeño y la estira. A partir de 25 ms por pantalla prepara así también las páginas vecinas, más hacia donde se avanza. Al deslizar más deprisa de lo que da tiempo a afinar, la imagen nítida se aplaza y se afina de una en una, menos veces cuanto más deprisa se va. Un documento ligero no hace nada de esto, salvo que una página suelta tarde: gastaría sin que se notase y pasaría por borroso sin necesidad.
 
@@ -34,7 +34,7 @@ Un núcleo en C11 y tres interfaces nativas finas. El núcleo decide **qué** se
 
 **Los colores de la página se cambian sobre el dibujo ya hecho** (`kv_color.c`), y por eso nunca llegan al PDF ni a la impresora. Los modos de papel oscuro invierten la luminosidad y conservan el tono: un enlace azul sigue siendo azul. Las fotos se invierten también, porque a esa altura ya son píxeles. No tienen que ver con el aspecto claro u oscuro de la aplicación.
 
-**Las letras que faltan las pone el programa.** Muchos PDF usan Helvetica, Times o Courier sin llevarlas dentro. En Android y Linux el motor las busca en `nucleo/fuentes` (Arimo, Tinos y Cousine, con las mismas medidas), tanto para dibujar como para medir el texto, así que el resultado no depende de lo que haya instalado. En macOS usa las del sistema.
+**Las letras que faltan las pone el programa.** Muchos PDF usan Helvetica, Times o Courier sin llevarlas dentro. En Windows, Android y Linux el motor las busca en `nucleo/fuentes` (Arimo, Tinos y Cousine, con las mismas medidas), tanto para dibujar como para medir el texto, así que el resultado no depende de lo que haya instalado. En macOS usa las del sistema.
 
 **Guardar no reescribe el documento.** Detrás del original, intacto, se añade una sola actualización incremental con los campos y las anotaciones (`kv_escribir.c`), y el fichero se sustituye de una vez al acabar: o están todos los cambios o no hay ninguno. Después se abre lo guardado y la vista cambia de documento sin moverse.
 

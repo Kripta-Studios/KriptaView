@@ -17,8 +17,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sistema: ${{ fromJSON(inputs.completa && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15"]' || '["ubuntu-24.04"]') }}
+        sistema: ${{ fromJSON(inputs.completa && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15","windows-2025"]' || '["ubuntu-24.04"]') }}
         modo: ${{ fromJSON(inputs.completa && '["normal","saneadores"]' || '["normal"]') }}
+        exclude: # GCC para Windows no trae los saneadores
+          - sistema: windows-2025
+            modo: saneadores
+    defaults:
+      run:
+        shell: bash
     runs-on: ${{ matrix.sistema }}
     timeout-minutes: 20
     steps:
@@ -43,6 +49,10 @@ jobs:
             guion=OFF
             if [ "$RUNNER_OS" = macOS ]; then export OBJCFLAGS="$CFLAGS"; guion=ON; fi
             cmake -B build -DKV_ESTRICTO=ON -DCMAKE_BUILD_TYPE=Debug -DKV_GUION="$guion"
+          elif [ "$RUNNER_OS" = Windows ]; then
+            # El GCC de mingw-w64 que ya trae la máquina, con su zlib
+            cmake -B build -G Ninja -DKV_ESTRICTO=ON -DCMAKE_C_COMPILER=C:/mingw64/bin/gcc.exe \
+              -DCMAKE_CXX_COMPILER=C:/mingw64/bin/g++.exe -DCMAKE_PREFIX_PATH=C:/mingw64/x86_64-w64-mingw32
           else
             cmake -B build -DKV_ESTRICTO=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           fi
@@ -81,6 +91,10 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             mac/empaquetar.sh "$PWD"
+          elif [ "$RUNNER_OS" = Windows ]; then
+            cmake --build build --target paquetes
+            cp build/paquetes/KriptaView-windows-x86_64{.zip,-instalador.exe} .
+            pwsh -File windows/pruebas/instalador.ps1 "$PWD/KriptaView-windows-x86_64-instalador.exe"
           else
             SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
             export SOURCE_DATE_EPOCH

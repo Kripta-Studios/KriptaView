@@ -49,7 +49,8 @@ jobs:
             echo "::error::Se esperaba una imagen de disco para macOS."
             exit 1
           fi
-          archivos=("${mac[0]}" KriptaView.apk KriptaView-linux-{x86_64,aarch64}.{deb,tar.gz})
+          archivos=("${mac[0]}" KriptaView.apk KriptaView-linux-{x86_64,aarch64}.{deb,tar.gz}
+                    KriptaView-windows-x86_64{.zip,-instalador.exe})
           for f in "${archivos[@]}"; do test -s "$f"; done
           sha256sum "${archivos[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS

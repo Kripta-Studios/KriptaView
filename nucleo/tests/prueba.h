@@ -23,6 +23,11 @@ enum { SALTO = 5 };
 enum { SALTO = 1 };
 #endif
 
+/* Dónde se escriben los ficheros de prueba. En Windows, CMake da la carpeta de compilación. */
+#ifndef KV_TMP
+#define KV_TMP "/tmp"
+#endif
+
 static int fallos;
 #define COMPROBAR(c, ...)                                                    \
     do {                                                                     \
@@ -35,7 +40,10 @@ static int fallos;
     } while (0)
 
 /* Escribe al final de `b`, donde caben `cap` bytes y ya hay `*n`. */
-__attribute__((format(printf, 4, 5))) static inline void pon(char *b, size_t cap, size_t *n, const char *f, ...) {
+#ifndef KV_PRINTF /* en Windows lo da windows/kv_windows.h */
+#define KV_PRINTF printf
+#endif
+__attribute__((format(KV_PRINTF, 4, 5))) static inline void pon(char *b, size_t cap, size_t *n, const char *f, ...) {
     va_list v;
     va_start(v, f);
     int k = vsnprintf(b + *n, cap - *n, f, v);

@@ -1,0 +1,36 @@
+﻿KriptaView para Windows 10 y 11 de 64 bits
+==========================================
+
+Lector de PDF de Kripta Studios. Software libre, AGPL-3.0-only. La licencia y los avisos de terceros, en «avisos».
+Código: https://github.com/Kripta-Studios/KriptaView
+
+Abrir por primera vez
+  KriptaView no lleva firma digital de editor. Windows puede avisar de que «protegió su PC»: pulsa «Más información»
+  y «Ejecutar de todas formas». Si prefieres no hacerlo, compara antes el SHA-256 del fichero con el publicado.
+
+Versión portátil (.zip)
+  Descomprime la carpeta entera y abre KriptaView.exe. No instala nada. Los ajustes, los marcadores y la lista de
+  recientes se guardan en su carpeta «datos»; si la borras, se guardan en %LOCALAPPDATA%\KriptaView.
+
+Instalador
+  Instala solo para tu cuenta, sin permisos de administrador, en %LOCALAPPDATA%\Programs\KriptaView. Se quita desde
+  Configuración, Aplicaciones, Aplicaciones instaladas. Sin preguntar: /S; en otra carpeta: /D=C:\donde\sea
+
+Abrir los PDF siempre con KriptaView
+  Configuración, Aplicaciones, Aplicaciones predeterminadas, KriptaView. Windows solo deja que lo elijas tú.
+
+------------------------------------------------------------------------------------------------------------------
+
+A PDF reader by Kripta Studios. Free software, AGPL-3.0-only. The licence and third-party notices are in "avisos".
+
+First run
+  KriptaView carries no publisher signature. Windows may say it "protected your PC": click "More info", then
+  "Run anyway". You can compare the file's SHA-256 with the published one first.
+
+Portable version (.zip)
+  Unzip the whole folder and open KriptaView.exe. Settings, bookmarks and the recent list are kept in its "datos"
+  folder; if you delete it, they go to %LOCALAPPDATA%\KriptaView.
+
+Installer
+  Installs for your account only, without administrator rights. Remove it from Settings, Apps, Installed apps.
+  Unattended: /S; another folder: /D=C:\some\folder

@@ -1,0 +1,58 @@
+# Lo de leer, con lo que tiene que haber en pantalla
+ventana 1000 760 1
+orden PONER_ASPECTO 1
+hay Abrir PDF
+suelta ligero.pdf
+hay ligero.pdf
+hay / 8
+tecla F4
+hay Marcadores
+orden PESTANA 1
+hay Pleamar y bajamar
+pulsa Pleamar y bajamar
+hay Volver a la página 1
+pulsa Volver a la página 1
+falta Volver a la página 1
+tecla F4
+tecla ctrl+f
+escribe marea
+esperar
+hay 1 de 3
+tecla intro
+hay 2 de 3
+tecla esc
+falta 2 de 3
+tecla ctrl+0
+hay 100 %
+tecla ctrl+8
+tecla ctrl+mas
+tecla avpag
+orden DISPOSICION 2
+orden DISPOSICION 0
+orden GIRAR
+orden GIRAR_IZQ
+orden COLOR 3
+orden COLOR 0
+pulsa Más opciones
+tecla esc
+tecla ctrl+i
+hay Tamaño de página
+tecla esc
+tecla F1
+tecla esc
+arrastra 300 300 700 420
+tecla ctrl+c
+tecla esc
+dedo 500 600 500 200
+pellizco 500 400 100 300
+rueda 500 400 -3 0
+rueda 500 400 2 1
+ventana 420 760 2
+ventana 1000 760 1.5
+orden PRESENTAR
+tecla der
+tecla esc
+abrir firma.pdf
+orden FIRMAS
+esperar
+tecla esc

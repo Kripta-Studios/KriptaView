@@ -1,0 +1,329 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Guardar. El original no se toca nunca: se escribe entero al lado y lo sustituye de una vez, ya acabado y en el disco. Si algo
+ * falla, el fichero sigue como estaba, los cambios siguen en la ventana y se ofrece guardar una copia en otro sitio. */
+#include "aplicacion.h"
+
+extern "C" int kv_w_rename(const char *de, const char *a); /* sustituye de una vez, con los permisos y las marcas que tuviera */
+
+static bool en_marcha;
+static void (*seguir)();       /* lo que se iba a hacer cuando se preguntó por los cambios */
+static bool firma_vista;      /* se puede escribir en él sin preguntar: se ha aceptado, o ya lleva cambios */
+static Txt temporal;           /* el documento que se ve, con todo aplicado, que aún no está en su sitio */
+
+bool guardando() { return en_marcha; }
+bool guardar_a_medias() { return !temporal.vacio(); }
+
+enum { E_CAMBIADO = 100 };
+struct G {
+    Doc *viejo, *nuevo;
+    Edicion *e;
+    Txt ruta, real;            /* donde se guarda, y el fichero que es si eso es un enlace */
+    bool copia, aparte;
+    int error;
+    int64_t tam;
+};
+
+static void acabar(G *g);
+
+static void fallo(int error) {
+    static int aplazado;
+    if (dialogo_abierto()) { /* se está escribiendo un comentario: no se le quita de delante */
+        aplazado = error;
+        dialogo_despues([] { fallo(aplazado); });
+        return;
+    }
+    Dialogo &d = dialogo_nuevo(T_no_guardado, t(error == KV_E_CONTRASENA ? T_no_rellenable : error == KV_E_LETRA ? T_no_guardado_letra :
+                                                error == KV_E_FICHERO ? T_no_guardado_sitio : error == KV_E_MEMORIA ? T_err_memoria :
+                                                error == E_CAMBIADO ? T_no_guardado_cambiado : T_no_guardado_campos),
+                               T_guardar_copia, T_cancelar, [](int k) {
+        if (k == 0) guardar_copia();
+        else seguir = nullptr;
+    });
+    d.fijo = true;
+    dialogo_abrir();
+}
+
+/* ¿Es el mismo fichero que se abrió, y sin cambios desde entonces? */
+bool fichero_huella(const wchar_t *ruta, Huella *h) {
+    Txt r = ruta_larga(ruta);
+    HANDLE f = CreateFileW(r, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION i;
+    bool bien = GetFileInformationByHandle(f, &i);
+    CloseHandle(f);
+    if (!bien) return false;
+    h->disco = i.dwVolumeSerialNumber;
+    h->fichero = uint64_t(i.nFileIndexHigh) << 32 | i.nFileIndexLow;
+    h->tam = uint64_t(i.nFileSizeHigh) << 32 | i.nFileSizeLow;
+    h->fecha = uint64_t(i.ftLastWriteTime.dwHighDateTime) << 32 | i.ftLastWriteTime.dwLowDateTime;
+    return true;
+}
+
+/* Un enlace simbólico se queda como está: se sustituye el fichero al que lleva */
+static Txt sin_enlace(const wchar_t *ruta) {
+    Txt r = ruta_larga(ruta), s = ruta;
+    WIN32_FIND_DATAW d;
+    HANDLE h = FindFirstFileW(r, &d);
+    if (h == INVALID_HANDLE_VALUE) return s;
+    FindClose(h);
+    if (!(d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || d.dwReserved0 != IO_REPARSE_TAG_SYMLINK) return s;
+    h = CreateFileW(r, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return s;
+    wchar_t *q = static_cast<wchar_t *>(pedir(32768 * sizeof(wchar_t)));
+    const DWORD n = GetFinalPathNameByHandleW(h, q, 32768, 0);
+    CloseHandle(h);
+    if (n && n < 32768) s = q;
+    free(q);
+    return s;
+}
+
+/* Al lado del que se va a sustituir; un nombre no pasa de 255 */
+static Txt al_lado(const wchar_t *ruta) {
+    Txt n = nombre_de(ruta), c;
+    c.poner(ruta, int(wcslen(ruta)) - n.largo());
+    if (n.largo() > 230) n.s[IS_HIGH_SURROGATE(n[229]) ? 229 : 230] = 0;
+    return forma(L"%ls%ls.%08lx.tmp", static_cast<const wchar_t *>(c), static_cast<const wchar_t *>(n), GetCurrentProcessId() ^ GetTickCount());
+}
+
+/* En un disco FAT o en red no se puede sustituir un fichero mientras se tiene abierto: hay que soltarlo antes */
+static bool sustituye_abiertos(const wchar_t *ruta) {
+    if (_wgetenv(L"KRIPTAVIEW_SIN_POSIX")) return false; /* para probarlo sin uno de esos discos */
+    wchar_t raiz[MAX_PATH + 1];
+    DWORD marcas = 0;
+    return GetVolumePathNameW(ruta, raiz, MAX_PATH) && GetVolumeInformationW(raiz, nullptr, 0, nullptr, nullptr, &marcas, nullptr, 0) &&
+           marcas & 0x400 /* FILE_SUPPORTS_POSIX_UNLINK_RENAME */;
+}
+
+static void llevar_capas(kv_doc *de, kv_doc *a) {
+    kv_capa *v = nullptr, *w = nullptr;
+    int n = kv_doc_capas(de, &v), m = kv_doc_capas(a, &w);
+    for (int i = 0; i < n; i++) if (v[i].id && !v[i].encendida) kv_doc_capa_poner(a, v[i].id, false);
+    for (int i = 0; i < n; i++) if (v[i].id && v[i].encendida) kv_doc_capa_poner(a, v[i].id, true);
+    kv_capas_liberar(v, n);
+    kv_capas_liberar(w, m);
+}
+
+static kv_err escribir(G *g, const wchar_t *donde) {
+    char *r = a8(donde);
+    bool nada = !g->e || (!g->e->campos.n && !g->e->nuevas.n && !g->e->notas.n);
+    kv_edicion q = {};
+    if (!nada) {
+        q.campos = g->e->campos.v;
+        q.n_campos = g->e->campos.n;
+        q.nuevas = g->e->nuevas.v;
+        q.n_nuevas = g->e->nuevas.n;
+        q.notas = g->e->notas.v;
+        q.n_notas = g->e->notas.n;
+        q.ids = g->e->ids;
+    }
+    kv_err e = nada ? kv_doc_copiar(g->viejo->d, r, -1) : kv_doc_guardar(g->viejo->d, &q, r, -1);
+    free(r);
+    return e;
+}
+
+/* En otro hilo */
+static void hacer(G *g) {
+    Huella h;
+    bool esta = fichero_huella(g->ruta, &h), mismo = esta && h.disco == g->viejo->huella.disco && h.fichero == g->viejo->huella.fichero;
+    if (!g->copia && esta && memcmp(&h, &g->viejo->huella, sizeof(h))) {
+        g->error = E_CAMBIADO; /* otro programa lo ha cambiado: encima se perdería lo suyo */
+        return;
+    }
+    g->real = sin_enlace(g->ruta);
+    DWORD at = GetFileAttributesW(ruta_larga(g->real));
+    if (at != INVALID_FILE_ATTRIBUTES && at & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY)) {
+        g->error = KV_E_FICHERO;
+        return;
+    }
+    g->aparte = mismo && !sustituye_abiertos(g->real);
+    Txt donde = g->aparte ? al_lado(g->real) : g->real;
+    g->error = escribir(g, donde);
+    if (g->error != KV_OK) return;
+    kv_err e = KV_OK;
+    g->nuevo = doc_abrir(donde, nullptr, g->viejo, &e);
+    if (g->nuevo) llevar_capas(g->viejo->d, g->nuevo->d);
+    else g->error = e == KV_OK ? KV_E_FORMATO : e;
+    if (g->aparte && g->nuevo) temporal = donde;
+    else if (g->aparte) DeleteFileW(ruta_larga(donde));
+    fichero_tam(donde, &g->tam);
+}
+
+static void borrar_temporal() {
+    if (temporal.vacio()) return;
+    DeleteFileW(ruta_larga(temporal));
+    temporal = L"";
+}
+
+/* El documento que se ve ya es el nuevo, con lo que hubiera pendiente dentro */
+static void relevar(G *g) {
+    if (g->e) edicion_hecha(g->e->ids);
+    lector_relevar(g->nuevo);
+}
+
+static void en_su_sitio(G *g) {
+    firma_vista = true;
+    if (wcscmp(lec.ruta, g->ruta)) {
+        lec.ruta = g->ruta;
+        lec.nombre = nombre_de(lec.ruta);
+        lec.ficha.ruta = lec.ruta;
+        lec.ficha.nombre = lec.nombre;
+        titulo_ventana(lec.nombre);
+    }
+    lec.tam = lec.ficha.tam = g->tam;
+    lector_apuntar(false);
+    lector_portada();
+}
+
+/* Guardado: ahora, lo que se iba a hacer; pero mientras tanto se ha podido cambiar algo más */
+static void lo_siguiente() {
+    void (*f)() = seguir;
+    seguir = nullptr;
+    if (f) con_cambios(T_descartar, f);
+}
+
+static void lanzar(const wchar_t *ruta, bool copia) {
+    if (en_marcha || !lec.doc) return;
+    campo_acabar();
+    en_marcha = true;
+    G *g = new G();
+    g->viejo = lec.doc;
+    g->ruta = ruta;
+    g->copia = copia;
+    g->e = edicion_hacer();
+    doc_tomar(g->viejo);
+    repintar();
+    fondo([g] {
+        hacer(g);
+        doc_dejar(g->viejo);
+    }, [g] { acabar(g); });
+}
+
+static void acabar(G *g) {
+    en_marcha = false;
+    if (lec.doc != g->viejo) { /* se ha ido mientras tanto: lo escrito, escrito está */
+        doc_cerrar(g->nuevo);
+        borrar_temporal();
+    } else if (g->error != KV_OK) {
+        edicion_no();
+        fallo(g->error);
+    } else if (g->aparte) {
+        /* primero se suelta el de antes; el nuevo se ve desde el temporal mientras se pone en su sitio */
+        relevar(g);
+        en_marcha = true;
+        Doc *v = lec.viejo;
+        lec.viejo = nullptr;
+        doc_cerrar(v, [](void *p) {
+            G *q = static_cast<G *>(p);
+            struct R { bool bien; } *r = new R();
+            Txt *de = new Txt(temporal);
+            fondo([q, r, de] {
+                char *x = a8(*de), *y = a8(q->real);
+                r->bien = !kv_w_rename(x, y);
+                free(x);
+                free(y);
+                if (r->bien && q->nuevo) fichero_huella(q->ruta, &q->nuevo->huella);
+            }, [q, r, de] {
+                en_marcha = false;
+                if (r->bien) {
+                    temporal = L"";
+                    en_su_sitio(q);
+                    avisar(t(T_guardado));
+                } else fallo(KV_E_FICHERO);
+                if (r->bien) lo_siguiente();
+                delete de;
+                delete r;
+                delete q->e;
+                delete q;
+                repintar();
+            });
+        }, g);
+        repintar();
+        return;
+    } else {
+        bool habia = g->e && (g->e->campos.n || g->e->nuevas.n || g->e->notas.n);
+        if (habia || guardar_a_medias()) {
+            relevar(g);
+            borrar_temporal();
+            en_su_sitio(g);
+        } else { /* una copia de lo mismo: se sigue en el que estaba */
+            edicion_hecha(g->e->ids);
+            doc_cerrar(g->nuevo);
+        }
+        avisar(t(T_guardado));
+        lo_siguiente();
+    }
+    delete g->e;
+    delete g;
+    repintar();
+}
+
+void guardar() {
+    if (!lec.doc || en_marcha) return;
+    if (guardar_a_medias()) guardar_copia();
+    else if (firma_vista || !lec.doc->firmas) lanzar(lec.ruta, false);
+    else if (lec.doc->firmas < 0) { /* recién abierto, aún no se sabe */
+        Doc *d = lec.doc;
+        doc_tomar(d);
+        int *r = new int;
+        fondo([d, r] { *r = kv_doc_rasgos(d->d) & KV_DOC_FIRMADO ? 1 : 0; }, [d, r] {
+            d->firmas = *r;
+            delete r;
+            const bool es = d == lec.doc;
+            doc_dejar(d);
+            if (es) guardar();
+        });
+    } else {
+        Dialogo &d = dialogo_nuevo(T_firmado_titulo, t(T_firmado_texto), T_guardar_copia, T_guardar_igual, [](int k) {
+            if (k == 0) guardar_copia();
+            else if (k == 1) {
+                firma_vista = true;
+                lanzar(lec.ruta, false);
+            } else seguir = nullptr;
+        });
+        d.b[2] = T_cancelar;
+        dialogo_abrir();
+    }
+}
+
+void guardar_copia() {
+    if (!lec.doc || en_marcha) return;
+    Txt r;
+    /* «informe.pdf» → «informe (copia).pdf»: aceptar sin mirar no debe caer sobre el original */
+    Txt n = lec.nombre;
+    int k = n.largo();
+    if (k > 4 && !_wcsicmp(static_cast<const wchar_t *>(n) + k - 4, L".pdf")) n.s[k - 4] = 0;
+    n = forma(en_ingles ? L"%ls (copy).pdf" : L"%ls (copia).pdf", static_cast<const wchar_t *>(n));
+    if (elegir_sitio(n, true, carpeta_de(lec.ruta), &r)) lanzar(r, true);
+    else seguir = nullptr;
+}
+
+/* Si hay cambios, pregunta antes de seguir */
+void con_cambios(Id seguir_sin, void (*f)()) {
+    nota_a_medias();
+    if (en_marcha) { /* se está guardando: después */
+        seguir = f;
+        return;
+    }
+    if (!edicion_hay() && !guardar_a_medias()) {
+        f();
+        return;
+    }
+    seguir = f;
+    Dialogo &d = dialogo_nuevo(T_guardar_titulo, forma(t(T_guardar_texto), static_cast<const wchar_t *>(lec.nombre)), T_guardar, seguir_sin, [](int k) {
+        if (k == 0) guardar();
+        else {
+            void (*q)() = seguir;
+            seguir = nullptr;
+            if (k == 1 && q) q();
+        }
+    });
+    d.b[2] = T_cancelar;
+    dialogo_abrir();
+}
+
+void guardar_olvidar() {
+    seguir = nullptr;
+    dialogo_despues(nullptr);
+    firma_vista = false;
+    borrar_temporal();
+}

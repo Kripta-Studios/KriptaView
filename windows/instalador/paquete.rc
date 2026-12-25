@@ -1,0 +1,3 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Aparte: el desinstalador es el mismo programa sin esto */
+10 RCDATA "paquete.bin"

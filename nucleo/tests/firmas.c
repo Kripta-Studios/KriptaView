@@ -106,7 +106,7 @@ static void datos(const char *dir) {
     b = leer(dir, "ampliada", &n);
     d = kv_doc_abrir_memoria(b, n, NULL);
     k = kv_doc_firmas(d, &v);
-    char ruta[] = "/tmp/kv_firmado_XXXXXX";
+    char ruta[] = KV_TMP "/kv_firmado_XXXXXX";
     int fd = mkstemp(ruta);
     if (fd < 0) abort();
     close(fd);
@@ -132,7 +132,7 @@ static void distintas(const char *dir, const char *f, const kv_rect *esperada) {
     kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
     kv_firma *v;
     int k = kv_doc_firmas(d, &v);
-    char ruta[] = "/tmp/kv_firmado_XXXXXX";
+    char ruta[] = KV_TMP "/kv_firmado_XXXXXX";
     int fd = mkstemp(ruta);
     if (fd < 0) abort();
     COMPROBAR(k > 0 && kv_doc_copiar_firmado(d, v[0].largo, NULL, fd) == KV_OK, "%s: sacar lo firmado", f);

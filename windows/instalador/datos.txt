@@ -1,0 +1,3 @@
+﻿Aquí guarda KriptaView los ajustes, los marcadores y la lista de recientes. Sin esta carpeta, van a %LOCALAPPDATA%\KriptaView.
+
+KriptaView keeps its settings, bookmarks and recent list here. Without this folder, they go to %LOCALAPPDATA%\KriptaView.

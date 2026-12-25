@@ -46,6 +46,19 @@ if(APPLE)
 else()
     target_compile_definitions(kriptaview PRIVATE _GNU_SOURCE)
 endif()
+if(WIN32)
+    # Las funciones de POSIX que usan el núcleo, sus pruebas y sus herramientas: windows/kv_windows.h
+    set(KV_WINDOWS_DEFINICIONES _WIN32_WINNT=0x0A00 _FILE_OFFSET_BITS=64 __USE_MINGW_ANSI_STDIO=1
+        _POSIX_C_SOURCE=200809L _POSIX_THREAD_SAFE_FUNCTIONS=200809L CACHE INTERNAL "")
+    set(KV_WINDOWS_OPCIONES -Wa,-muse-unaligned-vector-move "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/windows/kv_windows.h\"" CACHE INTERNAL "")
+    target_sources(kriptaview PRIVATE windows/kv_windows.c)
+    target_include_directories(kriptaview PRIVATE windows)
+    target_compile_definitions(kriptaview PRIVATE ${KV_WINDOWS_DEFINICIONES} KV_W_FUGAZ)
+    target_compile_options(kriptaview PRIVATE ${KV_WINDOWS_OPCIONES})
+    target_link_libraries(kriptaview PRIVATE bcrypt)
+    # Nada que instalar: los programas llevan dentro lo de GCC
+    target_link_options(kriptaview PUBLIC -static -Wl,--stack,8388608)
+endif()
 target_compile_options(kriptaview PRIVATE ${KV_AVISOS})
 # Apagado mientras el motor no lo traiga probado. Con 16 rinde casi como con 32; por debajo de 13 no cabe una foto de página
 # entera. Si el motor no sabe hacerlo, se queda en 0.

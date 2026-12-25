@@ -1,0 +1,142 @@
+# Lo que se escribe no se pierde ni acaba donde no es: cada caso falló alguna vez
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+# deshacer en una casilla no toca la anterior
+clic 500 385
+escribe uno
+tecla tab
+tecla ctrl+z
+escribe dos
+tecla ctrl+z
+escribe tres
+# tabulador a otra página, tecleando sin esperar
+tecla mayus+tab
+tecla fin
+# se sigue escribiendo aunque la página ya no se vea ni esté leída
+orden IR_PAGINA 2
+orden IR_PAGINA 3
+orden IR_PAGINA 4
+orden IR_PAGINA 5
+orden IR_PAGINA 6
+orden IR_PAGINA 7
+orden IR_PAGINA 8
+orden IR_PAGINA 9
+orden IR_PAGINA 10
+orden IR_PAGINA 11
+orden IR_PAGINA 12
+orden IR_PAGINA 13
+orden IR_PAGINA 14
+orden IR_PAGINA 15
+orden IR_PAGINA 16
+orden IR_PAGINA 17
+orden IR_PAGINA 18
+orden IR_PAGINA 19
+orden IR_PAGINA 20
+orden IR_PAGINA 21
+orden IR_PAGINA 22
+orden IR_PAGINA 23
+orden IR_PAGINA 24
+orden IR_PAGINA 25
+orden IR_PAGINA 26
+orden IR_PAGINA 27
+orden IR_PAGINA 28
+orden IR_PAGINA 29
+orden IR_PAGINA 30
+orden IR_PAGINA 31
+orden IR_PAGINA 32
+orden IR_PAGINA 33
+orden IR_PAGINA 34
+orden IR_PAGINA 35
+orden IR_PAGINA 36
+orden IR_PAGINA 37
+orden IR_PAGINA 38
+escribe  y medio
+tecla esc
+orden IR_PAGINA 0
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno y medio
+tecla tab
+tecla ctrl+c
+copiado tres
+tecla tab
+escribe otra
+tecla esc
+orden IR_PAGINA 1
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado otra
+tecla esc
+# desde «Acerca de», otro documento va en otra ventana
+orden ACERCA
+suelta ligero.pdf
+fuera ventana ligero.pdf
+hay mingw-w64 winpthreads GCC
+orden ATRAS
+hay casillas.pdf
+hay Guardar
+# lo cambiado mientras se guarda para cerrar se pregunta otra vez
+orden IR_PAGINA 0
+orden TODA_PAGINA
+manda GUARDAR
+manda ATRAS
+manda RESALTAR
+hay ¿Guardar los cambios?
+pulsa Cancelar
+hay Guardar
+# un comentario a medias aguanta el final del guardado y su fallo
+orden TODA_PAGINA
+manda GUARDAR
+manda NOTA
+pausa 0.001
+escribe Mi comentario
+pulsa Hecho
+hay Guardar
+clic 300 175
+hay Mi comentario
+tecla esc
+lleno 2000
+orden TODA_PAGINA
+manda GUARDAR
+manda NOTA
+pausa 0.001
+escribe Segundo
+falta No se ha guardado
+pulsa Hecho
+hay No se ha guardado
+pulsa Cancelar
+lleno -1
+# seleccionar todo marca también las páginas que no se han visto
+orden TODO
+orden SUBRAYAR
+orden GUARDAR
+falta Guardar
+abrir casillas.pdf
+orden IR_PAGINA 34
+clic 300 175
+hay Subrayado
+tecla esc
+orden IR_PAGINA 0
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno y medio
+# guardar encima de uno firmado se pregunta, una vez
+abrir firma.pdf
+orden TODA_PAGINA
+orden RESALTAR
+orden GUARDAR
+hay Este documento está firmado
+pulsa Cancelar
+hay Guardar
+tecla ctrl+s
+pulsa Guardar de todos modos
+falta Guardar
+orden TODA_PAGINA
+orden SUBRAYAR
+orden GUARDAR
+falta Este documento está firmado
+falta Guardar

@@ -23,7 +23,7 @@ static bool contiene(const uint8_t *p, size_t n, const char *s) { return veces(p
 /* Una copia de sus páginas pide las mismas contraseñas, y dentro no se ve nada. */
 static void copiar_paginas(const char *ruta, const char *nombre, const char *clave) {
     char sale[300];
-    snprintf(sale, sizeof(sale), "%s/kv_cifp_%d_%s.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : "/tmp", (int)getpid(), nombre);
+    snprintf(sale, sizeof(sale), "%s/kv_cifp_%d_%s.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : KV_TMP, (int)getpid(), nombre);
     kv_err e;
     kv_doc *d = kv_doc_abrir_clave(ruta, -1, clave, &e);
     if (!d) return;
@@ -52,7 +52,7 @@ static void copiar_paginas(const char *ruta, const char *nombre, const char *cla
 static void cambiar(const char *ruta, const char *nombre, const char *clave, const char *campo) {
     char sale[2][300];
     kv_err e;
-    for (int i = 0; i < 2; i++) snprintf(sale[i], sizeof(sale[i]), "%s/kv_cif_%d_%s_%d.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : "/tmp", (int)getpid(), nombre, i);
+    for (int i = 0; i < 2; i++) snprintf(sale[i], sizeof(sale[i]), "%s/kv_cif_%d_%s_%d.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : KV_TMP, (int)getpid(), nombre, i);
     for (int vuelta = 0; vuelta < 2; vuelta++) { /* la segunda, sobre lo que escribió la primera */
         kv_doc *d = kv_doc_abrir_clave(vuelta ? sale[0] : ruta, -1, clave, &e);
         COMPROBAR(d, "%s, vuelta %d: %d", nombre, vuelta, (int)e);

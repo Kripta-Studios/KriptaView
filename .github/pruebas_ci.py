@@ -94,7 +94,8 @@ class Controles(unittest.TestCase):
     def test_se_publica_lo_que_se_compila(self):
         escritorio = flujo("compilar")["jobs"]["escritorio"]["strategy"]["matrix"]["sistema"]
         publicar = str(flujo("publicar")["jobs"]["paquetes"])
-        for sistema, paquete in [("ubuntu-24.04", "x86_64"), ("ubuntu-24.04-arm", "aarch64"), ("macos-15", ".dmg")]:
+        for sistema, paquete in [("ubuntu-24.04", "x86_64"), ("ubuntu-24.04-arm", "aarch64"), ("macos-15", ".dmg"),
+                                  ("windows-2025", "windows-x86_64")]:
             with self.subTest(sistema=sistema):
                 self.assertIn(f'"{sistema}"', escritorio)
                 self.assertIn(paquete, publicar)

@@ -67,14 +67,14 @@ static bool apuntar_trailer(reparo *r, size_t pos) {
 }
 
 /* Número que acaba justo antes de `*p`, con blancos detrás; -1 si no lo hay. */
-static long numero_atras(const uint8_t *d, size_t *p) {
+static int64_t numero_atras(const uint8_t *d, size_t *p) {
     size_t i = *p, fin;
     while (i > 0 && blanco(d[i - 1])) i--;
     if (i == *p) return -1;
     fin = i;
     while (i > 0 && fin - i < 10 && cifra(d[i - 1])) i--;
     if (i == fin || (i > 0 && cifra(d[i - 1]))) return -1;
-    long x = 0;
+    int64_t x = 0;
     for (size_t k = i; k < fin; k++) x = x * 10 + (d[k] - '0');
     *p = i;
     return x;
@@ -102,7 +102,7 @@ static bool recorrer(reparo *r) {
         uint8_t c = d[p];
         if (c == 'o' && d[p + 1] == 'b' && d[p + 2] == 'j' && blanco(d[p - 1]) && !(p + 3 < n && letra(d[p + 3]))) {
             size_t q = p;
-            long gen = numero_atras(d, &q), num = gen >= 0 ? numero_atras(d, &q) : -1;
+            int64_t gen = numero_atras(d, &q), num = gen >= 0 ? numero_atras(d, &q) : -1;
             if (num > 0 && num <= MAX_NUM && gen <= 65535) {
                 if (!apuntar(r, (objeto){.num = (int)num, .gen = (int)gen, .pos = q})) return false;
                 o = &r->o[r->n_o - 1];
@@ -269,7 +269,7 @@ static bool abrir_flujos(reparo *r, bp_doc *d) {
         bool bien = true;
         int64_t cuantos = t ? bp_val_int(bp_dict_get_resolved(d, &a, v->u.stream.dict, "N"), 0) : 0;
         for (int i = 0; bien && i < cuantos && i < 0xFFFFFF; i++) {
-            long x[2] = {0, 0};
+            int64_t x[2] = {0, 0};
             for (int k = 0; k < 2; k++) {
                 while (pos < largo && blanco(t[pos])) pos++;
                 size_t ini = pos;

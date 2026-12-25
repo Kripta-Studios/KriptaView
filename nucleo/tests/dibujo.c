@@ -120,7 +120,7 @@ int main(void) {
 
     /* un fichero truncado y borrado nada más abrirlo, por ruta y por descriptor: el documento sigue entero */
     for (int via = 0; via < 2; via++) {
-        char ruta[] = "/tmp/kv_dibujo_XXXXXX";
+        char ruta[] = KV_TMP "/kv_dibujo_XXXXXX";
         int fd = mkstemp(ruta);
         COMPROBAR(fd >= 0 && write(fd, pdf, n) == (ssize_t)n, "fichero temporal");
         d = via ? kv_doc_abrir_fd(fd, &e) : kv_doc_abrir(ruta, &e);

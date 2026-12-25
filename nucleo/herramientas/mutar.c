@@ -105,10 +105,10 @@ int main(int argc, char **argv) {
         FILE *f = fopen(argv[4 + azar((uint32_t)(argc - 4))], "rb");
         if (!f) return 2;
         fseek(f, 0, SEEK_END);
-        long n = ftell(f);
+        int64_t n = ftell(f);
         rewind(f);
         uint8_t *b = malloc((size_t)n + 1);
-        n = (long)fread(b, 1, (size_t)n, f);
+        n = (int64_t)fread(b, 1, (size_t)n, f);
         fclose(f);
         for (uint32_t i = 1 + azar(8); n > 8 && i > 0; i--) {
             uint32_t p = azar((uint32_t)n);
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
             case 1: b[p] ^= (uint8_t)(1u << azar(8)); break;
             case 2: b[p] = (uint8_t)"0123456789<>[]()/ R"[azar(19)]; break;
             case 3: { uint32_t q = azar((uint32_t)n), l = azar(32); if (p + l < n && q + l < n) memmove(b + p, b + q, l); break; }
-            default: if (azar(20) == 0) n = p + 8 < n ? (long)p + 8 : n; break;
+            default: if (azar(20) == 0) n = p + 8 < n ? (int64_t)p + 8 : n; break;
             }
         }
         f = fopen(ruta, "wb");

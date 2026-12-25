@@ -4,6 +4,9 @@ file(STRINGS nucleo/include/kv.h version REGEX "^#define KV_VERSION")
 string(REGEX REPLACE ".*\"([0-9.]+).*" "\\1" version "${version}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS nucleo/include/kv.h) # al cambiar la versión, también la de los paquetes
 project(KriptaView VERSION ${version} LANGUAGES C)
+if(WIN32)
+    enable_language(RC)
+endif()
 
 # El motor va como submódulo en motor/. Para probar otra copia: -DKV_MOTOR_DIR=/ruta/KriptaPDF
 set(KV_MOTOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/motor" CACHE PATH "Carpeta del motor KriptaPDF")
@@ -39,6 +42,8 @@ if(KV_APLICACION)
         add_subdirectory(android)
     elseif(APPLE)
         add_subdirectory(mac)
+    elseif(WIN32)
+        add_subdirectory(windows)
     elseif(UNIX)
         add_subdirectory(linux)
     endif()

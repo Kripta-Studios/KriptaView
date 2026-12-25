@@ -346,7 +346,7 @@ static void xfa(void) {
 
 int main(void) {
     xfa();
-    snprintf(sale, sizeof(sale), "%s/kv_paginas_%d.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : "/tmp", (int)getpid());
+    snprintf(sale, sizeof(sale), "%s/kv_paginas_%d.pdf", getenv("KV_PRUEBA_GUARDA") ? getenv("KV_PRUEBA_GUARDA") : KV_TMP, (int)getpid());
     for (int i = 0; i < 2; i++) {
         size_t n;
         uint8_t *pdf = i ? pdf_flujo(LIBRO, N_LIBRO, &n) : pdf_de(LIBRO, N_LIBRO, &n);

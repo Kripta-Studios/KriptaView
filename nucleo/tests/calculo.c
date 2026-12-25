@@ -148,7 +148,7 @@ static void documento(void) {
         "<< /S /JavaScript /JS (event.value = getField\\(\"suma\"\\).value * -1.21) >>",
     };
     char ruta[64];
-    snprintf(ruta, sizeof(ruta), "/tmp/kv_calculo_%d.pdf", (int)getpid());
+    snprintf(ruta, sizeof(ruta), KV_TMP "/kv_calculo_%d.pdf", (int)getpid());
     size_t n;
     kv_err e;
     uint8_t *pdf = pdf_de(obj, 12, &n);
@@ -216,7 +216,7 @@ static void miles(void) {
         "<< /Subtype /Widget /FT /Tx /T (doble) /Ff 1 /Rect [120 10 160 30]" AF("C", "event.value = getField\\('total'\\).value * 2 + getField\\('viejo'\\).value") " >>",
     };
     char ruta[64];
-    snprintf(ruta, sizeof(ruta), "/tmp/kv_miles_%d.pdf", (int)getpid());
+    snprintf(ruta, sizeof(ruta), KV_TMP "/kv_miles_%d.pdf", (int)getpid());
     size_t n;
     kv_err e;
     uint8_t *pdf = pdf_de(obj, 7, &n);

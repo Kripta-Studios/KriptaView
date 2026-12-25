@@ -81,8 +81,15 @@ kept. Third-party names and code belong to their authors.
      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
      SOFTWARE.
 
-5. Letras Arimo, Tinos y Cousine (nucleo/fuentes, en los paquetes de Android y Linux)
+5. Letras Arimo, Tinos y Cousine (nucleo/fuentes, en los paquetes de Android, Linux y Windows)
    - Copyright 2026 The Arimo, Tinos and Cousine Project Authors, con la SIL Open Font License 1.1 (nucleo/fuentes/OFL.txt):
      https://github.com/googlefonts/Arimo, https://github.com/googlefonts/tinos, https://github.com/googlefonts/cousine
    - Son las originales, recortadas a los alfabetos latino, griego y cirílico y a los signos corrientes, sin instrucciones
      de ajuste a la rejilla ni tablas de composición.
+
+6. Paquetes de Windows (windows/)
+   - zlib 1.3.1, (c) 1995-2024 Jean-loup Gailly y Mark Adler, con la licencia de zlib: https://zlib.net
+   - El entorno de ejecución de mingw-w64, winpthreads y las bibliotecas de GCC (libgcc y libstdc++), enlazados dentro del
+     programa. Las licencias completas están en windows/LICENCIAS-mingw.txt, que va en los paquetes.
+   - El motor lleva sus propias funciones matemáticas para dibujar igual que en Linux: ver motor/NOTICE, punto 10.
+   - Los iconos de la interfaz salen de los de la aplicación de Android (android/res), de este mismo proyecto.
