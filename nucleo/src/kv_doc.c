@@ -172,6 +172,7 @@ static bp_doc *abrir_motor(kv_doc *d) {
     }
     a_punto(b);
     if (primera) d->a_su_manera = b && error[0]; /* abre, pero la primera lectura falló */
+    else if (b && b->page_count > d->n) b->page_count = d->n; /* lo que dijo contar_paginas */
     return b;
 }
 
@@ -239,6 +240,26 @@ static void reparar_si_falta(kv_doc *d) {
     munmap((void *)(uintptr_t)datos, n);
 }
 
+/* Un /Count falso puede anunciar millones de páginas en 1 KB, y la disposición las recorre todas. Si no caben en el
+ * fichero y la última no existe, se buscan las que hay. */
+static int contar_paginas(bp_doc *b) {
+    enum { MINIMO = 16 }; /* bytes por página: menos no ocupa ni comprimida */
+    int n = bp_page_count(b);
+    float t[2];
+    if (n <= 4096 || (size_t)n <= b->data_len / MINIMO || medir(b, n - 1, t)) return n;
+    int hay = 0, no = n - 1; /* `hay` se da por buena; `no`, seguro que no está */
+    while (no - hay > 1) {
+        int m = hay + (no - hay) / 2;
+        if (medir(b, m, t)) hay = m;
+        else no = m;
+        if (no - hay > 1) continue;
+        for (int i = no + 1; i < n - 1 && i <= no + PERDIDAS; i++) { /* quizá solo falten unas pocas */
+            if (medir(b, i, t)) { hay = i; no = n - 1; break; }
+        }
+    }
+    return b->page_count = hay + 1;
+}
+
 /* `d->bp[0]` ya está abierto. */
 static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, kv_err *err) {
     if (pide_contrasena(d->bp[0])) {
@@ -258,7 +279,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
         reparar_si_falta(d);
         if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     }
-    d->n = bp_page_count(d->bp[0]);
+    d->n = contar_paginas(d->bp[0]);
     if (d->n <= 0 || (d->a_su_manera && !sirve(d->bp[0]))) return fallo(d, err, KV_E_FORMATO);
     d->tam = malloc((size_t)d->n * 2 * sizeof(float));
     if (!d->tam) return fallo(d, err, KV_E_MEMORIA);

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Un PDF con la tabla de referencias estropeada se abre igual y se ve igual que el sano. */
 #include "prueba.h"
+#include "esperar.h"
 
 enum { LADO = 200 };
 
@@ -70,6 +71,37 @@ static void comprobar_copia(kv_doc *d, const uint8_t *b, size_t n) {
     free(q);
     fclose(f);
     fclose(g);
+}
+
+/* Un /Count que no cabe en el fichero: se cuentan las páginas que hay, y todas siguen ahí. */
+static void cuenta_falsa(void) {
+    enum { HOJAS = 5000 }; /* más de 4096: el motor las busca por otro camino */
+    static const int casos[][2] = {{1, 99999999}, {3, 2147483647}, {300, 1000000}, {HOJAS, 50000000}, {HOJAS, HOJAS}};
+    static char kids[HOJAS * 12 + 100];
+    static const char *obj[HOJAS + 2];
+    for (size_t c = 0; c < sizeof(casos) / sizeof(casos[0]); c++) {
+        int hojas = casos[c][0];
+        size_t k = (size_t)snprintf(kids, sizeof(kids), "<< /Type /Pages /Count %d /Kids [", casos[c][1]), n;
+        for (int i = 0; i < hojas; i++) {
+            k += (size_t)snprintf(kids + k, sizeof(kids) - k, "%d 0 R ", i + 3);
+            obj[i + 2] = i == hojas - 1 ? "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 123 45] >>"
+                                        : "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] >>";
+        }
+        snprintf(kids + k, sizeof(kids) - k, "] >>");
+        obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+        obj[1] = kids;
+        uint8_t *b = pdf_con(obj, hojas + 2, "", &n);
+        kv_err e;
+        kv_doc *d = kv_doc_abrir_memoria(b, n, &e);
+        COMPROBAR(d && kv_doc_paginas(d) == hojas, "/Count %d con %d páginas: salen %d", casos[c][1], hojas, d ? kv_doc_paginas(d) : -1);
+        if (d) {
+            float w = 0, h = 0;
+            ESPERAR((kv_doc_tam(d, hojas - 1, &w, &h), w != 200)); /* las mide otro hilo */
+            COMPROBAR(w == 123 && h == 45, "/Count %d: la última mide %g x %g", casos[c][1], (double)w, (double)h);
+            kv_doc_cerrar(d);
+        }
+        free(b);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -154,5 +186,6 @@ int main(int argc, char **argv) {
     static const char nada[] = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer <</Root 1 0 R>>\n";
     d = kv_doc_abrir_memoria((const uint8_t *)nada, sizeof(nada) - 1, &e);
     COMPROBAR(!d && e == KV_E_FORMATO, "sin páginas: %d", e);
+    cuenta_falsa();
     return fallos != 0;
 }
