@@ -638,7 +638,9 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
 /* Juntar páginas de dos PDF cuando a uno, `cual`, lo han vaciado: o salen enteras, o no se escribe nada y se dice por qué. Los
  * pequeños están en memoria, y de los que tienen foto se usa la foto: salen siempre. */
 static void juntar(size_t relleno, int cual, bool asegurar) {
-    static const char *const ruta[] = {KV_TMP "/kv_juntar_a.pdf", KV_TMP "/kv_juntar_b.pdf"}, junto[] = KV_TMP "/kv_junto.pdf";
+    char ruta[2][300], junto[300];
+    for (int i = 0; i < 2; i++) snprintf(ruta[i], sizeof(ruta[i]), "%s/kv_juntar_%d_%d.pdf", KV_TMP, (int)getpid(), i);
+    snprintf(junto, sizeof(junto), "%s/kv_junto_%d.pdf", KV_TMP, (int)getpid());
     size_t n;
     uint8_t *b = hacer(relleno, &n);
     kv_doc *d[2];
