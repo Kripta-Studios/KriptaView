@@ -145,6 +145,12 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         almacen = Almacen.de(this);
         montar();
         uri = deIntencion(getIntent());
+        if (b != null) { /* también si llega el documento abierto: el fichero de los cambios es ya de esta, que lo borra al acabar */
+            tamanoDeAntes = b.getLong("tamano");
+            adjunto = b.getInt("adjunto");
+            String n = b.getString("cambios");
+            if (n != null) cambiosDeAntes = new File(getCacheDir(), new File(n).getName());
+        }
         Sesion s = (Sesion) getLastNonConfigurationInstance();
         if (s != null) {
             ses = s;
@@ -155,10 +161,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             finish();
         } else {
             if (b != null) {
-                tamanoDeAntes = b.getLong("tamano");
-                adjunto = b.getInt("adjunto");
-                String n = b.getString("cambios");
-                if (n != null) cambiosDeAntes = new File(getCacheDir(), new File(n).getName());
                 String t = b.getString("temporal");
                 if (t != null) Guardado.rescatarApuntado(this, t, uri);
             }
