@@ -12,9 +12,9 @@
 #define SIN_CLON 0
 #endif
 #ifdef __APPLE__
-#define EN_MEMORIA 1 /* lo que ya se había leído se sigue leyendo aunque lo acorten */
+enum { EN_MEMORIA = 1 }; /* lo que ya se había leído se sigue leyendo aunque lo acorten */
 #else
-#define EN_MEMORIA 0
+enum { EN_MEMORIA = 0 };
 #endif
 #ifndef _WIN32
 #include <fcntl.h>
