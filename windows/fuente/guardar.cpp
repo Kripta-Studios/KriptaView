@@ -13,7 +13,7 @@ static Txt temporal;           /* el documento que se ve, con todo aplicado, que
 bool guardando() { return en_marcha; }
 bool guardar_a_medias() { return !temporal.vacio(); }
 
-enum { E_CAMBIADO = 100 };
+constexpr int E_CAMBIADO = 100; /* detrás de los de kv_err */
 struct G {
     Doc *viejo, *nuevo;
     Edicion *e;
