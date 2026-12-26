@@ -282,6 +282,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         [self.ventana visor:self.ventana.visor aviso:L(@"El fichero ha cambiado en el disco")];
         return;
     }
+    if (_fichero && self.windowForSheet.attachedSheet) { [_vigia reintentar]; return; } /* se está escribiendo una nota */
     [self recargarCon:nil];
 }
 
@@ -299,6 +300,10 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_recargando = NO;
             if (!self->_vigia) return; /* cerrado entre tanto */
+            if (!guardados && (self.documentEdited || self.windowForSheet.attachedSheet || ![u isEqual:self.fileURL])) {
+                [self recargar]; /* mientras se leía se ha escrito algo, o se ha guardado en otro sitio */
+                return;
+            }
             if (f) {
                 KVMarca("recargado");
                 self->_fichero = f;
