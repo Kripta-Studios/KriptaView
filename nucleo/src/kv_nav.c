@@ -243,17 +243,105 @@ static bool poner_pagina(struct kv_nav *v, int pagina, int obj, int her) {
     return true;
 }
 
-/* Reparte las páginas como bp_resolve_page: cada rama ocupa las que dice su /Count, tenga las que tenga. */
-static void recorrer_paginas(kv_lector *l) {
+/* Lo que heredan los hijos de un nodo: `her` pasa a ser lo suyo. false sin memoria. */
+static bool heredar(kv_lector *l, bp_arena *x, const bp_val *dic, int *her) {
+    struct kv_nav *v = l->nav;
+    herencia h = v->herencias[*her];
+    const bp_val *giro = kv_de(l, x, dic, "Rotate");
+    double r[4];
+    bool caja = kv_rect_de(l, x, dic, "MediaBox", r);
+    if (caja) memcpy(h.caja, r, sizeof(r));
+    bool corte = kv_rect_de(l, x, dic, "CropBox", r);
+    if (corte) memcpy(h.corte, r, sizeof(r));
+    h.hay_corte |= corte;
+    if (giro) h.giro = (int)(bp_val_int(giro, 0) % 360);
+    if (!caja && !corte && !giro) return true;
+    herencia *nh = kv_crecer(v->herencias, v->n_her, &v->cap_her, sizeof(herencia));
+    if (!nh) return false;
+    v->herencias = nh;
+    *her = v->n_her;
+    nh[v->n_her++] = h;
+    return true;
+}
+
+static bool es_rama(const bp_val *dic) {
+    return bp_val_is_name(bp_dict_get(dic, "Type"), "Pages") || bp_dict_get(dic, "Kids");
+}
+
+/* El objeto que el motor dibuja en una página, o 0. */
+static int objeto_del_motor(kv_lector *l, int pagina) {
+    bp_arena a;
+    bp_page_resolved p;
+    bp_arena_init(&a, 16 * 1024);
+    int o = bp_resolve_page(l->b, &a, pagina, &p) == 0 ? p.page_obj_num : 0;
+    bp_arena_free(&a);
+    return o;
+}
+
+/* Reparte las páginas en el orden de las hojas, sin mirar ningún /Count. Un hijo que no se puede leer solo ocupa página si
+ * el motor la pone ahí. Devuelve cuántas ha puesto. */
+static int recorrer_hojas(kv_lector *l) {
+    typedef struct nodo { int obj, her, prof; } nodo; /* obj < 0: se acaba esa rama */
+    struct kv_nav *v = l->nav;
+    int np = 0, cap = 32, pos = 0;
+    nodo *pila = malloc(sizeof(nodo) * 32);
+    bool *dentro = calloc((size_t)v->n_obj + 1, sizeof(bool)); /* ramas de la raíz a aquí: ninguna se contiene a sí misma */
+    if (!pila || !dentro) goto fin;
+    pila[np++] = (nodo){l->b->pages_root_obj_num, 0, 0};
+    bp_arena x;
+    bp_arena_init(&x, 16 * 1024);
+    while (np > 0 && pos < v->n_paginas && !l->agotado) {
+        nodo n = pila[--np];
+        if (n.obj < 0) {
+            dentro[-n.obj] = false;
+            continue;
+        }
+        if (n.obj == 0 || n.obj >= v->n_obj || dentro[n.obj]) continue;
+        vaciar(&x);
+        const bp_val *dic = kv_objeto(l, &x, n.obj);
+        if (!kv_es(dic, BP_VAL_DICT)) {
+            if (!l->agotado && objeto_del_motor(l, pos) == n.obj) poner_pagina(v, pos++, n.obj, n.her);
+            continue;
+        }
+        if (!es_rama(dic)) {
+            poner_pagina(v, pos++, n.obj, n.her);
+            continue;
+        }
+        const bp_val *hijos = kv_de(l, &x, dic, "Kids");
+        if (!kv_es(hijos, BP_VAL_ARRAY) || n.prof >= PROFUNDIDAD) continue;
+        if (!heredar(l, &x, dic, &n.her)) break;
+        dentro[n.obj] = true;
+        for (int i = hijos->u.arr.len; i >= 0; i--) { /* al revés: sale primero el primero, y al final la marca */
+            const bp_val *ref = i < hijos->u.arr.len ? hijos->u.arr.items[i] : NULL;
+            if (ref ? !kv_es(ref, BP_VAL_REF) || ref->u.ref.num <= 0 : i < hijos->u.arr.len) continue;
+            nodo *mas = kv_crecer(pila, np, &cap, sizeof(nodo));
+            if (!mas) {
+                l->agotado = true;
+                break;
+            }
+            pila = mas;
+            pila[np++] = (nodo){ref ? ref->u.ref.num : -n.obj, n.her, n.prof + 1};
+        }
+    }
+    bp_arena_free(&x);
+fin:
+    free(pila);
+    free(dentro);
+    return pos;
+}
+
+/* Reparte las páginas por los /Count: cada rama ocupa las que dice el suyo, tenga las que tenga. Devuelve si cuadraban. */
+static bool recorrer_paginas(kv_lector *l) {
     typedef struct nodo { int obj, base, tope, her, prof; } nodo;
     struct kv_nav *v = l->nav;
     bp_doc *b = l->b;
     nodo *pila = malloc(sizeof(nodo) * 32);
     int np = 0, cap = 32;
+    bool cuadra = true;
     v->herencias = calloc(1, sizeof(herencia));
     if (!pila || !v->herencias) {
         free(pila);
-        return;
+        return true;
     }
     v->n_her = v->cap_her = 1;
     v->herencias[0] = (herencia){.caja = {0.0, 0.0, 612.0, 792.0}};
@@ -273,39 +361,29 @@ static void recorrer_paginas(kv_lector *l) {
         }
         const bp_val *dic = kv_dic(kv_objeto(l, &x, n.obj));
         if (!dic) continue;
-        herencia h = v->herencias[n.her];
-        const bp_val *giro = kv_de(l, &x, dic, "Rotate");
-        double r[4];
-        bool caja = kv_rect_de(l, &x, dic, "MediaBox", r);
-        if (caja) memcpy(h.caja, r, sizeof(r));
-        bool corte = kv_rect_de(l, &x, dic, "CropBox", r);
-        if (corte) memcpy(h.corte, r, sizeof(r));
-        h.hay_corte |= corte;
-        if (giro) h.giro = (int)(bp_val_int(giro, 0) % 360);
-        if (caja || corte || giro) {
-            herencia *nh = kv_crecer(v->herencias, v->n_her, &v->cap_her, sizeof(herencia));
-            if (!nh) break;
-            v->herencias = nh;
-            n.her = v->n_her;
-            nh[v->n_her++] = h;
-        }
+        if (!heredar(l, &x, dic, &n.her)) break;
         const bp_val *hijos = kv_de(l, &x, dic, "Kids");
         if (!kv_es(hijos, BP_VAL_ARRAY)) {
             poner_pagina(v, n.base, n.obj, n.her);
+            cuadra &= n.tope - n.base == 1;
             continue;
         }
-        int pos = n.base;
-        for (int i = 0; i < hijos->u.arr.len && pos < n.tope && !l->agotado; i++) {
+        int pos = n.base, i = 0;
+        for (; i < hijos->u.arr.len && pos < n.tope && !l->agotado; i++) {
             const bp_val *ref = hijos->u.arr.items[i];
             if (!kv_es(ref, BP_VAL_REF)) continue;
             vaciar(&y);
             const bp_val *hijo = kv_objeto(l, &y, ref->u.ref.num);
-            if (!kv_es(hijo, BP_VAL_DICT)) continue;
-            if (!bp_val_is_name(bp_dict_get(hijo, "Type"), "Pages") && !bp_dict_get(hijo, "Kids")) {
+            if (!kv_es(hijo, BP_VAL_DICT)) {
+                cuadra = false;
+                continue;
+            }
+            if (!es_rama(hijo)) {
                 poner_pagina(v, pos++, ref->u.ref.num, n.her);
                 continue;
             }
             int64_t cuantas = bp_val_int(kv_de(l, &y, hijo, "Count"), 0);
+            cuadra &= cuantas >= 0 && cuantas <= n.tope - pos;
             if (cuantas <= 0) continue;
             int tope = cuantas < n.tope - pos ? pos + (int)cuantas : n.tope;
             nodo *np_ = kv_crecer(pila, np, &cap, sizeof(nodo));
@@ -314,10 +392,34 @@ static void recorrer_paginas(kv_lector *l) {
             pila[np++] = (nodo){ref->u.ref.num, pos, tope, n.her, n.prof + 1};
             pos = tope;
         }
+        cuadra &= pos == n.tope && i == hijos->u.arr.len;
     }
     bp_arena_free(&x);
     bp_arena_free(&y);
     free(pila);
+    return cuadra || l->agotado;
+}
+
+/* Las cuentas del árbol no cuadran: según el motor, la página 5 es la que dicen los /Count o la quinta que hay de verdad.
+ * Se le pregunta por la primera en que las dos cosas no coinciden, para que los enlaces vayan a lo que se dibuja. */
+static void decidir_paginas(kv_lector *l) {
+    struct kv_nav *v = l->nav;
+    int *obj = v->obj, *her = v->her, *pagina_de = v->pagina_de, i = 0;
+    v->obj = calloc((size_t)v->n_paginas + 1, sizeof(int));
+    v->her = calloc((size_t)v->n_paginas + 1, sizeof(int));
+    v->pagina_de = calloc((size_t)v->n_obj + 1, sizeof(int));
+    bool valen = v->obj && v->her && v->pagina_de && recorrer_hojas(l) > 0;
+    if (valen) {
+        while (i < v->n_paginas && obj[i] == v->obj[i]) i++;
+        valen = i < v->n_paginas && v->obj[i] > 0 && objeto_del_motor(l, i) == v->obj[i];
+    }
+    free(valen ? obj : v->obj);
+    free(valen ? her : v->her);
+    free(valen ? pagina_de : v->pagina_de);
+    if (valen) return;
+    v->obj = obj;
+    v->her = her;
+    v->pagina_de = pagina_de;
 }
 
 static void preparar_paginas(kv_lector *l) {
@@ -333,8 +435,8 @@ static void preparar_paginas(kv_lector *l) {
         v->n_paginas = b->page_count;
         v->obj = calloc((size_t)v->n_paginas + 1, sizeof(int));
         v->her = calloc((size_t)v->n_paginas + 1, sizeof(int));
-        if (v->obj && v->her) recorrer_paginas(l);
-        else v->n_paginas = 0;
+        if (!v->obj || !v->her) v->n_paginas = 0;
+        else if (!recorrer_paginas(l) && !b->tree_idx.built) decidir_paginas(l);
     }
     if (b->tree_idx.built) {
         v->del_motor = true;

@@ -92,9 +92,14 @@ static void metadatos(void) {
 /* ---------- etiquetas ---------- */
 
 static void etiquetas(void) {
+    enum { P = 2000 };
+    static char kids[P * 6 + 100]; /* la misma página, P veces */
+    size_t k = (size_t)snprintf(kids, 64, "<< /Type /Pages /Count %d /Kids [", P);
+    for (int i = 0; i < P; i++) k += (size_t)snprintf(kids + k, 7, "3 0 R ");
+    strcpy(kids + k, "] >>");
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Kids [4 0 R 5 0 R 4 0 R 99 0 R] >> >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 2000 >>", /* con /Count mentiroso */
+        kids,
         "<< /Type /Page /Parent 2 0 R >>",
         "<< /Nums [0 << /S /r >> 4 << /S /D /P (A-) /St 7 >> 6 << /P (Portada) >> 8 << /S /A >>] /Kids [5 0 R] >>",
         "<< /Nums [100 << /S /R /St 1999 >> 110 << /S /a /St 27 >> 120 << >> 130 << /S /R /St 0 >> -5 << /S /D >> (x) 3 200] >>",
@@ -251,6 +256,54 @@ static void enlaces(void) {
     uri("x", "http://a.es", "http://a.es/x");
     uri("x", "file:///c:/", NULL);
     uri("x", "mailto:a@b", NULL);
+}
+
+/* Árboles cuyas cuentas no cuadran, o con una página que no se puede leer: los enlaces van a la que se dibuja. Cada página
+ * mide distinto, y así se sabe cuál es. */
+static void cuentas(void) {
+    static const struct { const char *raiz, *rama, *otra; } casos[] = {
+        {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 6 0 R] /Count 5", "/Type /Page"},
+        {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 6 0 R] /Count 1", "/Type /Page"},
+        {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 6 0 R]", "/Type /Page"},
+        {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 6 0 R 2 0 R 4 0 R] /Count 2", "/Type /Page"},
+        {"/Kids [4 0 R 7 0 R] /Count 90", "/Kids [5 0 R 6 0 R] /Count 2", "/Type /Page"},
+        {"/Kids [4 0 R 7 0 R] /Count 4", "/Kids [5 0 R 99 0 R 6 0 R] /Count 3", "/Type /Page"}, /* falta una */
+        {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 99 0 R 6 0 R] /Count 2", "/Type /Page"}, /* sobra */
+        {"/Kids [98 0 R 4 0 R 7 0 R] /Count 4", "/Kids [5 0 R 6 0 R] /Count 2", "/Type /Page"},
+        {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 6 0 R] /Count 2", "/Type /Page"},
+    };
+    for (size_t c = 0; c < sizeof(casos) / sizeof(*casos); c++) {
+        char raiz[200], rama[200], otra[200];
+        snprintf(raiz, sizeof(raiz), "<< /Type /Pages %s >>", casos[c].raiz);
+        snprintf(rama, sizeof(rama), "<< /Type /Pages /Parent 2 0 R %s >>", casos[c].rama);
+        snprintf(otra, sizeof(otra), "<< %s /Parent 2 0 R /MediaBox [0 0 107 100] >>", casos[c].otra);
+        const char *obj[] = {
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>", raiz,
+            "<< /First 8 0 R >>", rama,
+            "<< /Type /Page /Parent 4 0 R /MediaBox [0 0 105 100] >>",
+            "<< /Type /Page /Parent 4 0 R /MediaBox [0 0 106 100] >>", otra,
+            "<< /Title (5) /Next 9 0 R /Dest [5 0 R /Fit] >>",
+            "<< /Title (6) /Next 10 0 R /Dest [6 0 R /Fit] >>",
+            "<< /Title (7) /Dest [7 0 R /Fit] >>",
+        };
+        kv_doc *d = abrir(obj, 10, "");
+        kv_entrada *v;
+        int n = kv_doc_indice(d, &v), paginas = kv_doc_paginas(d);
+        COMPROBAR(n == 3, "caso %zu: %d entradas", c, n);
+        for (int i = 0; i < n && i < 3; i++) {
+            float w = 0.0f, h = 0.0f;
+            int buena = -1;
+            for (int p = 0; p < paginas; p++) {
+                kv_doc_tam(d, p, &w, &h);
+                if (buena < 0 && cerca(w, 105.0f + (float)i)) buena = p;
+            }
+            COMPROBAR(v[i].destino.pagina == buena, "caso %zu, página %d: va a la %d y se dibuja en la %d", c, i,
+                      v[i].destino.pagina, buena);
+            COMPROBAR(buena >= 0, "caso %zu: la página %d no se ve en ningún sitio, de %d", c, i, paginas);
+        }
+        kv_indice_liberar(v, n);
+        cerrar(d);
+    }
 }
 
 /* ---------- notas ---------- */
@@ -451,6 +504,7 @@ int main(void) {
     etiquetas();
     indice();
     enlaces();
+    cuentas();
     notas();
     grande();
     anotaciones_en_libro();
