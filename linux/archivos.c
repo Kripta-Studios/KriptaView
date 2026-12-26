@@ -235,7 +235,7 @@ static void cargar(documento *origen, gpointer datos) {
     d->vista = kv_vista_nueva(d->pdf);
     if (!d->vista) { a->error = KV_E_MEMORIA; return; }
     kv_plataforma p = plataforma_cairo(d->avisos);
-    d->teselas = kv_teselas_nuevas(d->pdf, &p, 96 * MIB);
+    d->teselas = kv_teselas_nuevas(d->pdf, &p, TOPE_TESELAS);
     if (!d->teselas) a->error = KV_E_MEMORIA;
     d->guardable = kv_doc_guardable(d->pdf);
     d->escribible = d->apuntable && d->guardable == KV_OK && puede_escribirse(d->ruta);

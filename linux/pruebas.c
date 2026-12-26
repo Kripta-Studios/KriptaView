@@ -538,6 +538,15 @@ static void comprobar_navegacion(ventana *v) {
     COMPROBAR(!v->presentacion && !v->completa && !v->inhibicion && gtk_widget_get_visible(v->barra),
               "salida de pantalla completa por el gestor de ventanas");
     gdk_event_free(e);
+    for (int i = 1; i >= 0; i--) {
+        e = gdk_event_new(GDK_WINDOW_STATE);
+        e->window_state.window = g_object_ref(gtk_widget_get_window(v->marco));
+        e->window_state.changed_mask = GDK_WINDOW_STATE_ICONIFIED;
+        e->window_state.new_window_state = i ? GDK_WINDOW_STATE_ICONIFIED : 0;
+        g_signal_emit_by_name(v->marco, "window-state-event", e, &atendido);
+        COMPROBAR(v->dormida == !!i && !v->completa, "minimizar %d", i);
+        gdk_event_free(e);
+    }
 }
 
 static void comprobar_toque(ventana *v) {

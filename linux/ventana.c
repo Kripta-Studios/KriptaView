@@ -4,6 +4,9 @@
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 static gint64 t_inicio;
 static bool metricas;
@@ -582,6 +585,10 @@ static void fuentes_del_lector(void) {
 
 GtkApplication *nueva_aplicacion(void) {
     t_inicio = g_get_monotonic_time();
+#ifdef __GLIBC__
+    /* Con una zona de memoria por hilo, hasta ocho por núcleo, lo que suelta un PDF cerrado no lo aprovecha el siguiente. */
+    if (!g_getenv("MALLOC_ARENA_MAX")) (void)mallopt(M_ARENA_MAX, 4);
+#endif
     fuentes_del_lector();
     metricas = g_strcmp0(g_getenv("KV_METRICAS"), "1") == 0;
     g_set_prgname(KV_ID);

@@ -9,6 +9,7 @@
 #define KV_ID "com.kriptastudios.KriptaView"
 #define KV_ICONO "/com/kriptastudios/KriptaView/icono.svg"
 #define MIB (1024u * 1024u)
+#define TOPE_TESELAS (96 * MIB)
 #define GROSOR_LAPIZ 2.f
 
 typedef struct ventana ventana;
@@ -195,7 +196,7 @@ struct ventana {
     int escala, ancho, alto;
     float densidad;
     bool actualizando, completa, presentacion, barra_oculta, mano, arrastre, en_gesto;
-    bool completa_antes, panel_antes, dos_g;
+    bool completa_antes, panel_antes, dos_g, dormida;
     kv_modo modo_antes;
     kv_ajuste ajuste_antes;
     int columnas_antes, pagina_anterior;
