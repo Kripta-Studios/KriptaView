@@ -2,6 +2,17 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.1](docs/versiones/2.1.0.md)
+
+- Arreglado: si otro programa cambia un PDF grande mientras lo lees, KriptaView ya no se cierra; los cambios sin guardar casi siempre se pueden guardar.
+- Arreglado: Windows y Android guardaban encima de lo que otro programa acababa de cambiar.
+- Arreglado: en Android, los cambios que no se podían guardar se perdían. Ahora van a Descargas.
+- Arreglado: en macOS se perdía lo escrito mientras el PDF se volvía a cargar.
+- Arreglado: un PDF con una protección que no se admite pedía la contraseña una y otra vez.
+- Arreglado: un PDF pequeño que anunciaba millones de páginas dejaba el programa parado.
+- Arreglado: enlaces e índice que iban a otra página en PDF con la lista de páginas mal hecha.
+- Arreglado: donde se pisan dos líneas se seleccionaba la letra de la otra.
+
 ## [2.0.0](docs/versiones/2.0.0.md)
 
 - Nuevo: Windows 10 y 11 (x86-64) y Linux en ARM de 64 bits.
