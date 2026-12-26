@@ -45,8 +45,19 @@ final class Apertura {
         return Math.max(64L << 20, Math.min(256L << 20, m.totalMem / 32));
     }
 
+    /** Una vez y antes de usar el núcleo, que ahí aparta la copia de lo abierto si nadie le ha dicho dónde: Android no tiene /tmp. */
+    private static synchronized void ponerTemporal(Context c) {
+        if (Os.getenv("TMPDIR") != null) return;
+        try {
+            Os.setenv("TMPDIR", c.getCacheDir().getPath(), true);
+        } catch (ErrnoException e) {
+            /* sin ella, guarda desde el fichero */
+        }
+    }
+
     /** `clave`: UTF-8; se borra aquí. */
     void abrir(Context c, byte[] clave) throws Documento.NoSeAbre {
+        ponerTemporal(c);
         try {
             if (nombre.isEmpty()) preguntar(c);
             if (descriptor == null) descriptor = descriptor(c);

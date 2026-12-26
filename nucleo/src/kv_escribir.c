@@ -15,6 +15,8 @@
 #if defined(__APPLE__)
 #include <sys/clonefile.h>
 #include <sys/mount.h>
+#elif defined(__linux__)
+#include <sys/vfs.h>
 #endif
 
 /* ==================== Sintaxis ==================== */
@@ -757,7 +759,8 @@ static bool hay_sitio(const char *carpeta, size_t n) {
 #endif
 }
 
-/* ¿Queda siempre en el fichero que alguien lo ha tocado? exFAT y muchos discos de red no llevan ctime. */
+/* ¿Queda siempre en el fichero que alguien lo ha tocado? FAT32, exFAT y muchos discos de red no llevan ctime, y se da en su lugar
+ * la de modificación, que cualquiera puede poner. */
 static bool fechas_de_fiar(const kv_doc *d) {
 #if defined(__APPLE__)
     struct statfs s;
@@ -765,8 +768,12 @@ static bool fechas_de_fiar(const kv_doc *d) {
 #elif defined(_WIN32)
     return kv_archivo_toque(d).tv_sec > 0;
 #else
-    (void)d;
-    return true;
+    static const unsigned long si[] = {0xEF53, 0x9123683E, 0x58465342, 0xF2F52010, 0x01021994, 0x794C7630, 0x2FC12FC1};
+    struct statfs s; /* ext2 a ext4, Btrfs, XFS, F2FS, tmpfs, overlayfs y ZFS */
+    if (fstatfs(d->fd, &s) != 0) return false;
+    for (size_t i = 0; i < sizeof(si) / sizeof(*si); i++)
+        if ((unsigned long)s.f_type == si[i]) return true;
+    return false;
 #endif
 }
 
@@ -829,6 +836,23 @@ bool kv_doc_asegurar(kv_doc *d, const char *carpeta) {
     return false;
 }
 
+/* Sin que nadie la haya pedido, en la primera carpeta con sitio. KV_E_CAMBIADO si el fichero no para de cambiar. */
+static kv_err foto_ahora(kv_doc *d) {
+#ifdef _WIN32
+    char c[1024];
+    const char *en[] = {kv_w_temporal(c, sizeof(c)) ? c : NULL};
+#else
+    const char *en[] = {getenv("TMPDIR"), "/var/tmp", "/tmp"}; /* /tmp puede estar en memoria */
+#endif
+    kv_err e = KV_E_FICHERO;
+    for (size_t i = 0; i < sizeof(en) / sizeof(*en) && e == KV_E_FICHERO; i++) {
+        if (!en[i] || !*en[i]) continue;
+        e = KV_E_CAMBIADO;
+        for (int k = 0; k < 3 && e == KV_E_CAMBIADO; k++) e = hacer_foto(d, en[i]);
+    }
+    return e;
+}
+
 kv_err kv_de_la_foto(kv_doc *d, kv_doc **v) {
     *v = NULL;
     if (kv_archivo_a_medias(d)) return KV_E_CAMBIADO;
@@ -836,17 +860,8 @@ kv_err kv_de_la_foto(kv_doc *d, kv_doc **v) {
     bool intacto = kv_archivo_intacto(d), fiar = fechas_de_fiar(d);
     if (intacto && fiar) return KV_OK;
     if (intacto && atomic_load(&d->foto) <= 0) {
-#ifdef _WIN32
-        char c[1024];
-        if (!kv_w_temporal(c, sizeof(c))) return KV_OK;
-#else
-        const char *c = getenv("TMPDIR");
-        if (!c || !*c) c = "/tmp";
-#endif
         /* sin sitio para la foto se guarda desde el fichero; si no para de cambiar, no, que no habría forma de notarlo */
-        kv_err e = KV_E_CAMBIADO;
-        for (int i = 0; i < 3 && e == KV_E_CAMBIADO; i++) e = hacer_foto(d, c);
-        if (e == KV_E_CAMBIADO) return e;
+        if (foto_ahora(d) == KV_E_CAMBIADO) return KV_E_CAMBIADO;
     }
     int foto = atomic_load(&d->foto);
     if (foto > 0) *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);
