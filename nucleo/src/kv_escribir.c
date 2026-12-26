@@ -783,10 +783,14 @@ static void *hilo_foto(void *arg) {
     return NULL;
 }
 
-void kv_doc_asegurar(kv_doc *d, const char *carpeta) {
-    if (!d || !carpeta || atomic_exchange(&d->foto_pedida, true) || !solo_en_fichero(d)) return;
+bool kv_doc_asegurar(kv_doc *d, const char *carpeta) {
+    if (!d || !carpeta) return false;
+    bool pedida = atomic_exchange(&d->foto_pedida, true);
+    if (!solo_en_fichero(d) || atomic_load(&d->foto) > 0) return true;
+    if (pedida) return false;
     d->carpeta_foto = strdup(carpeta);
     if (d->carpeta_foto) d->hay_hilo_foto = kv_hilo(&d->hilo_foto, hilo_foto, d);
+    return false;
 }
 
 /* Si han cambiado el fichero y hace falta, el documento abierto otra vez desde la foto. KV_E_CAMBIADO si no se puede. */

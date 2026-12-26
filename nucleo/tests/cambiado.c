@@ -4,6 +4,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "esperar.h"
 #include "prueba.h"
 /* En APFS se lee de un clon, y al acortar no hay SIGBUS. En exFAT, sí: -DKV_SIN_CLON -DKV_TMP='"/Volumes/..."'. */
 #if defined(__linux__) || defined(KV_SIN_CLON)
@@ -249,8 +250,8 @@ typedef struct tijera { const char *ruta; int us; atomic_bool ya; } tijera;
 static void *cortar(void *p) {
     tijera *t = p;
     while (!atomic_load(&t->ya)) {}
-    struct timespec s = {0, t->us * 1000L};
-    nanosleep(&s, NULL);
+    const double hasta = segundos() + t->us * 1e-6; /* sin dormir: el momento cuenta */
+    while (segundos() < hasta) {}
     if (truncate(t->ruta, 4096) != 0) abort();
     return NULL;
 }
@@ -261,19 +262,13 @@ static int enteras_repuestas;
 static void *cortar_y_reponer(void *p) {
     reposicion *r = p;
     (void)cortar(r->t);
-    struct timespec s = {0, 20000000L};
-    nanosleep(&s, NULL);
+    const double hasta = segundos() + 0.02;
+    while (segundos() < hasta) {}
     int fd = open(r->t->ruta, O_WRONLY);
     if (fd < 0 || pwrite(fd, r->b, r->n, 0) != (ssize_t)r->n) abort();
     const struct timespec t[2] = {r->fecha, r->fecha};
     if (futimens(fd, t) || close(fd)) abort();
     return NULL;
-}
-
-static double ahora(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 
 /* Lo acortan a medio leer el texto y lo reponen igual y con su fecha, sin que nadie mire entre medias. Copiar la página, que se
@@ -298,11 +293,11 @@ static void repuesto(const char *ruta, const uint8_t *b, size_t n, double cuando
     pthread_t h;
     bool hay = tarda > 0;
     if (hay && pthread_create(&h, NULL, cortar_y_reponer, &r) != 0) abort();
-    double t = ahora();
+    double t = segundos();
     atomic_store(&s.ya, true);
     kv_texto_soltar(kv_doc_texto(d, 0));
     if (hay) pthread_join(h, NULL);
-    else tarda = ahora() - t;
+    else tarda = segundos() - t;
     const kv_copiada uno = {.pagina = 0};
     kv_err e = kv_doc_copiar_paginas(d, &uno, 1, junto, -1);
     kv_doc *j = kv_doc_abrir(junto, NULL);
@@ -400,9 +395,8 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
     COMPROBAR(d, "abrir: %d", (int)e);
     if (!d) return;
     if (asegurar) {
-        for (int i = 0; i < 3; i++) kv_doc_asegurar(d, KV_TMP);
-        struct timespec t = {1, 0};
-        nanosleep(&t, NULL); /* copia 17 MB en segundo plano */
+        (void)kv_doc_asegurar(d, KV_TMP);
+        ESPERAR(kv_doc_asegurar(d, KV_TMP)); /* copia 17 MB en segundo plano */
     }
     bool hecho = true;
     if (que == VACIAR || que == CORTAR) {

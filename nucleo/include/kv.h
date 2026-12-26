@@ -62,8 +62,8 @@ void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 bool kv_doc_cambiado(const kv_doc *d);
 /* Al empezar a cambiar algo. Si lo que hará falta para guardar solo está en el fichero, lo copia en segundo plano a un
  * temporal de `carpeta`, que desaparece al cerrar: así, aunque otro programa cambie el fichero, kv_doc_guardar puede escribir
- * los cambios sobre lo que se abrió. No bloquea, y las siguientes veces no hace nada. */
-void kv_doc_asegurar(kv_doc *d, const char *carpeta);
+ * los cambios sobre lo que se abrió. No bloquea, y las siguientes veces solo dice si ya se puede (true). */
+bool kv_doc_asegurar(kv_doc *d, const char *carpeta);
 int kv_doc_paginas(const kv_doc *d);
 void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto); /* en puntos; nunca 0 */
 void kv_doc_soltar_memoria(kv_doc *d); /* aviso de poca memoria */
