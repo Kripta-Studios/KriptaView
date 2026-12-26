@@ -4,6 +4,18 @@
 #include <unistd.h>
 
 #include "prueba.h"
+#ifdef __linux__
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <time.h>
+
+/* kv_interno.h */
+void kv_hueco_vigilar(const void *p, size_t n);
+void kv_hueco_dejar(const void *p);
+#endif
 
 enum { PAGINAS = 3, LADO = 16 };
 typedef enum cambio { VACIAR, CORTAR, CRECER, NADA } cambio;
@@ -106,7 +118,112 @@ static void probar(size_t relleno, cambio que, bool leido) {
     free(b);
 }
 
+#ifdef __linux__
+/* Una proyección a la que le falta el fichero: ceros mientras se vigila, y si no es nuestra, lo de siempre. */
+static void hueco(void) {
+    enum { N = 1 << 20 };
+    char ruta[] = "/tmp/kv_hueco_XXXXXX";
+    int fd = mkstemp(ruta);
+    unlink(ruta);
+    COMPROBAR(fd >= 0 && ftruncate(fd, N) == 0 && pwrite(fd, "a", 1, 0) == 1, "sin fichero");
+    uint8_t *m = mmap(NULL, N, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (m == MAP_FAILED) abort();
+    kv_hueco_vigilar(m, N);
+    COMPROBAR(ftruncate(fd, 1) == 0, "no se acorta");
+    int suma = 0;
+    for (int i = 0; i < N; i += 512) suma += ((volatile uint8_t *)m)[i];
+    COMPROBAR(suma == 'a', "suma %d", suma);
+    kv_hueco_dejar(m);
+    munmap(m, N);
+    fflush(stdout);
+    pid_t h = fork();
+    if (h == 0) {
+        COMPROBAR(ftruncate(fd, N) == 0, "no crece");
+        m = mmap(NULL, N, PROT_READ, MAP_PRIVATE, fd, 0);
+        _exit(ftruncate(fd, 1) == 0 && ((volatile uint8_t *)m)[N - 1] == 0 ? 0 : 1);
+    }
+    int que = 0;
+    COMPROBAR(h > 0 && waitpid(h, &que, 0) == h && que != 0, "una que no es nuestra también da ceros");
+    close(fd);
+}
+
+typedef struct tijera { const char *ruta; int us; atomic_bool ya; } tijera;
+
+static void *cortar(void *p) {
+    tijera *t = p;
+    while (!atomic_load(&t->ya)) {}
+    struct timespec s = {0, t->us * 1000L};
+    nanosleep(&s, NULL);
+    if (truncate(t->ruta, 4096) != 0) abort();
+    return NULL;
+}
+
+/* Lo acortan con la página a medio dibujar: 300 formularios repartidos por 24 MB. O sale entera, o en blanco y se dice. */
+static void a_medias(void) {
+    enum { FORMAS = 300, CADA = 80000, VUELTAS = 24 };
+    static const char OPS[] = "1 0 0 rg 0 0 100 100 re f\n";
+    char ruta[300], *nombres = malloc(FORMAS * 40 + 200), *usos = malloc(FORMAS * 10 + 100), *forma = malloc(CADA + 300);
+    static char pagina[200];
+    trozo t[4 + FORMAS];
+    if (!nombres || !usos || !forma) abort();
+    size_t k = (size_t)sprintf(forma, "<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Length %d >>\nstream\n", CADA), c = k;
+    while (c < k + CADA) c += (size_t)sprintf(forma + c, "%s", c < k + CADA / 10 ? OPS : "\n");
+    c += (size_t)sprintf(forma + c, "\nendstream");
+    size_t a = (size_t)sprintf(nombres, "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Resources << /XObject <<");
+    char *u = usos + sprintf(usos, "<< /Length %d >>\nstream\n", FORMAS * 9);
+    for (int i = 0; i < FORMAS; i++) {
+        a += (size_t)sprintf(nombres + a, " /X%03d %d 0 R", i, i + 5);
+        u += sprintf(u, "/X%03d Do\n", i);
+        t[4 + i] = (trozo){(uint8_t *)forma, c};
+    }
+    strcpy(nombres + a, " >> >> >>");
+    strcpy(u, "\nendstream");
+    strcpy(pagina, "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>");
+    const char *cat = "<< /Type /Catalog /Pages 2 0 R >>";
+    t[0] = (trozo){(const uint8_t *)cat, strlen(cat)};
+    t[1] = (trozo){(uint8_t *)nombres, strlen(nombres)};
+    t[2] = (trozo){(uint8_t *)pagina, strlen(pagina)};
+    t[3] = (trozo){(uint8_t *)usos, strlen(usos)};
+    size_t n;
+    uint8_t *b = pdf_trozos(t, 4 + FORMAS, "", &n);
+    snprintf(ruta, sizeof(ruta), "%s/kv_medias_%d.pdf", KV_TMP, (int)getpid());
+    double tarda = 0;
+    int enteras = 0;
+    for (int v = 0; v <= VUELTAS; v++) {
+        FILE *f = fopen(ruta, "wb");
+        COMPROBAR(f && fwrite(b, 1, n, f) == n, "no se puede escribir %s", ruta);
+        if (f) fclose(f);
+        kv_err e;
+        kv_doc *d = kv_doc_abrir(ruta, &e);
+        COMPROBAR(d, "abrir: %d", (int)e);
+        if (!d) break;
+        tijera s = {ruta, (int)(tarda * 1e6 * v / VUELTAS), false};
+        pthread_t h;
+        bool hay = v > 0 && pthread_create(&h, NULL, cortar, &s) == 0;
+        struct timespec x, y;
+        clock_gettime(CLOCK_MONOTONIC, &x);
+        atomic_store(&s.ya, true);
+        enteras += roja(d, 0, 255);
+        clock_gettime(CLOCK_MONOTONIC, &y);
+        if (v == 0) tarda = fmin((double)(y.tv_sec - x.tv_sec) + (double)(y.tv_nsec - x.tv_nsec) * 1e-9, 0.9);
+        if (hay) pthread_join(h, NULL);
+        COMPROBAR(!hay || (!roja(d, 0, 255) && kv_doc_cambiado(d)), "cortado y no se dice");
+        kv_doc_cerrar(d);
+    }
+    printf("a medias: %.0f ms por página, %d enteras de %d\n", tarda * 1e3, enteras, VUELTAS + 1);
+    remove(ruta);
+    free(b);
+    free(nombres);
+    free(usos);
+    free(forma);
+}
+#endif
+
 int main(void) {
+#ifdef __linux__
+    hueco();
+    a_medias();
+#endif
     static const size_t rellenos[] = {1000, 17u << 20};
     for (int r = 0; r < 2; r++)
         for (int que = VACIAR; que <= NADA; que++)

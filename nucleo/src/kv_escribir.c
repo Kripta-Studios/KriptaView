@@ -548,6 +548,7 @@ static bool abrir_cifrado(const kv_doc *d, final *f) {
         if (!kv_archivo_intacto(d)) return false;
         void *p = mmap(NULL, f->n, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (p == MAP_FAILED) return false;
+        kv_hueco_vigilar(p, f->n);
         m = f->mapa = p;
     }
     char error[128] = "";
@@ -564,7 +565,10 @@ static bool abrir_cifrado(const kv_doc *d, final *f) {
 
 static void cerrar_final(final *f) {
     if (f->otro) bp_close(f->otro);
-    if (f->mapa) munmap(f->mapa, f->n);
+    if (f->mapa) {
+        kv_hueco_dejar(f->mapa);
+        munmap(f->mapa, f->n);
+    }
     free(f->copia);
 }
 

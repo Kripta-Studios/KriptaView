@@ -100,8 +100,16 @@ static bool pide_contrasena(const bp_doc *b) {
     return b->cifra_tr != 0 && b->cifra == NULL;
 }
 
+static void cerrar_motor(bp_doc *b) {
+    if (b && b->owns_mmap) kv_hueco_dejar(b->data);
+    bp_close(b);
+}
+
 static void soltar_datos(kv_doc *d) {
-    if (d->proyectado) munmap((void *)(uintptr_t)d->datos, d->n_datos);
+    if (d->proyectado) {
+        kv_hueco_dejar(d->datos);
+        munmap((void *)(uintptr_t)d->datos, d->n_datos);
+    }
     if (d->copiado) free((void *)(uintptr_t)d->datos);
     d->proyectado = d->copiado = false;
 }
@@ -117,7 +125,7 @@ static void soltar_archivo(kv_doc *d) {
 static kv_doc *fallo(kv_doc *d, kv_err *err, kv_err e) {
     if (err) *err = e;
     if (d) {
-        if (d->bp[0]) bp_close(d->bp[0]);
+        if (d->bp[0]) cerrar_motor(d->bp[0]);
         soltar_archivo(d);
         free(d->tam);
         free(d);
@@ -157,7 +165,10 @@ static bp_doc *abrir_motor(kv_doc *d) {
         b = bp_open_memory(d->datos, d->n_datos, error, sizeof(error));
     } else {
         snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
+        kv_hueco_abriendo(true);
         b = bp_open_file(ruta, error, sizeof(error));
+        if (b && b->owns_mmap) kv_hueco_vigilar(b->data, b->data_len);
+        kv_hueco_abriendo(false);
     }
     a_punto(b);
     if (primera) d->a_su_manera = b && error[0]; /* abre, pero la primera lectura falló */
@@ -193,6 +204,7 @@ static void reparar_si_falta(kv_doc *d) {
         n = (size_t)st.st_size;
         void *m = mmap(NULL, n, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (m == MAP_FAILED) return;
+        kv_hueco_vigilar(m, n);
         datos = m;
     }
     uint8_t *r = NULL;
@@ -203,12 +215,15 @@ static void reparar_si_falta(kv_doc *d) {
         char error[128] = "";
         if (!sano) b = bp_open_memory(r, n_r, error, sizeof(error));
         if (sirve(b)) {
-            if (d->bp[0]) bp_close(d->bp[0]);
+            if (d->bp[0]) cerrar_motor(d->bp[0]);
             d->bp[0] = b;
             a_punto(b);
             if (b->cifra_tr) conservar_sellado(d);
             soltar_datos(d);
-            if (!d->datos) munmap((void *)(uintptr_t)datos, n);
+            if (!d->datos) {
+                kv_hueco_dejar(datos);
+                munmap((void *)(uintptr_t)datos, n);
+            }
             d->datos = r;
             d->n_datos = n_r;
             d->copiado = true;
@@ -216,10 +231,12 @@ static void reparar_si_falta(kv_doc *d) {
             d->a_su_manera = error[0] != 0; /* la tabla nueva tampoco le ha bastado */
             return;
         }
-        if (b) bp_close(b);
+        if (b) cerrar_motor(b);
         free(r);
     }
-    if (!d->datos) munmap((void *)(uintptr_t)datos, n);
+    if (d->datos) return;
+    kv_hueco_dejar(datos);
+    munmap((void *)(uintptr_t)datos, n);
 }
 
 /* `d->bp[0]` ya está abierto. */
@@ -230,7 +247,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
         kv_err e = kv_descifrar(d->bp[0], contrasena, de, &claro, &n, &d->llave);
         if (e != KV_OK) return fallo(d, err, e);
         d->adjuntos_cifrados = d->llave.n == 0;
-        bp_close(d->bp[0]);
+        cerrar_motor(d->bp[0]);
         d->bp[0] = NULL;
         conservar_sellado(d);
         soltar_datos(d);
@@ -271,7 +288,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
 
 /* Si otro programa trunca un fichero proyectado en memoria (LaTeX al recompilar), leerlo mata el proceso con SIGBUS. Así
  * que se lee de una foto fija: en APFS, un clon anónimo, que no copia nada; en lo demás, los ficheros de hasta
- * KV_COPIA_MAX se leen a memoria. Los mayores se proyectan tal cual y ahí queda el riesgo. */
+ * KV_COPIA_MAX se leen a memoria. Los mayores se proyectan tal cual, con kv_hueco.c detrás. */
 #define KV_COPIA_MAX (16 * 1024 * 1024)
 
 static void fijar(kv_doc *d, size_t n) {
@@ -357,6 +374,7 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
         /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
         void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (m == MAP_FAILED) return fallo(d, err, KV_E_FICHERO);
+        kv_hueco_vigilar(m, (size_t)st.st_size);
         d->datos = m;
         d->n_datos = (size_t)st.st_size;
         d->proyectado = true;
@@ -406,9 +424,9 @@ void kv_doc_cerrar(kv_doc *d) {
     kv_nav_liberar(d);
     kv_capas_soltar(d);
     kv_ajeno_cerrar(d->ajeno);
-    if (d->bt) bp_close(d->bt);
-    if (d->bp[1]) bp_close(d->bp[1]);
-    bp_close(d->bp[0]);
+    if (d->bt) cerrar_motor(d->bt);
+    if (d->bp[1]) cerrar_motor(d->bp[1]);
+    cerrar_motor(d->bp[0]);
     soltar_archivo(d);
     pthread_cond_destroy(&d->cv_bp);
     pthread_cond_destroy(&d->cv_turno);
@@ -495,7 +513,7 @@ void kv_doc_soltar_memoria(kv_doc *d) {
         if (d->ajeno) kv_ajeno_recortar(d->ajeno);
     }
     if (!d->ocupado[1] && d->bp[1]) {
-        bp_close(d->bp[1]);
+        cerrar_motor(d->bp[1]);
         d->bp[1] = NULL;
         d->v_bp[1] = 0;
     }
@@ -600,6 +618,7 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     if (entero && (cual != 0 || !d->ajeno || atomic_load(&d->capas_cambiadas) ||
         !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo)))
         r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo);
+    if (r == 0 && !kv_archivo_entero(d)) r = -1; /* lo han acortado mientras: puede haber salido cualquier cosa */
     kv_dibujo_dejar(d, cual);
 
     size_t n = (size_t)ow * (size_t)oh;

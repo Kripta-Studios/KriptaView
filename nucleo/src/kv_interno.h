@@ -76,9 +76,15 @@ struct kv_doc {
 };
 
 bool kv_archivo_intacto(const kv_doc *d);
-/* Antes de leer una página: false si al fichero, leído directamente, le falta un trozo; tocarlo sería un SIGBUS, que cierra
- * el programa. Límite conocido: si lo acortan mientras se lee la página, llega igual. */
+/* Antes y después de leer una página: false si al fichero, leído directamente, le falta un trozo. Si lo acortan mientras se
+ * lee, kv_hueco.c pone ceros donde falte. */
 bool kv_archivo_entero(kv_doc *d);
+
+/* kv_hueco.c: desde kv_hueco_vigilar hasta kv_hueco_dejar, antes de quitarla, leer una proyección a la que le falta fichero
+ * da ceros en vez de cerrar el programa. Entre kv_hueco_abriendo(true) y (false), cualquiera. */
+void kv_hueco_abriendo(bool si);
+void kv_hueco_vigilar(const void *p, size_t n);
+void kv_hueco_dejar(const void *p);
 
 /* El valor de una cifra hexadecimal; -1 si no lo es. */
 static inline int kv_hexa(int c) {

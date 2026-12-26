@@ -94,7 +94,10 @@ void kv_ajeno_cerrar(kv_ajeno *a) {
         llamada l = {.que = L_CERRAR, .a = a};
         llamar(&l);
     }
-    if (a->mapa) munmap(a->mapa, a->n_mapa);
+    if (a->mapa) {
+        kv_hueco_dejar(a->mapa);
+        munmap(a->mapa, a->n_mapa);
+    }
     free(a->hoja.px);
     free(a->casa);
     free(a);
@@ -117,6 +120,7 @@ kv_err kv_doc_acoplar_motor(kv_doc *d, const kv_motor *motor, const char *contra
             if (p == MAP_FAILED) {
                 e = KV_E_FICHERO;
             } else {
+                kv_hueco_vigilar(p, (size_t)st.st_size);
                 a->mapa = p;
                 f.datos = p;
                 f.n = a->n_mapa = (size_t)st.st_size;
