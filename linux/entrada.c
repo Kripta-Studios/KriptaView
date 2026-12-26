@@ -90,8 +90,25 @@ void presentar(ventana *v, bool si) {
     actualizar(v);
 }
 
+static void soltar_memoria(documento *d, gpointer nada) {
+    (void)nada;
+    kv_doc_soltar_memoria(d->pdf);
+}
+
+/* Minimizada no se ve nada: se queda con lo justo, y al volver se dibuja otra vez. Wayland no avisa de que lo está. */
+static void dormir(ventana *v, bool si) {
+    if (si == v->dormida) return;
+    v->dormida = si;
+    documento *d = v->doc;
+    if (!d) return;
+    kv_teselas_tope(d->teselas, si ? 8 * MIB : TOPE_TESELAS);
+    if (si) tarea(v, d, NULL, soltar_memoria, NULL, NULL);
+    else gtk_widget_queue_draw(v->hoja);
+}
+
 static gboolean estado_ventana(GtkWidget *w, GdkEventWindowState *e, ventana *v) {
     (void)w;
+    if (e->changed_mask & GDK_WINDOW_STATE_ICONIFIED) dormir(v, !!(e->new_window_state & GDK_WINDOW_STATE_ICONIFIED));
     if (!(e->changed_mask & GDK_WINDOW_STATE_FULLSCREEN)) return FALSE;
     bool si = !!(e->new_window_state & GDK_WINDOW_STATE_FULLSCREEN);
     if (si == v->completa) return FALSE;

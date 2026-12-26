@@ -188,7 +188,7 @@ static void preparar_fondo(documento *d, gpointer datos) {
         kv_capas_liberar(lista, n);
     }
     kv_plataforma p = plataforma_cairo(d->avisos);
-    f->teselas = kv_teselas_nuevas(f->pdf ? f->pdf : d->pdf, &p, 96*MIB);
+    f->teselas = kv_teselas_nuevas(f->pdf ? f->pdf : d->pdf, &p, TOPE_TESELAS);
 }
 
 void cambiar_capa_fondo(documento *d, int id, bool encendida) {
