@@ -35,6 +35,7 @@
 - (instancetype)initConURL:(NSURL *)url aviso:(void (^)(void))aviso;
 /* Lo que había no se pudo abrir: volver a intentarlo dentro de un momento. */
 - (void)reintentar;
+- (void)reintentarMasTarde;   /* no se ha podido abrir: cada vez espera más, hasta que vuelva a cambiar */
 - (void)parar;
 /* Mientras guardamos nosotros: lo que haya al reanudar se da por visto. */
 - (void)pausar;

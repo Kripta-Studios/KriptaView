@@ -101,6 +101,7 @@ static void protegerDeTruncados(const char *ruta) {
     NSUInteger _turno;       /* invalida las esperas anteriores */
     CFTimeInterval _desde;   /* primer cambio aún sin avisar */
     BOOL _parado, _pausado;
+    int _intentos;          /* desde el último cambio */
 }
 
 - (instancetype)initConURL:(NSURL *)url aviso:(void (^)(void))aviso {
@@ -149,15 +150,18 @@ static void protegerDeTruncados(const char *ruta) {
 
 - (void)cambio {
     if (_pausado) return;
+    _intentos = 0;
     if (_desde == 0) _desde = CACurrentMediaTime();
     [self mirarEn:0.15];
 }
 
-- (void)reintentar {
+- (void)reintentarEn:(double)s {
     memset(&_visto, 0, sizeof(_visto));
     if (_desde == 0) _desde = CACurrentMediaTime();
-    [self mirarEn:0.5];
+    [self mirarEn:s];
 }
+- (void)reintentar { [self reintentarEn:0.5]; }
+- (void)reintentarMasTarde { [self reintentarEn:MIN(0.5 * (1 << MIN(_intentos++, 6)), 30.0)]; }
 
 - (void)mirarEn:(double)s {
     if (_parado) return;

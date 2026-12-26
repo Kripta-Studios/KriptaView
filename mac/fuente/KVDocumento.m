@@ -300,7 +300,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_recargando = NO;
             if (!self->_vigia) return; /* cerrado entre tanto */
-            if (!guardados && (self.documentEdited || self.windowForSheet.attachedSheet || ![u isEqual:self.fileURL])) {
+            if (!guardados && (self.documentEdited || self.undoManager.groupingLevel || self.windowForSheet.attachedSheet || ![u isEqual:self.fileURL])) {
                 [self recargar]; /* mientras se leía se ha escrito algo, o se ha guardado en otro sitio */
                 return;
             }
@@ -322,7 +322,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
             } else if (e == KV_E_CONTRASENA) {
                 [self.ventana pedirClave];
             } else {
-                [self->_vigia reintentar]; /* a medio escribir: se sigue viendo el anterior */
+                [self->_vigia reintentarMasTarde]; /* a medio escribir: se sigue viendo el anterior */
             }
         });
     });

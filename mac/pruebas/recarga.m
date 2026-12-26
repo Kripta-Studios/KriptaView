@@ -199,6 +199,34 @@ static void tras_guardar(void) {
     [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
 }
 
+/* Si lo que queda no se puede abrir no se intenta sin parar, y en cuanto se arregla se ve. */
+static void ilegible(void) {
+    const char *caso = "queda ilegible";
+    static int veces;
+    Method m = class_getClassMethod(KVFichero.class, @selector(abrir:como:error:));
+    IMP antes = method_getImplementation(m);
+    method_setImplementation(m, imp_implementationWithBlock(^KVFichero *(Class c, NSURL *u, KVFichero *como, kv_err *e) {
+        __atomic_add_fetch(&veces, 1, __ATOMIC_RELAXED); /* en segundo plano */
+        return ((KVFichero *(*)(Class, SEL, NSURL *, KVFichero *, kv_err *))antes)(c, @selector(abrir:como:error:), u, como, e);
+    }));
+    NSURL *u = sitio(@"ilegible");
+    pdf(u, 2);
+    KVDocumento *d = abrir(u);
+    [[@"esto no es nada\n%%EOF\n" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:u atomically:YES];
+    veces = 0;
+    girar(3);
+    int n = veces;
+    comprobar(n > 0, caso, "se intenta");
+    girar(3);
+    comprobar(veces - n <= 2, caso, "cada vez menos");
+    comprobar(d.fichero.paginas == 2, caso, "se sigue viendo lo de antes");
+    pdf(u, 3);
+    comprobar(esperar(^{ return (BOOL)(d.fichero.paginas == 3); }), caso, "arreglado, se ve");
+    method_setImplementation(m, antes);
+    [d close];
+    [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
+}
+
 int main(void) {
     @autoreleasepool {
         setvbuf(stdout, NULL, _IOLBF, 0);
@@ -219,6 +247,7 @@ int main(void) {
         escribiendo(NO);
         escribiendo(YES);
         tras_guardar();
+        ilegible();
         printf(fallos ? "%d fallos\n" : "todo bien\n", fallos);
     }
     return fallos != 0;
