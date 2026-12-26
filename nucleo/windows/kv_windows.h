@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,7 @@ int kv_w_open(const char *ruta, int modo, ...);
 int kv_w_mkstemp(char *plantilla);
 int kv_w_mkstemp_fugaz(char *plantilla); /* desaparece si el programa se corta antes de su fsync() */
 int kv_w_dup(int fd);
+bool kv_w_temporal(char *ruta, size_t n); /* la carpeta de lo temporal */
 int kv_w_unlink(const char *ruta);
 int kv_w_rename(const char *de, const char *a);
 int kv_w_fsync(int fd);

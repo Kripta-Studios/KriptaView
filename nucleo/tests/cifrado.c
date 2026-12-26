@@ -6,6 +6,11 @@
 #include "prueba.h"
 #ifndef _WIN32
 #include "golpe.h"
+#ifdef KV_HFS /* cada guardado espera hasta un segundo */
+#define KV_VUELTAS 5
+#else
+#define KV_VUELTAS 15
+#endif
 #endif
 
 static bool misma_copia(kv_doc *d, const char *ruta) {
@@ -178,7 +183,7 @@ static void protecciones(void) {
 #ifndef _WIN32
 /* Uno grande se guarda copiando el fichero, aunque el motor lea una copia en claro. */
 static void de_golpe_cifrado(const char *dir, const char *nombre) {
-    enum { VUELTAS = 15, RELLENO = 17 << 20 };
+    enum { VUELTAS = KV_VUELTAS, RELLENO = 17 << 20 };
     static const char *const que[] = {"copiar", "anotar", "copiar páginas"};
     char ruta[1024], copia[1040];
     size_t k;
@@ -199,6 +204,7 @@ static void de_golpe_cifrado(const char *dir, const char *nombre) {
             escribir_todo(ruta, b, n);
             kv_doc *d = kv_doc_abrir_clave(ruta, -1, "clavé", NULL);
             if (!d) abort();
+            COMPROBAR(!kv_doc_cambiado(d), "%s, vuelta %d: recién escrito, y se da por cambiado", nombre, v);
             golpes g = {ruta, b, n, fecha_de(ruta), false, false};
             pthread_t h;
             if (pthread_create(&h, NULL, de_golpe, &g) != 0) abort();

@@ -293,6 +293,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     pthread_cond_init(&d->cv_turno, NULL);
     pthread_mutex_init(&d->mu_textos, NULL);
     pthread_mutex_init(&d->mu_capas, NULL);
+    pthread_mutex_init(&d->mu_foto, NULL);
 
     /* Los tamaños que quepan en 2 ms, ya; así casi ningún documento cambia de disposición tras abrirse. */
     double limite = ahora_ms() + 2.0;
@@ -380,7 +381,38 @@ struct timespec kv_archivo_toque(const kv_doc *d) {
     return kv_solo_en_fichero(d) && fstat(d->fd, &st) == 0 ? tocado(&st) : (struct timespec){0, 0};
 }
 
+/* Lo que avanza de golpe el reloj de los ficheros: hasta 10 ms en Linux y 16 en Windows; en HFS+, un segundo. */
+static long tic(struct timespec t) { return t.tv_nsec ? 20000000L : 1020000000L; }
+
+/* Los nanosegundos que faltan para que otro cambio ya no pueda llevar esa fecha. Si es de más adelante, el reloj es de otro
+ * equipo: un tic entero. */
+static long falta(struct timespec t) {
+    struct timespec z;
+    clock_gettime(CLOCK_REALTIME, &z);
+    const double hace = (double)(z.tv_sec - t.tv_sec) * 1e9 + (double)(z.tv_nsec - t.tv_nsec), n = (double)tic(t);
+    return hace < 0 ? tic(t) : hace > n ? 0 : (long)(n - hace) + 1;
+}
+
+static void esperar(long n) {
+    struct timespec z = {n / 1000000000L, n % 1000000000L};
+    while (nanosleep(&z, &z) != 0 && errno == EINTR) {}
+}
+
+struct timespec kv_archivo_asentado(const kv_doc *d) {
+    struct timespec t = kv_archivo_toque(d), antes;
+    long n;
+    for (int i = 0; (n = falta(t)) > 0; i++) {
+        if (i == (t.tv_nsec ? 5 : 2)) return (struct timespec){-1, 0}; /* no para: con ninguna fecha estará quieto */
+        esperar(n);
+        antes = t;
+        t = kv_archivo_toque(d);
+        if (misma(t, antes)) break; /* desde ahora, cualquier cambio lleva otra */
+    }
+    return t;
+}
+
 bool kv_archivo_quieto(const kv_doc *d, struct timespec desde) {
+    if (!kv_solo_en_fichero(d)) return !atomic_load(&d->cambiado) && !atomic_load(&d->con_ceros); /* se copió bien al abrirlo */
     return misma(kv_archivo_toque(d), desde) && kv_archivo_intacto(d);
 }
 
@@ -423,8 +455,9 @@ static bool como_en_fichero(const kv_doc *d) {
     return true;
 }
 
-/* `fd` pasa a ser del documento. `*a_medias`: alguien lo tocaba mientras se copiaba, reparaba o descifraba. */
-static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err, bool *a_medias) {
+/* `fd` pasa a ser del documento. `*a_medias`: alguien lo tocaba mientras se copiaba, reparaba o descifraba, o no se puede saber.
+ * `espera`: si lo acaban de tocar, a que otro cambio no pueda llevar la misma fecha. */
+static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err, bool *a_medias, bool espera) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) {
         close(fd);
@@ -432,6 +465,11 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     }
     d->fd = fd;
     struct stat st;
+    struct timespec antes = {-1, 0};
+    if (espera && fstat(fd, &st) == 0) {
+        antes = tocado(&st);
+        esperar(falta(antes));
+    }
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
     if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
     if ((uint64_t)st.st_size > SIZE_MAX) return fallo(d, err, KV_E_FICHERO);
@@ -440,7 +478,9 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     fijar(d, (size_t)st.st_size);
     /* En APFS fijar puede haber sustituido el descriptor por un clon. */
     if (fd != d->fd && fstat(d->fd, &st) != 0) return fallo(d, err, KV_E_FICHERO);
+    /* Con un clon da igual. De los demás, uno pequeño se compara al acabar; los grandes solo importan si se copian a memoria. */
     const struct timespec toque = tocado(&st);
+    const bool recien = !d->clonado && falta(toque) > 0 && !misma(toque, antes), grande = (uint64_t)st.st_size > KV_COPIA_MAX;
     d->n_archivo = (size_t)st.st_size;
     d->fecha = modificado(&st);
     d->bp[0] = abrir_motor(d);
@@ -454,6 +494,11 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
         d->proyectado = true;
         d->bp[0] = abrir_motor(d);
     }
+    /* al repararlo cambia, y ya no se puede comparar */
+    if (recien && !espera && (!sirve(d->bp[0]) || d->a_su_manera || (grande && pide_contrasena(d->bp[0])))) {
+        *a_medias = true; /* otra vez, y esperando */
+        return fallo(d, err, KV_E_FORMATO);
+    }
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     d = preparar(d, contrasena, de, err);
@@ -461,7 +506,7 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     if (d && d->datos && !d->proyectado) {
         *a_medias = !kv_archivo_intacto(d) || fstat(d->fd, &st) != 0;
         /* cambiarle los permisos o el nombre también es tocarlo, y no hace daño */
-        if (!*a_medias && !misma(tocado(&st), toque)) *a_medias = !como_en_fichero(d) || !kv_archivo_intacto(d);
+        if (!*a_medias && (recien || !misma(tocado(&st), toque))) *a_medias = !como_en_fichero(d) || !kv_archivo_intacto(d);
     }
     if (*a_medias) {
         d->a_su_manera = true;
@@ -476,8 +521,8 @@ static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_
         int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
         bool a_medias = false;
-        kv_doc *d = abrir_descriptor(mio, contrasena, de, err, &a_medias);
-        if (!a_medias || vez > 0) return d;
+        kv_doc *d = abrir_descriptor(mio, contrasena, de, err, &a_medias, vez > 0);
+        if (!a_medias || vez > 1) return d;
         kv_doc_cerrar(d);
     }
 }
@@ -528,6 +573,7 @@ void kv_doc_cerrar(kv_doc *d) {
     pthread_mutex_destroy(&d->mu_bt);
     pthread_mutex_destroy(&d->mu_textos);
     pthread_mutex_destroy(&d->mu_capas);
+    pthread_mutex_destroy(&d->mu_foto);
     free(d->tam);
     free(d);
     kv_devolver_memoria();

@@ -88,6 +88,12 @@ void estado_organizador(organizador *a) {
     gtk_widget_set_sensitive(a->siguiente, a->base + TRAMO < o->n);
     gtk_spin_button_set_range(GTK_SPIN_BUTTON(a->ir), 1, o->n);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->ir), a->indice+1);
+    /* con algo que perder, cada PDF grande queda copiado: guardar ya no depende de que nadie lo cambie */
+    for (guint i = 0; a->historia.actual > 0 && i < a->pdfs->len; i++) {
+        origen_orden *f = g_ptr_array_index(a->pdfs, i);
+        kv_doc *pdf = f->pdf ? f->pdf : a->compuesto ? a->compuesto : a->v->doc->pdf;
+        if (pdf) kv_doc_asegurar(pdf, g_get_user_cache_dir());
+    }
     advertencias(a);
     pedir_muestra(a);
 }

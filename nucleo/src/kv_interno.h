@@ -67,6 +67,7 @@ struct kv_doc {
     pthread_t hilo_foto;       /* kv_doc_asegurar */
     bool hay_hilo_foto;
     atomic_bool foto_pedida;
+    pthread_mutex_t mu_foto;   /* la hace uno solo */
     atomic_int foto;           /* su descriptor más uno, o 0 */
     char *carpeta_foto;
     atomic_bool cerrando;
@@ -87,10 +88,18 @@ bool kv_archivo_intacto(const kv_doc *d); /* y si alguna vez no lo estuvo, ya no
  * Eso solo lo delata la fecha del último toque (ctime), que no se puede poner. También cambia al renombrarlo o al darle permisos,
  * así que se compara la de empezar una operación con la de acabarla, y nunca con la de abrir. */
 struct timespec kv_archivo_toque(const kv_doc *d);
+/* La de empezar: si lo acaban de tocar, espera a que otro cambio no pueda llevar la misma fecha (20 ms; en HFS+, un segundo). */
+struct timespec kv_archivo_asentado(const kv_doc *d);
 /* ¿Lo que hace falta para guardar está solo en el fichero, y es el mismo que otros pueden cambiar? De un cifrado se guarda el
  * original, aunque el motor lea una copia en claro. */
 bool kv_solo_en_fichero(const kv_doc *d);
-bool kv_archivo_quieto(const kv_doc *d, struct timespec desde); /* intacto, y sin tocar desde entonces */
+bool kv_archivo_quieto(const kv_doc *d, struct timespec desde); /* intacto, y sin tocar desde entonces; o todo en memoria */
+/* El documento con el que hay que guardar: NULL en `*v` si vale `d`, u otro que cierra quien llama, abierto desde la foto.
+ * KV_E_CAMBIADO si han cambiado el fichero y no la hay. */
+kv_err kv_de_la_foto(kv_doc *d, kv_doc **v);
+/* Lo han tocado mientras se guardaba: otro sin nada de lo que ya se leyó, desde la foto o, si el fichero ha quedado como estaba,
+ * desde él. */
+kv_err kv_otra_vez(kv_doc *d, kv_doc **v);
 /* Antes y después de leer una página: false si al fichero, leído directamente, le falta un trozo. Si lo acortan mientras se
  * lee, kv_hueco.c pone ceros donde falte. */
 bool kv_archivo_entero(kv_doc *d);

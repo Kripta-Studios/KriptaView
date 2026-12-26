@@ -1207,20 +1207,11 @@ static kv_err preparar(fuente *f, bool *etiquetas) {
     return KV_OK;
 }
 
-kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, const char *ruta, int fd) {
-    enum { MAX_DOCS = 1024 };
-    if (!docs || n_docs <= 0 || n_docs > MAX_DOCS || !v || n <= 0 || n > 1 << 20 || (!ruta && fd < 0)) return KV_E_ARGUMENTO;
-    for (int i = 0; i < n_docs; i++) {
-        if (!docs[i] || (!ruta && kv_es_original(docs[i], fd))) return KV_E_ARGUMENTO;
-        for (int k = 0; k < i; k++)
-            if (docs[k] == docs[i]) return KV_E_ARGUMENTO;
-    }
-    for (int i = 0; i < n; i++)
-        if (v[i].doc < 0 || v[i].doc >= n_docs || v[i].pagina < 0 || v[i].pagina >= kv_doc_paginas(docs[v[i].doc]) || v[i].giro % 90 != 0)
-            return KV_E_ARGUMENTO;
+/* `*tocados`: por documento, si alguien lo ha cambiado mientras tanto. */
+static kv_err unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, const char *ruta, int fd, bool *tocados) {
     fuente *fs = calloc((size_t)n_docs, sizeof(*fs));
     if (!fs) return KV_E_MEMORIA;
-    for (int i = 0; i < n_docs; i++) fs[i].toque = kv_archivo_toque(docs[i]);
+    for (int i = 0; i < n_docs; i++) fs[i].toque = kv_archivo_asentado(docs[i]);
     copia c = {.fs = fs, .f = fs, .n_f = n_docs, .v = v, .n = n};
     kv_buf cifrado = {0}, id = {0};
     encargo q = {&c, &cifrado, &id, false, false};
@@ -1249,8 +1240,9 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
     if (err == KV_OK) err = kv_fichero_nuevo(docs[0], ruta, fd, escribir_copia, &q);
     if (err == KV_E_FICHERO && (c.mal || cifrado.mal || id.mal)) err = KV_E_MEMORIA;
     else if (err == KV_E_FICHERO && q.raro) err = KV_E_FORMATO;
-    for (int i = 0; i < n_docs && err != KV_OK; i++)
-        if (docs[i]->fd >= 0 && !kv_archivo_quieto(docs[i], fs[i].toque)) err = KV_E_CAMBIADO; /* y no por el destino */
+    for (int i = 0; i < n_docs; i++) tocados[i] = err != KV_OK && docs[i]->fd >= 0 && !kv_archivo_quieto(docs[i], fs[i].toque);
+    for (int i = 0; i < n_docs; i++)
+        if (tocados[i]) err = KV_E_CAMBIADO; /* y no por el destino */
     for (int k = 0; k < n_docs; k++) {
         free(fs[k].queda);
         free(fs[k].hecha);
@@ -1273,6 +1265,43 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
     free(c.s.s);
     free(cifrado.s);
     free(id.s);
+    return err;
+}
+
+kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, const char *ruta, int fd) {
+    enum { MAX_DOCS = 1024 };
+    if (!docs || n_docs <= 0 || n_docs > MAX_DOCS || !v || n <= 0 || n > 1 << 20 || (!ruta && fd < 0)) return KV_E_ARGUMENTO;
+    for (int i = 0; i < n_docs; i++) {
+        if (!docs[i] || (!ruta && kv_es_original(docs[i], fd))) return KV_E_ARGUMENTO;
+        for (int k = 0; k < i; k++)
+            if (docs[k] == docs[i]) return KV_E_ARGUMENTO;
+    }
+    for (int i = 0; i < n; i++)
+        if (v[i].doc < 0 || v[i].doc >= n_docs || v[i].pagina < 0 || v[i].pagina >= kv_doc_paginas(docs[v[i].doc]) || v[i].giro % 90 != 0)
+            return KV_E_ARGUMENTO;
+    kv_doc **de = calloc((size_t)n_docs, sizeof(kv_doc *)), **otro = calloc((size_t)n_docs, sizeof(kv_doc *));
+    bool *tocados = calloc((size_t)n_docs, sizeof(bool));
+    kv_err err = de && otro && tocados ? KV_OK : KV_E_MEMORIA;
+    for (int i = 0; i < n_docs && err == KV_OK; i++) {
+        err = kv_de_la_foto(docs[i], &otro[i]);
+        de[i] = otro[i] ? otro[i] : docs[i];
+    }
+    off_t desde = ruta ? 0 : lseek(fd, 0, SEEK_CUR);
+    if (err == KV_OK) err = unir(de, n_docs, v, n, ruta, fd, tocados);
+    if (err == KV_E_CAMBIADO && tocados && (ruta || (desde >= 0 && ftruncate(fd, desde) == 0 && lseek(fd, desde, SEEK_SET) == desde))) {
+        bool todos = true, alguno = false; /* una vez más, sin lo que se leyó de los que han cambiado */
+        for (int i = 0; i < n_docs && todos; i++) {
+            if (!tocados[i]) continue;
+            alguno = true;
+            todos = !otro[i] && kv_otra_vez(docs[i], &otro[i]) == KV_OK;
+            if (todos) de[i] = otro[i];
+        }
+        if (alguno && todos) err = unir(de, n_docs, v, n, ruta, fd, tocados);
+    }
+    for (int i = 0; otro && i < n_docs; i++) kv_doc_cerrar(otro[i]);
+    free(de);
+    free(otro);
+    free(tocados);
     return err;
 }
 
