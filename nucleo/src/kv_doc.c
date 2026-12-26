@@ -240,13 +240,15 @@ static void reparar_si_falta(kv_doc *d) {
     munmap((void *)(uintptr_t)datos, n);
 }
 
-/* Un /Count falso puede anunciar millones de páginas en 1 KB, y la disposición las recorre todas. Si no caben en el
- * fichero y la última no existe, se buscan las que hay. */
+/* En 1 KB se pueden anunciar millones de páginas, con un /Count falso o repitiendo las mismas ramas, y la disposición las
+ * recorre todas. Si no caben en el fichero, se miran como mucho TOPE; y si la última no existe, se buscan las que hay. */
 static int contar_paginas(bp_doc *b) {
-    enum { MINIMO = 16 }; /* bytes por página: menos no ocupa ni comprimida */
+    enum { MINIMO = 16, TOPE = 1 << 20 }; /* MINIMO: bytes por página; menos no ocupa ni comprimida */
     int n = bp_page_count(b);
     float t[2];
-    if (n <= 4096 || (size_t)n <= b->data_len / MINIMO || medir(b, n - 1, t)) return n;
+    if (n <= 4096 || (size_t)n <= b->data_len / MINIMO) return n;
+    if (n > TOPE) b->page_count = n = TOPE;
+    if (medir(b, n - 1, t)) return n;
     int hay = 0, no = n - 1; /* `hay` se da por buena; `no`, seguro que no está */
     while (no - hay > 1) {
         int m = hay + (no - hay) / 2;

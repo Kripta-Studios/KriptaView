@@ -102,6 +102,25 @@ static void cuenta_falsa(void) {
         }
         free(b);
     }
+
+    /* la misma página más veces de las que se miran, con el /Count bueno */
+    enum { VECES = 1200000 };
+    size_t cap = VECES * 6 + 100, n;
+    char *muchos = malloc(cap);
+    if (!muchos) abort();
+    size_t k = (size_t)snprintf(muchos, cap, "<< /Type /Pages /Count %d /Kids [", VECES);
+    for (int i = 0; i < VECES; i++, k += 6) memcpy(muchos + k, "3 0 R ", 6);
+    strcpy(muchos + k, "] >>");
+    obj[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+    obj[1] = muchos;
+    obj[2] = "<< /Type /Page /MediaBox [0 0 123 45] >>";
+    uint8_t *b = pdf_con(obj, 3, "", &n);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(b, n, &e);
+    COMPROBAR(d && kv_doc_paginas(d) == 1 << 20, "la misma %d veces: %d páginas", VECES, d ? kv_doc_paginas(d) : -1);
+    if (d) kv_doc_cerrar(d);
+    free(b);
+    free(muchos);
 }
 
 int main(int argc, char **argv) {
