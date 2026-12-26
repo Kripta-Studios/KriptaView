@@ -1691,7 +1691,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
 
     private void alCambiarFormulario() {
         boolean hay = ses.guardado.hay(), estaba = botonGuardar.getVisibility() == View.VISIBLE;
-        botonGuardar.setText(ses.ap.escribible && !ses.guardado.cortado ? R.string.guardar : R.string.guardar_copia);
+        botonGuardar.setText(ses.ap.escribible && !ses.guardado.soloCopia() ? R.string.guardar : R.string.guardar_copia);
         botonGuardar.setVisibility(hay ? View.VISIBLE : View.GONE);
         botonGuardar.setEnabled(!ses.guardado.enMarcha);
         botonGuardar.setAlpha(ses.guardado.enMarcha ? 0.5f : 1);
@@ -1810,7 +1810,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             seguir.run();
         } else {
             new AlertDialog.Builder(this).setTitle(R.string.guardar_titulo).setMessage(getString(ses.guardado.cortado ? R.string.guardar_cortado : R.string.guardar_texto, ses.ap.nombre))
-                    .setPositiveButton(ses.ap.escribible && !ses.guardado.cortado ? R.string.guardar : R.string.guardar_copia, (d, k) -> {
+                    .setPositiveButton(ses.ap.escribible && !ses.guardado.soloCopia() ? R.string.guardar : R.string.guardar_copia, (d, k) -> {
                         trasGuardar = seguir;
                         pedirGuardar();
                     }).setNegativeButton(sinGuardar, (d, k) -> seguir.run()).setNeutralButton(R.string.cancelar, null).show();
@@ -1820,7 +1820,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private void pedirGuardar() {
         if (ses == null) return;
         acabarCampo();
-        if (!ses.ap.escribible || ses.guardado.cortado) guardarCopia();
+        if (!ses.ap.escribible || ses.guardado.soloCopia()) guardarCopia();
         else if (ses.guardado.firmaVista || !ses.ap.doc.tomar()) guardarEn(ses.ap.uri, false);
         else mirarFirma(ses, ses.ap.doc);
     }
@@ -1890,6 +1890,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             alCambiarFormulario();
             new AlertDialog.Builder(this).setTitle(R.string.no_guardado).setMessage(error == Nucleo.E_CONTRASENA ? R.string.no_rellenable
                     : error == Nucleo.E_FICHERO ? R.string.no_guardado_sitio
+                    : error == Guardado.CAMBIADO ? R.string.no_guardado_cambiado
                     : error == Nucleo.E_LETRA ? R.string.no_guardado_letra : R.string.no_guardado_campos)
                     .setPositiveButton(R.string.guardar_copia, (d, k) -> {
                         trasGuardar = seguir;

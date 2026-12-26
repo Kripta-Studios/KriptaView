@@ -1049,6 +1049,10 @@ final class Pruebas {
         comprobar(q.foto().size() == 1 && q.valor(nombre).equals("Berta"), "lo cambiado mientras tanto sigue pendiente");
         byte[] antes = Files.readAllBytes(f.toPath()), despues = Files.readAllBytes(g.toPath());
         comprobar(despues.length > antes.length && java.util.Arrays.equals(antes, java.util.Arrays.copyOf(despues, antes.length)), "el original va delante, intacto");
+        comprobar(encima(antes, despues) && encima(despues, despues) && encima(new byte[0], despues), "nadie lo ha tocado: se puede guardar encima");
+        byte[] otro = antes.clone(), largo = Arrays.copyOf(antes, antes.length + 200000);
+        otro[otro.length - 7] ^= 1;
+        comprobar(!encima(otro, despues) && !encima(largo, despues) && !encima(pdf(4, 612, 792, w), despues), "otra aplicación lo ha cambiado: guardar perdería lo suyo");
         Documento n = abrir(g, null, m2);
         comprobar(esperar(() -> Nucleo.calentar(n.s, d.s, 0)), "preparado antes de cambiar");
         comprobar(Nucleo.relevar(n.s, d.s), "relevo");
@@ -1069,6 +1073,13 @@ final class Pruebas {
         k = abrir(new File(raiz, "nucleo/tests/datos/vacia_rc4_128.pdf"), null, m);
         comprobar(k.guardable, "cifrado que se abre sin contraseña: sí");
         cerrar(k, m);
+    }
+
+    /** Con lecturas a trozos, como las de una tubería. */
+    private static boolean encima(byte[] hay, byte[] nuevo) throws IOException {
+        return Edicion.encima(new java.io.ByteArrayInputStream(hay), new java.io.ByteArrayInputStream(nuevo) {
+            @Override public synchronized int read(byte[] b, int i, int n) { return super.read(b, i, Math.min(n, 777)); }
+        });
     }
 
     private static void escribir(File f, byte[] b) throws IOException {

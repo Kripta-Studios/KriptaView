@@ -40,6 +40,10 @@ final class Guardado {
     boolean enMarcha;
     /** Ha fallado al escribir encima del original: puede haber quedado cortado. */
     boolean cortado;
+    /** Otra aplicación lo ha cambiado desde que se abrió: no se ha tocado. */
+    boolean cambiado;
+    /** De `alGuardar`, además de los de Nucleo. */
+    static final int CAMBIADO = 100;
     /** Se puede escribir en él sin preguntar: no está firmado, se ha aceptado, o ya lleva cambios. */
     boolean firmaVista;
     /** El documento que se ve, con todo aplicado, que no se ha podido llevar a su sitio. */
@@ -47,6 +51,9 @@ final class Guardado {
     private final Handler interfaz = new Handler(Looper.getMainLooper());
 
     boolean hay() { return temporal != null || sinEscribir(); }
+
+    /** En su sitio ya no se puede guardar sin perder algo. */
+    boolean soloCopia() { return cortado || cambiado; }
 
     /** Si lo que se ve no está entero en el documento abierto. */
     boolean sinEscribir() { return formulario.hay() || notas.hay(); }
@@ -117,8 +124,12 @@ final class Guardado {
         int error = Nucleo.OK;
         Apertura a = new Apertura(destino);
         try {
-            copiar(app.getContentResolver(), temporal, destino);
-            a.trasGuardar(app, d, temporal.length());
+            if (!recien && !encima(app.getContentResolver(), temporal, destino)) {
+                error = CAMBIADO;
+            } else {
+                copiar(app.getContentResolver(), temporal, destino);
+                a.trasGuardar(app, d, temporal.length());
+            }
         } catch (IOException | RuntimeException e) {
             Log.w("KriptaView", "llevar a su sitio", e);
             error = Nucleo.E_FICHERO;
@@ -127,9 +138,10 @@ final class Guardado {
         int r = error;
         interfaz.post(() -> {
             if (r == Nucleo.OK) {
-                cortado = false;
+                cortado = cambiado = false;
                 firmaVista = true;
             }
+            else if (r == CAMBIADO) cambiado = true;
             else if (!recien) cortado = true;
             if (r == Nucleo.OK || pantalla == null) {
                 borrar(temporal);
@@ -169,6 +181,13 @@ final class Guardado {
     static void volcar(InputStream de, OutputStream a) throws IOException {
         byte[] b = new byte[1 << 16];
         for (int n; (n = de.read(b)) > 0; ) a.write(b, 0, n);
+    }
+
+    private static boolean encima(ContentResolver r, File nuevo, Uri a) throws IOException {
+        try (InputStream x = r.openInputStream(a); InputStream y = new FileInputStream(nuevo)) {
+            if (x == null) throw new FileNotFoundException();
+            return Edicion.encima(x, y);
+        }
     }
 
     /** Escribe y vuelve a leer: hay proveedores que no avisan de que se han quedado a medias. */

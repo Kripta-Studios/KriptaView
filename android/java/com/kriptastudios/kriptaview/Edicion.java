@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.kriptastudios.kriptaview;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,6 +18,20 @@ final class Edicion {
     Edicion(Formulario f, Anotaciones a) {
         campos = f.foto();
         a.apuntar(this);
+    }
+
+    /**
+     * Si lo que hay en el sitio es el principio de lo que se va a poner. Al guardar solo se añade detrás del original, así
+     * que si no lo es, lo ha cambiado otra aplicación. Bloquea.
+     */
+    static boolean encima(InputStream hay, InputStream nuevo) throws IOException {
+        byte[] a = new byte[1 << 16], b = new byte[1 << 16];
+        for (int n; (n = hay.read(a)) > 0; )
+            for (int i = 0, k; i < n; i += k) {
+                if ((k = nuevo.read(b, 0, n - i)) <= 0) return false;
+                for (int j = 0; j < k; j++) if (a[i + j] != b[j]) return false;
+            }
+        return true;
     }
 
     void cambio(int pagina, int id, boolean borrar, int color, String texto) {
