@@ -11,7 +11,7 @@ Lo principal de cada versión. El detalle está en las notas enlazadas.
 - Cambia: la misma interfaz en todas las plataformas, en español y en inglés.
 - Cambia: Guardar escribe en el propio fichero también en Linux. Guardar una copia sigue.
 - Cambia: las páginas pesadas enseñan primero una vista rápida.
-- Motor: KriptaPDF @@MOTOR_ETIQUETA@@.
+- Motor: KriptaPDF `The_Two_Towers_f5d7853`.
 - Arreglado: un fichero con el nombre muy largo no se podía guardar.
 - Arreglado: en Android, una nota bloqueada se ofrecía para cambiar y luego no se podía guardar.
 
