@@ -62,6 +62,11 @@ struct kv_doc {
     float tam0[2];             /* lo que se supone de las que faltan */
     pthread_t hilo_tam;
     bool hay_hilo_tam;
+    pthread_t hilo_foto;       /* kv_doc_asegurar */
+    bool hay_hilo_foto;
+    atomic_bool foto_pedida;
+    atomic_int foto;           /* su descriptor más uno, o 0 */
+    char *carpeta_foto;
     atomic_bool cerrando;
 
     pthread_mutex_t mu_textos;

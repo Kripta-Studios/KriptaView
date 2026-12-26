@@ -1701,6 +1701,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         botonGuardar.setVisibility(hay ? View.VISIBLE : View.GONE);
         botonGuardar.setEnabled(!ses.guardado.enMarcha);
         botonGuardar.setAlpha(ses.guardado.enMarcha ? 0.5f : 1);
+        if (hay) Nucleo.asegurar(ses.ap.doc.s, Nucleo.utf8(getCacheDir().getPath()));
         if (hay && !estaba && !conBarras && !anotador.activo()) barras(true, true);
         actualizarVolver();
         vista.invalidate();

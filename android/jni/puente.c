@@ -322,6 +322,12 @@ static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, j
 
 static jint f_guardable(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_guardable(S(p)->d); }
 static jboolean f_cambiado(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_cambiado(S(p)->d); }
+static void f_asegurar(JNIEnv *j, jclass k, jlong p, jbyteArray carpeta) {
+    (void)k;
+    char *c = de_bytes(j, carpeta);
+    kv_doc_asegurar(S(p)->d, c);
+    free(c);
+}
 static jboolean f_firmado(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return (kv_doc_rasgos(S(p)->d) & KV_DOC_FIRMADO) != 0; }
 
 /* Todo lo que se pide de más al leer una edición de Java, para soltarlo junto. */
@@ -888,6 +894,7 @@ static const JNINativeMethod g_metodos[] = {
     {"guardable", "(J)I", (void *)f_guardable},
     {"firmado", "(J)Z", (void *)f_firmado},
     {"cambiado", "(J)Z", (void *)f_cambiado},
+    {"asegurar", "(J[B)V", (void *)f_asegurar},
     {"guardar", "(J[I[[B[I[F[[B[[F[[I[I[[B[I[B)I", (void *)f_guardar},
     {"capas", "(J)[Ljava/lang/Object;", (void *)f_capas},
     {"capaPoner", "(JIZ)I", (void *)f_capa_poner},

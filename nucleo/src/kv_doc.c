@@ -420,6 +420,9 @@ void kv_doc_cerrar(kv_doc *d) {
     if (!d) return;
     atomic_store(&d->cerrando, true);
     if (d->hay_hilo_tam) pthread_join(d->hilo_tam, NULL);
+    if (d->hay_hilo_foto) pthread_join(d->hilo_foto, NULL);
+    if (atomic_load(&d->foto) > 0) close(atomic_load(&d->foto) - 1);
+    free(d->carpeta_foto);
     kv_textos_liberar(d);
     kv_nav_liberar(d);
     kv_capas_soltar(d);

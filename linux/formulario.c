@@ -102,6 +102,7 @@ bool esta_ocupado(const documento *d) {
 void actualizar_estado(ventana *v) {
     documento *d = v->doc;
     bool pendiente = hay_cambios(d), falta = d->escribible ? d->revision != d->en_sitio : pendiente;
+    if (pendiente) kv_doc_asegurar(d->pdf, g_get_user_cache_dir()); /* no en /tmp, que puede estar en memoria */
     if ((pendiente || d->guardando) && gtk_widget_get_visible(v->abrir_copia)) {
         gtk_widget_hide(v->abrir_copia);
         gtk_widget_hide(v->aviso);

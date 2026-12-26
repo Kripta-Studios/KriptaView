@@ -4,6 +4,7 @@
  * No se toca el fichero abierto: se escribe otro con los mismos bytes y, detrás, una sola actualización incremental
  * (ISO 32000-1, 7.5.6) con los objetos que cambian y los aspectos nuevos. */
 #include "kv_escribir.h"
+#include "kv_hilo.h"
 
 #include <stdarg.h>
 #include <sys/stat.h>
@@ -731,6 +732,55 @@ kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(vo
     return escribir_vigilado(&v, fd) ? KV_OK : KV_E_FICHERO;
 }
 
+/* ---------- una foto de lo abierto ---------- */
+
+/* ¿Lo que hace falta para guardar está solo en el fichero, y es el mismo que otros pueden cambiar? */
+static bool solo_en_fichero(const kv_doc *d) {
+    struct stat st;
+    const uint8_t *m = d->conservar_cifrado || d->en_claro ? d->sellado : d->proyectado ? NULL : d->datos;
+    return d->fd >= 0 && !m && fstat(d->fd, &st) == 0 && st.st_dev == d->dispositivo && st.st_ino == d->inodo;
+}
+
+static void *hilo_foto(void *arg) {
+    static const char nombre[] = "/kriptaview-XXXXXX";
+    kv_doc *d = arg;
+    size_t k = strlen(d->carpeta_foto), n = d->n_archivo, i = 0;
+    char *tmp = malloc(k + sizeof(nombre));
+    uint8_t *m = malloc(1 << 20);
+    int fd = -1;
+    if (tmp && m) {
+        memcpy(tmp, d->carpeta_foto, k);
+        memcpy(tmp + k, nombre, sizeof(nombre));
+        fd = mkstemp(tmp);
+        if (fd >= 0) unlink(tmp);
+    }
+    while (fd >= 0 && i < n && !atomic_load(&d->cerrando)) {
+        ssize_t r = pread(d->fd, m, n - i < 1 << 20 ? n - i : 1 << 20, (off_t)i);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0 || !kv_escribir_todo(fd, m, (size_t)r)) break;
+        i += (size_t)r;
+    }
+    if (fd >= 0) {
+        if (i == n && kv_archivo_intacto(d)) atomic_store(&d->foto, fd + 1);
+        else close(fd); /* sin sitio, o ya lo han cambiado: como sin foto */
+    }
+    free(m);
+    free(tmp);
+    return NULL;
+}
+
+void kv_doc_asegurar(kv_doc *d, const char *carpeta) {
+    if (!d || !carpeta || atomic_exchange(&d->foto_pedida, true) || !solo_en_fichero(d)) return;
+    d->carpeta_foto = strdup(carpeta);
+    if (d->carpeta_foto) d->hay_hilo_foto = kv_hilo(&d->hilo_foto, hilo_foto, d);
+}
+
+/* Si han cambiado el fichero y hay foto, el documento abierto otra vez desde ella; si no, NULL. */
+static kv_doc *de_la_foto(const kv_doc *d) {
+    int foto = atomic_load(&d->foto);
+    return foto > 0 && !kv_archivo_intacto(d) ? kv_doc_abrir_como(d, NULL, foto - 1, NULL) : NULL;
+}
+
 /* `original`: el fichero que se abrió y no la versión que lee el motor. */
 static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd, const kv_buf *extra) {
     const uint8_t *datos = original ? d->sellado : d->proyectado ? NULL : d->datos;
@@ -743,16 +793,25 @@ static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd,
 }
 
 kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd) {
-    if (!d || (!ruta && fd < 0)) return KV_E_ARGUMENTO;
-    return escribir(d, d->conservar_cifrado, ruta, fd, &(kv_buf){0});
+    if (!d || (!ruta && fd < 0) || (!ruta && kv_es_original(d, fd))) return KV_E_ARGUMENTO;
+    kv_doc *foto = de_la_foto(d);
+    kv_err err = escribir(foto ? foto : d, (foto ? foto : d)->conservar_cifrado, ruta, fd, &(kv_buf){0});
+    kv_doc_cerrar(foto);
+    return err;
 }
 
 kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
     static const kv_edicion nada;
     if (!c) c = &nada;
     if (!d || (!ruta && fd < 0) || c->n_campos < 0 || c->n_nuevas < 0 || c->n_notas < 0 || (!c->campos && c->n_campos > 0) ||
-        (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0))
+        (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0) || (!ruta && kv_es_original(d, fd)))
         return KV_E_ARGUMENTO;
+    kv_doc *foto = de_la_foto(d);
+    if (foto) {
+        kv_err e = kv_doc_guardar(foto, c, ruta, fd);
+        kv_doc_cerrar(foto);
+        return e;
+    }
     kv_lector l;
     if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
     kv_buf b = {0};

@@ -63,6 +63,7 @@ void KVAbrir(NSURL *u) {
 
 - (void)updateChangeCount:(NSDocumentChangeType)c {
     [super updateChangeCount:c];
+    if (self.documentEdited) kv_doc_asegurar(self.fichero.doc, NSTemporaryDirectory().fileSystemRepresentation);
     [self.ventana cambios];
 }
 - (void)updateChangeCountWithToken:(id)t forSaveOperation:(NSSaveOperationType)o {

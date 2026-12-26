@@ -64,6 +64,8 @@ final class Nucleo {
     /* ---- De cualquier hilo ---- */
     /** Otro programa ha cambiado el fichero mientras se leía de él. */
     static native boolean cambiado(long s);
+    /** Al haber algo sin guardar: aparta en `carpeta` lo que haga falta por si otro programa cambia el fichero. */
+    static native void asegurar(long s, byte[] carpeta);
     /** Lo que ya se hubiera pedido de las páginas (texto, enlaces, campos, búsqueda) sigue siendo de antes. */
     static native int capaPoner(long s, int id, boolean encendida);
     static native void capasReponer(long s);

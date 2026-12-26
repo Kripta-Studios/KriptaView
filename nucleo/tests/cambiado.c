@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Otro programa cambia el fichero mientras está abierto. Lo que se copia al abrir (los pequeños, y todos en APFS) sigue
  * igual; de lo demás, ninguna lectura cierra el programa, y kv_doc_cambiado lo dice. */
+#include <time.h>
 #include <unistd.h>
 
 #include "prueba.h"
@@ -10,7 +11,6 @@
 #include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
-#include <time.h>
 
 /* kv_interno.h */
 void kv_hueco_vigilar(const void *p, size_t n);
@@ -219,7 +219,60 @@ static void a_medias(void) {
 }
 #endif
 
+/* Otro programa pisa el fichero con cambios sin guardar: se escriben sobre lo que se abrió, y se vuelve a leer entero. */
+static void con_foto(size_t relleno, cambio que, bool asegurar) {
+    char ruta[300], copia[300];
+    size_t n;
+    uint8_t *b = hacer(relleno, &n);
+    snprintf(ruta, sizeof(ruta), "%s/kv_foto_%d.pdf", KV_TMP, (int)getpid());
+    snprintf(copia, sizeof(copia), "%s/kv_foto_%d_copia.pdf", KV_TMP, (int)getpid());
+    FILE *f = fopen(ruta, "wb");
+    COMPROBAR(f && fwrite(b, 1, n, f) == n, "no se puede escribir %s", ruta);
+    if (f) fclose(f);
+    kv_err e;
+    kv_doc *d = kv_doc_abrir(ruta, &e);
+    COMPROBAR(d, "abrir: %d", (int)e);
+    if (!d) return;
+    if (asegurar) {
+        for (int i = 0; i < 3; i++) kv_doc_asegurar(d, KV_TMP);
+        struct timespec t = {1, 0};
+        nanosleep(&t, NULL); /* copia 17 MB en segundo plano */
+    }
+    bool hecho = true;
+    if (que == VACIAR || que == CORTAR) {
+        hecho = truncate(ruta, que == VACIAR ? 0 : 4096) == 0;
+    } else { /* del mismo tamaño, y todo distinto */
+        f = fopen(ruta, "r+b");
+        memset(b, 'z', n);
+        hecho = f && fwrite(b, 1, n, f) == n;
+        if (f) hecho &= fclose(f) == 0;
+    }
+    kv_nota_nueva nueva = {.pagina = 1, .clase = KV_NOTA_ICONO, .caja = {10, 10, 30, 30}, .texto = "mía"};
+    kv_edicion c = {.nuevas = &nueva, .n_nuevas = 1};
+    e = kv_doc_guardar(d, &c, copia, -1);
+    bool en_disco = kv_doc_guardar(d, &c, copia, -1) != KV_OK;
+    kv_err limpia = kv_doc_copiar(d, copia, -1);
+    COMPROBAR((e == KV_OK) == !en_disco && (e == KV_OK) == (limpia == KV_OK), "guardar da %d, y copiar, %d", (int)e, (int)limpia);
+    if (asegurar || !hecho || relleno < 16u << 20) {
+        COMPROBAR(e == KV_OK && kv_doc_guardar(d, &c, copia, -1) == KV_OK, "%zu MB, cambio %d: guardar da %d", relleno >> 20, (int)que, (int)e);
+        kv_doc *g = kv_doc_abrir(copia, &e);
+        COMPROBAR(g, "abrir lo guardado: %d", (int)e);
+        kv_nota *v = NULL;
+        int k = g ? kv_doc_notas(g, 1, &v) : 0;
+        COMPROBAR(k == 1 && strcmp(v[0].texto, "mía") == 0, "%d notas en lo guardado", k);
+        if (k > 0) kv_notas_liberar(v, k);
+        for (int i = 0; g && i < PAGINAS; i++) COMPROBAR(roja(g, i, 0), "página %d de lo guardado", i + 1);
+        kv_doc_cerrar(g);
+    }
+    kv_doc_cerrar(d);
+    remove(ruta);
+    remove(copia);
+    free(b);
+}
+
 int main(void) {
+    for (int que = VACIAR; que <= CRECER; que++)
+        for (int k = 0; k < 3; k++) con_foto(k ? 17u << 20 : 1000, (cambio)que, k < 2);
 #ifdef __linux__
     hueco();
     a_medias();
