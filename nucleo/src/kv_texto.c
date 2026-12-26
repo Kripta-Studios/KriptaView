@@ -499,6 +499,18 @@ const kv_linea *kv_texto_linea_de(const kv_texto *t, int i) {
 
 static float fuera(float x, float a, float b) { return x < a ? a - x : x > b ? x - b : 0; }
 
+/* Un punto que está dentro de dos líneas: una nota pequeña junto a un título, o renglones muy juntos. Es de la que tiene ahí
+ * una letra y no un espacio; si la tienen las dos, de la que le queda más centrada. */
+static float encaje(const kv_texto *t, const kv_linea *l, float u, float v) {
+    float centro = fabsf(v - 0.5f * (l->v0 + l->v1)) / fmaxf(l->v1 - l->v0, 1e-3f);
+    for (int i = l->desde; i < l->hasta; i++) {
+        float a, b, c, e;
+        extension(l, &t->cars[i].caja, &a, &b, &c, &e);
+        if (u >= a && u <= b && t->cars[i].u > ' ') return centro;
+    }
+    return 1 + centro;
+}
+
 /* Línea que corresponde al punto. Con margen, la más cercana. Sin él (se arrastra una selección), la distancia se cuenta
  * al bloque: a la derecha del final corto de un párrafo se está en esa línea y no en la columna de al lado. */
 static const kv_linea *linea_en(const kv_texto *t, float x, float y, float margen) {
@@ -509,7 +521,9 @@ static const kv_linea *linea_en(const kv_texto *t, float x, float y, float marge
         float u = en_u(l, x, y), v = en_v(l, x, y);
         float du = fuera(u, l->u0, l->u1), dv = fuera(v, l->v0, l->v1);
         float a = margen < 0 ? hypotf(fuera(u, l->b0, l->b1), dv) : hypotf(du, dv);
-        if (a < d1 || (a == d1 && du < d2)) {
+        bool mas = a < d1 || (a == d1 && du < d2);
+        if (!mas && a == 0 && du == 0 && d1 == 0 && d2 == 0) mas = encaje(t, l, u, v) < encaje(t, mejor, en_u(mejor, x, y), en_v(mejor, x, y));
+        if (mas) {
             mejor = l;
             d1 = a;
             d2 = du;

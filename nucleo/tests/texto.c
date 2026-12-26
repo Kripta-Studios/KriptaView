@@ -297,6 +297,28 @@ static void posiciones(void) {
     cerrar(d, t);
 }
 
+/* Donde se pisan dos líneas, pulsar en el centro de una letra da esa letra, y no la de la otra línea ni su espacio. */
+static void lineas_pisadas(void) {
+    static const char *const juntas[] = {
+        "BT /F1 24 Tf 50 690 Td (Un texto junto a una nota) Tj ET BT /F1 10 Tf 104 707 Td (Nota superior) Tj ET "
+        "BT /F1 10 Tf 92 680 Td (Nota inferior) Tj ET",
+        "BT /F1 14 Tf 60 710 Td (Aire azul) Tj 0 -5 Td (Lago verde) Tj ET"};
+    for (int k = 0; k < 2; k++) {
+        kv_doc *d = abrir(&(hoja){.contenido = juntas[k]});
+        const kv_texto *t = kv_doc_texto(d, 0);
+        const kv_car *c = kv_texto_cars(t);
+        for (int i = 0; i < kv_texto_n(t); i++) {
+            const kv_cuad *q = &c[i].caja;
+            float x = 0.25f * (q->x[0] + q->x[1] + q->x[2] + q->x[3]), y = 0.25f * (q->y[0] + q->y[1] + q->y[2] + q->y[3]);
+            if (c[i].u <= ' ') continue;
+            int j = kv_texto_car_en_punto(t, x, y, 3), h = kv_texto_en_punto(t, x, y, -1);
+            COMPROBAR(j == i, "%d: en la letra %d, la %d", k, i, j);
+            COMPROBAR(h == i || h == i + 1, "%d: arrastrando por la letra %d, la %d", k, i, h);
+        }
+        cerrar(d, t);
+    }
+}
+
 static void seleccion(void) {
     /* dos columnas: la izquierda acaba con una línea corta */
     kv_doc *d = abrir(&(hoja){.contenido =
@@ -455,6 +477,7 @@ int main(void) {
     orden();
     cajas();
     posiciones();
+    lineas_pisadas();
     seleccion();
     enlaces();
     hostil();
