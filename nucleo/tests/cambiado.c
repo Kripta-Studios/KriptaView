@@ -5,17 +5,30 @@
 #include <unistd.h>
 
 #include "prueba.h"
-#ifdef __linux__
+/* En APFS se lee de un clon, y al acortar no hay SIGBUS. En exFAT, sí: -DKV_SIN_CLON -DKV_TMP='"/Volumes/..."'. */
+#if defined(__linux__) || defined(KV_SIN_CLON)
+#define SIN_CLON 1
+#else
+#define SIN_CLON 0
+#endif
+#ifdef __APPLE__
+#define EN_MEMORIA 1 /* lo que ya se había leído se sigue leyendo aunque lo acorten */
+#else
+#define EN_MEMORIA 0
+#endif
+#ifndef _WIN32
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 
 /* kv_interno.h */
-void kv_hueco_vigilar(const void *p, size_t n);
+void kv_hueco_vigilar(const void *p, size_t n, atomic_bool *aviso);
 void kv_hueco_dejar(const void *p);
-int kv_hueco_abriendo(int fd);
+int kv_hueco_abriendo(int fd, atomic_bool *aviso);
 void kv_hueco_abierto(int cual);
 #endif
 
@@ -27,8 +40,8 @@ static uint8_t *hacer(size_t relleno, size_t *n) {
     static const char CAB[] = "<< /Length %zu >>\nstream\n", FIN[] = "\nendstream";
     static const char *const obj[] = {
         "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r >>] >> >>",
-        "<< /Type /Pages /Kids [5 0 R 6 0 R 7 0 R] /Count 3 /MediaBox [0 0 100 100] /Resources << /Font << /F << /Type /Font "
-        "/Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
+        ("<< /Type /Pages /Kids [5 0 R 6 0 R 7 0 R] /Count 3 /MediaBox [0 0 100 100] /Resources << /Font << /F << /Type /Font "
+         "/Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"),
         "", "<< /Length 57 >>\nstream\n1 0 0 rg 0 0 100 100 re f BT /F 10 Tf 9 50 Td (Hola) Tj ET \nendstream",
         "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>", "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
         "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>"};
@@ -55,24 +68,30 @@ static bool roja(kv_doc *d, int pagina, uint8_t blanco) {
 
 /* Todo lo que lee del documento, sin mirar qué da: basta con que vuelva. */
 static void leer_todo(kv_doc *d) {
+    int n;
     for (int i = 0; i < PAGINAS; i++) {
         float w, h;
         kv_doc_tam(d, i, &w, &h);
         const kv_texto *t = kv_doc_texto(d, i);
         kv_enlace *e;
-        kv_enlaces_liberar(e, kv_doc_enlaces(d, i, &e));
+        n = kv_doc_enlaces(d, i, &e);
+        kv_enlaces_liberar(e, n);
         kv_nota *no;
-        kv_notas_liberar(no, kv_doc_notas(d, i, &no));
+        n = kv_doc_notas(d, i, &no);
+        kv_notas_liberar(no, n);
         kv_campo *c;
-        kv_campos_liberar(c, kv_doc_campos(d, i, &c));
+        n = kv_doc_campos(d, i, &c);
+        kv_campos_liberar(c, n);
         kv_texto_soltar(t);
         free(kv_doc_etiqueta(d, i));
     }
     free(kv_doc_meta(d, "Title"));
     kv_adjunto *a;
-    kv_adjuntos_liberar(a, kv_doc_adjuntos(d, -1, &a));
+    n = kv_doc_adjuntos(d, -1, &a);
+    kv_adjuntos_liberar(a, n);
     kv_capa *k;
-    kv_capas_liberar(k, kv_doc_capas(d, &k));
+    n = kv_doc_capas(d, &k);
+    kv_capas_liberar(k, n);
     (void)kv_doc_rasgos(d);
     (void)kv_doc_guardable(d);
     FILE *f = tmpfile();
@@ -110,7 +129,7 @@ static void probar(size_t relleno, cambio que, bool leido) {
         COMPROBAR(dicho ? hecho && que != NADA && bien == (corto ? 0 : PAGINAS) : bien == PAGINAS,
                   "%zu MB, cambio %d: dicho %d, %d páginas", relleno >> 20, (int)que, dicho, bien);
         COMPROBAR(!dicho || relleno > 16u << 20, "los pequeños se copian al abrirlos");
-#ifdef __linux__
+#if SIN_CLON
         COMPROBAR(dicho == (relleno > 16u << 20 && que != NADA), "%zu MB, cambio %d: dicho %d", relleno >> 20, (int)que, dicho);
 #endif
         kv_doc_soltar_memoria(d);
@@ -120,21 +139,23 @@ static void probar(size_t relleno, cambio que, bool leido) {
     free(b);
 }
 
-#ifdef __linux__
+#ifndef _WIN32
 /* Una proyección a la que le falta el fichero: ceros mientras se vigila, y si no es nuestra, lo de siempre. */
 static void hueco(void) {
     enum { N = 1 << 20 };
-    char ruta[] = "/tmp/kv_hueco_XXXXXX";
+    char ruta[] = KV_TMP "/kv_hueco_XXXXXX";
     int fd = mkstemp(ruta);
     unlink(ruta);
     COMPROBAR(fd >= 0 && ftruncate(fd, N) == 0 && pwrite(fd, "a", 1, 0) == 1, "sin fichero");
     uint8_t *m = mmap(NULL, N, PROT_READ, MAP_PRIVATE, fd, 0);
     if (m == MAP_FAILED) abort();
-    kv_hueco_vigilar(m, N);
+    atomic_bool aviso = false;
+    kv_hueco_vigilar(m, N, &aviso);
+    COMPROBAR(m[0] == 'a' && m[N - 1] == 0 && !atomic_load(&aviso), "avisa sin faltar nada");
     COMPROBAR(ftruncate(fd, 1) == 0, "no se acorta");
     int suma = 0;
     for (int i = 0; i < N; i += 512) suma += ((volatile uint8_t *)m)[i];
-    COMPROBAR(suma == 'a', "suma %d", suma);
+    COMPROBAR(suma == 'a' && atomic_load(&aviso), "suma %d, aviso %d", suma, atomic_load(&aviso));
     kv_hueco_dejar(m);
     munmap(m, N);
     fflush(stdout);
@@ -146,6 +167,12 @@ static void hueco(void) {
     }
     int que = 0;
     COMPROBAR(h > 0 && waitpid(h, &que, 0) == h && que != 0, "una que no es nuestra también da ceros");
+    h = fork();
+    if (h == 0) {
+        raise(SIGBUS);
+        _exit(0);
+    }
+    COMPROBAR(h > 0 && waitpid(h, &que, 0) == h && que != 0, "si lo manda otro programa, no acaba");
     close(fd);
 }
 
@@ -162,10 +189,11 @@ static void *leer_hojas(void *p) {
 
 static void huecos_a_la_vez(void) {
     enum { N = 1 << 20 };
+    atomic_bool aviso[2] = {false, false}, al_abrir = false;
     int fd[2];
     uint8_t *m[2];
     for (int i = 0; i < 2; i++) {
-        char ruta[] = "/tmp/kv_hueco_XXXXXX";
+        char ruta[] = KV_TMP "/kv_hueco_XXXXXX";
         fd[i] = mkstemp(ruta);
         unlink(ruta);
         uint8_t *b = malloc(N);
@@ -175,23 +203,25 @@ static void huecos_a_la_vez(void) {
         free(b);
         m[i] = mmap(NULL, N, PROT_READ, MAP_PRIVATE, fd[i], 0);
         if (m[i] == MAP_FAILED) abort();
-        kv_hueco_vigilar(m[i], N);
+        kv_hueco_vigilar(m[i], N, &aviso[i]);
     }
     COMPROBAR(ftruncate(fd[0], 65536) == 0, "no se acorta");
     pthread_t h[8];
     lectura l[8];
     atomic_int listos = 0;
+    bool faltan = true;
     for (int i = 0; i < 8; i++) {
         l[i] = (lectura){m[0], &listos, 0};
         if (pthread_create(&h[i], NULL, leer_hojas, &l[i]) != 0) abort();
     }
     for (int i = 0; i < 8; i++) {
         pthread_join(h[i], NULL);
-        COMPROBAR(l[i].suma == 65536 / 512, "hilo %d: %d", i, l[i].suma);
+        faltan &= l[i].suma == 65536 / 512;
+        COMPROBAR(l[i].suma == 65536 / 512 || (l[i].suma == N / 512 && EN_MEMORIA), "hilo %d: %d", i, l[i].suma);
     }
     int suma = 0;
     for (int i = 0; i < N; i += 512) suma += m[1][i];
-    COMPROBAR(suma == N / 512, "el otro fichero: %d", suma);
+    COMPROBAR(suma == N / 512 && (atomic_load(&aviso[0]) || !faltan) && !atomic_load(&aviso[1]), "el otro fichero: %d", suma);
     for (int i = 0; i < 2; i++) {
         kv_hueco_dejar(m[i]);
         munmap(m[i], N);
@@ -200,8 +230,8 @@ static void huecos_a_la_vez(void) {
         if (m[i] == MAP_FAILED) abort();
         COMPROBAR(ftruncate(fd[i], 1) == 0, "no se acorta");
     }
-    int cual = kv_hueco_abriendo(fd[0]);
-    COMPROBAR(m[0][N - 1] == 0, "abriendo");
+    int cual = kv_hueco_abriendo(fd[0], &al_abrir);
+    COMPROBAR(m[0][N - 1] == 0 && atomic_load(&al_abrir), "abriendo");
     fflush(stdout);
     pid_t p = fork();
     if (p == 0) _exit(((volatile uint8_t *)m[1])[N - 1] == 0 ? 0 : 1);
@@ -223,6 +253,73 @@ static void *cortar(void *p) {
     nanosleep(&s, NULL);
     if (truncate(t->ruta, 4096) != 0) abort();
     return NULL;
+}
+
+typedef struct reposicion { tijera *t; const uint8_t *b; size_t n; struct timespec fecha; } reposicion;
+static int enteras_repuestas;
+
+static void *cortar_y_reponer(void *p) {
+    reposicion *r = p;
+    (void)cortar(r->t);
+    struct timespec s = {0, 20000000L};
+    nanosleep(&s, NULL);
+    int fd = open(r->t->ruta, O_WRONLY);
+    if (fd < 0 || pwrite(fd, r->b, r->n, 0) != (ssize_t)r->n) abort();
+    const struct timespec t[2] = {r->fecha, r->fecha};
+    if (futimens(fd, t) || close(fd)) abort();
+    return NULL;
+}
+
+static double ahora(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+/* Lo acortan a medio leer el texto y lo reponen igual y con su fecha, sin que nadie mire entre medias. Copiar la página, que se
+ * lee por el mismo camino, sale entero o no sale. */
+static void repuesto(const char *ruta, const uint8_t *b, size_t n, double cuando) {
+    static double tarda;
+    char junto[320];
+    snprintf(junto, sizeof(junto), "%s.junto", ruta);
+    FILE *f = fopen(ruta, "wb");
+    if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+    struct stat st;
+    kv_doc *d = kv_doc_abrir(ruta, NULL);
+    if (!d || stat(ruta, &st)) abort();
+    free(kv_doc_etiqueta(d, 0)); /* que el motor de leer ya esté abierto */
+    tijera s = {ruta, (int)(tarda * 1e6 * cuando), false};
+    #ifdef __APPLE__
+    struct timespec fecha = st.st_mtimespec;
+#else
+    struct timespec fecha = st.st_mtim;
+#endif
+    reposicion r = {&s, b, n, fecha};
+    pthread_t h;
+    bool hay = tarda > 0;
+    if (hay && pthread_create(&h, NULL, cortar_y_reponer, &r) != 0) abort();
+    double t = ahora();
+    atomic_store(&s.ya, true);
+    kv_texto_soltar(kv_doc_texto(d, 0));
+    if (hay) pthread_join(h, NULL);
+    else tarda = ahora() - t;
+    const kv_copiada uno = {.pagina = 0};
+    kv_err e = kv_doc_copiar_paginas(d, &uno, 1, junto, -1);
+    kv_doc *j = kv_doc_abrir(junto, NULL);
+    if (e == KV_OK) {
+        static const uint8_t ceros[256];
+        uint8_t *c = malloc(2 * n);
+        f = fopen(junto, "rb");
+        if (!c || !f) abort();
+        size_t k = fread(c, 1, 2 * n, f);
+        fclose(f);
+        COMPROBAR(j && roja(j, 0, 0) && !memmem(c, k, ceros, sizeof(ceros)), "una copia con ceros se da por buena");
+        free(c);
+        enteras_repuestas++;
+    } else COMPROBAR(e == KV_E_CAMBIADO && !j, "repuesto: copiar da %d, y %s fichero", (int)e, j ? "deja" : "no deja");
+    kv_doc_cerrar(j);
+    kv_doc_cerrar(d);
+    remove(junto);
 }
 
 /* Lo acortan con la página a medio dibujar: 300 formularios repartidos por 24 MB. O sale entera, o en blanco y se dice. */
@@ -274,10 +371,12 @@ static void a_medias(void) {
         clock_gettime(CLOCK_MONOTONIC, &y);
         if (v == 0) tarda = fmin((double)(y.tv_sec - x.tv_sec) + (double)(y.tv_nsec - x.tv_nsec) * 1e-9, 0.9);
         if (hay) pthread_join(h, NULL);
-        COMPROBAR(!hay || (!roja(d, 0, 255) && kv_doc_cambiado(d)), "cortado y no se dice");
+        bool sale = roja(d, 0, 255), dicho = kv_doc_cambiado(d);
+        COMPROBAR(!hay || (SIN_CLON ? !sale && dicho : sale && !dicho), "cortado: sale %d, y se dice %d", sale, dicho);
         kv_doc_cerrar(d);
+        repuesto(ruta, b, n, (double)v / VUELTAS);
     }
-    printf("a medias: %.0f ms por página, %d enteras de %d\n", tarda * 1e3, enteras, VUELTAS + 1);
+    printf("a medias: %.0f ms por página, %d enteras de %d; repuesto, %d\n", tarda * 1e3, enteras, VUELTAS + 1, enteras_repuestas);
     remove(ruta);
     free(b);
     free(nombres);
@@ -354,16 +453,17 @@ static void juntar(size_t relleno, int cual) {
         if (!d[i]) abort();
     }
     remove(junto);
-    if (truncate(ruta[cual], 4096)) abort();
+    bool corto = truncate(ruta[cual], 4096) == 0; /* Windows no deja */
     const kv_unida v[] = {{0, 0, 0}, {1, 1, 0}};
     e = kv_doc_unir(d, 2, v, 2, junto, -1);
     kv_doc *j = kv_doc_abrir(junto, NULL);
     if (e == KV_OK) {
         for (int i = 0; i < 2; i++) COMPROBAR(j && roja(j, i, 0), "página %d de lo juntado", i + 1);
     } else COMPROBAR(e == KV_E_CAMBIADO && !j, "juntar da %d, y %s fichero", (int)e, j ? "deja" : "no deja");
-#ifdef __linux__
+#if SIN_CLON
     COMPROBAR(e == KV_E_CAMBIADO, "juntar da %d", (int)e);
 #endif
+    COMPROBAR(corto || e == KV_OK, "juntar da %d sin haber cambiado nada", (int)e);
     kv_doc_cerrar(j);
     for (int i = 0; i < 2; i++) {
         kv_doc_cerrar(d[i]);
@@ -377,9 +477,11 @@ int main(void) {
     for (int i = 0; i < 4; i++) juntar(i < 2 ? 1000 : 17u << 20, i & 1);
     for (int que = VACIAR; que <= CRECER; que++)
         for (int k = 0; k < 3; k++) con_foto(k ? 17u << 20 : 1000, (cambio)que, k < 2);
-#ifdef __linux__
-    hueco();
-    huecos_a_la_vez();
+#ifndef _WIN32
+    if (SIN_CLON) {
+        hueco();
+        huecos_a_la_vez();
+    }
     a_medias();
 #endif
     static const size_t rellenos[] = {1000, 17u << 20};

@@ -34,6 +34,8 @@ struct kv_doc {
     ino_t inodo;               /* los del fichero de entrada, antes de clonarlo */
     struct timespec fecha;     /* para detectar escrituras sobre el mismo descriptor cuando no hay copia */
     atomic_bool cambiado;      /* se ha detectado una */
+    atomic_bool con_ceros;     /* y se ha leído donde ya no había fichero: lo que tiene el motor no es de fiar (kv_hueco.c) */
+    bool clonado;              /* `fd` es un clon: nadie más lo puede cambiar */
     bool proyectado;           /* `datos` es una proyección propia */
     bool copiado;              /* `datos` es una copia propia, de malloc (fichero pequeño, reparado o descifrado) */
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
@@ -80,17 +82,17 @@ struct kv_doc {
     unsigned v_bp[2], v_bt;    /* la versión que tiene puesta cada instancia; de quien la ocupa */
 };
 
-bool kv_archivo_intacto(const kv_doc *d);
+bool kv_archivo_intacto(const kv_doc *d); /* y si alguna vez no lo estuvo, ya no, aunque lo repongan igual */
 /* Antes y después de leer una página: false si al fichero, leído directamente, le falta un trozo. Si lo acortan mientras se
  * lee, kv_hueco.c pone ceros donde falte. */
 bool kv_archivo_entero(kv_doc *d);
 
 /* kv_hueco.c: desde kv_hueco_vigilar hasta kv_hueco_dejar, antes de quitarla, leer una proyección a la que le falta fichero
  * da ceros en vez de cerrar el programa. Entre kv_hueco_abriendo y kv_hueco_abierto(lo que dio), cualquiera de `fd`. Las
- * demás caídas siguen su camino. */
-int kv_hueco_abriendo(int fd);
+ * demás caídas siguen su camino. `*aviso` pasa a true si ha habido que ponerlos. */
+int kv_hueco_abriendo(int fd, atomic_bool *aviso);
 void kv_hueco_abierto(int cual);
-void kv_hueco_vigilar(const void *p, size_t n);
+void kv_hueco_vigilar(const void *p, size_t n, atomic_bool *aviso);
 void kv_hueco_dejar(const void *p);
 
 /* El valor de una cifra hexadecimal; -1 si no lo es. */

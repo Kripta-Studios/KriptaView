@@ -165,9 +165,9 @@ static bp_doc *abrir_motor(kv_doc *d) {
         b = bp_open_memory(d->datos, d->n_datos, error, sizeof(error));
     } else {
         snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
-        int hueco = kv_hueco_abriendo(d->fd);
+        int hueco = kv_hueco_abriendo(d->fd, &d->con_ceros);
         b = bp_open_file(ruta, error, sizeof(error));
-        if (b && b->owns_mmap) kv_hueco_vigilar(b->data, b->data_len);
+        if (b && b->owns_mmap) kv_hueco_vigilar(b->data, b->data_len, &d->con_ceros);
         kv_hueco_abierto(hueco);
     }
     a_punto(b);
@@ -205,7 +205,7 @@ static void reparar_si_falta(kv_doc *d) {
         n = (size_t)st.st_size;
         void *m = mmap(NULL, n, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (m == MAP_FAILED) return;
-        kv_hueco_vigilar(m, n);
+        kv_hueco_vigilar(m, n, &d->con_ceros);
         datos = m;
     }
     uint8_t *r = NULL;
@@ -327,6 +327,7 @@ static void fijar(kv_doc *d, size_t n) {
         if (fd >= 0) {
             close(d->fd);
             d->fd = fd;
+            d->clonado = true;
             return;
         }
     }
@@ -359,6 +360,7 @@ static struct timespec modificado(const struct stat *st) {
 
 bool kv_archivo_intacto(const kv_doc *d) {
     struct stat st;
+    if (atomic_load(&d->cambiado) || atomic_load(&d->con_ceros)) return false;
     if (fstat(d->fd, &st) != 0 || (uint64_t)st.st_size != d->n_archivo) return false;
     struct timespec t = modificado(&st);
     return t.tv_sec == d->fecha.tv_sec && t.tv_nsec == d->fecha.tv_nsec;
@@ -368,7 +370,7 @@ bool kv_archivo_entero(kv_doc *d) {
     if (d->fd < 0 || (d->datos && !d->proyectado) || kv_archivo_intacto(d)) return true;
     atomic_store(&d->cambiado, true);
     struct stat st;
-    return fstat(d->fd, &st) == 0 && (uint64_t)st.st_size >= d->n_archivo;
+    return !atomic_load(&d->con_ceros) && fstat(d->fd, &st) == 0 && (uint64_t)st.st_size >= d->n_archivo;
 }
 
 bool kv_doc_cambiado(const kv_doc *d) { return d && atomic_load(&d->cambiado); }
@@ -397,7 +399,7 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
         /* o no es un PDF, o el sistema no deja reabrir el descriptor (proveedores de contenido de Android) */
         void *m = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (m == MAP_FAILED) return fallo(d, err, KV_E_FICHERO);
-        kv_hueco_vigilar(m, (size_t)st.st_size);
+        kv_hueco_vigilar(m, (size_t)st.st_size, &d->con_ceros);
         d->datos = m;
         d->n_datos = (size_t)st.st_size;
         d->proyectado = true;

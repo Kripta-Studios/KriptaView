@@ -552,7 +552,7 @@ static bool abrir_cifrado(const kv_doc *d, final *f) {
         if (!kv_archivo_intacto(d)) return false;
         void *p = mmap(NULL, f->n, PROT_READ, MAP_PRIVATE, d->fd, 0);
         if (p == MAP_FAILED) return false;
-        kv_hueco_vigilar(p, f->n);
+        kv_hueco_vigilar(p, f->n, (atomic_bool *)(uintptr_t)&d->con_ceros);
         m = f->mapa = p;
     }
     char error[128] = "";
@@ -739,9 +739,8 @@ kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(vo
 
 /* ¿Lo que hace falta para guardar está solo en el fichero, y es el mismo que otros pueden cambiar? */
 static bool solo_en_fichero(const kv_doc *d) {
-    struct stat st;
     const uint8_t *m = d->conservar_cifrado || d->en_claro ? d->sellado : d->proyectado ? NULL : d->datos;
-    return d->fd >= 0 && !m && fstat(d->fd, &st) == 0 && st.st_dev == d->dispositivo && st.st_ino == d->inodo;
+    return d->fd >= 0 && !m && !d->clonado;
 }
 
 /* Que después quede sitio para guardar, y de sobra: llenar el disco, sobre todo en un teléfono, es peor que no tener foto. */

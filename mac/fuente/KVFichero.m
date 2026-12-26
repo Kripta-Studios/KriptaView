@@ -1,32 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* El núcleo no lee el PDF original, sino un clon (o una copia en memoria si es pequeño): ver kv_doc.c. Aquí se cubre el
- * caso que queda: un fichero grande en un volumen que no permite clonarlo, y al que otro programa le quita un trozo. */
 #import "KVNotas.h"
 
 #include <fcntl.h>
-#include <signal.h>
 #include <stdatomic.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
-
-/* Leer una página que ya no existe mataría el proceso: se rellena con ceros. */
-static void alFaltarPagina(int senal, siginfo_t *info, void *ctx) {
-    (void)ctx;
-    uintptr_t pag = (uintptr_t)getpagesize(), p = (uintptr_t)info->si_addr & ~(pag - 1);
-    if (mmap((void *)p, pag, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0) == MAP_FAILED)
-        signal(senal, SIG_DFL);
-}
-
-static void protegerDeTruncados(const char *ruta) {
-    struct stat f, t;
-    if (stat(ruta, &f) != 0 || stat(NSTemporaryDirectory().fileSystemRepresentation, &t) != 0) return;
-    if (f.st_dev == t.st_dev || f.st_size <= 16 << 20) return;
-    static dispatch_once_t una;
-    dispatch_once(&una, ^{
-        struct sigaction a = {.sa_sigaction = alFaltarPagina, .sa_flags = SA_SIGINFO};
-        sigaction(SIGBUS, &a, NULL);
-    });
-}
 
 @implementation KVCambio @end
 
@@ -68,7 +45,6 @@ static void protegerDeTruncados(const char *ruta) {
     kv_doc *d = NULL;
     const char *ruta = url.isFileURL ? url.fileSystemRepresentation : NULL;
     if (ruta) {
-        protegerDeTruncados(ruta);
         d = clave ? kv_doc_abrir_clave(ruta, -1, clave, &e) : kv_doc_abrir_como(de.doc, ruta, -1, &e);
     }
     if (err) *err = e;

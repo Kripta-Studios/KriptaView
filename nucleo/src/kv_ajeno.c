@@ -120,7 +120,7 @@ kv_err kv_doc_acoplar_motor(kv_doc *d, const kv_motor *motor, const char *contra
             if (p == MAP_FAILED) {
                 e = KV_E_FICHERO;
             } else {
-                kv_hueco_vigilar(p, (size_t)st.st_size);
+                kv_hueco_vigilar(p, (size_t)st.st_size, &d->con_ceros);
                 a->mapa = p;
                 f.datos = p;
                 f.n = a->n_mapa = (size_t)st.st_size;
