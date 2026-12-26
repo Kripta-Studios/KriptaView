@@ -150,6 +150,7 @@ static void a_punto(bp_doc *b) {
 /* Todas las aperturas del motor salen del mismo descriptor: si alguien sustituye el fichero, siguen viendo el de antes. */
 static bp_doc *abrir_motor(kv_doc *d) {
     bool primera = !d->bp[0];
+    if (!primera && !kv_archivo_entero(d)) return NULL;
     char ruta[40], error[128] = "";
     bp_doc *b;
     if (d->datos) {
@@ -323,6 +324,15 @@ bool kv_archivo_intacto(const kv_doc *d) {
     return t.tv_sec == d->fecha.tv_sec && t.tv_nsec == d->fecha.tv_nsec;
 }
 
+bool kv_archivo_entero(kv_doc *d) {
+    if (d->fd < 0 || (d->datos && !d->proyectado) || kv_archivo_intacto(d)) return true;
+    atomic_store(&d->cambiado, true);
+    struct stat st;
+    return fstat(d->fd, &st) == 0 && (uint64_t)st.st_size >= d->n_archivo;
+}
+
+bool kv_doc_cambiado(const kv_doc *d) { return d && atomic_load(&d->cambiado); }
+
 /* `fd` pasa a ser del documento. */
 static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
@@ -424,7 +434,7 @@ bp_doc *kv_lectura_tomar(kv_doc *d) {
         d->bt = abrir_motor(d);
         d->bt_fallo = !d->bt;
     }
-    if (d->bt) {
+    if (d->bt && kv_archivo_entero(d)) {
         kv_capas_aplicar(d, d->bt, &d->v_bt);
         return d->bt;
     }
@@ -575,7 +585,8 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     o.bg_rgba = 0xFFFFFFFFu;
     int cual = kv_dibujo_tomar(d, false);
     bp_doc *b = d->bp[cual];
-    if (ox != 0 || oy != 0 || ow != W || oh != H) {
+    bool entero = kv_archivo_entero(d);
+    if (entero && (ox != 0 || oy != 0 || ow != W || oh != H)) {
         double w, h;
         medidas_motor(b, p->pagina, W, H, &w, &h);
         o.use_viewport = 1;
@@ -584,10 +595,10 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
         o.vx1 = (ox + ow) / w;
         o.vy1 = (oy + oh) / h;
     }
-    int r = 0;
+    int r = entero ? 0 : -1;
     /* un motor ajeno no sabe de capas: si no están como las trae el documento, dibuja KriptaPDF */
-    if (cual != 0 || !d->ajeno || atomic_load(&d->capas_cambiadas) ||
-        !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))
+    if (entero && (cual != 0 || !d->ajeno || atomic_load(&d->capas_cambiadas) ||
+        !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo)))
         r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo);
     kv_dibujo_dejar(d, cual);
 

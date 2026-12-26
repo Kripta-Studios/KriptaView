@@ -55,6 +55,10 @@ kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_
 kv_doc *kv_doc_abrir_como(const kv_doc *de, const char *ruta, int fd, kv_err *err); /* bloquea */
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
+/* Otro programa ha cambiado el fichero mientras se leía de él: hay que volver a abrirlo. Las páginas que ya no están enteras
+ * salen en blanco. Solo pasa con los grandes que no se han podido copiar al abrirlos. Se sabe al leer una página; aquí no se
+ * lee nada, así que vale en el hilo de la interfaz. */
+bool kv_doc_cambiado(const kv_doc *d);
 int kv_doc_paginas(const kv_doc *d);
 void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto); /* en puntos; nunca 0 */
 void kv_doc_soltar_memoria(kv_doc *d); /* aviso de poca memoria */

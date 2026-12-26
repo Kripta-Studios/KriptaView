@@ -155,6 +155,7 @@ struct documento {
     gint64 abierto_en;
     bool apuntable, protegido, escribible, doble; /* doble: dos páginas elegidas, no por ser ancha la ventana */
     bool con_portada;    /* ya se ha pedido la de esta apertura */
+    bool cambio_dicho;   /* ya se ha avisado de que otro programa lo ha cambiado */
     char **etiquetas;    /* una por página, o NULL si son sus números */
 };
 
@@ -162,7 +163,7 @@ struct ventana {
     int refs;
     GtkWidget *marco, *barra, *herramientas, *hoja, *pagina, *total, *zoom, *pasos[2];
     GtkWidget *pila, *inicio, *recientes, *espera, *aviso, *mensaje;
-    GtkWidget *horizontal, *vertical, *menu, *abrir_copia, *organizador, *firmas;
+    GtkWidget *horizontal, *vertical, *menu, *abrir_copia, *reabrir, *organizador, *firmas;
     GtkWidget *lateral, *alternar_panel, *pestanas, *paneles, *miniaturas, *indice, *marcas;
     panel_capas opcionales;
     panel_adjuntos adjuntos;
@@ -348,6 +349,7 @@ void cargar_recientes(ventana *v);
 void preparar_oculto(GtkWidget *w);
 void aviso(ventana *v, const char *mensaje);
 void aviso_copia(ventana *v);
+void aviso_cambiado(ventana *v);
 void consultar_rasgos(ventana *v);
 void actualizar(ventana *v);
 void activar(ventana *v, const char *accion);

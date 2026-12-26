@@ -115,6 +115,7 @@ static gboolean repintar(gpointer datos) {
     g_atomic_int_set(&a->pendiente, 0);
     if (a->v) {
         actualizar_busqueda(a->v);
+        aviso_cambiado(a->v);
         gtk_widget_queue_draw(a->v->hoja);
         if (gtk_widget_get_mapped(a->v->miniaturas)) gtk_widget_queue_draw(a->v->miniaturas);
     }

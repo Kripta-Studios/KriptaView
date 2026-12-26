@@ -28,15 +28,17 @@ static gboolean ocultar(gpointer datos) {
     return G_SOURCE_REMOVE;
 }
 
-static void mostrar_aviso(ventana *v, const char *mensaje, bool copia) {
+/* Dura `segundos`; con 0, hasta que lo cierren. `boton`: el que lleva, o NULL. */
+static void mostrar_aviso(ventana *v, const char *mensaje, GtkWidget *boton, guint segundos) {
     if (v->ocultar_id) g_source_remove(v->ocultar_id);
     bool visible = gtk_widget_get_mapped(v->aviso);
-    gtk_widget_set_visible(v->abrir_copia, copia);
+    gtk_widget_set_visible(v->abrir_copia, boton == v->abrir_copia);
+    gtk_widget_set_visible(v->reabrir, boton == v->reabrir);
     gtk_label_set_text(GTK_LABEL(v->mensaje), mensaje);
     gtk_widget_show(v->aviso);
     /* Al aparecer, la propia barra de información ya se anuncia. */
     if (visible) anunciar(v->marco, mensaje);
-    v->ocultar_id = g_timeout_add_seconds(copia ? 12 : 6, ocultar, v);
+    v->ocultar_id = segundos ? g_timeout_add_seconds(segundos, ocultar, v) : 0;
 }
 
 /* Preparar también las ventanas hijas, sin que un show_all del padre
@@ -48,12 +50,20 @@ void preparar_oculto(GtkWidget *w) {
 }
 
 void aviso(ventana *v, const char *mensaje) {
-    mostrar_aviso(v, mensaje, false);
+    mostrar_aviso(v, mensaje, NULL, 6);
 }
 
 void aviso_copia(ventana *v) {
     mostrar_aviso(v, v->doc && v->doc->copia_aparte ?
-        T("Copia guardada. Puedes abrirla en otra ventana.") : T("Se ha guardado la copia."), true);
+        T("Copia guardada. Puedes abrirla en otra ventana.") : T("Se ha guardado la copia."), v->abrir_copia, 12);
+}
+
+/* Si otro programa ha cambiado el fichero y se nota al leer sus páginas. Una vez por apertura. */
+void aviso_cambiado(ventana *v) {
+    documento *d = v->doc;
+    if (!d || d->cambio_dicho || !kv_doc_cambiado(d->pdf)) return;
+    d->cambio_dicho = true;
+    mostrar_aviso(v, T("Otro programa ha cambiado este fichero. Vuelve a abrirlo para ver la versión nueva."), v->reabrir, 0);
 }
 
 /* Examinar el catálogo después de la primera imagen. Leer todas las
@@ -94,6 +104,7 @@ static void responder_aviso(GtkInfoBar *barra, int respuesta, ventana *v) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
     if (v->doc && foco && gtk_widget_is_ancestor(foco, GTK_WIDGET(barra))) gtk_widget_grab_focus(v->hoja);
     gtk_widget_hide(GTK_WIDGET(barra));
+    if (respuesta == GTK_RESPONSE_YES && v->doc) { activar(v, "recargar"); return; }
     if (!abrir_ahora || !v->doc || !v->doc->ultima_copia || v->doc->guardando) return;
     if (v->doc->copia_aparte) abrir_copia_aparte(v);
     else if (!hay_cambios(v->doc)) abrir(v, v->doc->ultima_copia, NULL);
@@ -489,6 +500,8 @@ ventana *crear_ventana(GtkApplication *app, const char *ruta) {
     gtk_info_bar_set_show_close_button(GTK_INFO_BAR(v->aviso), TRUE);
     v->abrir_copia = gtk_info_bar_add_button(GTK_INFO_BAR(v->aviso), T("_Abrir copia"), GTK_RESPONSE_APPLY);
     gtk_widget_set_no_show_all(v->abrir_copia, TRUE);
+    v->reabrir = gtk_info_bar_add_button(GTK_INFO_BAR(v->aviso), T("_Volver a abrir"), GTK_RESPONSE_YES);
+    gtk_widget_set_no_show_all(v->reabrir, TRUE);
     g_signal_connect(v->aviso, "response", G_CALLBACK(responder_aviso), v);
     v->mensaje = gtk_label_new(NULL);
     gtk_label_set_line_wrap(GTK_LABEL(v->mensaje), TRUE);

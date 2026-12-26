@@ -721,6 +721,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_PAINT: pintar(); return 0;
     case WM_PINTA:
         if (w) busqueda_aviso(int(w));
+        lector_cambiado();
         repintar();
         return 0;
     case WM_ERASEBKGND: return 1;

@@ -151,6 +151,20 @@ void lector_abrir(const wchar_t *ruta, const char *clave) {
     repintar();
 }
 
+void lector_cambiado() {
+    if (!lec.doc || lec.doc->cambio_dicho || dialogo_abierto() || !kv_doc_cambiado(lec.doc->d)) return;
+    lec.doc->cambio_dicho = true;
+    bool pendiente = edicion_hay() || guardando() || guardar_a_medias();
+    Dialogo &q = dialogo_nuevo(T_cambiado_titulo, t(pendiente ? T_cambiado_con_cambios : T_cambiado_texto), pendiente ? T_cerrar : T_reabrir, T_cancelar, [](int k) {
+        if (k != 0 || edicion_hay() || guardando() || guardar_a_medias()) return;
+        Txt ruta = lec.ruta;
+        lector_cerrar();
+        lector_abrir(ruta);
+    });
+    q.fijo = true;
+    dialogo_abrir();
+}
+
 void lector_portada() {
     if (!lec.doc || lec.doc->protegido) return;
     Doc *d = lec.doc;

@@ -86,6 +86,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         int saltos;
         boolean conBarras;
         boolean enAjustes;
+        boolean cambioDicho;
     }
 
     private final Handler interfaz = new Handler(Looper.getMainLooper());
@@ -93,6 +94,8 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private Sesion ses;
     private Uri uri;
     private boolean acabada, abriendo;
+    /** Se va a crear otra vez para volver a abrir el fichero: el documento de ahora no se le pasa. */
+    private boolean reabriendo;
     /** De antes de que el sistema cerrase la aplicación en segundo plano. */
     private String[] cambiosDeAntes;
     /** Dónde están las anotaciones sin guardar, si las hay: en un fichero, que no caben en el estado de la actividad. */
@@ -175,7 +178,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
 
     /** La sustituta recibe el documento abierto: esta ya no lo cierra. */
     @Override public Object onRetainNonConfigurationInstance() {
-        if (ses == null) return null;
+        if (ses == null || reabriendo) return null;
         anotador.cerrar(true);
         vista.acabarRelevo();
         ses.guardado.pantalla = null;
@@ -867,7 +870,24 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private final Runnable repinta = () -> {
         vista.invalidate();
         if (panel != null) panel.repintar();
+        if (ses != null && !ses.cambioDicho && Nucleo.cambiado(ses.ap.doc.s)) avisarCambio();
     };
+
+    /** Otra aplicación ha cambiado el fichero: lo que falte sale en blanco hasta volver a abrirlo. */
+    private void avisarCambio() {
+        ses.cambioDicho = true;
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(R.string.cambiado_titulo);
+        if (ses.guardado.hay() || ses.guardado.enMarcha) { /* al volver a abrirlo se perderían */
+            b.setMessage(R.string.cambiado_con_cambios).setPositiveButton(R.string.cerrar, null).show();
+            return;
+        }
+        b.setMessage(R.string.cambiado_texto).setNegativeButton(R.string.cancelar, null).setPositiveButton(R.string.reabrir, (d, k) -> {
+            if (ses == null) return;
+            guardarPosicion(true);
+            reabriendo = true;
+            recreate();
+        }).show();
+    }
 
     @Override public void repintar() {
         interfaz.post(repinta);

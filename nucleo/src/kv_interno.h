@@ -33,6 +33,7 @@ struct kv_doc {
     dev_t dispositivo;
     ino_t inodo;               /* los del fichero de entrada, antes de clonarlo */
     struct timespec fecha;     /* para detectar escrituras sobre el mismo descriptor cuando no hay copia */
+    atomic_bool cambiado;      /* se ha detectado una */
     bool proyectado;           /* `datos` es una proyección propia */
     bool copiado;              /* `datos` es una copia propia, de malloc (fichero pequeño, reparado o descifrado) */
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
@@ -75,6 +76,9 @@ struct kv_doc {
 };
 
 bool kv_archivo_intacto(const kv_doc *d);
+/* Antes de leer una página: false si al fichero, leído directamente, le falta un trozo; tocarlo sería un SIGBUS, que cierra
+ * el programa. Límite conocido: si lo acortan mientras se lee la página, llega igual. */
+bool kv_archivo_entero(kv_doc *d);
 
 /* El valor de una cifra hexadecimal; -1 si no lo es. */
 static inline int kv_hexa(int c) {

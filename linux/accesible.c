@@ -549,7 +549,7 @@ void cambiar_foco(ventana *v, bool atras) {
     GtkWidget *zonas[] = {v->hoja, v->buscar, v->notas.barra, v->lateral, v->flotante, v->barra, v->aviso};
     GtkWidget *anotar = colocando(v) ? v->notas.aceptar : v->notas.util[KV_NOTA_RESALTADO];
     GtkWidget *destinos[] = {v->hoja, v->consulta, anotar, v->miniaturas,
-                             v->alternar_panel, v->salir, v->abrir_copia};
+                             v->alternar_panel, v->salir, gtk_widget_get_visible(v->reabrir) ? v->reabrir : v->abrir_copia};
     int n = (int)G_N_ELEMENTS(zonas), actual = 0;
     /* Con el teclado se llega a la barra de abajo aunque se haya apartado. */
     ver_flotante(v, true);

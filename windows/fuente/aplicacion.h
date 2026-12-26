@@ -25,6 +25,7 @@ struct Doc {
     kv_adjunto *adjuntos; int n_adjuntos; /* los del documento */
     int firmas;                /* cuántas; -1: aún no se sabe */
     unsigned graficos;         /* la `perdida` en que se hicieron las teselas */
+    bool cambio_dicho;
 };
 /* Lo abre. Con `de`, un fichero que viene de ese, sin volver a pedir la contraseña. Bloquea. */
 Doc *doc_abrir(const wchar_t *ruta, const char *clave, const Doc *de, kv_err *e);
@@ -174,6 +175,7 @@ void lector_cerrar();                     /* vuelve al inicio */
 void lector_apuntar(bool ya);             /* recuerda por dónde va */
 bool lector_puede_cerrar_ya();
 void lector_fotograma();
+void lector_cambiado();                   /* si otro programa ha cambiado el fichero, lo dice una vez */
 void lector_descansar();
 void lector_completa(bool si);
 bool lector_tecla(WPARAM k, bool ctrl, bool mayus, bool alt);

@@ -84,6 +84,10 @@
     <string name="err_formato">No es un PDF, o está demasiado dañado para leerlo.</string>
     <string name="err_memoria">No hay memoria suficiente para abrirlo.</string>
     <string name="err_proteccion">Este tipo de protección no se admite.</string>
+    <string name="cambiado_titulo">El fichero ha cambiado</string>
+    <string name="cambiado_texto">Otro programa lo ha cambiado mientras estaba abierto. Vuelve a abrirlo para ver la versión nueva.</string>
+    <string name="cambiado_con_cambios">Otro programa lo ha cambiado mientras estaba abierto y tienes cambios sin guardar. Algunas páginas pueden salir en blanco.</string>
+    <string name="reabrir">Volver a abrir</string>
     <string name="err_nativo">Este dispositivo no es compatible: KriptaView necesita un procesador ARM de 64 bits.</string>
     <string name="quitar_recientes">Quitar de recientes</string>
     <string name="quitado">Quitado de recientes</string>

@@ -110,6 +110,12 @@ if(KV_PRUEBAS)
     add_test(NAME gtk_largo COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_largo>)
     set_tests_properties(gtk_largo PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
+    add_executable(kv_prueba_avisos prueba_avisos.c)
+    target_include_directories(kv_prueba_avisos PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_link_libraries(kv_prueba_avisos PRIVATE kv_linux)
+    add_test(NAME gtk_avisos COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_avisos>)
+    set_tests_properties(gtk_avisos PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
+
     add_executable(kv_prueba_ventanas prueba_ventanas.c)
     target_include_directories(kv_prueba_ventanas PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_ventanas PRIVATE kv_linux)
