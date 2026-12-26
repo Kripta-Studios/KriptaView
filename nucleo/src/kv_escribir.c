@@ -8,6 +8,9 @@
 
 #include <stdarg.h>
 #include <sys/stat.h>
+#ifndef _WIN32
+#include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <sys/clonefile.h>
@@ -741,6 +744,18 @@ static bool solo_en_fichero(const kv_doc *d) {
     return d->fd >= 0 && !m && fstat(d->fd, &st) == 0 && st.st_dev == d->dispositivo && st.st_ino == d->inodo;
 }
 
+/* Que después quede sitio para guardar, y de sobra: llenar el disco, sobre todo en un teléfono, es peor que no tener foto. */
+static bool hay_sitio(const char *carpeta, size_t n) {
+#ifdef _WIN32
+    (void)carpeta;
+    (void)n;
+    return true;
+#else
+    struct statvfs s;
+    return statvfs(carpeta, &s) == 0 && (double)s.f_bavail * (double)s.f_frsize > 3.0 * (double)n + (512 << 20);
+#endif
+}
+
 static void *hilo_foto(void *arg) {
     static const char nombre[] = "/kriptaview-XXXXXX";
     kv_doc *d = arg;
@@ -748,11 +763,11 @@ static void *hilo_foto(void *arg) {
     char *tmp = malloc(k + sizeof(nombre));
     uint8_t *m = malloc(1 << 20);
     int fd = -1;
-    if (tmp && m) {
+    if (tmp && m && hay_sitio(d->carpeta_foto, n)) {
         memcpy(tmp, d->carpeta_foto, k);
         memcpy(tmp + k, nombre, sizeof(nombre));
-        fd = mkstemp(tmp);
-        if (fd >= 0) unlink(tmp);
+        fd = mkstemp(tmp); /* solo del usuario */
+        if (fd >= 0) unlink(tmp); /* sin nombre desde ya: se borra al cerrarlo, también si el programa se cae */
     }
     while (fd >= 0 && i < n && !atomic_load(&d->cerrando)) {
         ssize_t r = pread(d->fd, m, n - i < 1 << 20 ? n - i : 1 << 20, (off_t)i);
@@ -775,10 +790,22 @@ void kv_doc_asegurar(kv_doc *d, const char *carpeta) {
     if (d->carpeta_foto) d->hay_hilo_foto = kv_hilo(&d->hilo_foto, hilo_foto, d);
 }
 
-/* Si han cambiado el fichero y hay foto, el documento abierto otra vez desde ella; si no, NULL. */
-static kv_doc *de_la_foto(const kv_doc *d) {
+/* Si han cambiado el fichero y hace falta, el documento abierto otra vez desde la foto. KV_E_CAMBIADO si no se puede. */
+static kv_err de_la_foto(const kv_doc *d, kv_doc **v) {
+    *v = NULL;
+    if (!solo_en_fichero(d) || kv_archivo_intacto(d)) return KV_OK;
     int foto = atomic_load(&d->foto);
-    return foto > 0 && !kv_archivo_intacto(d) ? kv_doc_abrir_como(d, NULL, foto - 1, NULL) : NULL;
+    if (foto > 0) *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);
+    return *v ? KV_OK : KV_E_CAMBIADO;
+}
+
+/* Si falta sitio, el de la foto: el fichero sigue como estaba y no se necesita. Deja `fd` como al empezar. */
+static bool soltar_foto(kv_doc *d, const char *ruta, int fd, off_t desde) {
+    if (atomic_load(&d->foto) <= 0 || !kv_archivo_intacto(d)) return false;
+    if (!ruta && (desde < 0 || ftruncate(fd, desde) != 0 || lseek(fd, desde, SEEK_SET) != desde)) return false;
+    int foto = atomic_exchange(&d->foto, 0);
+    if (foto > 0) close(foto - 1);
+    return foto > 0;
 }
 
 /* `original`: el fichero que se abrió y no la versión que lee el motor. */
@@ -794,8 +821,11 @@ static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd,
 
 kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd) {
     if (!d || (!ruta && fd < 0) || (!ruta && kv_es_original(d, fd))) return KV_E_ARGUMENTO;
-    kv_doc *foto = de_la_foto(d);
-    kv_err err = escribir(foto ? foto : d, (foto ? foto : d)->conservar_cifrado, ruta, fd, &(kv_buf){0});
+    kv_doc *foto;
+    kv_err err = de_la_foto(d, &foto);
+    off_t desde = ruta ? 0 : lseek(fd, 0, SEEK_CUR);
+    if (err == KV_OK) err = escribir(foto ? foto : d, (foto ? foto : d)->conservar_cifrado, ruta, fd, &(kv_buf){0});
+    if (err == KV_E_FICHERO && !foto && soltar_foto(d, ruta, fd, desde)) err = escribir(d, d->conservar_cifrado, ruta, fd, &(kv_buf){0});
     kv_doc_cerrar(foto);
     return err;
 }
@@ -806,9 +836,10 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
     if (!d || (!ruta && fd < 0) || c->n_campos < 0 || c->n_nuevas < 0 || c->n_notas < 0 || (!c->campos && c->n_campos > 0) ||
         (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0) || (!ruta && kv_es_original(d, fd)))
         return KV_E_ARGUMENTO;
-    kv_doc *foto = de_la_foto(d);
-    if (foto) {
-        kv_err e = kv_doc_guardar(foto, c, ruta, fd);
+    kv_doc *foto;
+    kv_err e = de_la_foto(d, &foto);
+    if (foto) e = kv_doc_guardar(foto, c, ruta, fd);
+    if (foto || e != KV_OK) {
         kv_doc_cerrar(foto);
         return e;
     }
@@ -833,7 +864,11 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
     kv_lector_cerrar(&l);
 
     /* Los datos del documento viven hasta que se cierre: escribirlos no necesita el cerrojo. */
-    if (err == KV_OK) err = escribir(d, d->en_claro, ruta, fd, &b);
+    off_t desde = ruta ? 0 : lseek(fd, 0, SEEK_CUR);
+    if (err == KV_OK) {
+        err = escribir(d, d->en_claro, ruta, fd, &b);
+        if (err == KV_E_FICHERO && soltar_foto(d, ruta, fd, desde)) err = escribir(d, d->en_claro, ruta, fd, &b);
+    }
     free(b.s);
     return err;
 }

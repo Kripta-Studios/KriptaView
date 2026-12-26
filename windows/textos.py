@@ -23,6 +23,8 @@ PROPIOS = {
                           "It couldn’t be written there. Your changes are still here: you can save a copy somewhere else."),
     "no_guardado_cambiado": ("Otro programa ha cambiado este fichero desde que lo abriste. Guarda una copia para no perder ninguna de las dos versiones.",
                              "Another program has changed this file since you opened it. Save a copy so that neither version is lost."),
+    "no_guardado_perdido": ("Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden guardar. Siguen a la vista por si quieres copiarlos.",
+                            "Another program has changed this file and there is no copy left of what you opened, so your changes can’t be saved. They are still on screen in case you want to copy them."),
     "plegar": ("Plegar", "Collapse"), "desplegar": ("Desplegar", "Expand"),
     "p_carpeta": ("Carpeta", "Folder"), "t_continuo": ("Continua o por páginas", "Continuous or single page"),
     "t_doble": ("Una o dos páginas", "One or two pages"), "presentacion": ("Presentación", "Presentation"),
@@ -62,7 +64,7 @@ PROPIOS = {
     "demasiada_seleccion": ("Hay demasiadas páginas seleccionadas", "Too many pages are selected"),
     "ayuda": ("Ayuda", "Help"),
 }
-FUERA = {"err_nativo", "tirador"}
+FUERA = {"err_nativo", "tirador", "no_recuperado", "rescatado", "rescatado_en"}
 ICONOS_FUERA = {"icono_delante", "icono_fondo", "icono_mono"}
 
 

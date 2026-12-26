@@ -141,6 +141,7 @@
     <string name="rescatado">%s (with your changes).pdf</string>
     <string name="rescatado_en">It couldn’t be saved where it was. Your changes are in Downloads, in “%s”.</string>
     <string name="no_recuperado">This file has changed since last time. Changes you hadn’t saved couldn’t be recovered.</string>
+    <string name="no_guardado_perdido">Another app has changed this file and there is no copy left of what you opened, so your changes can’t be saved. They are still on screen in case you want to copy them.</string>
     <string name="no_guardado_campos">Part of the document is damaged and the changes couldn’t be applied.</string>
     <string name="no_rellenable">This document is protected and can’t be changed.</string>
     <string name="campo_anterior">Previous field</string>

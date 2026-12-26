@@ -1901,6 +1901,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             new AlertDialog.Builder(this).setTitle(R.string.no_guardado).setMessage(error == Nucleo.E_CONTRASENA ? R.string.no_rellenable
                     : error == Nucleo.E_FICHERO ? R.string.no_guardado_sitio
                     : error == Guardado.CAMBIADO ? R.string.no_guardado_cambiado
+                    : error == Nucleo.E_CAMBIADO ? R.string.no_guardado_perdido
                     : error == Nucleo.E_LETRA ? R.string.no_guardado_letra : R.string.no_guardado_campos)
                     .setPositiveButton(R.string.guardar_copia, (d, k) -> {
                         trasGuardar = seguir;

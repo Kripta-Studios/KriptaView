@@ -38,7 +38,8 @@ typedef enum kv_err {
     KV_E_MEMORIA,
     KV_E_ARGUMENTO,
     KV_E_LETRA,        /* texto con caracteres que no se pueden escribir en el documento */
-    KV_E_PROTECCION    /* al abrir: cifrado con un certificado o de una forma que no conocemos; pedir la contraseña no sirve */
+    KV_E_PROTECCION,   /* al abrir: cifrado con un certificado o de una forma que no conocemos; pedir la contraseña no sirve */
+    KV_E_CAMBIADO      /* al guardar: otro programa ha cambiado el fichero, y de lo que se abrió no queda copia */
 } kv_err;
 
 /* La carpeta con las letras para los PDF que usan Helvetica, Times o Courier sin llevarlas dentro (nucleo/fuentes). Sin ella,

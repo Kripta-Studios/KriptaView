@@ -75,7 +75,7 @@ static void grande(const uint8_t *b) {
     c = fopen(ruta, "rb");
     if (!c) abort();
     COMPROBAR((e == KV_OK && igual(fileno(c), original, n)) ||
-              (e == KV_E_FICHERO && igual(fileno(c), (const uint8_t *)"viejo", 5)), "cambió el origen: %d", e);
+              (e == KV_E_CAMBIADO && igual(fileno(c), (const uint8_t *)"viejo", 5)), "cambió el origen: %d", e);
     fclose(c);
     unlink(ruta);
     kv_doc_cerrar(d);

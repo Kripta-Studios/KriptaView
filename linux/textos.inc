@@ -244,6 +244,9 @@
 {"No queda espacio en el disco. El fichero está como estaba y tus cambios siguen aquí: puedes guardar una copia en "
  "otro sitio.",
  "The disk is full. The file is as it was and your changes are still here: you can save a copy somewhere else."},
+{"Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden guardar. "
+ "Siguen a la vista por si quieres copiarlos.",
+ "Another program has changed this file and there is no copy left of what you opened, so your changes can’t be saved. They are still on screen in case you want to copy them."},
 {"No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.",
  "Couldn’t write to that location. Your changes are still here: you can save a copy somewhere else."},
 {"El documento está dañado en alguna parte y no se han podido aplicar los cambios.",

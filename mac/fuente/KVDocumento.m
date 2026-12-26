@@ -248,6 +248,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     NSString *por = e == KV_E_FICHERO ? L(@"No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.")
                   : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente.")
                   : e == KV_E_CONTRASENA ? L(@"Este documento está protegido y no se puede modificar.")
+                  : e == KV_E_CAMBIADO ? L(@"Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden guardar. Siguen a la vista por si quieres copiarlos.")
                   : e == KV_E_LETRA ? L(@"Algún texto lleva caracteres que no se pueden escribir en este documento.")
                   : L(@"El documento está dañado en alguna parte y no se han podido aplicar los cambios.");
     if (err) *err = [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{NSLocalizedRecoverySuggestionErrorKey: por}];

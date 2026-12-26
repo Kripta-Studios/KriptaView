@@ -15,6 +15,8 @@
 /* kv_interno.h */
 void kv_hueco_vigilar(const void *p, size_t n);
 void kv_hueco_dejar(const void *p);
+int kv_hueco_abriendo(int fd);
+void kv_hueco_abierto(int cual);
 #endif
 
 enum { PAGINAS = 3, LADO = 16 };
@@ -147,6 +149,71 @@ static void hueco(void) {
     close(fd);
 }
 
+/* Dos ficheros abiertos, y ocho hilos en las mismas páginas del que se acorta. Mientras se abre uno, solo vale ese. */
+typedef struct lectura { const uint8_t *m; atomic_int *listos; int suma; } lectura;
+
+static void *leer_hojas(void *p) {
+    lectura *l = p;
+    atomic_fetch_add(l->listos, 1);
+    while (atomic_load(l->listos) < 8) {}
+    for (int i = 0; i < 1 << 20; i += 512) l->suma += ((const volatile uint8_t *)l->m)[i];
+    return NULL;
+}
+
+static void huecos_a_la_vez(void) {
+    enum { N = 1 << 20 };
+    int fd[2];
+    uint8_t *m[2];
+    for (int i = 0; i < 2; i++) {
+        char ruta[] = "/tmp/kv_hueco_XXXXXX";
+        fd[i] = mkstemp(ruta);
+        unlink(ruta);
+        uint8_t *b = malloc(N);
+        if (fd[i] < 0 || !b) abort();
+        memset(b, 1, N);
+        COMPROBAR(write(fd[i], b, N) == N, "sin fichero");
+        free(b);
+        m[i] = mmap(NULL, N, PROT_READ, MAP_PRIVATE, fd[i], 0);
+        if (m[i] == MAP_FAILED) abort();
+        kv_hueco_vigilar(m[i], N);
+    }
+    COMPROBAR(ftruncate(fd[0], 65536) == 0, "no se acorta");
+    pthread_t h[8];
+    lectura l[8];
+    atomic_int listos = 0;
+    for (int i = 0; i < 8; i++) {
+        l[i] = (lectura){m[0], &listos, 0};
+        if (pthread_create(&h[i], NULL, leer_hojas, &l[i]) != 0) abort();
+    }
+    for (int i = 0; i < 8; i++) {
+        pthread_join(h[i], NULL);
+        COMPROBAR(l[i].suma == 65536 / 512, "hilo %d: %d", i, l[i].suma);
+    }
+    int suma = 0;
+    for (int i = 0; i < N; i += 512) suma += m[1][i];
+    COMPROBAR(suma == N / 512, "el otro fichero: %d", suma);
+    for (int i = 0; i < 2; i++) {
+        kv_hueco_dejar(m[i]);
+        munmap(m[i], N);
+        COMPROBAR(ftruncate(fd[i], N) == 0, "no crece");
+        m[i] = mmap(NULL, N, PROT_READ, MAP_PRIVATE, fd[i], 0);
+        if (m[i] == MAP_FAILED) abort();
+        COMPROBAR(ftruncate(fd[i], 1) == 0, "no se acorta");
+    }
+    int cual = kv_hueco_abriendo(fd[0]);
+    COMPROBAR(m[0][N - 1] == 0, "abriendo");
+    fflush(stdout);
+    pid_t p = fork();
+    if (p == 0) _exit(((volatile uint8_t *)m[1])[N - 1] == 0 ? 0 : 1);
+    int que = 0;
+    COMPROBAR(p > 0 && waitpid(p, &que, 0) == p && que != 0, "abriendo uno, el otro también da ceros");
+    kv_hueco_abierto(cual);
+    for (int i = 0; i < 2; i++) {
+        munmap(m[i], N);
+        close(fd[i]);
+    }
+}
+
 typedef struct tijera { const char *ruta; int us; atomic_bool ya; } tijera;
 
 static void *cortar(void *p) {
@@ -252,6 +319,7 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
     e = kv_doc_guardar(d, &c, copia, -1);
     bool en_disco = kv_doc_guardar(d, &c, copia, -1) != KV_OK;
     kv_err limpia = kv_doc_copiar(d, copia, -1);
+    bool dicho = e != KV_OK || kv_doc_cambiado(d);
     COMPROBAR((e == KV_OK) == !en_disco && (e == KV_OK) == (limpia == KV_OK), "guardar da %d, y copiar, %d", (int)e, (int)limpia);
     if (asegurar || !hecho || relleno < 16u << 20) {
         COMPROBAR(e == KV_OK && kv_doc_guardar(d, &c, copia, -1) == KV_OK, "%zu MB, cambio %d: guardar da %d", relleno >> 20, (int)que, (int)e);
@@ -263,6 +331,8 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
         if (k > 0) kv_notas_liberar(v, k);
         for (int i = 0; g && i < PAGINAS; i++) COMPROBAR(roja(g, i, 0), "página %d de lo guardado", i + 1);
         kv_doc_cerrar(g);
+    } else if (dicho) {
+        COMPROBAR(e == KV_E_CAMBIADO, "sin copia de lo abierto, guardar da %d", (int)e);
     }
     kv_doc_cerrar(d);
     remove(ruta);
@@ -275,6 +345,7 @@ int main(void) {
         for (int k = 0; k < 3; k++) con_foto(k ? 17u << 20 : 1000, (cambio)que, k < 2);
 #ifdef __linux__
     hueco();
+    huecos_a_la_vez();
     a_medias();
 #endif
     static const size_t rellenos[] = {1000, 17u << 20};

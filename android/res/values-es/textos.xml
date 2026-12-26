@@ -140,6 +140,7 @@
     <string name="rescatado">%s (con tus cambios).pdf</string>
     <string name="rescatado_en">No se ha podido guardar en su sitio. Tus cambios están en Descargas, en «%s».</string>
     <string name="no_recuperado">Este fichero ha cambiado desde la última vez. Los cambios que no habías guardado no se han podido recuperar.</string>
+    <string name="no_guardado_perdido">Otra aplicación ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden guardar. Siguen a la vista por si quieres copiarlos.</string>
     <string name="no_guardado_campos">El documento está dañado en alguna parte y no se han podido aplicar los cambios.</string>
     <string name="no_rellenable">Este documento está protegido y no se puede modificar.</string>
     <string name="campo_anterior">Campo anterior</string>

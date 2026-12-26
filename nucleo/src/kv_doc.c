@@ -405,7 +405,14 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     }
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
-    return preparar(d, contrasena, de, err);
+    d = preparar(d, contrasena, de, err);
+    /* Lo copiado, reparado o descifrado mientras otro programa lo escribía puede llevar huecos: se lee, pero no se edita,
+     * para que nunca acabe encima del bueno. */
+    if (d && d->datos && !d->proyectado && !kv_archivo_intacto(d)) {
+        d->a_su_manera = true;
+        atomic_store(&d->cambiado, true);
+    }
+    return d;
 }
 
 static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_llave *de, kv_err *err) {

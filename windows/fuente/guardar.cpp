@@ -35,6 +35,7 @@ static void fallo(int error) {
     }
     Dialogo &d = dialogo_nuevo(T_no_guardado, t(error == KV_E_CONTRASENA ? T_no_rellenable : error == KV_E_LETRA ? T_no_guardado_letra :
                                                 error == KV_E_FICHERO ? T_no_guardado_sitio : error == KV_E_MEMORIA ? T_err_memoria :
+                                                error == KV_E_CAMBIADO ? T_no_guardado_perdido :
                                                 error == E_CAMBIADO ? T_no_guardado_cambiado : T_no_guardado_campos),
                                T_guardar_copia, T_cancelar, [](int k) {
         if (k == 0) guardar_copia();

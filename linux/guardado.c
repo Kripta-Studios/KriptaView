@@ -83,6 +83,9 @@ static const char *razon_de(const en_sitio *g) {
     if (g->r == SITIO_SIN_ESPACIO)
         return T("No queda espacio en el disco. El fichero está como estaba y tus cambios siguen aquí: "
                  "puedes guardar una copia en otro sitio.");
+    if (g->r == SITIO_DATOS && g->error == KV_E_CAMBIADO)
+        return T("Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden "
+                 "guardar. Siguen a la vista por si quieres copiarlos.");
     if (g->r == SITIO_DATOS && g->error == KV_E_CONTRASENA) return T("Este documento está protegido y no se puede modificar.");
     if (g->r == SITIO_DATOS && g->error == KV_E_LETRA)
         return T("Algún texto lleva caracteres que no se pueden escribir en este documento.");
