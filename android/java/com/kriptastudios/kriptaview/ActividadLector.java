@@ -96,10 +96,9 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private boolean acabada, abriendo;
     /** Se va a crear otra vez para volver a abrir el fichero: el documento de ahora no se le pasa. */
     private boolean reabriendo;
-    /** De antes de que el sistema cerrase la aplicación en segundo plano. */
-    private String[] cambiosDeAntes;
-    /** Dónde están las anotaciones sin guardar, si las hay: en un fichero, que no caben en el estado de la actividad. */
-    private File notasDeAntes;
+    /** Lo rellenado y anotado sin guardar, por si el sistema cierra la aplicación en segundo plano: en un fichero, que no cabe en
+     * el estado de la actividad. */
+    private File cambiosDeAntes;
     private long tamanoDeAntes;
     private Uri destinoPendiente;
     /** El adjunto para el que se está eligiendo sitio, y el sitio si ha llegado antes de tener el documento. */
@@ -146,6 +145,12 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         almacen = Almacen.de(this);
         montar();
         uri = deIntencion(getIntent());
+        if (b != null) { /* también si llega el documento abierto: el fichero de los cambios es ya de esta, que lo borra al acabar */
+            tamanoDeAntes = b.getLong("tamano");
+            adjunto = b.getInt("adjunto");
+            String n = b.getString("cambios");
+            if (n != null) cambiosDeAntes = new File(getCacheDir(), new File(n).getName());
+        }
         Sesion s = (Sesion) getLastNonConfigurationInstance();
         if (s != null) {
             ses = s;
@@ -156,11 +161,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             finish();
         } else {
             if (b != null) {
-                cambiosDeAntes = b.getStringArray("cambios");
-                tamanoDeAntes = b.getLong("tamano");
-                adjunto = b.getInt("adjunto");
-                String n = b.getString("notas");
-                if (n != null) notasDeAntes = new File(getCacheDir(), new File(n).getName());
                 String t = b.getString("temporal");
                 if (t != null) Guardado.rescatarApuntado(this, t, uri);
             }
@@ -248,7 +248,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         acabada = true;
         if (dialogoClave != null) dialogoClave.dismiss();
         anotador.cerrar(false);
-        if (isFinishing()) olvidarNotas();
+        if (isFinishing()) olvidarCambios();
         interfaz.removeCallbacksAndMessages(null);
         if (menuTexto != null) menuTexto.finish();
         cerrarBusqueda();
@@ -344,15 +344,11 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         vista.formulario = ses.guardado.formulario;
         vista.notas = ses.guardado.notas;
         ses.guardado.pantalla = this;
-        if (nuevo && (cambiosDeAntes != null || notasDeAntes != null)) {
-            if (tamanoDeAntes != ses.ap.tamano) { /* otro fichero: irían a donde no son */
-                Toast.makeText(this, R.string.no_recuperado, Toast.LENGTH_LONG).show();
-            } else {
-                if (cambiosDeAntes != null) ses.guardado.formulario.deTextos(cambiosDeAntes);
-                if (notasDeAntes != null) recuperarNotas();
-            }
+        if (nuevo && cambiosDeAntes != null) {
+            /* en otro fichero irían a donde no son */
+            if (tamanoDeAntes != ses.ap.tamano) Toast.makeText(this, R.string.no_recuperado, Toast.LENGTH_LONG).show();
+            else recuperarCambios();
         }
-        cambiosDeAntes = null;
         alCambiarFormulario();
         if (destinoPendiente != null) {
             Uri u = destinoPendiente;
@@ -500,42 +496,42 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         super.onSaveInstanceState(b);
         if (isChangingConfigurations() && dialogoClave != null) dialogoClave.dismiss();
         b.putInt("adjunto", adjunto);
-        String[] v = ses != null ? ses.guardado.formulario.aTextos() : cambiosDeAntes;
-        if (ses != null) apuntarNotas();
+        if (ses != null) apuntarCambios();
         if (ses != null) b.putString("temporal", ses.guardado.apuntado());
-        if (v == null && notasDeAntes == null) return;
-        b.putStringArray("cambios", v);
-        if (notasDeAntes != null) b.putString("notas", notasDeAntes.getName());
+        if (cambiosDeAntes == null) return;
+        b.putString("cambios", cambiosDeAntes.getName());
         b.putLong("tamano", ses != null ? ses.ap.tamano : tamanoDeAntes);
     }
 
-    private void apuntarNotas() {
-        if (!ses.guardado.notas.hay()) {
-            olvidarNotas();
+    private void apuntarCambios() {
+        if (!ses.guardado.notas.hay() && !ses.guardado.formulario.hay()) {
+            olvidarCambios();
             return;
         }
         try {
-            if (notasDeAntes == null) notasDeAntes = File.createTempFile("notas", null, getCacheDir());
-            try (DataOutputStream s = new DataOutputStream(new java.io.BufferedOutputStream(Files.newOutputStream(notasDeAntes.toPath())))) {
+            if (cambiosDeAntes == null) cambiosDeAntes = File.createTempFile("cambios", null, getCacheDir());
+            try (DataOutputStream s = new DataOutputStream(new java.io.BufferedOutputStream(Files.newOutputStream(cambiosDeAntes.toPath())))) {
+                ses.guardado.formulario.escribir(s);
                 ses.guardado.notas.escribir(s);
             }
         } catch (IOException e) {
-            olvidarNotas(); /* sin sitio no hay copia, pero lo que se ve sigue aquí */
+            olvidarCambios(); /* sin sitio no hay copia, pero lo que se ve sigue aquí */
         }
     }
 
-    private void recuperarNotas() {
-        try (DataInputStream e = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(notasDeAntes.toPath())))) {
+    private void recuperarCambios() {
+        try (DataInputStream e = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(cambiosDeAntes.toPath())))) {
+            ses.guardado.formulario.leer(e);
             ses.guardado.notas.leer(e);
         } catch (IOException e) {
             /* el sistema puede haber vaciado la caché */
         }
     }
 
-    private void olvidarNotas() {
+    private void olvidarCambios() {
         //noinspection ResultOfMethodCallIgnored
-        if (notasDeAntes != null) notasDeAntes.delete();
-        notasDeAntes = null;
+        if (cambiosDeAntes != null) cambiosDeAntes.delete();
+        cambiosDeAntes = null;
     }
 
     private static byte[] utf8(Editable e) {

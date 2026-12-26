@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.kriptastudios.kriptaview;
 
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -158,25 +161,24 @@ final class Formulario {
 
     /* ---------- por si el sistema cierra la aplicación en segundo plano ---------- */
 
-    /** Cuatro textos por cambio; null si no hay o si es demasiado para el estado de una actividad. */
-    String[] aTextos() {
-        if (cambios.isEmpty()) return null;
-        List<String> v = new ArrayList<>();
-        int largo = 0;
+    void escribir(DataOutputStream s) throws IOException {
+        s.writeInt(cambios.size());
         for (Map.Entry<String, Cambio> e : cambios.entrySet()) {
             Cambio c = e.getValue();
-            v.add(e.getKey());
-            v.add(String.valueOf(c.id));
-            v.add(!c.marcable ? "t" : c.marca ? "s" : "n");
-            v.add(c.valor);
-            largo += e.getKey().length() + c.valor.length() + 16;
+            s.writeInt(c.id);
+            s.writeBoolean(c.marcable);
+            s.writeBoolean(c.marca);
+            Nota.escribir(s, e.getKey());
+            Nota.escribir(s, c.valor);
         }
-        return largo > 100000 ? null : v.toArray(new String[0]);
     }
 
-    void deTextos(String[] v) {
-        for (int i = 0; v != null && i + 3 < v.length; i += 4) {
-            cambios.put(v[i], new Cambio(Integer.parseInt(v[i + 1]), v[i + 3], !v[i + 2].equals("t"), v[i + 2].equals("s")));
+    void leer(DataInputStream e) throws IOException {
+        for (int n = e.readInt(); n > 0; n--) {
+            int id = e.readInt();
+            boolean marcable = e.readBoolean(), marca = e.readBoolean();
+            String clave = Nota.leerTexto(e);
+            cambios.put(clave, new Cambio(id, Nota.leerTexto(e), marcable, marca));
         }
     }
 
