@@ -8,6 +8,14 @@ $carpeta = Join-Path $env:TEMP "KriptaView prueba ñ $PID"
 $acceso = Join-Path ([Environment]::GetFolderPath('Programs')) 'KriptaView.lnk'
 if ((Test-Path $acceso) -or (Test-Path 'HKCU:\Software\KriptaView')) { throw 'KriptaView ya está instalado en esta cuenta.' }
 
+# De todos los programas: en una cuenta nueva no están, el instalador las crea y al quitarlo se quedan, vacías
+$comunes = 'Classes\.pdf', 'Classes\.pdf\OpenWithProgids', 'Classes\Applications', 'Microsoft\Windows\CurrentVersion\Uninstall' |
+    ForEach-Object { "HKEY_CURRENT_USER\Software\$_" }
+$fallos = @()
+function Falla($que) {
+    $script:fallos += $que
+    Write-Host "FALLO: $que"
+}
 function Foto {
     foreach ($k in 'Classes\.pdf', 'Classes\Applications', 'Classes\KriptaView.pdf', 'KriptaView', 'RegisteredApplications', 'Microsoft\Windows\CurrentVersion\Uninstall') {
         $c = "HKCU:\Software\$k"
@@ -20,34 +28,46 @@ function Foto {
 }
 function Lanzar($programa, $opciones) {
     $p = Start-Process $programa -ArgumentList $opciones -PassThru -Wait
-    if ($p.ExitCode) { throw "$programa ha acabado con $($p.ExitCode)" }
+    if ($p.ExitCode) { Falla "$programa ha acabado con $($p.ExitCode)" }
 }
 
 $antes = @(Foto)
 Lanzar $instalador '/S', "`"/D=$carpeta`""
 Lanzar $instalador '/S', "`"/D=$carpeta`""
 foreach ($f in 'KriptaView.exe', 'desinstalar.exe', 'avisos\1_KriptaView_NOTICE.txt', 'avisos\2_LICENSE.txt', 'avisos\4_libdeflate.txt', 'fuentes\OFL.txt') {
-    if (-not (Test-Path (Join-Path $carpeta $f))) { throw "Falta $f" }
+    if (-not (Test-Path (Join-Path $carpeta $f))) { Falla "Falta $f" }
 }
-if (-not (Test-Path $acceso)) { throw 'Falta el acceso directo' }
+if (-not (Test-Path $acceso)) { Falla 'Falta el acceso directo' }
 Set-Content (Join-Path $carpeta 'mio.txt') 'del usuario'
 Lanzar (Join-Path $carpeta 'desinstalar.exe') '/S'
 for ($i = 0; $i -lt 100 -and (Test-Path (Join-Path $carpeta 'desinstalar.exe')); $i++) { Start-Sleep -Milliseconds 100 }
 Start-Sleep -Milliseconds 500
 $queda = @(Get-ChildItem $carpeta -Recurse).Name -join ' '
-if ($queda -ne 'mio.txt') { throw "Queda: $queda" }
-function Limpio {
-    if (Test-Path $acceso) { throw 'Queda el acceso directo' }
-    $cambia = Compare-Object $antes @(Foto)
-    if ($cambia) { throw "El registro ha cambiado: $($cambia | Out-String)" }
+if ($queda -ne 'mio.txt') { Falla "Queda: $queda" }
+function Cambios { # los valores y las claves de dentro van en líneas aparte: de las comunes solo se perdona que estén
+    Compare-Object $antes @(Foto) | Where-Object { $_.SideIndicator -ne '=>' -or $_.InputObject -notin $comunes } |
+        ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
 }
-Limpio
+function Limpio($cuando) {
+    if (Test-Path $acceso) { Falla "Queda el acceso directo, $cuando" }
+    foreach ($c in Cambios) { Falla "El registro ha cambiado, ${cuando}: $c" }
+}
+Limpio 'al desinstalar'
+# La comprobación tiene que ver una clave y un valor que se queden
+$resto = 'HKCU:\Software\Classes\Applications\KriptaView.exe'
+[void](New-Item $resto -Force)
+if (-not (Cambios)) { Falla 'No se ve una clave que se queda' }
+Remove-Item $resto -Recurse
+$resto = 'HKCU:\Software\Classes\.pdf\OpenWithProgids'
+[void](New-ItemProperty $resto 'KriptaView.pdf' -Value '')
+if (-not (Cambios)) { Falla 'No se ve un valor que se queda' }
+Remove-ItemProperty $resto 'KriptaView.pdf'
 # En una carpeta con otras cosas, y sin comillas: va dentro de otra y no toca nada
 Set-Content (Join-Path $carpeta 'LICENSE') 'de otro'
 Set-Content (Join-Path $carpeta 'suyo.viejo') 'de otro'
 Lanzar $instalador "/D=$carpeta /S"
 $dentro = Join-Path $carpeta 'KriptaView'
-if (-not (Test-Path (Join-Path $dentro 'KriptaView.exe'))) { throw 'No se ha instalado dentro' }
+if (-not (Test-Path (Join-Path $dentro 'KriptaView.exe'))) { Falla 'No se ha instalado dentro' }
 # Al borrar los ajustes, solo lo que escribe el programa: en su carpeta de datos puede haber algo de otro
 $datos = Join-Path $carpeta 'datos de prueba'
 $env:KRIPTAVIEW_DATOS = $datos
@@ -59,9 +79,9 @@ for ($i = 0; $i -lt 100 -and (Test-Path $dentro); $i++) { Start-Sleep -Milliseco
 $env:KRIPTAVIEW_DATOS = $null
 for ($i = 0; $i -lt 100 -and @(Get-ChildItem $datos -Recurse -File).Count -gt 3; $i++) { Start-Sleep -Milliseconds 100 }
 $queda = @(Get-ChildItem $datos -Recurse -File | Sort-Object Name).Name -join ' '
-if ($queda -ne 'ajena.jpg ajeno.ps1 vacaciones-26abc.jpg') { throw "Queda en los datos: $queda" }
+if ($queda -ne 'ajena.jpg ajeno.ps1 vacaciones-26abc.jpg') { Falla "Queda en los datos: $queda" }
 Remove-Item -Recurse $datos
-Limpio
+Limpio 'al borrar los ajustes'
 # Con el acceso directo abierto por otro un momento, se quita igual
 Lanzar $instalador '/S', "`"/D=$dentro`""
 $otro = [IO.File]::Open($acceso, 'Open', 'Read', 'Read')
@@ -69,9 +89,10 @@ Start-Process (Join-Path $dentro 'desinstalar.exe') '/S'
 Start-Sleep -Milliseconds 700
 $otro.Close()
 for ($i = 0; $i -lt 100 -and (Test-Path $dentro); $i++) { Start-Sleep -Milliseconds 100 }
-Limpio
+Limpio 'con el acceso directo ocupado'
 $queda = @(Get-ChildItem $carpeta -Recurse).Name -join ' '
-if ($queda -ne 'LICENSE mio.txt suyo.viejo') { throw "Queda: $queda" }
-if ((Get-Content (Join-Path $carpeta 'LICENSE')) -ne 'de otro') { throw 'Se ha pisado un fichero ajeno' }
+if ($queda -ne 'LICENSE mio.txt suyo.viejo') { Falla "Queda al final: $queda" }
+if ((Get-Content (Join-Path $carpeta 'LICENSE')) -ne 'de otro') { Falla 'Se ha pisado un fichero ajeno' }
 Remove-Item -Recurse $carpeta
+if ($fallos) { throw "$($fallos.Count) fallos" }
 'bien'
