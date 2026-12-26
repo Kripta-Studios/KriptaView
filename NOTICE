@@ -92,5 +92,6 @@ kept. Third-party names and code belong to their authors.
    - zlib 1.3.1, (c) 1995-2024 Jean-loup Gailly y Mark Adler, con la licencia de zlib: https://zlib.net
    - El entorno de ejecución de mingw-w64, winpthreads y las bibliotecas de GCC (libgcc y libstdc++), enlazados dentro del
      programa. Las licencias completas están en windows/LICENCIAS-mingw.txt, que va en los paquetes.
-   - El motor lleva sus propias funciones matemáticas para dibujar igual que en Linux: ver motor/NOTICE, punto 10.
+   - El motor lleva sus propias funciones matemáticas, porque las de Windows redondean de otra forma: ver
+     motor/NOTICE, punto 10.
    - Los iconos de la interfaz salen de los de la aplicación de Android (android/res), de este mismo proyecto.
