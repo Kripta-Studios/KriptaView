@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Lo que se dice cuando algo va mal: una protección que no se admite no pide la contraseña, y un fichero grande que otro
- * programa acorta mientras se lee no cierra el visor y ofrece volver a abrirlo. */
+ * programa acorta mientras se lee no cierra el visor y ofrece volver a abrirlo. Lo que se anota mientras se abre la versión
+ * nueva no se pierde. */
 #include "pruebas_gtk.h"
 #include <unistd.h>
 
-enum { PAGINAS = 30, PROTEGIDO = 0, ABRIR, CORTADO, REABIERTO, HECHO };
+enum { PAGINAS = 30, PROTEGIDO = 0, ABRIR, CORTADO, REABIERTO, ANOTADO, HECHO };
 
 typedef struct guion {
     ventana *v;
@@ -95,6 +96,18 @@ static gboolean avanzar(gpointer datos) {
         gtk_button_clicked(GTK_BUTTON(v->reabrir));
     } else if (g->fase == REABIERTO && d != g->antes && !v->primera_pintura) {
         COMPROBAR(d && d->paginas == 3 && !gtk_widget_get_mapped(v->aviso), "ver la versión nueva, ya sin aviso");
+        size_t n;
+        uint8_t *b = hacer(2, 100, &n);
+        escribir(g->ruta, b, n);
+        free(b);
+        abrir(v, g->ruta, NULL);
+        COMPROBAR(gtk_widget_get_visible(v->espera), "se está abriendo otra versión");
+        agregar_nota(v, &(kv_nota_nueva){.clase = KV_NOTA_ICONO, .caja = {20, 20, 44, 44}, .color = 0xffdc38, .texto = "a la vez"});
+        g->antes = d;
+        g->fase = ANOTADO;
+    } else if (g->fase == ANOTADO) {
+        COMPROBAR(d == g->antes && d->paginas == 3 && hay_cambios(d), "la nota puesta mientras tanto sigue, en el documento en el que se puso");
+        COMPROBAR(gtk_widget_get_mapped(v->aviso), "y se dice por qué no se ve la versión nueva");
         g->fase = HECHO;
         gtk_widget_destroy(v->marco);
         return G_SOURCE_REMOVE;
@@ -133,6 +146,6 @@ int main(int argc, char **argv) {
     g_free(carpeta);
     g_free(g.ruta);
     g_free(g.protegido);
-    if (!fallos) puts("Avisos: protección no admitida y fichero acortado mientras se lee.");
+    if (!fallos) puts("Avisos: protección no admitida y fichero acortado mientras se lee y nota durante la recarga.");
     return r || fallos ? 1 : 0;
 }

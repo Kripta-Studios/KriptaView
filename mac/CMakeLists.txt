@@ -23,8 +23,7 @@ set(TEXTOS
     recursos/es.lproj/Localizable.strings recursos/es.lproj/InfoPlist.strings
     recursos/en.lproj/Localizable.strings recursos/en.lproj/InfoPlist.strings)
 
-add_executable(KriptaViewApp MACOSX_BUNDLE
-    fuente/main.m
+set(FUENTES
     fuente/KVAccesible.m
     fuente/KVAcerca.m
     fuente/KVAjustes.m
@@ -46,8 +45,8 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/KVPropiedades.m
     fuente/KVRecientes.m
     fuente/KVVentana.m
-    fuente/KVVisor.m
-    "${ICONO}" ${TEXTOS})
+    fuente/KVVisor.m)
+add_executable(KriptaViewApp MACOSX_BUNDLE fuente/main.m ${FUENTES} "${ICONO}" ${TEXTOS})
 
 set_source_files_properties("${ICONO}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 foreach(t ${TEXTOS})
@@ -115,4 +114,15 @@ if(KV_PRUEBAS AND KV_GUION)
     set_tests_properties(mac_cierre PROPERTIES TIMEOUT 330
         ENVIRONMENT "KV_GUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/cierre.guion;KV_LIMITE=300"
         FAIL_REGULAR_EXPRESSION "error -?[0-9];AddressSanitizer;runtime error")
+
+    # Otro programa cambia el fichero mientras se anota
+    add_executable(mac_recarga pruebas/recarga.m ${FUENTES})
+    set_target_properties(mac_recarga PROPERTIES OBJC_STANDARD 11 OBJC_EXTENSIONS ON)
+    target_include_directories(mac_recarga PRIVATE fuente)
+    target_compile_definitions(mac_recarga PRIVATE KV_GUION)
+    target_compile_options(mac_recarga PRIVATE -fobjc-arc ${KV_AVISOS} -Wno-unused-parameter)
+    target_link_libraries(mac_recarga PRIVATE kriptaview
+        "-framework AppKit" "-framework QuartzCore" "-framework IOSurface" "-framework ApplicationServices")
+    add_test(NAME mac_recarga COMMAND mac_recarga)
+    set_tests_properties(mac_recarga PROPERTIES TIMEOUT 120)
 endif()
