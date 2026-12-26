@@ -99,6 +99,7 @@ final class Guardado {
                     notas.noGuardadas();
                     borrar(hecho);
                     if (recien) Hilos.fondo(() -> quitar(app, destino));
+                    if (pantalla == null) decir(app, app.getString(R.string.no_guardado));
                     acabar(r, null);
                     return;
                 }
@@ -169,19 +170,34 @@ final class Guardado {
                 ContentValues v = new ContentValues();
                 v.put(MediaStore.MediaColumns.DISPLAY_NAME, nombre);
                 v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1); /* hasta que esté entero no lo ve nadie más */
                 u = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                 if (u == null) throw new FileNotFoundException();
                 copiar(app.getContentResolver(), f, u);
+                v.clear();
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                if (app.getContentResolver().update(u, v, null, null) != 1) throw new IOException("sin publicar");
                 borrar(f);
             } catch (IOException | RuntimeException e) {
                 Log.w("KriptaView", "rescatar", e); /* se queda en la caché */
-                if (u != null) quitar(app, u);
+                if (u != null) descartar(app, u);
                 nombre = null;
             }
             String s = nombre == null ? app.getString(R.string.no_guardado) : app.getString(R.string.rescatado_en, nombre);
-            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, s, Toast.LENGTH_LONG).show());
+            new Handler(Looper.getMainLooper()).post(() -> decir(app, s));
         });
     }
+
+    /** Lo que se ha quedado a medias en Descargas. */
+    private static void descartar(Context app, Uri u) {
+        try {
+            app.getContentResolver().delete(u, null, null);
+        } catch (RuntimeException e) {
+            Log.w("KriptaView", "descartar", e); /* sigue pendiente: el sistema lo borra a los días */
+        }
+    }
+
+    private static void decir(Context app, String s) { Toast.makeText(app, s, Toast.LENGTH_LONG).show(); }
 
     private void acabar(int error, Apertura sitio) {
         enMarcha = false;
