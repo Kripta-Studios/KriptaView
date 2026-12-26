@@ -428,6 +428,9 @@ static const char *razon_copia(const guardado *g) {
     if (g->error == KV_E_CONTRASENA) return T("Este documento está protegido y no se puede modificar.");
     if (g->error == KV_E_LETRA) return T("Algún texto lleva caracteres que no se pueden escribir en este documento.");
     if (g->error == KV_E_ARGUMENTO) return T("Revisa los valores del formulario y las anotaciones.");
+    if (g->error == KV_E_CAMBIADO)
+        return T("Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden "
+             "guardar. Siguen a la vista por si quieres copiarlos.");
     return T("No se pudo guardar la copia. Comprueba el destino y sus permisos.");
 }
 

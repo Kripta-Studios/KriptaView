@@ -249,6 +249,7 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
         e->error == KV_E_MEMORIA ? T("Falta memoria para guardar estas páginas.") :
         e->error == KV_E_CONTRASENA ? T("No se puede conservar la protección de este documento.") :
         e->error == KV_E_FORMATO ? T("No se pueden organizar las páginas de este documento.") :
+        e->error == KV_E_CAMBIADO ? T("Otro programa ha cambiado uno de estos PDF. Vuelve a abrirlo para usar sus páginas.") :
         T("No se pudo guardar la copia. Comprueba el destino y sus permisos.");
     if (!a->dialogo) { aviso(v, s); return; }
     estado_organizador(a);

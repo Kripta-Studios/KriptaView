@@ -1247,6 +1247,8 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
     if (err == KV_OK) err = kv_fichero_nuevo(docs[0], ruta, fd, escribir_copia, &q);
     if (err == KV_E_FICHERO && (c.mal || cifrado.mal || id.mal)) err = KV_E_MEMORIA;
     else if (err == KV_E_FICHERO && q.raro) err = KV_E_FORMATO;
+    for (int i = 0; i < n_docs && err != KV_OK; i++)
+        if (docs[i]->fd >= 0 && !kv_archivo_intacto(docs[i])) err = KV_E_CAMBIADO; /* y no por el destino */
     for (int k = 0; k < n_docs; k++) {
         free(fs[k].queda);
         free(fs[k].hecha);

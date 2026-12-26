@@ -340,7 +340,41 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
     free(b);
 }
 
+/* Juntar páginas de dos PDF cuando a uno, `cual`, lo han vaciado: o salen enteras, o no se escribe nada y se dice por qué. */
+static void juntar(size_t relleno, int cual) {
+    static const char *const ruta[] = {KV_TMP "/kv_juntar_a.pdf", KV_TMP "/kv_juntar_b.pdf"}, junto[] = KV_TMP "/kv_junto.pdf";
+    size_t n;
+    uint8_t *b = hacer(relleno, &n);
+    kv_doc *d[2];
+    kv_err e;
+    for (int i = 0; i < 2; i++) {
+        FILE *f = fopen(ruta[i], "wb");
+        if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+        d[i] = kv_doc_abrir(ruta[i], &e);
+        if (!d[i]) abort();
+    }
+    remove(junto);
+    if (truncate(ruta[cual], 4096)) abort();
+    const kv_unida v[] = {{0, 0, 0}, {1, 1, 0}};
+    e = kv_doc_unir(d, 2, v, 2, junto, -1);
+    kv_doc *j = kv_doc_abrir(junto, NULL);
+    if (e == KV_OK) {
+        for (int i = 0; i < 2; i++) COMPROBAR(j && roja(j, i, 0), "página %d de lo juntado", i + 1);
+    } else COMPROBAR(e == KV_E_CAMBIADO && !j, "juntar da %d, y %s fichero", (int)e, j ? "deja" : "no deja");
+#ifdef __linux__
+    COMPROBAR(e == KV_E_CAMBIADO, "juntar da %d", (int)e);
+#endif
+    kv_doc_cerrar(j);
+    for (int i = 0; i < 2; i++) {
+        kv_doc_cerrar(d[i]);
+        remove(ruta[i]);
+    }
+    remove(junto);
+    free(b);
+}
+
 int main(void) {
+    for (int i = 0; i < 4; i++) juntar(i < 2 ? 1000 : 17u << 20, i & 1);
     for (int que = VACIAR; que <= CRECER; que++)
         for (int k = 0; k < 3; k++) con_foto(k ? 17u << 20 : 1000, (cambio)que, k < 2);
 #ifdef __linux__

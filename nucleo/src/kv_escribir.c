@@ -730,9 +730,9 @@ static bool escribir_vigilado(void *ctx, int fd) {
 
 kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx) {
     vigilado v = {d, fn, ctx};
-    if (ruta) return por_temporal(ruta, NULL, escribir_vigilado, &v);
-    if (kv_es_original(d, fd)) return KV_E_ARGUMENTO;
-    return escribir_vigilado(&v, fd) ? KV_OK : KV_E_FICHERO;
+    if (!ruta && kv_es_original(d, fd)) return KV_E_ARGUMENTO;
+    kv_err e = ruta ? por_temporal(ruta, NULL, escribir_vigilado, &v) : escribir_vigilado(&v, fd) ? KV_OK : KV_E_FICHERO;
+    return e == KV_E_FICHERO && d->fd >= 0 && !kv_archivo_intacto(d) ? KV_E_CAMBIADO : e;
 }
 
 /* ---------- una foto de lo abierto ---------- */
@@ -812,7 +812,7 @@ static bool soltar_foto(kv_doc *d, const char *ruta, int fd, off_t desde) {
 static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd, const kv_buf *extra) {
     const uint8_t *datos = original ? d->sellado : d->proyectado ? NULL : d->datos;
     size_t n = original || !datos ? d->n_archivo : d->n_datos;
-    if (!datos && !kv_archivo_intacto(d)) return KV_E_FICHERO;
+    if (!datos && !kv_archivo_intacto(d)) return KV_E_CAMBIADO;
     entero e = {d, datos, n, extra, false};
     if (ruta) return por_temporal(ruta, &e, escribir_entero, &e);
     if (kv_es_original(d, fd)) return KV_E_ARGUMENTO;
