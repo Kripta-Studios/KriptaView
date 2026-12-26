@@ -178,16 +178,27 @@ final class Nota extends Caja {
 
     /* ---------- a un fichero, por si el sistema cierra la aplicación ---------- */
 
+    /** Un texto de cualquier largo, o null: `writeUTF` no pasa de 64 KB. */
+    static void escribir(DataOutputStream s, String x) throws IOException {
+        byte[] b = x == null ? null : Nucleo.utf8(x);
+        s.writeInt(b == null ? -1 : b.length);
+        if (b != null) s.write(b);
+    }
+
+    static String leerTexto(DataInputStream e) throws IOException {
+        int l = e.readInt();
+        if (l < 0) return null;
+        byte[] b = new byte[l];
+        e.readFully(b);
+        return Nucleo.cadena(b);
+    }
+
     static void escribir(DataOutputStream s, Nota n) throws IOException {
         s.writeBoolean(n != null);
         if (n == null) return;
         for (int x : new int[] {n.pagina, n.clase, n.id, n.color}) s.writeInt(x);
         for (float x : new float[] {n.x0, n.y0, n.x1, n.y1, n.opacidad, n.grosor}) s.writeFloat(x);
-        for (String x : new String[] {n.tipo, n.autor, n.texto, n.fecha}) {
-            byte[] b = x == null ? null : Nucleo.utf8(x);
-            s.writeInt(b == null ? -1 : b.length);
-            if (b != null) s.write(b);
-        }
+        for (String x : new String[] {n.tipo, n.autor, n.texto, n.fecha}) escribir(s, x);
         s.writeInt(n.puntos == null ? -1 : n.puntos.length);
         if (n.puntos != null) for (float x : n.puntos) s.writeFloat(x);
         s.writeInt(n.tramos == null ? -1 : n.tramos.length);
@@ -204,18 +215,10 @@ final class Nota extends Caja {
         n.poner(e.readFloat(), e.readFloat(), e.readFloat(), e.readFloat());
         n.opacidad = e.readFloat();
         n.grosor = e.readFloat();
-        String[] t = new String[4];
-        for (int i = 0; i < 4; i++) {
-            int l = e.readInt();
-            if (l < 0) continue;
-            byte[] b = new byte[l];
-            e.readFully(b);
-            t[i] = Nucleo.cadena(b);
-        }
-        n.tipo = t[0];
-        n.autor = t[1];
-        n.texto = t[2];
-        n.fecha = t[3];
+        n.tipo = leerTexto(e);
+        n.autor = leerTexto(e);
+        n.texto = leerTexto(e);
+        n.fecha = leerTexto(e);
         int l = e.readInt();
         if (l >= 0) n.puntos = new float[l];
         for (int i = 0; i < l; i++) n.puntos[i] = e.readFloat();

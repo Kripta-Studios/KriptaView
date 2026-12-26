@@ -65,6 +65,7 @@ final class Pruebas {
             recientes(tmp);
             marcas(tmp);
             mientrasSeGuarda();
+            formularioApuntado();
             anotaciones();
             cajas();
             System.loadLibrary("kriptaview_jni");
@@ -344,6 +345,34 @@ final class Pruebas {
             f.guardados();
             comprobar(!f.hay(), "si acaba igual que lo guardado, nada pendiente");
         }
+    }
+
+    private static Formulario idaYVuelta(Formulario f) throws java.io.IOException {
+        ByteArrayOutputStream s = new ByteArrayOutputStream();
+        f.escribir(new java.io.DataOutputStream(s));
+        Formulario g = new Formulario();
+        g.leer(new java.io.DataInputStream(new java.io.ByteArrayInputStream(s.toByteArray())));
+        return g;
+    }
+
+    /** Lo rellenado va y vuelve de un fichero cuando el sistema cierra la aplicación, sin límite de largo. */
+    private static void formularioApuntado() throws Exception {
+        char[] c = new char[300000];
+        Arrays.fill(c, 'ñ');
+        String largo = new String(c);
+        Formulario f = new Formulario();
+        Formulario.Campo texto = campo(1, Formulario.TEXTO, "texto", "", false), si = campo(2, Formulario.CASILLA, "si", "Si", false),
+                a = campo(3, Formulario.RADIO, "g", "a", true), b = campo(4, Formulario.RADIO, "g", "b", false),
+                vacio = campo(5, Formulario.TEXTO, "", "algo", false);
+        Formulario.Campo[] p = {texto, si, a, b, vacio};
+        f.escribir(texto, largo);
+        f.pulsar(si, p);
+        f.pulsar(b, p);
+        f.escribir(vacio, "");
+        Formulario g = idaYVuelta(f);
+        comprobar(g.valor(texto).equals(largo) && g.marcado(si) && !g.marcado(a) && g.marcado(b) && g.valor(vacio).isEmpty(), "lo rellenado vuelve");
+        List<Formulario.Cambio> v = f.foto(), w = g.foto();
+        comprobar(Arrays.equals(Formulario.ids(v), Formulario.ids(w)) && Arrays.deepEquals(Formulario.valores(v), Formulario.valores(w)), "y se guarda igual");
     }
 
     /** Guarda sin documento: los identificadores, seguidos desde `id`. */
@@ -1033,8 +1062,7 @@ final class Pruebas {
         q.escribir(notas, "uno\ndos");
         q.escribir(pais, "Francia");
         q.pulsar(acepto, v);
-        Formulario z = new Formulario();
-        z.deTextos(q.aTextos());
+        Formulario z = idaYVuelta(q);
         comprobar(z.foto().size() == 4 && z.valor(nombre).equals("Begoña") && z.marcado(acepto) && z.marcado(color), "ida y vuelta por el estado");
 
         /* guardar, volver a abrir y relevar sin perder el sitio */
