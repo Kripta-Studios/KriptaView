@@ -165,10 +165,10 @@ static bp_doc *abrir_motor(kv_doc *d) {
         b = bp_open_memory(d->datos, d->n_datos, error, sizeof(error));
     } else {
         snprintf(ruta, sizeof(ruta), "/dev/fd/%d", d->fd);
-        kv_hueco_abriendo(true);
+        int hueco = kv_hueco_abriendo(d->fd);
         b = bp_open_file(ruta, error, sizeof(error));
         if (b && b->owns_mmap) kv_hueco_vigilar(b->data, b->data_len);
-        kv_hueco_abriendo(false);
+        kv_hueco_abierto(hueco);
     }
     a_punto(b);
     if (primera) d->a_su_manera = b && error[0]; /* abre, pero la primera lectura falló */

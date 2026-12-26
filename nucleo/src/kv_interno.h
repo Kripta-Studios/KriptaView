@@ -86,8 +86,10 @@ bool kv_archivo_intacto(const kv_doc *d);
 bool kv_archivo_entero(kv_doc *d);
 
 /* kv_hueco.c: desde kv_hueco_vigilar hasta kv_hueco_dejar, antes de quitarla, leer una proyección a la que le falta fichero
- * da ceros en vez de cerrar el programa. Entre kv_hueco_abriendo(true) y (false), cualquiera. */
-void kv_hueco_abriendo(bool si);
+ * da ceros en vez de cerrar el programa. Entre kv_hueco_abriendo y kv_hueco_abierto(lo que dio), cualquiera de `fd`. Las
+ * demás caídas siguen su camino. */
+int kv_hueco_abriendo(int fd);
+void kv_hueco_abierto(int cual);
 void kv_hueco_vigilar(const void *p, size_t n);
 void kv_hueco_dejar(const void *p);
 
