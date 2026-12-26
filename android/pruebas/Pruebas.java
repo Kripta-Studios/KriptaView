@@ -1053,6 +1053,21 @@ final class Pruebas {
         byte[] otro = antes.clone(), largo = Arrays.copyOf(antes, antes.length + 200000);
         otro[otro.length - 7] ^= 1;
         comprobar(!encima(otro, despues) && !encima(largo, despues) && !encima(pdf(4, 612, 792, w), despues), "otra aplicación lo ha cambiado: guardar perdería lo suyo");
+        /* sin su primera línea: el núcleo se la pone al guardar */
+        byte[] sin = Arrays.copyOfRange(antes, 9, antes.length);
+        File s0 = new File(tmp, "sin cabecera.pdf"), s1 = new File(tmp, "con cabecera.pdf");
+        escribir(s0, sin);
+        Memoria ms = new Memoria();
+        Documento ds = abrir(s0, null, ms);
+        Formulario qs = new Formulario();
+        qs.escribir(campo(Formulario.leer(ds.s, 0), "nombre", 0), "Eva");
+        comprobar(new Edicion(qs, new Anotaciones()).escribir(ds.s, s1.getPath()) == Nucleo.OK, "guardar uno sin cabecera");
+        cerrar(ds, ms);
+        byte[] puesta = Files.readAllBytes(s1.toPath());
+        comprobar(puesta.length > sin.length && !Arrays.equals(sin, Arrays.copyOf(puesta, sin.length)), "no empieza igual");
+        comprobar(encima(sin, puesta) && encima(puesta, puesta), "pero nadie lo ha tocado");
+        sin[sin.length / 2] ^= 1;
+        comprobar(!encima(sin, puesta), "y si lo han tocado, se nota");
         Documento n = abrir(g, null, m2);
         comprobar(esperar(() -> Nucleo.calentar(n.s, d.s, 0)), "preparado antes de cambiar");
         comprobar(Nucleo.relevar(n.s, d.s), "relevo");

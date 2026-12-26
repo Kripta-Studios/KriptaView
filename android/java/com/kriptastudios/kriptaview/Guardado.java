@@ -2,13 +2,16 @@
 package com.kriptastudios.kriptaview;
 
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.util.Log;
+import android.widget.Toast;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -122,11 +125,13 @@ final class Guardado {
     /** Copia el temporal al destino. Bloquea. */
     private void llevar(Context app, Documento d, Uri destino, boolean recien) {
         int error = Nucleo.OK;
+        boolean tocado = false;
         Apertura a = new Apertura(destino);
         try {
             if (!recien && !encima(app.getContentResolver(), temporal, destino)) {
                 error = CAMBIADO;
             } else {
+                tocado = true;
                 copiar(app.getContentResolver(), temporal, destino);
                 a.trasGuardar(app, d, temporal.length());
             }
@@ -136,18 +141,45 @@ final class Guardado {
             if (recien) quitar(app, destino);
         }
         int r = error;
+        boolean aMedias = tocado;
         interfaz.post(() -> {
             if (r == Nucleo.OK) {
                 cortado = cambiado = false;
                 firmaVista = true;
             }
             else if (r == CAMBIADO) cambiado = true;
-            else if (!recien) cortado = true;
-            if (r == Nucleo.OK || pantalla == null) {
-                borrar(temporal);
-                temporal = null;
-            }
+            else if (!recien && aMedias) cortado = true;
+            if (r != Nucleo.OK && pantalla == null) rescatar(app, temporal, destino);
+            else if (r == Nucleo.OK) borrar(temporal);
+            if (r == Nucleo.OK || pantalla == null) temporal = null;
             acabar(r, r == Nucleo.OK ? a : null);
+        });
+    }
+
+    /** No se ha podido guardar y ya no hay ventana donde decirlo: a Descargas, que ahí se encuentra. */
+    private static void rescatar(Context app, File f, Uri destino) {
+        if (f == null) return;
+        Hilos.fondo(() -> {
+            Uri u = null;
+            String nombre = null;
+            try {
+                Apertura a = new Apertura(destino);
+                a.preguntar(app);
+                nombre = app.getString(R.string.rescatado, a.nombre.replaceFirst("(?i)\\.pdf$", ""));
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, nombre);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+                u = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) throw new FileNotFoundException();
+                copiar(app.getContentResolver(), f, u);
+                borrar(f);
+            } catch (IOException | RuntimeException e) {
+                Log.w("KriptaView", "rescatar", e); /* se queda en la caché */
+                if (u != null) quitar(app, u);
+                nombre = null;
+            }
+            String s = nombre == null ? app.getString(R.string.no_guardado) : app.getString(R.string.rescatado_en, nombre);
+            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, s, Toast.LENGTH_LONG).show());
         });
     }
 

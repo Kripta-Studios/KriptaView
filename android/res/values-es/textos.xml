@@ -137,6 +137,8 @@
     <string name="no_guardado">No se ha guardado</string>
     <string name="no_guardado_sitio">La aplicación que guarda este fichero no ha dejado escribirlo entero. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.</string>
     <string name="no_guardado_cambiado">Otra aplicación ha cambiado este fichero desde que lo abriste. No se ha tocado y tus cambios siguen aquí: guarda una copia para no perder ninguna de las dos versiones.</string>
+    <string name="rescatado">%s (con tus cambios).pdf</string>
+    <string name="rescatado_en">No se ha podido guardar en su sitio. Tus cambios están en Descargas, en «%s».</string>
     <string name="no_guardado_campos">El documento está dañado en alguna parte y no se han podido aplicar los cambios.</string>
     <string name="no_rellenable">Este documento está protegido y no se puede modificar.</string>
     <string name="campo_anterior">Campo anterior</string>

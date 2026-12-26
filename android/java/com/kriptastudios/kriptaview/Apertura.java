@@ -113,7 +113,7 @@ final class Apertura {
         }
     }
 
-    private void preguntar(Context c) {
+    void preguntar(Context c) {
         if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
             String[] q = {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
             try (Cursor r = c.getContentResolver().query(uri, q, null, null, null)) {

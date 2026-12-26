@@ -3,6 +3,7 @@ package com.kriptastudios.kriptaview;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,16 +23,27 @@ final class Edicion {
 
     /**
      * Si lo que hay en el sitio es el principio de lo que se va a poner. Al guardar solo se añade detrás del original, así
-     * que si no lo es, lo ha cambiado otra aplicación. Bloquea.
+     * que si no lo es, lo ha cambiado otra aplicación. Al que no decía ser un PDF, el núcleo le pone delante la línea que
+     * lo dice. Bloquea.
      */
     static boolean encima(InputStream hay, InputStream nuevo) throws IOException {
         byte[] a = new byte[1 << 16], b = new byte[1 << 16];
-        for (int n; (n = hay.read(a)) > 0; )
-            for (int i = 0, k; i < n; i += k) {
-                if ((k = nuevo.read(b, 0, n - i)) <= 0) return false;
-                for (int j = 0; j < k; j++) if (a[i + j] != b[j]) return false;
-            }
+        int n = llenar(hay, a);
+        if (!new String(a, 0, Math.min(n, 1024), StandardCharsets.ISO_8859_1).contains("%PDF-")) llenar(nuevo, new byte[PUESTA]);
+        for (; n > 0; n = llenar(hay, a)) {
+            if (llenar(nuevo, n == a.length ? b : (b = new byte[n])) < n) return false;
+            for (int i = 0; i < n; i++) if (a[i] != b[i]) return false;
+        }
         return true;
+    }
+
+    private static final int PUESTA = "%PDF-1.7\n".length();
+
+    /** Hasta llenarlo o hasta el final; devuelve cuántos. */
+    private static int llenar(InputStream e, byte[] b) throws IOException {
+        int n = 0;
+        for (int k; n < b.length && (k = e.read(b, n, b.length - n)) > 0; ) n += k;
+        return n;
     }
 
     void cambio(int pagina, int id, boolean borrar, int color, String texto) {

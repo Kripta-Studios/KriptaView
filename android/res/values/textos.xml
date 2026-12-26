@@ -138,6 +138,8 @@
     <string name="no_guardado">Not saved</string>
     <string name="no_guardado_sitio">The app that stores this file did not let us write all of it. Your changes are still here: you can save a copy somewhere else.</string>
     <string name="no_guardado_cambiado">Another app has changed this file since you opened it. It hasn’t been touched, and your changes are still here: save a copy so that neither version is lost.</string>
+    <string name="rescatado">%s (with your changes).pdf</string>
+    <string name="rescatado_en">It couldn’t be saved where it was. Your changes are in Downloads, in “%s”.</string>
     <string name="no_guardado_campos">Part of the document is damaged and the changes couldn’t be applied.</string>
     <string name="no_rellenable">This document is protected and can’t be changed.</string>
     <string name="campo_anterior">Previous field</string>
