@@ -405,6 +405,7 @@ static void abandonar() {
     c.lpszClassName = L"KriptaViewLienzo";
     RegisterClassW(&c);
     hija = CreateWindowExW(WS_EX_NOPARENTNOTIFY, c.lpszClassName, L"", WS_CHILD | WS_VISIBLE | WS_DISABLED, 0, 0, vt.pw, vt.ph, vt.h, nullptr, c.hInstance, nullptr);
+    if (hija) SetPropW(hija, L"UIA_WindowVisibilityOverridden", reinterpret_cast<HANDLE>(2)); /* que un lector de pantalla no la vea */
     repintar();
 }
 
