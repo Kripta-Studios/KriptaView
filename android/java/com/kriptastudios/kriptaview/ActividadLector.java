@@ -161,6 +161,8 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
                 adjunto = b.getInt("adjunto");
                 String n = b.getString("notas");
                 if (n != null) notasDeAntes = new File(getCacheDir(), new File(n).getName());
+                String t = b.getString("temporal");
+                if (t != null) Guardado.rescatarApuntado(this, t, uri);
             }
             abrir(new Apertura(uri), null);
         }
@@ -258,7 +260,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         if (ses != null) vista.acabarRelevo();
         vista.setDocumento(null, null);
         if (ses == null) return;
-        ses.guardado.soltar();
+        ses.guardado.soltar(!isFinishing() && !reabriendo);
         ses.textos.cerrar();
         ses.ap.doc.cerrar();
         ses = null;
@@ -500,6 +502,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         b.putInt("adjunto", adjunto);
         String[] v = ses != null ? ses.guardado.formulario.aTextos() : cambiosDeAntes;
         if (ses != null) apuntarNotas();
+        if (ses != null) b.putString("temporal", ses.guardado.apuntado());
         if (v == null && notasDeAntes == null) return;
         b.putStringArray("cambios", v);
         if (notasDeAntes != null) b.putString("notas", notasDeAntes.getName());

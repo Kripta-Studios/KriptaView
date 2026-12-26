@@ -21,6 +21,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Los cambios pendientes de un documento y cómo se guardan. Pasa de una actividad a la que la sustituye.
@@ -51,6 +53,8 @@ final class Guardado {
     boolean firmaVista;
     /** El documento que se ve, con todo aplicado, que no se ha podido llevar a su sitio. */
     private File temporal;
+    /** Los que se están llevando a su sitio sin interfaz: de esos ya se ocupa quien empezó. En el hilo principal. */
+    private static final Set<String> ACABANDO = new HashSet<>();
     private final Handler interfaz = new Handler(Looper.getMainLooper());
 
     boolean hay() { return temporal != null || sinEscribir(); }
@@ -204,12 +208,24 @@ final class Guardado {
         if (pantalla != null) pantalla.alGuardar(error, sitio);
     }
 
-    /** La interfaz ha terminado. Si se está guardando, se acaba. */
-    void soltar() {
+    /** La interfaz ha terminado. Si se está guardando, se acaba. `volvera`: la ha cerrado el sistema, y lo apuntado se rescata. */
+    void soltar(boolean volvera) {
         pantalla = null;
-        if (enMarcha) return;
-        borrar(temporal);
+        if (enMarcha) {
+            if (temporal != null) ACABANDO.add(temporal.getName());
+            return;
+        }
+        if (!volvera) borrar(temporal);
         temporal = null;
+    }
+
+    /** Para apuntarlo por si el sistema cierra la aplicación: dónde están los cambios que no se han podido llevar a su sitio. */
+    String apuntado() { return temporal != null ? temporal.getName() : null; }
+
+    /** Al volver: lo `apuntado` del documento `original`, a Descargas. */
+    static void rescatarApuntado(Context c, String apuntado, Uri original) {
+        File f = new File(c.getCacheDir(), new File(apuntado).getName());
+        if (!ACABANDO.contains(apuntado) && f.length() > 0) rescatar(c.getApplicationContext(), f, original);
     }
 
     private static void borrar(File f) {
