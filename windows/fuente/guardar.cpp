@@ -21,6 +21,7 @@ struct G {
     bool copia, aparte;
     int error;
     int64_t tam;
+    Huella antes;              /* la del que se abrió */
 };
 
 static void acabar(G *g);
@@ -121,12 +122,27 @@ static kv_err escribir(G *g, const wchar_t *donde) {
     return e;
 }
 
+/* Otro programa lo ha cambiado desde que se abrió: encima se perdería lo suyo */
+static bool ajeno(const G *g) {
+    Huella h;
+    return !g->copia && fichero_huella(g->ruta, &h) && memcmp(&h, &g->antes, sizeof(h));
+}
+
+static bool poner(const wchar_t *de, const wchar_t *a) {
+    char *x = a8(de), *y = a8(a);
+    const bool bien = !kv_w_rename(x, y);
+    free(x);
+    free(y);
+    return bien;
+}
+
 /* En otro hilo */
 static void hacer(G *g) {
     Huella h;
-    bool esta = fichero_huella(g->ruta, &h), mismo = esta && h.disco == g->viejo->huella.disco && h.fichero == g->viejo->huella.fichero;
-    if (!g->copia && esta && memcmp(&h, &g->viejo->huella, sizeof(h))) {
-        g->error = E_CAMBIADO; /* otro programa lo ha cambiado: encima se perdería lo suyo */
+    g->antes = g->viejo->huella;
+    bool mismo = fichero_huella(g->ruta, &h) && h.disco == g->antes.disco && h.fichero == g->antes.fichero;
+    if (ajeno(g)) {
+        g->error = E_CAMBIADO;
         return;
     }
     g->real = sin_enlace(g->ruta);
@@ -136,9 +152,17 @@ static void hacer(G *g) {
         return;
     }
     g->aparte = mismo && !sustituye_abiertos(g->real);
-    Txt donde = g->aparte ? al_lado(g->real) : g->real;
+    Txt donde = g->aparte || !g->copia ? al_lado(g->real) : g->real;
     g->error = escribir(g, donde);
     if (g->error != KV_OK) return;
+    if (!g->copia && !g->aparte) { /* escribirlo tarda: se mira otra vez justo antes de sustituirlo */
+        g->error = ajeno(g) ? E_CAMBIADO : poner(donde, g->real) ? KV_OK : KV_E_FICHERO;
+        if (g->error != KV_OK) {
+            DeleteFileW(ruta_larga(donde));
+            return;
+        }
+        donde = g->real;
+    }
     kv_err e = KV_OK;
     g->nuevo = doc_abrir(donde, nullptr, g->viejo, &e);
     if (g->nuevo) llevar_capas(g->viejo->d, g->nuevo->d);
@@ -214,13 +238,11 @@ static void acabar(G *g) {
         lec.viejo = nullptr;
         doc_cerrar(v, [](void *p) {
             G *q = static_cast<G *>(p);
-            struct R { bool bien; } *r = new R();
+            struct R { bool bien, cambiado; } *r = new R();
             Txt *de = new Txt(temporal);
             fondo([q, r, de] {
-                char *x = a8(*de), *y = a8(q->real);
-                r->bien = !kv_w_rename(x, y);
-                free(x);
-                free(y);
+                r->cambiado = ajeno(q);
+                r->bien = !r->cambiado && poner(*de, q->real);
                 if (r->bien && q->nuevo) fichero_huella(q->ruta, &q->nuevo->huella);
             }, [q, r, de] {
                 en_marcha = false;
@@ -228,7 +250,7 @@ static void acabar(G *g) {
                     temporal = L"";
                     en_su_sitio(q);
                     avisar(t(T_guardado));
-                } else fallo(KV_E_FICHERO);
+                } else fallo(r->cambiado ? E_CAMBIADO : KV_E_FICHERO);
                 if (r->bien) lo_siguiente();
                 delete de;
                 delete r;
