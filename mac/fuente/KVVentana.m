@@ -303,7 +303,7 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
         }
         NSString *clave = t.stringValue;
         t.stringValue = @"";
-        [d desbloquear:clave listo:^(BOOL si) { if (!si) [yo pedirClaveOtraVez:YES]; }];
+        [d desbloquear:clave listo:^(BOOL otra) { if (otra) [yo pedirClaveOtraVez:YES]; }];
     }];
 }
 

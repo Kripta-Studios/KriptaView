@@ -144,6 +144,7 @@
 "El fichero ya no existe, o no se puede leer." = "The file no longer exists, or it can’t be read.";
 "No es un PDF, o está demasiado dañado para leerlo." = "It isn’t a PDF, or it is too damaged to read.";
 "No hay memoria suficiente para abrirlo." = "There isn’t enough memory to open it.";
+"Este tipo de protección no se admite." = "This type of protection isn’t supported.";
 "Hace falta la contraseña" = "Password required";
 "«%@» está protegido. La contraseña no se guarda en ningún sitio." = "“%@” is protected. The password is not saved anywhere.";
 "La contraseña no es correcta" = "Wrong password";

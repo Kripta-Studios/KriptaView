@@ -24,7 +24,8 @@ final class Nucleo {
         abstract void busqueda(int generacion);
     }
 
-    static final int OK = 0, E_FICHERO = 1, E_FORMATO = 2, E_CONTRASENA = 3, E_MEMORIA = 4, E_ARGUMENTO = 5, E_LETRA = 6;
+    static final int OK = 0, E_FICHERO = 1, E_FORMATO = 2, E_CONTRASENA = 3, E_MEMORIA = 4, E_ARGUMENTO = 5, E_LETRA = 6,
+            E_PROTECCION = 7;
     static final int CERCA_NO_HAY = 0, CERCA_SEGURO = 1, CERCA_SIN_SABER = 2;
     static final int CONTINUO = 0, PAGINA = 1;
     static final int LIBRE = 0, AJUSTE_ANCHO = 1, AJUSTE_PAGINA = 2;

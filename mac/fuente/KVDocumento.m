@@ -83,6 +83,7 @@ void KVAbrir(NSURL *u) {
 static NSError *errorDe(kv_err e, NSURL *u) {
     NSString *por = e == KV_E_FICHERO ? L(@"El fichero ya no existe, o no se puede leer.")
                   : e == KV_E_MEMORIA ? L(@"No hay memoria suficiente para abrirlo.")
+                  : e == KV_E_PROTECCION ? L(@"Este tipo de protección no se admite.")
                   : L(@"No es un PDF, o está demasiado dañado para leerlo.");
     return [NSError errorWithDomain:@"KriptaView" code:e userInfo:@{
         NSLocalizedDescriptionKey: [NSString stringWithFormat:L(@"No se ha podido abrir «%@»."), u.lastPathComponent],
@@ -116,11 +117,12 @@ static NSError *errorDe(kv_err e, NSURL *u) {
 
 - (KVVentana *)ventana { return self.windowControllers.firstObject; }
 
-- (void)desbloquear:(NSString *)clave listo:(void (^)(BOOL))listo {
+- (void)desbloquear:(NSString *)clave listo:(void (^)(BOOL otra))listo {
     NSURL *u = self.fileURL;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         const char *c = clave.UTF8String;
-        KVFichero *f = [KVFichero abrir:u clave:c ?: "" error:NULL];
+        kv_err e = KV_OK;
+        KVFichero *f = [KVFichero abrir:u clave:c ?: "" error:&e];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (f) {
                 BOOL otra = self->_fichero != nil;
@@ -133,7 +135,13 @@ static NSError *errorDe(kv_err e, NSURL *u) {
                 [self.ventana documentoListo:otra];
                 [self apuntarAbierto];
             }
-            listo(f != nil);
+            listo(e == KV_E_CONTRASENA);
+            if (f || e == KV_E_CONTRASENA) return;
+            /* ya no está, o lo han cambiado mientras se escribía la contraseña */
+            [self avisar:[NSAlert alertWithError:errorDe(e, u)] hacer:^(NSModalResponse r) {
+                (void)r;
+                if (!self->_fichero) [self close];
+            }];
         });
     });
 }

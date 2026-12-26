@@ -139,6 +139,39 @@ static void solo_adjuntos(const char *dir) {
     COMPROBAR(!kv_doc_abrir_clave(ruta, -1, "otra", &e) && e == KV_E_CONTRASENA, "solo los adjuntos, con una mala: %d", (int)e);
 }
 
+/* Lo que ninguna contraseña abre no la pide, con ella ni sin ella; y al que sí sabemos abrir no le basta con una mala. */
+static void protecciones(void) {
+#define A32 "<4141414141414141414141414141414141414141414141414141414141414141>"
+#define A48 "<414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141>"
+    static const struct { const char *que, *cifrado; kv_err sin, con; } casos[] = {
+        {"con certificado", "<< /Filter /Adobe.PubSec /SubFilter /adbe.pkcs7.s5 /V 4 /CF << /A << /CFM /AESV2 /Recipients [<00>] >> >> /StmF /A /StrF /A >>",
+         KV_E_PROTECCION, KV_E_PROTECCION},
+        {"de otro programa", "<< /Filter /FOPN_fLock /V 1 /Length 40 >>", KV_E_PROTECCION, KV_E_PROTECCION},
+        {"/V 3", "<< /Filter /Standard /V 3 /R 3 /Length 128 /O " A32 " /U " A32 " /P -4 >>", KV_E_PROTECCION, KV_E_PROTECCION},
+        {"/R 7", "<< /Filter /Standard /V 5 /R 7 /Length 256 /O " A48 " /U " A48 " /P -4 >>", KV_E_PROTECCION, KV_E_PROTECCION},
+        {"método desconocido", "<< /Filter /Standard /V 5 /R 6 /O " A48 " /U " A48 " /P -4 /CF << /A << /CFM /AESV4 >> >> /StmF /A /StrF /A >>",
+         KV_E_PROTECCION, KV_E_PROTECCION},
+        {"sin /O ni /U", "<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 >>", KV_E_FORMATO, KV_E_FORMATO},
+        {"corriente", "<< /Filter /Standard /V 2 /R 3 /Length 128 /O " A32 " /U " A32 " /P -4 >>", KV_E_CONTRASENA, KV_E_CONTRASENA},
+    };
+    for (size_t i = 0; i < sizeof(casos) / sizeof(*casos); i++) {
+        const char *const obj[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                                   "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>", casos[i].cifrado};
+        char ruta[300];
+        size_t n;
+        uint8_t *p = pdf_con(obj, 4, "/Encrypt 4 0 R /ID [<00> <00>]", &n);
+        snprintf(ruta, sizeof(ruta), "%s/kv_proteccion_%d.pdf", KV_TMP, (int)getpid());
+        FILE *f = fopen(ruta, "wb");
+        COMPROBAR(f && fwrite(p, 1, n, f) == n, "no se puede escribir %s", ruta);
+        if (f) fclose(f);
+        free(p);
+        kv_err e = KV_OK;
+        COMPROBAR(!kv_doc_abrir(ruta, &e) && e == casos[i].sin, "%s, sin contraseña: %d", casos[i].que, (int)e);
+        COMPROBAR(!kv_doc_abrir_clave(ruta, -1, "clavé", &e) && e == casos[i].con, "%s, con contraseña: %d", casos[i].que, (int)e);
+        remove(ruta);
+    }
+}
+
 int main(int argc, char **argv) {
     static const char *const nombres[] = {"rc4_40", "rc4_128", "aes_128", "aes_256_r5", "aes_256", "aes_256_flujos"};
     if (argc < 2) return 2;
@@ -172,6 +205,7 @@ int main(int argc, char **argv) {
         cambiar(ruta, vacias[i], "", "Año");
     }
     solo_adjuntos(argv[1]);
+    protecciones();
     for (int i = 0; i < 6; i++) { /* la clave de otro no vale aunque la contraseña sea la misma */
         char uno[1024], otro[1024];
         kv_err e;

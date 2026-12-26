@@ -7,7 +7,7 @@
 @interface KVDocumento : NSDocument
 @property (nonatomic, readonly) KVFichero *fichero; /* nil mientras falte la contraseña */
 - (KVVentana *)ventana;
-- (void)desbloquear:(NSString *)clave listo:(void (^)(BOOL))listo; /* la clave no se guarda */
+- (void)desbloquear:(NSString *)clave listo:(void (^)(BOOL otra))listo; /* `otra`: no es esa; la clave no se guarda */
 - (void)guardarPosicion;
 @property (nonatomic, readonly) NSIndexSet *marcadores; /* páginas; se guardan con la posición, no en el PDF */
 - (void)alternarMarcador:(int)pagina;

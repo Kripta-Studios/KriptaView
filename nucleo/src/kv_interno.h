@@ -92,10 +92,10 @@ void kv_lectura_dejar(kv_doc *d);
 int kv_dibujo_tomar(kv_doc *d, bool primera);
 void kv_dibujo_dejar(kv_doc *d, int i);
 
-/* Documento cifrado que el motor no ha podido abrir: lo escribe en claro en *datos (free). false si la contraseña no
+/* Documento cifrado que el motor no ha podido abrir: lo escribe en claro en *datos (free). KV_E_CONTRASENA si no
  * vale. Sin contraseña (NULL) vale la llave de otro (`de`) si es la misma, y sin ninguna, solo si basta para leer el
  * documento: los adjuntos quedan como estaban. kv_cifrado.c */
-bool kv_descifrar(bp_doc *b, const char *contrasena, const kv_llave *de, uint8_t **datos, size_t *n, kv_llave *llave);
+kv_err kv_descifrar(bp_doc *b, const char *contrasena, const kv_llave *de, uint8_t **datos, size_t *n, kv_llave *llave);
 bool kv_sacar_llave(bp_doc *b, const char *contrasena, kv_llave *llave);
 /* /Encrypt como está en el tráiler, y la primera mitad de /ID, de la que sale la clave (NULL si no hay). */
 const bp_val *kv_cifrado_de(bp_doc *b, bp_arena *a, const bp_val **id);

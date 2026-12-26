@@ -34,10 +34,11 @@ typedef enum kv_err {
     KV_OK = 0,
     KV_E_FICHERO,      /* no existe o no se puede leer */
     KV_E_FORMATO,      /* no es un PDF o está demasiado dañado */
-    KV_E_CONTRASENA,   /* cifrado: falta la contraseña o no es esa (o usa un cifrado que no conocemos) */
+    KV_E_CONTRASENA,   /* cifrado: falta la contraseña o no es esa */
     KV_E_MEMORIA,
     KV_E_ARGUMENTO,
-    KV_E_LETRA         /* texto con caracteres que no se pueden escribir en el documento */
+    KV_E_LETRA,        /* texto con caracteres que no se pueden escribir en el documento */
+    KV_E_PROTECCION    /* al abrir: cifrado con un certificado o de una forma que no conocemos; pedir la contraseña no sirve */
 } kv_err;
 
 /* La carpeta con las letras para los PDF que usan Helvetica, Times o Courier sin llevarlas dentro (nucleo/fuentes). Sin ella,

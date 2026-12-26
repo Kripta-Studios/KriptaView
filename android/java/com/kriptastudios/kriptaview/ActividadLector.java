@@ -322,7 +322,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
                 } else {
                     ap.abandonar();
                     aviso(getString(r == Nucleo.E_FORMATO ? R.string.err_formato : r == Nucleo.E_MEMORIA ? R.string.err_memoria
-                            : r == -1 ? R.string.err_nativo : R.string.err_fichero));
+                            : r == Nucleo.E_PROTECCION ? R.string.err_proteccion : r == -1 ? R.string.err_nativo : R.string.err_fichero));
                 }
             });
         });

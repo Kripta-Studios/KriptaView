@@ -226,7 +226,8 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     if (pide_contrasena(d->bp[0])) {
         uint8_t *claro;
         size_t n;
-        if (!kv_descifrar(d->bp[0], contrasena, de, &claro, &n, &d->llave)) return fallo(d, err, KV_E_CONTRASENA);
+        kv_err e = kv_descifrar(d->bp[0], contrasena, de, &claro, &n, &d->llave);
+        if (e != KV_OK) return fallo(d, err, e);
         d->adjuntos_cifrados = d->llave.n == 0;
         bp_close(d->bp[0]);
         d->bp[0] = NULL;

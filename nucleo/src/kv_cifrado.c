@@ -119,25 +119,27 @@ static int metodo(bp_doc *d, bp_arena *a, const bp_val *enc, int v, const bp_val
     return M_RARO;
 }
 
-static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val *id, const char *contrasena, const kv_llave *de,
+/* KV_E_PROTECCION si no sabemos descifrarlo, tenga la contraseña que tenga. */
+static kv_err sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val *id, const char *contrasena, const kv_llave *de,
                         kv_llave *c) {
-    if (!bp_val_is_name(bp_dict_get_resolved(d, a, enc, "Filter"), "Standard")) return false;
+    if (!bp_val_is_name(bp_dict_get_resolved(d, a, enc, "Filter"), "Standard")) return KV_E_PROTECCION;
     int64_t v = bp_val_int(bp_dict_get_resolved(d, a, enc, "V"), 0), r = bp_val_int(bp_dict_get_resolved(d, a, enc, "R"), 0);
-    if (!((v == 1 || v == 2) && (r == 2 || r == 3)) && !(v == 4 && r == 4) && !(v == 5 && (r == 5 || r == 6))) return false;
+    if (!((v == 1 || v == 2) && (r == 2 || r == 3)) && !(v == 4 && r == 4) && !(v == 5 && (r == 5 || r == 6))) return KV_E_PROTECCION;
     c->v = (int)v;
     c->r = (int)r;
     const bp_val *em = bp_dict_get_resolved(d, a, enc, "EncryptMetadata"), *stmf = bp_dict_get_resolved(d, a, enc, "StmF");
     c->metadatos = !(v >= 4 && em && em->type == BP_VAL_BOOL && !em->u.b);
     c->flujo = metodo(d, a, enc, c->v, stmf);
     c->cadena = metodo(d, a, enc, c->v, bp_dict_get_resolved(d, a, enc, "StrF"));
-    if (c->flujo == M_RARO || c->cadena == M_RARO) return false;
+    if (c->flujo == M_RARO || c->cadena == M_RARO) return KV_E_PROTECCION;
     const bp_val *eff = bp_dict_get_resolved(d, a, enc, "EFF");
     c->adjunto = eff ? metodo(d, a, enc, c->v, eff) : c->flujo;
-    if (!contrasena && !de) return c->flujo == M_NADA && c->cadena == M_NADA; /* solo van cifrados los adjuntos */
+    if (!contrasena && !de && c->flujo == M_NADA && c->cadena == M_NADA) return KV_OK; /* solo van cifrados los adjuntos */
 
     size_t lado = v == 5 ? 48 : 32;
     const uint8_t *o = cadena(bp_dict_get_resolved(d, a, enc, "O"), lado), *u = cadena(bp_dict_get_resolved(d, a, enc, "U"), lado);
-    if (!o || !u) return false;
+    if (!o || !u) return KV_E_FORMATO;
+    if (!contrasena && !de) return KV_E_CONTRASENA;
 
     if (de) memcpy(c->k, de->k, sizeof(c->k));
     if (v == 5 && de) { /* /Perms va cifrado con la clave, y lleva dentro «adb» */
@@ -147,7 +149,7 @@ static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val 
         (void)bp_cf_aes_clave(&aes, c->k, 32);
         if (perms) bp_cf_aes_descifra(&aes, perms, claro);
         c->n = 32;
-        return perms && memcmp(claro + 9, "adb", 3) == 0;
+        return perms && memcmp(claro + 9, "adb", 3) == 0 ? KV_OK : KV_E_CONTRASENA;
     }
     if (v == 5) {
         const uint8_t *oe = cadena(bp_dict_get_resolved(d, a, enc, "OE"), 32), *ue = cadena(bp_dict_get_resolved(d, a, enc, "UE"), 32);
@@ -160,7 +162,7 @@ static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val 
             e = ue;
         } else {
             hash_r56(c->r, pw, np, o + 32, u, h);
-            if (!oe || memcmp(h, o, 32) != 0) return false;
+            if (!oe || memcmp(h, o, 32) != 0) return KV_E_CONTRASENA;
             e = oe;
             prop = u;
         }
@@ -171,7 +173,7 @@ static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val 
         memcpy(c->k, e, 32);
         bp_cf_aes_cbc_descifra(&aes, cero, c->k, 32);
         c->n = 32;
-        return true;
+        return KV_OK;
     }
 
     int64_t bits = 0;
@@ -206,7 +208,7 @@ static bool sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_val 
         bien = usuario_ok(c, u, ib, ni);
     }
     if (v == 4) c->n = 16; /* Acrobat, con una más corta, sigue con ella y ceros detrás: issue19484 de pdf.js */
-    return bien;
+    return bien ? KV_OK : KV_E_CONTRASENA;
 }
 
 /* ---------- descifrar ---------- */
@@ -383,28 +385,31 @@ const bp_val *kv_cifrado_de(bp_doc *d, bp_arena *a, const bp_val **id) {
     return tr ? bp_dict_get(tr, "Encrypt") : NULL;
 }
 
-/* El diccionario de cifrado, en `a`; NULL si no se entiende o la contraseña no vale. */
-static const bp_val *abrir(bp_doc *d, bp_arena *a, const char *contrasena, const kv_llave *de, kv_llave *c) {
+/* El diccionario de cifrado, en `a`; NULL si no se entiende o la contraseña no vale, y por qué. */
+static const bp_val *abrir(bp_doc *d, bp_arena *a, const char *contrasena, const kv_llave *de, kv_llave *c, kv_err *e) {
     const bp_val *id, *er = kv_cifrado_de(d, a, &id), *enc = er ? bp_resolve(d, a, (bp_val *)(uintptr_t)er) : NULL;
     memset(c, 0, sizeof(*c));
-    return kv_es(enc, BP_VAL_DICT) && sacar_clave(d, a, enc, id, contrasena, de, c) ? enc : NULL;
+    *e = kv_es(enc, BP_VAL_DICT) ? sacar_clave(d, a, enc, id, contrasena, de, c) : KV_E_FORMATO;
+    return *e == KV_OK ? enc : NULL;
 }
 
 bool kv_sacar_llave(bp_doc *d, const char *contrasena, kv_llave *llave) {
     bp_arena a;
     bp_arena_init(&a, 8192);
-    bool bien = abrir(d, &a, contrasena, NULL, llave) != NULL;
+    kv_err e;
+    bool bien = abrir(d, &a, contrasena, NULL, llave, &e) != NULL;
     bp_arena_free(&a);
     return bien;
 }
 
-bool kv_descifrar(bp_doc *d, const char *contrasena, const kv_llave *de, uint8_t **datos, size_t *n, kv_llave *llave) {
+kv_err kv_descifrar(bp_doc *d, const char *contrasena, const kv_llave *de, uint8_t **datos, size_t *n, kv_llave *llave) {
     bp_arena a;
     bp_arena_init(&a, 8192);
-    const bp_val *enc = abrir(d, &a, contrasena, de, llave), *tr = trailer(d, &a), *er = bp_dict_get(tr, "Encrypt");
+    kv_err motivo;
+    const bp_val *enc = abrir(d, &a, contrasena, de, llave, &motivo), *tr = trailer(d, &a), *er = bp_dict_get(tr, "Encrypt");
     if (!enc) {
         bp_arena_free(&a);
-        return false;
+        return motivo;
     }
     const kv_llave *c = llave;
     int obj_enc = er->type == BP_VAL_REF ? er->u.ref.num : 0;
@@ -475,8 +480,8 @@ bool kv_descifrar(bp_doc *d, const char *contrasena, const kv_llave *de, uint8_t
     }
     free(xr);
     bp_arena_free(&a);
-    if (s.mal) { free(s.s); return false; }
+    if (s.mal) { free(s.s); return KV_E_MEMORIA; }
     *datos = (uint8_t *)s.s;
     *n = s.n;
-    return true;
+    return KV_OK;
 }

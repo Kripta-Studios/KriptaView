@@ -84,6 +84,7 @@
     <string name="err_fichero">The file no longer exists, or the app that holds it does not allow reading it.</string>
     <string name="err_formato">It isn’t a PDF, or it is too damaged to read.</string>
     <string name="err_memoria">There isn’t enough memory to open it.</string>
+    <string name="err_proteccion">This type of protection isn’t supported.</string>
     <string name="err_nativo">This device is not supported: KriptaView needs a 64-bit ARM processor.</string>
     <string name="quitar_recientes">Remove from recent</string>
     <string name="quitado">Removed from recent</string>

@@ -122,6 +122,7 @@ static void abrir_origen(documento *d, gpointer datos) {
     f->pdf = kv_doc_abrir(f->ruta, &error);
     if (!f->pdf) {
         i->error = error == KV_E_CONTRASENA ? "Este PDF requiere contraseña. Ábrelo como documento principal." :
+                   error == KV_E_PROTECCION ? "Este tipo de protección no se admite." :
                    error == KV_E_MEMORIA ? "Falta memoria para abrir el PDF." :
                    "No se pudo abrir el PDF que quieres añadir.";
         return;

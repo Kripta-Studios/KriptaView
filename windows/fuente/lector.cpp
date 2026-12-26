@@ -608,7 +608,8 @@ void montar_lector() {
         }
     } else if (lec.error != KV_OK) {
         float w = menor(vt.w - 48, 420.f), x = (vt.w - w) / 2, y = vt.h_ * 0.35f;
-        const wchar_t *s = t(lec.error == KV_E_FICHERO ? T_err_fichero : lec.error == KV_E_MEMORIA ? T_err_memoria : T_err_formato);
+        const wchar_t *s = t(lec.error == KV_E_FICHERO ? T_err_fichero : lec.error == KV_E_MEMORIA ? T_err_memoria :
+                             lec.error == KV_E_PROTECCION ? T_err_proteccion : T_err_formato);
         Pieza &q = p_texto(caja(x, y, w, 30), t(T_err_titulo), 20, C_TEXTO, P_CENTRO | P_MEDIO);
         q.rol = R_TITULO;
         p_texto(caja(x, y + 40, w, 66), s, 15, C_SUAVE, P_CENTRO | P_LINEAS | P_ARRIBA);

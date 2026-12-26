@@ -83,6 +83,7 @@
     <string name="err_fichero">El fichero ya no existe, o la aplicación que lo guarda no deja leerlo.</string>
     <string name="err_formato">No es un PDF, o está demasiado dañado para leerlo.</string>
     <string name="err_memoria">No hay memoria suficiente para abrirlo.</string>
+    <string name="err_proteccion">Este tipo de protección no se admite.</string>
     <string name="err_nativo">Este dispositivo no es compatible: KriptaView necesita un procesador ARM de 64 bits.</string>
     <string name="quitar_recientes">Quitar de recientes</string>
     <string name="quitado">Quitado de recientes</string>

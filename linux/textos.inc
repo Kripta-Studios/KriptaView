@@ -198,6 +198,7 @@
 /* Abrir */
 {"No se puede abrir el documento", "Can’t open the document"},
 {"No hay memoria suficiente para abrirlo.", "There isn’t enough memory to open it."},
+{"Este tipo de protección no se admite.", "This type of protection isn’t supported."},
 {"El fichero ya no existe, o no se puede leer.", "The file no longer exists, or it can’t be read."},
 {"No es un PDF, o está demasiado dañado para leerlo.", "It isn’t a PDF, or it is too damaged to read."},
 {"Hace falta la contraseña", "Password required"},

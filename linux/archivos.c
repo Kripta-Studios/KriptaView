@@ -391,6 +391,7 @@ static void listo(ventana *v, documento *origen, gpointer datos) {
     if (a->error != KV_OK || !a->nuevo->teselas) {
         mostrar_error(v, a->error == KV_E_MEMORIA ? T("No hay memoria suficiente para abrirlo.") :
                          a->error == KV_E_FICHERO ? T("El fichero ya no existe, o no se puede leer.") :
+                         a->error == KV_E_PROTECCION ? T("Este tipo de protección no se admite.") :
                          T("No es un PDF, o está demasiado dañado para leerlo."));
         return;
     }
