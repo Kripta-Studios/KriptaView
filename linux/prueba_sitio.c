@@ -274,7 +274,7 @@ static void cortado(bool en_medio) {
     size_t n = c + MEDIO, x = n + (size_t)sprintf(b + n, "\nendstream\nendobj\n");
     n = x + (size_t)sprintf(b + x, "xref\n0 5\n0000000000 65535 f \n");
     for (int i = 1; i < 5; i++) {
-        char o[16];
+        char o[32];
         snprintf(o, sizeof(o), "\n%d 0 obj", i);
         n += (size_t)sprintf(b + n, "%010d 00000 n \n", (int)(strstr(b, o) + 1 - b));
     }
