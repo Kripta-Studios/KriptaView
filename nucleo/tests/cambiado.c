@@ -6,7 +6,14 @@
 
 #include "esperar.h"
 #include "prueba.h"
-/* En APFS se lee de un clon, y al acortar no hay SIGBUS. En exFAT, sí: -DKV_SIN_CLON -DKV_TMP='"/Volumes/..."'. */
+/* En APFS se lee de un clon, y al acortar no hay SIGBUS. En exFAT, sí: -DKV_SIN_CLON -DKV_TMP='"/Volumes/..."'.
+ * En HFS+, además, -DKV_HFS: las fechas van de segundo en segundo, y por eso guardar también tarda; y lo que falta de un
+ * fichero acortado se sigue leyendo, sin SIGBUS. */
+#ifdef KV_HFS
+#define KV_VUELTAS 5
+#else
+#define KV_VUELTAS 20
+#endif
 #if defined(__linux__) || defined(KV_SIN_CLON)
 #define SIN_CLON 1
 #else
@@ -315,9 +322,9 @@ static void repuesto(const char *ruta, const uint8_t *b, size_t n, double cuando
 }
 
 /* Mientras se guarda, lo vacían, lo agrandan de golpe, lo rellenan igual y le devuelven su fecha: a mitad se leen ceros y al acabar
- * parece que nadie lo ha tocado. O sale bien, o se dice. */
-static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n) {
-    enum { VUELTAS = 20 };
+ * parece que nadie lo ha tocado. O sale bien, o se dice; y con la foto hecha antes, `asegurar`, sale siempre bien. */
+static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n, bool asegurar) {
+    enum { VUELTAS = KV_VUELTAS < SALTO ? KV_VUELTAS : KV_VUELTAS / SALTO };
     static const uint8_t ceros[256];
     static const char *const que[] = {"organizar", "anotar", "copiar"};
     char junto[320];
@@ -332,6 +339,10 @@ static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n) {
             struct stat st;
             kv_doc *d = kv_doc_abrir(ruta, NULL);
             if (!d || stat(ruta, &st)) abort();
+            if (asegurar) {
+                (void)kv_doc_asegurar(d, KV_TMP);
+                ESPERAR(kv_doc_asegurar(d, KV_TMP));
+            }
 #ifdef __APPLE__
             struct timespec fecha = st.st_mtimespec;
 #else
@@ -354,11 +365,11 @@ static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n) {
                 size_t k = fread(c, 1, 2 * n, f);
                 fclose(f);
                 COMPROBAR(!memmem(c, k, ceros, sizeof(ceros)), "%s, vuelta %d: se da por buena una copia con ceros", que[m], v);
-            } else COMPROBAR(e == KV_E_CAMBIADO, "%s, vuelta %d: da %d", que[m], v, (int)e);
+            } else COMPROBAR(e == KV_E_CAMBIADO && !asegurar, "%s, vuelta %d%s: da %d", que[m], v, asegurar ? ", con foto" : "", (int)e);
             kv_doc_cerrar(d);
             remove(junto);
         }
-        printf("en plena copia, %s: %d bien de %d\n", que[m], bien, VUELTAS);
+        printf("en plena copia, %s%s: %d bien de %d\n", que[m], asegurar ? " con foto" : "", bien, VUELTAS);
     }
     free(c);
 }
@@ -504,7 +515,8 @@ static void a_medias(void) {
         repuesto(ruta, b, n, (double)v / VUELTAS);
     }
     printf("a medias: %.0f ms por página, %d enteras de %d; repuesto, %d\n", tarda * 1e3, enteras, VUELTAS + 1, enteras_repuestas);
-    en_plena_copia(ruta, b, n);
+    en_plena_copia(ruta, b, n, false);
+    en_plena_copia(ruta, b, n, true);
     con_permisos(ruta, b, n);
     remove(ruta);
     free(b);
@@ -577,6 +589,9 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
     FILE *f = fopen(ruta, "wb");
     COMPROBAR(f && fwrite(b, 1, n, f) == n, "no se puede escribir %s", ruta);
     if (f) fclose(f);
+#ifdef KV_HFS
+    esperar_seguido(1.1); /* que el cambio caiga en otro segundo */
+#endif
     kv_err e;
     kv_doc *d = kv_doc_abrir(ruta, &e);
     COMPROBAR(d, "abrir: %d", (int)e);
@@ -620,8 +635,9 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
     free(b);
 }
 
-/* Juntar páginas de dos PDF cuando a uno, `cual`, lo han vaciado: o salen enteras, o no se escribe nada y se dice por qué. */
-static void juntar(size_t relleno, int cual) {
+/* Juntar páginas de dos PDF cuando a uno, `cual`, lo han vaciado: o salen enteras, o no se escribe nada y se dice por qué. Los
+ * pequeños están en memoria, y de los que tienen foto se usa la foto: salen siempre. */
+static void juntar(size_t relleno, int cual, bool asegurar) {
     static const char *const ruta[] = {KV_TMP "/kv_juntar_a.pdf", KV_TMP "/kv_juntar_b.pdf"}, junto[] = KV_TMP "/kv_junto.pdf";
     size_t n;
     uint8_t *b = hacer(relleno, &n);
@@ -633,6 +649,10 @@ static void juntar(size_t relleno, int cual) {
         d[i] = kv_doc_abrir(ruta[i], &e);
         if (!d[i]) abort();
     }
+    if (asegurar) {
+        (void)kv_doc_asegurar(d[cual], KV_TMP);
+        ESPERAR(kv_doc_asegurar(d[cual], KV_TMP));
+    }
     remove(junto);
     bool corto = truncate(ruta[cual], 4096) == 0; /* Windows no deja */
     const kv_unida v[] = {{0, 0, 0}, {1, 1, 0}};
@@ -641,8 +661,9 @@ static void juntar(size_t relleno, int cual) {
     if (e == KV_OK) {
         for (int i = 0; i < 2; i++) COMPROBAR(j && roja(j, i, 0), "página %d de lo juntado", i + 1);
     } else COMPROBAR(e == KV_E_CAMBIADO && !j, "juntar da %d, y %s fichero", (int)e, j ? "deja" : "no deja");
+    if (asegurar || relleno < 16u << 20) COMPROBAR(e == KV_OK, "juntar da %d, y no hacía falta el fichero", (int)e);
 #if SIN_CLON
-    COMPROBAR(e == KV_E_CAMBIADO, "juntar da %d", (int)e);
+    else COMPROBAR(e == KV_E_CAMBIADO, "juntar da %d", (int)e);
 #endif
     COMPROBAR(corto || e == KV_OK, "juntar da %d sin haber cambiado nada", (int)e);
     kv_doc_cerrar(j);
@@ -655,14 +676,16 @@ static void juntar(size_t relleno, int cual) {
 }
 
 int main(void) {
-    for (int i = 0; i < 4; i++) juntar(i < 2 ? 1000 : 17u << 20, i & 1);
+    for (int i = 0; i < 6; i++) juntar(i < 2 ? 1000 : 17u << 20, i & 1, i > 3);
     for (int que = VACIAR; que <= CRECER; que++)
         for (int k = 0; k < 3; k++) con_foto(k ? 17u << 20 : 1000, (cambio)que, k < 2);
 #ifndef _WIN32
+#ifndef KV_HFS
     if (SIN_CLON) {
         hueco();
         huecos_a_la_vez();
     }
+#endif
     a_medias();
     a_medio_abrir();
     static const int por_ciento[] = {40, 70, 99};

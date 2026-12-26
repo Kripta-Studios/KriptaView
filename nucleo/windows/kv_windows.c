@@ -95,6 +95,12 @@ int kv_w_open(const char *ruta, int modo, ...) {
     return fd;
 }
 
+bool kv_w_temporal(char *ruta, size_t n) {
+    wchar_t w[MAX_PATH + 1];
+    DWORD k = GetTempPathW(MAX_PATH + 1, w);
+    return k > 0 && k <= MAX_PATH && WideCharToMultiByte(CP_UTF8, 0, w, -1, ruta, (int)n, NULL, NULL) > 0;
+}
+
 int kv_w_mkstemp(char *t) {
     static const char LETRAS[] = "abcdefghijklmnopqrstuvwxyz234567";
     size_t n = strlen(t);
