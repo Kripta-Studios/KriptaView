@@ -333,9 +333,9 @@ void kv_capas_aplicar(kv_doc *d, bp_doc *b, unsigned *version) {
     pthread_mutex_unlock(&d->mu_capas);
     if (!off) return;
     /* lo que recuerda de cada objeto; si el documento no apagaba nada, no lo ha pedido */
-    if (!b->oc_memo && b->xref_cap > 0 && (b->oc_memo = bp_arena_alloc(&b->meta_arena, (size_t)b->xref_cap)) != NULL)
+    if (!b->oc_memo && b->xref_cap > 0 && (b->oc_memo = bp_arena_alloc(&b->meta_arena, (size_t)b->xref_cap * sizeof(*b->oc_memo))) != NULL)
         b->oc_memo_n = b->xref_cap;
-    if (b->oc_memo) memset(b->oc_memo, 0, (size_t)b->oc_memo_n);
+    if (b->oc_memo) memset(b->oc_memo, 0, (size_t)b->oc_memo_n * sizeof(*b->oc_memo));
     b->oc_pasos = 0;
     bp_trim_caches(b); /* guarda formularios ya dibujados */
 }
