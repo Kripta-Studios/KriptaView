@@ -310,8 +310,20 @@ ID2D1SolidColorBrush *pincel(D2D1_COLOR_F c) {
 static ID3D11Device *volatile preparada;
 static volatile LONG preparando;
 static volatile bool sin_tarjeta;
+static bool con_tarjeta;                /* lo que hay en d3 es ella, y no el software */
+static ID3D11Device *volatile tarjeta;  /* no se suelta nunca: solo se deja si falla, y entonces no se pide otra */
+static volatile unsigned suya;          /* la `generacion` de lo que se ha subido a ella */
+static volatile bool abandonada;
+static HWND hija;
+#ifdef KV_PRUEBAS_UI
+HRESULT prueba_tarjeta(ID3D11Device **r);
+bool prueba_con_tarjeta() { return con_tarjeta; }
+#endif
 
 static HRESULT dispositivo(D3D_DRIVER_TYPE q, ID3D11Device **r) {
+#ifdef KV_PRUEBAS_UI
+    if (q == D3D_DRIVER_TYPE_HARDWARE) return prueba_tarjeta(r); /* las pruebas no usan la del equipo */
+#endif
     return D3D11CreateDevice(nullptr, q, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, r, nullptr, nullptr);
 }
 
@@ -331,8 +343,16 @@ static void preparar_tarjeta() {
     else sin_tarjeta = true, preparando = 0;
 }
 
+static bool rota() { return abandonada || (tarjeta && tarjeta->GetDeviceRemovedReason() != S_OK); }
+
 static bool crear() {
     d3.p = static_cast<ID3D11Device *>(InterlockedExchangePointer(reinterpret_cast<void *volatile *>(&preparada), nullptr));
+    con_tarjeta = d3.p;
+    if (con_tarjeta) {
+        suya = generacion;
+        tarjeta = d3.p;
+        if (rota()) return false;
+    }
     HRESULT r = S_OK;
     provisional = !d3.p && !sin_tarjeta;
     if (!d3.p) r = dispositivo(D3D_DRIVER_TYPE_WARP, d3.sale());
@@ -358,13 +378,43 @@ static bool crear() {
     s.Scaling = DXGI_SCALING_NONE;
     s.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
     s.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    if (FAILED(f->CreateSwapChainForHwnd(d3, vt.h, &s, nullptr, nullptr, cadena.sale()))) return false;
+    if (FAILED(f->CreateSwapChainForHwnd(d3, hija ? hija : vt.h, &s, nullptr, nullptr, cadena.sale()))) return false;
     f->MakeWindowAssociation(vt.h, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
     vt.d = ctx;
     return true;
 }
 
+static LRESULT CALLBACK hija_proc(HWND h, UINT m, WPARAM w, LPARAM l) { return m == WM_NCHITTEST ? HTTRANSPARENT : DefWindowProcW(h, m, w, l); }
+
+/* La tarjeta ha fallado. Soltar lo que tenía entra en su controlador, que a medio caer se lleva el programa y los cambios sin
+ * guardar: se deja todo como está y se sigue por software hasta cerrar. La ventana no admite otra cadena mientras viva la de la
+ * tarjeta, así que se dibuja en una hija que la cubre y no recibe nada. */
+static void abandonar() {
+    abandonada = sin_tarjeta = true;
+    con_tarjeta = false;
+    lienzo.p = nullptr;
+    brocha.p = nullptr;
+    ctx.p = nullptr;
+    cadena.p = nullptr;
+    dev.p = nullptr;
+    d3c.p = nullptr;
+    d3.p = nullptr;
+    WNDCLASSW c = {};
+    c.lpfnWndProc = hija_proc;
+    c.hInstance = GetModuleHandleW(nullptr);
+    c.lpszClassName = L"KriptaViewLienzo";
+    RegisterClassW(&c);
+    hija = CreateWindowExW(WS_EX_NOPARENTNOTIFY, c.lpszClassName, L"", WS_CHILD | WS_VISIBLE | WS_DISABLED, 0, 0, vt.pw, vt.ph, vt.h, nullptr, c.hInstance, nullptr);
+    repintar();
+}
+
+/* de varios hilos */
+void soltar_dibujo(ID2D1Bitmap *b, unsigned de) {
+    if (b && !(de == suya && rota())) b->Release();
+}
+
 static void soltar(bool se_pierde = true) {
+    if (con_tarjeta) abandonar();
     if (d3c.p && ctx.p) { /* la ventana no admite otra cadena mientras quede algo de esta por acabar */
         ctx->SetTarget(nullptr);
         lienzo.soltar();
@@ -398,6 +448,8 @@ static bool poner_lienzo() {
 }
 
 void lienzo_cambia() {
+    if (con_tarjeta && rota()) soltar();
+    if (hija) SetWindowPos(hija, nullptr, 0, 0, vt.pw, vt.ph, SWP_NOZORDER | SWP_NOACTIVATE);
     if (!cadena.p) return;
     ctx->SetTarget(nullptr);
     lienzo.soltar();
@@ -407,9 +459,13 @@ void lienzo_cambia() {
 bool dibujo_empezar() {
     if (provisional && sin_tarjeta) provisional = false;
     if (provisional && preparada) soltar(false);
+    if (con_tarjeta && rota()) soltar();
     if (!cadena.p) {
         if (d3.p) soltar();
-        if (!crear()) return false;
+        if (!crear()) {
+            if (con_tarjeta) soltar(); /* el fotograma siguiente, por software */
+            return false;
+        }
     }
     if (!poner_lienzo()) {
         soltar();
@@ -427,7 +483,6 @@ bool dibujo_acabar() {
     if (r == DXGI_STATUS_OCCLUDED) return false;
     if (FAILED(r)) { /* controlador actualizado, tarjeta desconectada... */
         soltar();
-        sin_tarjeta = false;
         repintar();
     } else if (provisional) preparar_tarjeta();
     return true;

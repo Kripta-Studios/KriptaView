@@ -174,6 +174,7 @@ ID2D1Factory3 *fabrica();
 IDWriteFactory3 *letras();
 IDWriteTextFormat *formato(float tam, bool medio);
 IDWriteTextLayout *componer(const wchar_t *s, int n, float tam, bool medio, float w, float h); /* Release() */
+void soltar_dibujo(ID2D1Bitmap *b, unsigned de); /* `de`: la `generacion` en que se subió */
 extern unsigned generacion;          /* cambia al cambiar de tarjeta gráfica: lo que hubiera en ella hay que volver a subirlo */
 extern unsigned perdida;             /* cambia si se ha perdido: además, hay que volver a dibujar las teselas */
 extern bool provisional;             /* se dibuja por software mientras la tarjeta se prepara: las teselas guardan sus píxeles */

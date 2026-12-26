@@ -1,0 +1,44 @@
+# La tarjeta gráfica se pierde con cambios sin guardar: la ventana sigue igual, por software, y lo escrito acaba en el fichero
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe antes
+tecla esc
+orden TODA_PAGINA
+orden RESALTAR
+hay Guardar
+pierde
+perdida
+hay Guardar
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado antes
+tecla tab
+escribe después
+tecla esc
+ventana 700 600 1.5
+perdida
+orden IR_PAGINA 20
+ventana 1000 760 1
+orden IR_PAGINA 0
+orden GUARDAR
+falta Guardar
+abrir ligero.pdf
+orden ATRAS
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado antes
+tecla tab
+tecla ctrl+a
+tecla ctrl+c
+copiado después
+tecla esc
+clic 300 175
+hay Resaltado
+tecla esc
+perdida

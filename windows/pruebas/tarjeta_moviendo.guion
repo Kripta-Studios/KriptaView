@@ -1,0 +1,58 @@
+# Se pierde mientras se dibuja, se baja y cambia el tamaño, con cambios sin guardar
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe antes
+tecla esc
+pierde 40
+manda IR_PAGINA 2
+pausa 0.005
+tamano 1000 760
+manda IR_PAGINA 5
+pausa 0.005
+tamano 980 750
+manda IR_PAGINA 8
+pausa 0.005
+tamano 960 740
+manda IR_PAGINA 11
+pausa 0.005
+tamano 940 730
+manda IR_PAGINA 14
+pausa 0.005
+tamano 920 720
+manda IR_PAGINA 17
+pausa 0.005
+tamano 900 710
+manda IR_PAGINA 20
+pausa 0.005
+tamano 880 700
+manda IR_PAGINA 23
+pausa 0.005
+tamano 860 690
+manda IR_PAGINA 26
+pausa 0.005
+tamano 840 680
+manda IR_PAGINA 29
+pausa 0.005
+tamano 820 670
+manda IR_PAGINA 32
+pausa 0.005
+tamano 800 660
+manda IR_PAGINA 35
+pausa 0.005
+tamano 780 650
+pausa 0.1
+perdida
+ventana 1000 760 1
+orden IR_PAGINA 0
+hay Guardar
+orden GUARDAR
+falta Guardar
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado antes
+perdida

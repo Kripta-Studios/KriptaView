@@ -16,7 +16,7 @@ static void soltar(Vec<Fila> &v) {
         f.ruta = L"";
         f.nombre = L"";
         free(f.px);
-        if (f.b) f.b->Release();
+        soltar_dibujo(f.b, f.de);
     }
     v.vaciar();
 }
@@ -84,7 +84,7 @@ static void portada(const Pieza &p) {
     D2D1_ROUNDED_RECT r = D2D1::RoundedRect(c, 8, 8);
     vt.d->FillRoundedRectangle(r, pincel(color(C_MAS_ALTA)));
     if (f.px && (!f.b || f.de != generacion)) {
-        if (f.b) f.b->Release();
+        soltar_dibujo(f.b, f.de);
         f.b = nullptr;
         f.de = generacion;
         vt.d->CreateBitmap(D2D1::SizeU(UINT32(f.pw), UINT32(f.ph)), f.px, UINT32(f.pw) * 4,

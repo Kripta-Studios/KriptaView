@@ -42,11 +42,15 @@ if(KV_PRUEBAS)
     kv_ventana(prueba_ventana)
     target_compile_definitions(prueba_ventana PRIVATE KV_PRUEBAS_UI)
     target_link_options(prueba_ventana PRIVATE -Wl,--wrap=kv_w_write)
-    foreach(g lectura cambios perdidas cierre)
+    foreach(g lectura cambios perdidas cierre tarjeta tarjeta_moviendo)
         add_test(NAME windows_${g} COMMAND ${CMAKE_COMMAND} "-DVENTANA=$<TARGET_FILE:prueba_ventana>" "-DGUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/${g}.guion"
             "-DRAIZ=${PROJECT_SOURCE_DIR}" "-DCARPETA=${CMAKE_CURRENT_BINARY_DIR}/pruebas/${g}" -P "${CMAKE_CURRENT_SOURCE_DIR}/pruebas/prueba.cmake")
         set_tests_properties(windows_${g} PROPERTIES TIMEOUT 600)
     endforeach()
+    # la misma, con la tarjeta perdida entre pedirla y usarla
+    add_test(NAME windows_tarjeta_muerta COMMAND ${CMAKE_COMMAND} "-DVENTANA=$<TARGET_FILE:prueba_ventana>" "-DGUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/tarjeta.guion"
+        "-DRAIZ=${PROJECT_SOURCE_DIR}" "-DCARPETA=${CMAKE_CURRENT_BINARY_DIR}/pruebas/tarjeta_muerta" -P "${CMAKE_CURRENT_SOURCE_DIR}/pruebas/prueba.cmake")
+    set_tests_properties(windows_tarjeta_muerta PROPERTIES TIMEOUT 600 ENVIRONMENT KV_PRUEBA_TARJETA_MUERTA=1)
     if(Python3_FOUND)
         add_test(NAME windows_textos COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/textos.py" --mirar)
     endif()

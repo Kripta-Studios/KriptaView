@@ -51,7 +51,7 @@ static void *tomar(void *, int w, int h, uint8_t **px, size_t *paso) {
 static void soltar(void *, void *p) {
     Textura *t = static_cast<Textura *>(p);
     if (!t) return;
-    if (t->b) t->b->Release();
+    soltar_dibujo(t->b, t->de);
     if (t->px) guardar_memoria(t->px, size_t(t->w) * size_t(t->h) * 4);
     free(t);
 }
@@ -60,7 +60,7 @@ static void hay_dibujo(void *) { PostMessageW(vt.h, WM_PINTA, 0, 0); }
 
 ID2D1Bitmap *textura(Textura *t) {
     if (t->b && t->de != generacion && t->px) { /* ya está la tarjeta: se sube a ella */
-        t->b->Release();
+        soltar_dibujo(t->b, t->de);
         t->b = nullptr;
     }
     if (t->px && (!t->b || !provisional)) {

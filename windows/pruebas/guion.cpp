@@ -7,6 +7,8 @@
 #include "../fuente/imagen.h"
 #include "../fuente/aplicacion.h"
 
+#include <d3d11on12.h>
+#include <dxgi1_4.h>
 #include <errno.h>
 #include <objbase.h>
 #include <shlobj.h>
@@ -53,6 +55,12 @@ static void falla(const wchar_t *f, const wchar_t *a) {
     fallos++;
 }
 
+static ID3D11Device *de_tarjeta;
+static volatile bool perdida_ya;
+static ULONG usos;
+static ULONG contar();
+bool prueba_con_tarjeta();
+
 static void fotograma() {
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
@@ -60,6 +68,7 @@ static void fotograma() {
         DispatchMessageW(&m);
     }
     SendMessageW(vt.h, WM_PAINT, 0, 0); /* a una ventana sin enseñar no se lo manda Windows */
+    if (perdida_ya && !usos && !prueba_con_tarjeta()) usos = contar(); /* perdida en marcha: desde aquí no puede bajar */
 }
 
 /* Hasta que no quede trabajo y tres fotogramas seguidos salgan iguales */
@@ -93,6 +102,82 @@ static int por_tamano(const void *a, const void *b) {
     double x = *static_cast<const double *>(a), y = *static_cast<const double *>(b);
     return x < y ? -1 : x > y;
 }
+
+/* ==================== La tarjeta ==================== */
+
+/* Ninguna prueba usa la del equipo. La de aquí es Direct3D 12 por software, que se puede perder de verdad cuando se pide. */
+static ID3D12Device5 *tarjeta;
+
+HRESULT prueba_tarjeta(ID3D11Device **r) {
+    if (perdida_ya) {
+        printf("FALLO: se vuelve a pedir la tarjeta perdida\n");
+        fallos++;
+        return E_FAIL;
+    }
+    IDXGIFactory4 *f = nullptr;
+    IDXGIAdapter *a = nullptr;
+    ID3D12CommandQueue *q = nullptr;
+    auto hacer12 = reinterpret_cast<PFN_D3D12_CREATE_DEVICE>(reinterpret_cast<void *>(GetProcAddress(LoadLibraryW(L"d3d12.dll"), "D3D12CreateDevice")));
+    auto hacer11 = reinterpret_cast<PFN_D3D11ON12_CREATE_DEVICE>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"d3d11.dll"), "D3D11On12CreateDevice")));
+    D3D12_COMMAND_QUEUE_DESC c = {};
+    HRESULT e = E_FAIL;
+    if (!hacer12 || !hacer11 || FAILED(e = CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), reinterpret_cast<void **>(&f))) ||
+        FAILED(e = f->EnumWarpAdapter(__uuidof(IDXGIAdapter), reinterpret_cast<void **>(&a))) ||
+        FAILED(e = hacer12(a, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device5), reinterpret_cast<void **>(&tarjeta))) ||
+        FAILED(e = tarjeta->CreateCommandQueue(&c, __uuidof(ID3D12CommandQueue), reinterpret_cast<void **>(&q))) ||
+        FAILED(e = hacer11(tarjeta, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, reinterpret_cast<IUnknown **>(&q), 1, 0, r, nullptr, nullptr))) {
+        printf("no hay tarjeta de pruebas (%08lx): todo por software\n", static_cast<unsigned long>(e)); /* solo fallan las de perderla */
+        return e;
+    }
+    de_tarjeta = *r;
+    de_tarjeta->AddRef();
+    if (GetEnvironmentVariableW(L"KV_PRUEBA_TARJETA_MUERTA", nullptr, 0)) { /* se pierde entre pedirla y usarla */
+        usos = contar();
+        tarjeta->RemoveDevice();
+        perdida_ya = true;
+    }
+    return S_OK;
+}
+
+/* Lo que cuelga de la tarjeta la sujeta: si después de perderla la cuenta baja, se ha soltado algo dentro de su controlador */
+static void tarjeta_entera() {
+    if (!perdida_ya || !usos) return; /* sin cuenta: se ha cerrado antes de notarlo */
+    ULONG n = contar();
+    if (n < usos) falla(L"se ha soltado algo de la tarjeta perdida", forma(L"%lu de %lu", n, usos));
+}
+
+static ULONG contar() {
+    ULONG n = de_tarjeta->AddRef() - 1;
+    de_tarjeta->Release();
+    return n;
+}
+
+static DWORD WINAPI perder(void *ms) {
+    Sleep(DWORD(reinterpret_cast<intptr_t>(ms)));
+    tarjeta->RemoveDevice();
+    perdida_ya = true;
+    return 0;
+}
+
+/* Quieta: se pierde, y se tiene que seguir viendo lo mismo, salvo el borde de los iconos */
+static void pierde() {
+    Vec<uint8_t> a, b;
+    if (perdida_ya) return tarjeta_entera(); /* la que se pierde antes de usarla */
+    for (double de = reloj(); !prueba_con_tarjeta() && reloj() - de < TOPE;) fotograma(), Sleep(5);
+    esperar(TOPE);
+    if (!prueba_con_tarjeta()) return falla(L"no se usa la tarjeta", L"pierde");
+    dibujo_leer(a);
+    usos = contar();
+    perder(nullptr);
+    esperar(TOPE);
+    dibujo_leer(b);
+    int distintos = 0;
+    for (int i = 0; i < a.n && a.n == b.n; i++) distintos += abs(a[i] - b[i]) > 2;
+    if (!a.n || a.n != b.n || distintos > a.n / 100) falla(L"no se ve lo mismo", forma(L"%d y %d bytes, %d distintos", a.n, b.n, distintos));
+    if (prueba_con_tarjeta()) falla(L"sigue con la tarjeta", L"pierde");
+    tarjeta_entera();
+}
+
 static void medir_abrir(const wchar_t *ruta) {
     if (lec.doc || lec.abriendo > 0) lector_cerrar();
     esperar(TOPE);
@@ -304,12 +389,12 @@ static void hacer(wchar_t *s) {
         if (cual < 0) falla(L"no sé qué orden es", a);
         else mandar(cual, wcstol(a + k, nullptr, 10));
         if (es(L"orden")) esperar(TOPE);
-    } else if (es(L"ventana") && swscanf(a, L"%f %f %f", &x, &y, &x2) >= 2) { /* ancho y alto de dentro, y la escala */
+    } else if ((es(L"ventana") || es(L"tamano")) && swscanf(a, L"%f %f %f", &x, &y, &x2) >= 2) { /* ancho y alto de dentro, y la escala; tamano: sin esperar */
         if (x2 > 0) vt.escala = x2;
         RECT r = {0, 0, LONG(x * vt.escala), LONG(y * vt.escala)};
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, GetDpiForWindow(vt.h));
         SetWindowPos(vt.h, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-        esperar(TOPE);
+        if (es(L"ventana")) esperar(TOPE);
     } else if (es(L"lleno") || es(L"corta")) {
         corta = es(L"corta");
         cabe = _wtoi64(a);
@@ -319,6 +404,19 @@ static void hacer(wchar_t *s) {
         if (!dc) falla(L"no hay impresora de PDF", a);
         else imprimir_en(dc, 0, nullptr, 0);
         esperar(TOPE);
+    } else if (es(L"pierde") && *a) { /* dentro de tantos milisegundos, sin esperar */
+        for (double de = reloj(); !prueba_con_tarjeta() && reloj() - de < TOPE;) fotograma(), Sleep(5);
+        if (!prueba_con_tarjeta()) falla(L"no se usa la tarjeta", s);
+        else CloseHandle(CreateThread(nullptr, 0, perder, reinterpret_cast<void *>(intptr_t(wcstol(a, nullptr, 10))), 0, nullptr));
+    } else if (es(L"pierde")) {
+        pierde();
+    } else if (es(L"perdida")) { /* ya se tiene que haber perdido, y seguir por software */
+        esperar(TOPE);
+        if (!perdida_ya || !usos || prueba_con_tarjeta()) falla(L"no se ha perdido", s);
+        RECT r = {};
+        GetClientRect(FindWindowExW(vt.h, nullptr, L"KriptaViewLienzo", nullptr), &r);
+        if (r.right != vt.pw || r.bottom != vt.ph) falla(L"lo que se ve no llena la ventana", forma(L"%ldx%ld de %dx%d", r.right, r.bottom, vt.pw, vt.ph));
+        tarjeta_entera();
     } else if (es(L"mide") && !wcsncmp(a, L"abrir ", 6)) {
         medir_abrir(a + 6);
     } else if (es(L"mide") && swscanf(a, L"bajar %f %f", &x, &y) == 2) {
@@ -384,6 +482,7 @@ int wmain(int n, wchar_t **v) {
     }
     mandar(O_CERRAR_VENTANA);
     acabar_tareas();
+    tarjeta_entera();
     printf(fallos ? "%d fallos\n" : "bien\n", fallos);
     fflush(stdout);
     ExitProcess(fallos ? 1 : 0);
