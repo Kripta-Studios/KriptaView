@@ -97,11 +97,14 @@ static void al_faltar(int senal, siginfo_t *que, void *ctx) {
     int e = errno;
     bool falta = que->si_code == BUS_ADRERR;
 #if defined(__APPLE__)
+    enum { PERMISO = PROT_READ | PROT_WRITE }; /* escribir donde no se puede también es SIGBUS: que no se repita sin fin */
     falta |= que->si_code == BUS_ADRALN; /* así lo llama macOS */
+#else
+    enum { PERMISO = PROT_READ };
 #endif
     uintptr_t hasta = falta ? final_de(p) : 0;
     bool puesta = hasta > p &&
-                  mmap((void *)p, hasta - p, PROT_READ, MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) != MAP_FAILED;
+                  mmap((void *)p, hasta - p, PERMISO, MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) != MAP_FAILED;
     errno = e;
     if (puesta) return;
     if (antes.sa_flags & SA_SIGINFO) antes.sa_sigaction(senal, que, ctx);
