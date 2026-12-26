@@ -230,6 +230,7 @@ static void cargar(documento *origen, gpointer datos) {
     else d->pdf = kv_doc_abrir(d->ruta, &a->error);
     g_clear_pointer(&a->clave, olvidar_clave);
     if (!d->pdf) return;
+    if (!es_lo_abierto(&d->huella, d->pdf)) d->apuntable = false; /* se podrá guardar una copia */
     d->paginas = kv_doc_paginas(d->pdf);
     d->vista = kv_vista_nueva(d->pdf);
     if (!d->vista) { a->error = KV_E_MEMORIA; return; }

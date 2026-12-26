@@ -32,6 +32,11 @@ static bool igual(const huella *a, const huella *b) {
     return a->disco == b->disco && a->nodo == b->nodo && a->tam == b->tam && a->segundos == b->segundos && a->nanos == b->nanos;
 }
 
+bool es_lo_abierto(const huella *h, const kv_doc *d) {
+    int64_t tam, segundos, nanos;
+    return kv_doc_fichero(d, &tam, &segundos, &nanos) && h->tam == tam && h->segundos == segundos && h->nanos == nanos;
+}
+
 static char *carpeta_de(const char *ruta) {
     char *s = strdup(ruta), *barra = s ? strrchr(s, '/') : NULL;
     if (barra) barra[barra == s] = 0;

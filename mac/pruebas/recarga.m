@@ -227,6 +227,49 @@ static void ilegible(void) {
     [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
 }
 
+/* Justo mientras se abre hay otra cosa en el fichero, y luego vuelve lo de antes con su fecha: no puede pasar por lo abierto. */
+static void otro_al_abrir(BOOL anotando) {
+    const char *caso = anotando ? "otro contenido al abrir, y se anota" : "otro contenido al abrir";
+    static int veces;
+    veces = 0;
+    NSURL *u = sitio(@"instante"), *w = sitio(@"intruso");
+    pdf(u, 2);
+    pdf(w, 3);
+    NSData *bueno = [NSData dataWithContentsOfURL:u], *otro = [NSData dataWithContentsOfURL:w];
+    NSDate *vieja = [NSDate dateWithTimeIntervalSince1970:1000000000];
+    [NSFileManager.defaultManager setAttributes:@{NSFileModificationDate: vieja} ofItemAtPath:u.path error:NULL];
+    Method m = class_getClassMethod(KVFichero.class, @selector(abrir:clave:como:error:));
+    IMP antes = method_getImplementation(m);
+    method_setImplementation(m, imp_implementationWithBlock(^KVFichero *(Class c, NSURL *x, const char *clave, KVFichero *como, kv_err *e) {
+        BOOL primera = __atomic_fetch_add(&veces, 1, __ATOMIC_RELAXED) == 0;
+        if (primera) [otro writeToURL:x options:0 error:NULL];
+        KVFichero *f = ((KVFichero *(*)(Class, SEL, NSURL *, const char *, KVFichero *, kv_err *))antes)(c, @selector(abrir:clave:como:error:), x, clave, como, e);
+        if (primera) {
+            [bueno writeToURL:x options:0 error:NULL];
+            [NSFileManager.defaultManager setAttributes:@{NSFileModificationDate: vieja} ofItemAtPath:x.path error:NULL];
+        }
+        return f;
+    }));
+    KVDocumento *d = [[KVDocumento alloc] initWithContentsOfURL:u ofType:@"com.adobe.pdf" error:NULL];
+    comprobar(d.fichero.paginas == 3, caso, "se abre lo que había en ese instante");
+    [d makeWindowControllers];
+    comprobar(fabs([d.fileModificationDate timeIntervalSinceDate:vieja]) > 1, caso, "la fecha es la de lo que se abrió");
+    if (anotando) {
+        anadir(d, icono(@"mía"));
+        girar(1.2);
+        comprobar(d.fichero.paginas == 3 && cuantas(d) == 1, caso, "lo escrito no se pierde");
+        comprobar(fabs([d.fileModificationDate timeIntervalSinceDate:vieja]) > 1, caso, "y al guardar se sabrá que es otro");
+    } else {
+        comprobar(esperar(^{ return (BOOL)(d.fichero.paginas == 2); }), caso, "enseguida se ve lo que hay");
+        girar(1.2);
+        comprobar(veces == 2 && fabs([d.fileModificationDate timeIntervalSinceDate:vieja]) < 0.01, caso, "y no se vuelve a abrir más");
+    }
+    method_setImplementation(m, antes);
+    [d close];
+    [NSFileManager.defaultManager removeItemAtURL:u error:NULL];
+    [NSFileManager.defaultManager removeItemAtURL:w error:NULL];
+}
+
 int main(void) {
     @autoreleasepool {
         setvbuf(stdout, NULL, _IOLBF, 0);
@@ -248,6 +291,8 @@ int main(void) {
         escribiendo(YES);
         tras_guardar();
         ilegible();
+        otro_al_abrir(NO);
+        otro_al_abrir(YES);
         printf(fallos ? "%d fallos\n" : "todo bien\n", fallos);
     }
     return fallos != 0;

@@ -60,6 +60,10 @@ void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
  * salen en blanco. Solo pasa con los grandes que no se han podido copiar al abrirlos. Se sabe al leer una página; aquí no se
  * lee nada, así que vale en el hilo de la interfaz. */
 bool kv_doc_cambiado(const kv_doc *d);
+/* Cómo era el fichero que se abrió: tamaño en bytes y fecha de modificación, desde 1970. false: no salió de un fichero. Antes de
+ * sustituirlo hay que ver que sigue siendo ese. Mirar la ruta antes o después de abrir no basta: otro programa pudo acortarlo
+ * justo entonces y ponerlo luego como estaba, y lo que se abrió fue lo cortado. */
+bool kv_doc_fichero(const kv_doc *d, int64_t *tam, int64_t *segundos, int64_t *nanos);
 /* Al empezar a cambiar algo. Si lo que hará falta para guardar solo está en el fichero, lo copia en segundo plano a un
  * temporal de `carpeta`, que desaparece al cerrar: así, aunque otro programa cambie el fichero, kv_doc_guardar puede escribir
  * los cambios sobre lo que se abrió. No bloquea, y las siguientes veces solo dice si ya se puede (true). */

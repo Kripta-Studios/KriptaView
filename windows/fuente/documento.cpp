@@ -109,7 +109,10 @@ Doc *doc_abrir(const wchar_t *ruta, const char *clave, const Doc *de, kv_err *e)
     d->paginas = kv_doc_paginas(k);
     d->protegido = clave || (de && de->protegido);
     d->firmas = -1;
-    fichero_huella(ruta, &d->huella);
+    /* Si lo que hay en el sitio ya no es lo que se abrió, sin fecha: al guardar se verá que es otro. */
+    int64_t tam, s, ns;
+    if (fichero_huella(ruta, &d->huella) && (!kv_doc_fichero(k, &tam, &s, &ns) || uint64_t(tam) != d->huella.tam ||
+        uint64_t(s + 11644473600) * 10000000 + uint64_t(ns / 100) != d->huella.fecha)) d->huella.fecha = 0;
     return d;
 }
 

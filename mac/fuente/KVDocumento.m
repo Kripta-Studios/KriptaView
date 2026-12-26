@@ -111,6 +111,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     if (_fichero) [v.visor ponerFichero:_fichero estado:self.estadoInicial];
     KVMarca("fichero puesto");
     [self vigilar];
+    [self fechar];
     if (_fichero) [self apuntarAbierto];
 }
 
@@ -134,6 +135,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
                 if (otra) [self.ventana.visor recargar:f];
                 else [self.ventana.visor ponerFichero:f estado:self.estadoInicial];
                 [self.ventana documentoListo:otra];
+                [self fechar];
                 [self apuntarAbierto];
             }
             listo(e == KV_E_CONTRASENA);
@@ -279,6 +281,19 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     _vigia = self.fileURL ? [[KVVigia alloc] initConURL:self.fileURL aviso:^{ [yo recargar]; }] : nil;
 }
 
+/* NSDocument apunta la fecha del fichero por su cuenta, y puede no ser la de lo que se abrió: otro programa pudo cambiarlo justo
+ * entonces y ponerlo luego como estaba. Vale la de lo abierto, para que al guardar se note; y se vuelve a mirar qué hay. */
+- (void)fechar {
+    int64_t tam, segundos, nanos;
+    if (!_fichero || !kv_doc_fichero(_fichero.doc, &tam, &segundos, &nanos)) return;
+    /* desde 2001, como la guarda el sistema: contada desde 1970 pierde décimas de microsegundo, y NSDocument pregunta por cualquier diferencia */
+    NSDate *abierto = [NSDate dateWithTimeIntervalSinceReferenceDate:(double)(segundos - 978307200) + (double)nanos / 1e9];
+    NSDate *dicha = self.fileModificationDate;
+    if (dicha && fabs([abierto timeIntervalSinceDate:dicha]) < 0.001) return;
+    self.fileModificationDate = abierto;
+    [_vigia reintentar];
+}
+
 - (void)recargar {
     if (self.documentEdited) { /* no se pierde lo escrito; al guardar, NSDocument pregunta qué hacer */
         [self.ventana visor:self.ventana.visor aviso:L(@"El fichero ha cambiado en el disco")];
@@ -318,6 +333,7 @@ static NSError *errorDe(kv_err e, NSURL *u) {
                 NSDate *fecha;
                 [u removeCachedResourceValueForKey:NSURLContentModificationDateKey];
                 if (!guardados && [u getResourceValue:&fecha forKey:NSURLContentModificationDateKey error:NULL]) self.fileModificationDate = fecha;
+                [self fechar];
                 [self.ventana.visor recargar:f];
                 [self.ventana documentoListo:YES];
                 [self portada:YES];

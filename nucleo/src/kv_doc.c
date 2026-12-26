@@ -384,7 +384,14 @@ bool kv_archivo_quieto(const kv_doc *d, struct timespec desde) {
     return misma(kv_archivo_toque(d), desde) && kv_archivo_intacto(d);
 }
 
+bool kv_archivo_a_medias(kv_doc *d) {
+    if (d->fd < 0 || !(d->reparado || d->a_su_manera) || kv_archivo_intacto(d)) return false;
+    atomic_store(&d->cambiado, true);
+    return true;
+}
+
 bool kv_archivo_entero(kv_doc *d) {
+    if (d->fd >= 0 && d->datos && !d->proyectado) (void)kv_archivo_a_medias(d); /* se lee igual, pero se dice */
     if (d->fd < 0 || (d->datos && !d->proyectado) || kv_archivo_intacto(d)) return true;
     atomic_store(&d->cambiado, true);
     struct stat st;
@@ -392,6 +399,14 @@ bool kv_archivo_entero(kv_doc *d) {
 }
 
 bool kv_doc_cambiado(const kv_doc *d) { return d && atomic_load(&d->cambiado); }
+
+bool kv_doc_fichero(const kv_doc *d, int64_t *tam, int64_t *segundos, int64_t *nanos) {
+    if (!d || d->fd < 0) return false;
+    *tam = (int64_t)d->n_archivo;
+    *segundos = (int64_t)d->fecha.tv_sec;
+    *nanos = (int64_t)d->fecha.tv_nsec;
+    return true;
+}
 
 /* ¿Lo que se copió a memoria es lo que hay en el fichero? Lo reparado lleva la tabla nueva detrás. */
 static bool como_en_fichero(const kv_doc *d) {

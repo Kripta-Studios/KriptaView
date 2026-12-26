@@ -46,6 +46,7 @@ if(KV_PRUEBAS)
 
     add_executable(kv_prueba_sitio sitio.c prueba_sitio.c)
     target_compile_definitions(kv_prueba_sitio PRIVATE _GNU_SOURCE)
+    target_link_libraries(kv_prueba_sitio PRIVATE kriptaview)
     target_include_directories(kv_prueba_sitio PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include" "${PROJECT_SOURCE_DIR}/motor/include" "${PROJECT_SOURCE_DIR}/nucleo/tests")
     add_test(NAME sitio COMMAND kv_prueba_sitio)
 

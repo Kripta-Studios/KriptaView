@@ -259,6 +259,43 @@ static void nombre_largo(void) {
     unlink(otro);
 }
 
+/* Se apunta la huella, otro programa lo acorta, se abre así y luego lo repone con su fecha: la huella es la del bueno, pero lo que
+ * se abrió no. Con ceros en medio y el final entero no hay nada roto que lo delate. */
+static void cortado(bool en_medio) {
+    enum { MEDIO = 60000 };
+    static const char CABEZA[] = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n"
+        "4 0 obj\n<< /Length 60000 >>\nstream\n";
+    const size_t c = strlen(CABEZA);
+    char *b = malloc(c + MEDIO + 1000);
+    if (!b) abort();
+    memcpy(b, CABEZA, c);
+    memset(b + c, 32, MEDIO);
+    size_t n = c + MEDIO, x = n + (size_t)sprintf(b + n, "\nendstream\nendobj\n");
+    n = x + (size_t)sprintf(b + x, "xref\n0 5\n0000000000 65535 f \n");
+    for (int i = 1; i < 5; i++) {
+        char o[16];
+        snprintf(o, sizeof(o), "\n%d 0 obj", i);
+        n += (size_t)sprintf(b + n, "%010d 00000 n \n", (int)(strstr(b, o) + 1 - b));
+    }
+    n += (size_t)sprintf(b + n, "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%zu\n%%%%EOF\n", x);
+    static const char ceros[4096];
+    const struct timespec vieja[2] = {{1000000000, 0}, {1000000000, 0}};
+    huella h, otra;
+    int fd = open(ruta, O_RDWR | O_CREAT | O_TRUNC, 0640);
+    COMPROBAR(fd >= 0 && write(fd, b, n) == (ssize_t)n && !futimens(fd, vieja) && leer_huella(ruta, &h), "preparar el PDF");
+    kv_doc *d = kv_doc_abrir(ruta, NULL);
+    COMPROBAR(d && es_lo_abierto(&h, d), "sin tocarlo es el que se abrió");
+    kv_doc_cerrar(d);
+    COMPROBAR(en_medio ? pwrite(fd, ceros, sizeof(ceros), (off_t)c + 100) == (ssize_t)sizeof(ceros) : !ftruncate(fd, (off_t)(c + 100)), "estropearlo");
+    d = kv_doc_abrir(ruta, NULL);
+    COMPROBAR(pwrite(fd, b, n, 0) == (ssize_t)n && !futimens(fd, vieja) && !close(fd), "reponerlo");
+    COMPROBAR(d && leer_huella(ruta, &otra) && !memcmp(&h, &otra, sizeof(h)), "la huella vuelve a ser la misma");
+    COMPROBAR(!es_lo_abierto(&h, d), "%s: se ve que no es lo que se abrió", en_medio ? "con ceros en medio" : "cortado");
+    kv_doc_cerrar(d);
+    free(b);
+}
+
 int main(void) {
     const char *t = getenv("TMPDIR");
     snprintf(base, sizeof(base), "%s/kv-sitio.XXXXXX", t && *t ? t : "/tmp");
@@ -275,6 +312,8 @@ int main(void) {
     sin_poder_nombrar();
     otro_grupo();
     restos();
+    cortado(false);
+    cortado(true);
     unlink(ruta);
     rmdir(base);
     return fallos ? 1 : 0;

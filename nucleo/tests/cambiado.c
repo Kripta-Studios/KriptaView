@@ -514,6 +514,59 @@ static void a_medias(void) {
 }
 #endif
 
+#ifndef _WIN32
+/* Otro programa se queda parado a mitad de escribirlo, con el fichero cortado o ya agrandado pero a cero, y mientras se abre.
+ * Después lo acaba y le devuelve su fecha. Al abrir no se nota nada, porque nada cambia: hay que verlo después. */
+static void abierto_cortado(size_t relleno, int por_ciento, bool ceros) {
+    static const char *const obj[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+        "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>", "<< /Length 31 >>\nstream\n1 0 0 rg 0 0 100 100 re f       \nendstream"};
+    char ruta[300], copia[320], *r = malloc(relleno + 100);
+    if (!r) abort();
+    size_t n, k = (size_t)snprintf(r, 100, "<< /Length %zu >>\nstream\n", relleno);
+    memset(r + k, 32, relleno);
+    k += relleno + (size_t)snprintf(r + k + relleno, 20, "\nendstream");
+    trozo t[5] = {[4] = {(uint8_t *)r, k}}; /* lo que falte, por detrás de la página */
+    for (int i = 0; i < 4; i++) t[i] = (trozo){(const uint8_t *)obj[i], strlen(obj[i])};
+    uint8_t *b = pdf_trozos(t, 5, "", &n);
+    free(r);
+    const size_t corte = n * (size_t)por_ciento / 100;
+    const struct timespec vieja[2] = {{1000000000, 0}, {1000000000, 0}};
+    snprintf(ruta, sizeof(ruta), "%s/kv_cortado_%d.pdf", KV_TMP, (int)getpid());
+    snprintf(copia, sizeof(copia), "%s.copia", ruta);
+    escribir_todo(ruta, b, n);
+    if (truncate(ruta, (off_t)corte) || (ceros && truncate(ruta, (off_t)n))) abort();
+    kv_err e;
+    kv_doc *d = kv_doc_abrir(ruta, &e);
+    int64_t tam = 0, s = 0, ns = 0;
+    COMPROBAR(d && kv_doc_fichero(d, &tam, &s, &ns) && tam == (int64_t)(ceros ? n : corte) && s != vieja[0].tv_sec,
+              "cortado al %d %%: abre %d, %lld bytes", por_ciento, (int)e, (long long)tam);
+    if (d) {
+        const kv_copiada uno = {.pagina = 0};
+        kv_nota_nueva nueva = {.pagina = 0, .clase = KV_NOTA_ICONO, .caja = {10, 10, 30, 30}, .texto = "mía"};
+        kv_edicion x = {.nuevas = &nueva, .n_nuevas = 1};
+        COMPROBAR(kv_doc_guardar(d, &x, copia, -1) == KV_OK && !kv_doc_cambiado(d), "un PDF roto que nadie toca se puede anotar");
+        remove(copia);
+        int fd = open(ruta, O_WRONLY);
+        if (fd < 0 || pwrite(fd, b + corte, n - corte, (off_t)corte) != (ssize_t)(n - corte) || futimens(fd, vieja) || close(fd)) abort();
+#if SIN_CLON
+        uint8_t px[LADO * LADO * 4];
+        kv_pintar q = {.ancho = LADO, .alto = LADO, .w = LADO, .h = LADO};
+        if (ceros) (void)kv_doc_pintar(d, &q, px, LADO * 4);
+        COMPROBAR(kv_doc_cambiado(d) == ceros, "al dibujar se dice");
+        kv_err g = kv_doc_guardar(d, &x, copia, -1), c = kv_doc_copiar(d, copia, -1), o = kv_doc_copiar_paginas(d, &uno, 1, copia, -1);
+        COMPROBAR(g == KV_E_CAMBIADO && c == KV_E_CAMBIADO && o == KV_E_CAMBIADO && access(copia, F_OK) && kv_doc_cambiado(d),
+                  "%zu MB, cortado al %d %%%s: guardar da %d; copiar, %d, y organizar, %d", relleno >> 20, por_ciento,
+                  ceros ? " y con ceros" : "", (int)g, (int)c, (int)o);
+#else
+        (void)uno;
+#endif
+    }
+    kv_doc_cerrar(d);
+    remove(ruta);
+    free(b);
+}
+#endif
+
 /* Otro programa pisa el fichero con cambios sin guardar: se escriben sobre lo que se abrió, y se vuelve a leer entero. */
 static void con_foto(size_t relleno, cambio que, bool asegurar) {
     char ruta[300], copia[300];
@@ -612,6 +665,8 @@ int main(void) {
     }
     a_medias();
     a_medio_abrir();
+    static const int por_ciento[] = {40, 70, 99};
+    for (int i = 0; i < 12; i++) abierto_cortado(i < 6 ? 20000 : 17u << 20, por_ciento[i % 3], i / 3 & 1);
 #endif
     static const size_t rellenos[] = {1000, 17u << 20};
     for (int r = 0; r < 2; r++)

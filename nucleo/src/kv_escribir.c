@@ -796,8 +796,9 @@ bool kv_doc_asegurar(kv_doc *d, const char *carpeta) {
 }
 
 /* Si han cambiado el fichero y hace falta, el documento abierto otra vez desde la foto. KV_E_CAMBIADO si no se puede. */
-static kv_err de_la_foto(const kv_doc *d, kv_doc **v) {
+static kv_err de_la_foto(kv_doc *d, kv_doc **v) {
     *v = NULL;
+    if (kv_archivo_a_medias(d)) return KV_E_CAMBIADO;
     if (!kv_solo_en_fichero(d) || kv_archivo_intacto(d)) return KV_OK;
     int foto = atomic_load(&d->foto);
     if (foto > 0) *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);

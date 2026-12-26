@@ -94,6 +94,8 @@ bool kv_archivo_quieto(const kv_doc *d, struct timespec desde); /* intacto, y si
 /* Antes y después de leer una página: false si al fichero, leído directamente, le falta un trozo. Si lo acortan mientras se
  * lee, kv_hueco.c pone ceros donde falte. */
 bool kv_archivo_entero(kv_doc *d);
+/* Hubo que rehacerle la tabla y el fichero ya no es el que se abrió: lo estaban escribiendo, y aquí falta un trozo. */
+bool kv_archivo_a_medias(kv_doc *d);
 
 /* kv_hueco.c: desde kv_hueco_vigilar hasta kv_hueco_dejar, antes de quitarla, leer una proyección a la que le falta fichero
  * da ceros en vez de cerrar el programa. Entre kv_hueco_abriendo y kv_hueco_abierto(lo que dio), cualquiera de `fd`. Las
