@@ -83,6 +83,11 @@ struct kv_doc {
 };
 
 bool kv_archivo_intacto(const kv_doc *d); /* y si alguna vez no lo estuvo, ya no, aunque lo repongan igual */
+/* Quien lo vacía, lo agranda de golpe, lo rellena y le devuelve su fecha lo deja intacto, pero lo leído entre medias son ceros.
+ * Eso solo lo delata la fecha del último toque (ctime), que no se puede poner. También cambia al renombrarlo o al darle permisos,
+ * así que se compara la de empezar una operación con la de acabarla, y nunca con la de abrir. */
+struct timespec kv_archivo_toque(const kv_doc *d);
+bool kv_archivo_quieto(const kv_doc *d, struct timespec desde); /* intacto, y sin tocar desde entonces */
 /* Antes y después de leer una página: false si al fichero, leído directamente, le falta un trozo. Si lo acortan mientras se
  * lee, kv_hueco.c pone ceros donde falte. */
 bool kv_archivo_entero(kv_doc *d);

@@ -676,12 +676,13 @@ typedef struct entero {
     const uint8_t *datos; /* NULL: los del fichero */
     size_t n;
     const kv_buf *extra;
+    struct timespec toque; /* al empezar */
     bool puestos;         /* los datos ya están */
 } entero;
 
 static bool escribir_entero(void *ctx, int fd) {
     const entero *e = ctx;
-    return (e->puestos || escribir_base(e->d, fd, e->datos, e->n)) && (e->datos || kv_archivo_intacto(e->d)) &&
+    return (e->puestos || escribir_base(e->d, fd, e->datos, e->n)) && (e->datos || kv_archivo_quieto(e->d, e->toque)) &&
            kv_escribir_todo(fd, (const uint8_t *)e->extra->s, e->extra->n);
 }
 
@@ -721,18 +722,19 @@ typedef struct vigilado {
     const kv_doc *d;
     bool (*fn)(void *ctx, int fd);
     void *ctx;
+    struct timespec toque;
 } vigilado;
 
 static bool escribir_vigilado(void *ctx, int fd) {
     const vigilado *v = ctx;
-    return v->fn(v->ctx, fd) && (v->d->fd < 0 || kv_archivo_intacto(v->d));
+    return v->fn(v->ctx, fd) && (v->d->fd < 0 || kv_archivo_quieto(v->d, v->toque));
 }
 
 kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(void *ctx, int fd), void *ctx) {
-    vigilado v = {d, fn, ctx};
+    vigilado v = {d, fn, ctx, kv_archivo_toque(d)};
     if (!ruta && kv_es_original(d, fd)) return KV_E_ARGUMENTO;
     kv_err e = ruta ? por_temporal(ruta, NULL, escribir_vigilado, &v) : escribir_vigilado(&v, fd) ? KV_OK : KV_E_FICHERO;
-    return e == KV_E_FICHERO && d->fd >= 0 && !kv_archivo_intacto(d) ? KV_E_CAMBIADO : e;
+    return e == KV_E_FICHERO && d->fd >= 0 && !kv_archivo_quieto(d, v.toque) ? KV_E_CAMBIADO : e;
 }
 
 /* ---------- una foto de lo abierto ---------- */
@@ -762,6 +764,7 @@ static void *hilo_foto(void *arg) {
     char *tmp = malloc(k + sizeof(nombre));
     uint8_t *m = malloc(1 << 20);
     int fd = -1;
+    struct timespec toque = kv_archivo_toque(d);
     if (tmp && m && hay_sitio(d->carpeta_foto, n)) {
         memcpy(tmp, d->carpeta_foto, k);
         memcpy(tmp + k, nombre, sizeof(nombre));
@@ -775,7 +778,7 @@ static void *hilo_foto(void *arg) {
         i += (size_t)r;
     }
     if (fd >= 0) {
-        if (i == n && kv_archivo_intacto(d)) atomic_store(&d->foto, fd + 1);
+        if (i == n && kv_archivo_quieto(d, toque)) atomic_store(&d->foto, fd + 1);
         else close(fd); /* sin sitio, o ya lo han cambiado: como sin foto */
     }
     free(m);
@@ -802,52 +805,78 @@ static kv_err de_la_foto(const kv_doc *d, kv_doc **v) {
     return *v ? KV_OK : KV_E_CAMBIADO;
 }
 
-/* Si falta sitio, el de la foto: el fichero sigue como estaba y no se necesita. Deja `fd` como al empezar. */
+/* Lo han tocado mientras se guardaba. Se repite sin nada de lo que ya se leyó: desde la foto o, si el fichero ha quedado como
+ * estaba, desde él. */
+static kv_err otra_vez(kv_doc *d, kv_doc **v) {
+    kv_doc_soltar_memoria(d); /* el motor puede recordar ceros */
+    int foto = atomic_load(&d->foto);
+    if (foto > 0) {
+        *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);
+    } else if (kv_archivo_intacto(d)) {
+        struct timespec toque = kv_archivo_toque(d);
+        *v = kv_doc_abrir_como(d, NULL, d->fd, NULL);
+        if (*v && !kv_archivo_quieto(d, toque)) {
+            kv_doc_cerrar(*v);
+            *v = NULL;
+        }
+    }
+    return *v ? KV_OK : KV_E_CAMBIADO;
+}
+
+/* Deja `fd` como al empezar. */
+static bool rebobinar(const char *ruta, int fd, off_t desde) {
+    return ruta || (desde >= 0 && ftruncate(fd, desde) == 0 && lseek(fd, desde, SEEK_SET) == desde);
+}
+
+/* Si falta sitio, el de la foto: el fichero sigue como estaba y no se necesita. */
 static bool soltar_foto(kv_doc *d, const char *ruta, int fd, off_t desde) {
     if (atomic_load(&d->foto) <= 0 || !kv_archivo_intacto(d)) return false;
-    if (!ruta && (desde < 0 || ftruncate(fd, desde) != 0 || lseek(fd, desde, SEEK_SET) != desde)) return false;
+    if (!rebobinar(ruta, fd, desde)) return false;
     int foto = atomic_exchange(&d->foto, 0);
     if (foto > 0) close(foto - 1);
     return foto > 0;
 }
 
 /* `original`: el fichero que se abrió y no la versión que lee el motor. */
-static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd, const kv_buf *extra) {
+static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd, const kv_buf *extra, struct timespec toque) {
     const uint8_t *datos = original ? d->sellado : d->proyectado ? NULL : d->datos;
     size_t n = original || !datos ? d->n_archivo : d->n_datos;
-    if (!datos && !kv_archivo_intacto(d)) return KV_E_CAMBIADO;
-    entero e = {d, datos, n, extra, false};
+    if (!datos && !kv_archivo_quieto(d, toque)) return KV_E_CAMBIADO;
+    entero e = {d, datos, n, extra, toque, false};
     if (ruta) return por_temporal(ruta, &e, escribir_entero, &e);
     if (kv_es_original(d, fd)) return KV_E_ARGUMENTO;
     return escribir_entero(&e, fd) ? KV_OK : KV_E_FICHERO;
 }
 
+/* Un fallo mientras otro programa toca el fichero es de eso, y no del destino ni del documento. */
+static kv_err culpa(const kv_doc *d, struct timespec toque, kv_err err) {
+    return err != KV_OK && solo_en_fichero(d) && !kv_archivo_quieto(d, toque) ? KV_E_CAMBIADO : err;
+}
+
+static kv_err copiar(const kv_doc *d, const char *ruta, int fd) {
+    struct timespec toque = kv_archivo_toque(d);
+    return culpa(d, toque, escribir(d, d->conservar_cifrado, ruta, fd, &(kv_buf){0}, toque));
+}
+
 kv_err kv_doc_copiar(kv_doc *d, const char *ruta, int fd) {
     if (!d || (!ruta && fd < 0) || (!ruta && kv_es_original(d, fd))) return KV_E_ARGUMENTO;
-    kv_doc *foto;
-    kv_err err = de_la_foto(d, &foto);
+    kv_doc *v;
+    kv_err err = de_la_foto(d, &v);
     off_t desde = ruta ? 0 : lseek(fd, 0, SEEK_CUR);
-    if (err == KV_OK) err = escribir(foto ? foto : d, (foto ? foto : d)->conservar_cifrado, ruta, fd, &(kv_buf){0});
-    if (err == KV_E_FICHERO && !foto && soltar_foto(d, ruta, fd, desde)) err = escribir(d, d->conservar_cifrado, ruta, fd, &(kv_buf){0});
-    kv_doc_cerrar(foto);
+    if (err == KV_OK && !v) {
+        err = copiar(d, ruta, fd);
+        if (err == KV_E_FICHERO && soltar_foto(d, ruta, fd, desde)) err = copiar(d, ruta, fd);
+        if (err == KV_E_CAMBIADO && rebobinar(ruta, fd, desde)) err = otra_vez(d, &v);
+    }
+    if (v) err = copiar(v, ruta, fd);
+    kv_doc_cerrar(v);
     return err;
 }
 
-kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
-    static const kv_edicion nada;
-    if (!c) c = &nada;
-    if (!d || (!ruta && fd < 0) || c->n_campos < 0 || c->n_nuevas < 0 || c->n_notas < 0 || (!c->campos && c->n_campos > 0) ||
-        (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0) || (!ruta && kv_es_original(d, fd)))
-        return KV_E_ARGUMENTO;
-    kv_doc *foto;
-    kv_err e = de_la_foto(d, &foto);
-    if (foto) e = kv_doc_guardar(foto, c, ruta, fd);
-    if (foto || e != KV_OK) {
-        kv_doc_cerrar(foto);
-        return e;
-    }
+static kv_err guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
+    struct timespec toque = kv_archivo_toque(d);
     kv_lector l;
-    if (!kv_lector_abrir(&l, d)) return KV_E_FORMATO;
+    if (!kv_lector_abrir(&l, d)) return culpa(d, toque, KV_E_FORMATO);
     kv_buf b = {0};
     final f = {0};
     kv_err err = leer_final(&l, &f);
@@ -869,11 +898,29 @@ kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
     /* Los datos del documento viven hasta que se cierre: escribirlos no necesita el cerrojo. */
     off_t desde = ruta ? 0 : lseek(fd, 0, SEEK_CUR);
     if (err == KV_OK) {
-        err = escribir(d, d->en_claro, ruta, fd, &b);
-        if (err == KV_E_FICHERO && soltar_foto(d, ruta, fd, desde)) err = escribir(d, d->en_claro, ruta, fd, &b);
+        err = escribir(d, d->en_claro, ruta, fd, &b, toque);
+        if (err == KV_E_FICHERO && soltar_foto(d, ruta, fd, desde)) err = escribir(d, d->en_claro, ruta, fd, &b, toque);
     }
     free(b.s);
-    return err;
+    return culpa(d, toque, err);
+}
+
+kv_err kv_doc_guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) {
+    static const kv_edicion nada;
+    if (!c) c = &nada;
+    if (!d || (!ruta && fd < 0) || c->n_campos < 0 || c->n_nuevas < 0 || c->n_notas < 0 || (!c->campos && c->n_campos > 0) ||
+        (!c->nuevas && c->n_nuevas > 0) || (!c->notas && c->n_notas > 0) || (!ruta && kv_es_original(d, fd)))
+        return KV_E_ARGUMENTO;
+    kv_doc *v;
+    kv_err e = de_la_foto(d, &v);
+    off_t desde = ruta ? 0 : lseek(fd, 0, SEEK_CUR);
+    if (e == KV_OK && !v) {
+        e = guardar(d, c, ruta, fd);
+        if (e == KV_E_CAMBIADO && rebobinar(ruta, fd, desde)) e = otra_vez(d, &v);
+    }
+    if (v) e = guardar(v, c, ruta, fd);
+    kv_doc_cerrar(v);
+    return e;
 }
 
 kv_err kv_doc_rellenar(kv_doc *d, const kv_cambio *campos, int n, const char *ruta, int fd) {

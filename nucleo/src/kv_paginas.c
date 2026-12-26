@@ -17,6 +17,7 @@ typedef struct sitio { uint64_t pos; int stm, orden; } sitio; /* `stm`: el objec
 
 typedef struct fuente {
     kv_lector l;
+    struct timespec toque; /* al empezar */
     bool abierta;
     bool *queda, *hecha, *repe; /* por página: si pasa, si ya ha salido y si sale más de una vez */
     bool quita;            /* falta alguna */
@@ -1162,7 +1163,7 @@ static bool escribir_copia(void *ctx, int fd) {
     if (!c->mal && !q->raro) cerrar_grupo(c);
     if (!c->mal && !q->raro) escribir_tabla(c, info, q->cifrado, q->id);
     vaciar(c);
-    for (int i = 1; i < c->n_f; i++) c->disco |= c->fs[i].l.d->fd >= 0 && !kv_archivo_intacto(c->fs[i].l.d);
+    for (int i = 0; i < c->n_f; i++) c->disco |= c->fs[i].l.d->fd >= 0 && !kv_archivo_quieto(c->fs[i].l.d, c->fs[i].toque);
     return !c->mal && !c->disco && !q->raro;
 }
 
@@ -1219,6 +1220,7 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
             return KV_E_ARGUMENTO;
     fuente *fs = calloc((size_t)n_docs, sizeof(*fs));
     if (!fs) return KV_E_MEMORIA;
+    for (int i = 0; i < n_docs; i++) fs[i].toque = kv_archivo_toque(docs[i]);
     copia c = {.fs = fs, .f = fs, .n_f = n_docs, .v = v, .n = n};
     kv_buf cifrado = {0}, id = {0};
     encargo q = {&c, &cifrado, &id, false, false};
@@ -1248,7 +1250,7 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
     if (err == KV_E_FICHERO && (c.mal || cifrado.mal || id.mal)) err = KV_E_MEMORIA;
     else if (err == KV_E_FICHERO && q.raro) err = KV_E_FORMATO;
     for (int i = 0; i < n_docs && err != KV_OK; i++)
-        if (docs[i]->fd >= 0 && !kv_archivo_intacto(docs[i])) err = KV_E_CAMBIADO; /* y no por el destino */
+        if (docs[i]->fd >= 0 && !kv_archivo_quieto(docs[i], fs[i].toque)) err = KV_E_CAMBIADO; /* y no por el destino */
     for (int k = 0; k < n_docs; k++) {
         free(fs[k].queda);
         free(fs[k].hecha);
@@ -1258,6 +1260,7 @@ kv_err kv_doc_unir(kv_doc *const *docs, int n_docs, const kv_unida *v, int n, co
         free(fs[k].clase);
         free(fs[k].firmas);
         if (fs[k].abierta) kv_lector_cerrar(&fs[k].l);
+        if (err == KV_E_CAMBIADO) kv_doc_soltar_memoria(docs[k]); /* para otra vez: el motor puede recordar ceros */
     }
     free(fs);
     free(c.cola);

@@ -366,6 +366,28 @@ bool kv_archivo_intacto(const kv_doc *d) {
     return t.tv_sec == d->fecha.tv_sec && t.tv_nsec == d->fecha.tv_nsec;
 }
 
+/* En Windows no hace falta: un fichero proyectado no se deja acortar. */
+struct timespec kv_archivo_toque(const kv_doc *d) {
+    struct timespec t = {0, 0};
+#if !defined(_WIN32)
+    struct stat st;
+    if (d->fd < 0 || (d->datos && !d->proyectado) || fstat(d->fd, &st) != 0) return t;
+#if defined(__APPLE__)
+    t = st.st_ctimespec;
+#else
+    t = st.st_ctim;
+#endif
+#else
+    (void)d;
+#endif
+    return t;
+}
+
+bool kv_archivo_quieto(const kv_doc *d, struct timespec desde) {
+    struct timespec t = kv_archivo_toque(d);
+    return kv_archivo_intacto(d) && t.tv_sec == desde.tv_sec && t.tv_nsec == desde.tv_nsec;
+}
+
 bool kv_archivo_entero(kv_doc *d) {
     if (d->fd < 0 || (d->datos && !d->proyectado) || kv_archivo_intacto(d)) return true;
     atomic_store(&d->cambiado, true);

@@ -317,6 +317,116 @@ static void repuesto(const char *ruta, const uint8_t *b, size_t n, double cuando
     remove(junto);
 }
 
+typedef struct golpes { const char *ruta; const uint8_t *b; size_t n; struct timespec fecha; atomic_bool ya, basta; } golpes;
+
+static void esperar_seguido(double s) {
+    const double hasta = segundos() + s;
+    while (segundos() < hasta) {}
+}
+
+static void *de_golpe(void *p) {
+    golpes *g = p;
+    const size_t medio = g->n / 2;
+    while (!atomic_load(&g->ya)) {}
+    while (!atomic_load(&g->basta)) {
+        int fd = open(g->ruta, O_WRONLY);
+        if (fd < 0 || ftruncate(fd, (off_t)medio) || ftruncate(fd, (off_t)g->n)) abort();
+        esperar_seguido(0.004);
+        if (pwrite(fd, g->b + medio, g->n - medio, (off_t)medio) != (ssize_t)(g->n - medio)) abort();
+        const struct timespec t[2] = {g->fecha, g->fecha};
+        if (futimens(fd, t) || close(fd)) abort();
+        esperar_seguido(0.05);
+    }
+    return NULL;
+}
+
+/* Mientras se guarda, lo vacían, lo agrandan de golpe, lo rellenan igual y le devuelven su fecha: a mitad se leen ceros y al acabar
+ * parece que nadie lo ha tocado. O sale bien, o se dice. */
+static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n) {
+    enum { VUELTAS = 20 };
+    static const uint8_t ceros[256];
+    static const char *const que[] = {"organizar", "anotar", "copiar"};
+    char junto[320];
+    snprintf(junto, sizeof(junto), "%s.junto", ruta);
+    uint8_t *c = malloc(2 * n);
+    if (!c) abort();
+    for (int m = 0; m < 3; m++) {
+        int bien = 0;
+        for (int v = 0; v < VUELTAS; v++) {
+            FILE *f = fopen(ruta, "wb");
+            if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+            struct stat st;
+            kv_doc *d = kv_doc_abrir(ruta, NULL);
+            if (!d || stat(ruta, &st)) abort();
+#ifdef __APPLE__
+            struct timespec fecha = st.st_mtimespec;
+#else
+            struct timespec fecha = st.st_mtim;
+#endif
+            golpes g = {ruta, b, n, fecha, false, false};
+            pthread_t h;
+            if (pthread_create(&h, NULL, de_golpe, &g) != 0) abort();
+            const kv_copiada uno = {.pagina = 0};
+            kv_nota_nueva nueva = {.pagina = 0, .clase = KV_NOTA_ICONO, .caja = {10, 10, 30, 30}, .texto = "mía"};
+            kv_edicion x = {.nuevas = &nueva, .n_nuevas = 1};
+            atomic_store(&g.ya, true);
+            kv_err e = m == 0 ? kv_doc_copiar_paginas(d, &uno, 1, junto, -1) : m == 1 ? kv_doc_guardar(d, &x, junto, -1) : kv_doc_copiar(d, junto, -1);
+            atomic_store(&g.basta, true);
+            pthread_join(h, NULL);
+            if (e == KV_OK) {
+                bien++;
+                f = fopen(junto, "rb");
+                if (!f) abort();
+                size_t k = fread(c, 1, 2 * n, f);
+                fclose(f);
+                COMPROBAR(!memmem(c, k, ceros, sizeof(ceros)), "%s, vuelta %d: se da por buena una copia con ceros", que[m], v);
+            } else COMPROBAR(e == KV_E_CAMBIADO, "%s, vuelta %d: da %d", que[m], v, (int)e);
+            kv_doc_cerrar(d);
+            remove(junto);
+        }
+        printf("en plena copia, %s: %d bien de %d\n", que[m], bien, VUELTAS);
+    }
+    free(c);
+}
+
+static void *cambiar_permisos(void *p) {
+    golpes *g = p;
+    for (int i = 0; !atomic_load(&g->basta); i++) {
+        if (chmod(g->ruta, i & 1 ? 0600 : 0644)) abort();
+        atomic_store(&g->ya, true);
+        esperar_seguido(0.001);
+    }
+    return NULL;
+}
+
+/* Cambiar los permisos también toca ctime. Mientras pasa se puede decir que ha cambiado; después, todo sigue como antes. */
+static void con_permisos(const char *ruta, const uint8_t *b, size_t n) {
+    char junto[320];
+    snprintf(junto, sizeof(junto), "%s.junto", ruta);
+    FILE *f = fopen(ruta, "wb");
+    if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+    kv_doc *d = kv_doc_abrir(ruta, NULL);
+    if (!d) abort();
+    const kv_copiada uno = {.pagina = 0};
+    kv_nota_nueva nueva = {.pagina = 0, .clase = KV_NOTA_ICONO, .caja = {10, 10, 30, 30}, .texto = "mía"};
+    kv_edicion x = {.nuevas = &nueva, .n_nuevas = 1};
+    golpes g = {ruta, b, n, {0, 0}, false, false};
+    pthread_t h;
+    if (pthread_create(&h, NULL, cambiar_permisos, &g) != 0) abort();
+    ESPERAR(atomic_load(&g.ya));
+    kv_err e = kv_doc_copiar_paginas(d, &uno, 1, junto, -1), s = kv_doc_guardar(d, &x, junto, -1), c = kv_doc_copiar(d, junto, -1);
+    COMPROBAR((e == KV_OK || e == KV_E_CAMBIADO) && (s == KV_OK || s == KV_E_CAMBIADO) && (c == KV_OK || c == KV_E_CAMBIADO),
+              "con los permisos cambiando: %d, %d y %d", (int)e, (int)s, (int)c);
+    atomic_store(&g.basta, true);
+    pthread_join(h, NULL);
+    e = kv_doc_copiar_paginas(d, &uno, 1, junto, -1);
+    s = kv_doc_guardar(d, &x, junto, -1);
+    c = kv_doc_copiar(d, junto, -1);
+    COMPROBAR(e == KV_OK && s == KV_OK && c == KV_OK && !kv_doc_cambiado(d), "tras cambiar los permisos: %d, %d y %d", (int)e, (int)s, (int)c);
+    kv_doc_cerrar(d);
+    remove(junto);
+}
+
 /* Lo acortan con la página a medio dibujar: 300 formularios repartidos por 24 MB. O sale entera, o en blanco y se dice. */
 static void a_medias(void) {
     enum { FORMAS = 300, CADA = 80000, VUELTAS = 24 };
@@ -325,18 +435,18 @@ static void a_medias(void) {
     static char pagina[200];
     trozo t[4 + FORMAS];
     if (!nombres || !usos || !forma) abort();
-    size_t k = (size_t)sprintf(forma, "<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Length %d >>\nstream\n", CADA), c = k;
-    while (c < k + CADA) c += (size_t)sprintf(forma + c, "%s", c < k + CADA / 10 ? OPS : "\n");
-    c += (size_t)sprintf(forma + c, "\nendstream");
-    size_t a = (size_t)sprintf(nombres, "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Resources << /XObject <<");
-    char *u = usos + sprintf(usos, "<< /Length %d >>\nstream\n", FORMAS * 9);
+    size_t k = (size_t)snprintf(forma, CADA + 300, "<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Length %d >>\nstream\n", CADA), c = k;
+    while (c < k + CADA) c += (size_t)snprintf(forma + c, CADA + 300 - c, "%s", c < k + CADA / 10 ? OPS : "\n");
+    c += (size_t)snprintf(forma + c, CADA + 300 - c, "\nendstream");
+    size_t a = (size_t)snprintf(nombres, FORMAS * 40 + 200, "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Resources << /XObject <<");
+    size_t u = (size_t)snprintf(usos, FORMAS * 10 + 100, "<< /Length %d >>\nstream\n", FORMAS * 9);
     for (int i = 0; i < FORMAS; i++) {
-        a += (size_t)sprintf(nombres + a, " /X%03d %d 0 R", i, i + 5);
-        u += sprintf(u, "/X%03d Do\n", i);
+        a += (size_t)snprintf(nombres + a, FORMAS * 40 + 200 - a, " /X%03d %d 0 R", i, i + 5);
+        u += (size_t)snprintf(usos + u, FORMAS * 10 + 100 - u, "/X%03d Do\n", i);
         t[4 + i] = (trozo){(uint8_t *)forma, c};
     }
     strcpy(nombres + a, " >> >> >>");
-    strcpy(u, "\nendstream");
+    strcpy(usos + u, "\nendstream");
     strcpy(pagina, "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>");
     const char *cat = "<< /Type /Catalog /Pages 2 0 R >>";
     t[0] = (trozo){(const uint8_t *)cat, strlen(cat)};
@@ -372,6 +482,8 @@ static void a_medias(void) {
         repuesto(ruta, b, n, (double)v / VUELTAS);
     }
     printf("a medias: %.0f ms por página, %d enteras de %d; repuesto, %d\n", tarda * 1e3, enteras, VUELTAS + 1, enteras_repuestas);
+    en_plena_copia(ruta, b, n);
+    con_permisos(ruta, b, n);
     remove(ruta);
     free(b);
     free(nombres);
