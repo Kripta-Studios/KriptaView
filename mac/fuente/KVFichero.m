@@ -150,7 +150,7 @@ static void protegerDeTruncados(const char *ruta) {
 
 - (void)cambio {
     if (_pausado) return;
-    _intentos = 0;
+    if (_intentos > 0) _intentos = 0, _desde = 0; /* lo escriben ahora: la espera de antes no cuenta */
     if (_desde == 0) _desde = CACurrentMediaTime();
     [self mirarEn:0.15];
 }
