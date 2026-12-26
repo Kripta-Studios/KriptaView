@@ -269,6 +269,7 @@ static void cuentas(void) {
         {"/Kids [4 0 R 7 0 R] /Count 90", "/Kids [5 0 R 6 0 R] /Count 2", "/Type /Page"},
         {"/Kids [4 0 R 7 0 R] /Count 4", "/Kids [5 0 R 99 0 R 6 0 R] /Count 3", "/Type /Page"}, /* falta una */
         {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 99 0 R 6 0 R] /Count 2", "/Type /Page"}, /* sobra */
+        {"/Kids [4 0 R 7 0 R] /Count 4", "/Kids [5 0 R null 6 0 R] /Count 3", "/Type /Page"},
         {"/Kids [98 0 R 4 0 R 7 0 R] /Count 4", "/Kids [5 0 R 6 0 R] /Count 2", "/Type /Page"},
         {"/Kids [4 0 R 7 0 R] /Count 3", "/Kids [5 0 R 6 0 R] /Count 2", "/Type /Page"},
     };
@@ -304,6 +305,29 @@ static void cuentas(void) {
         kv_indice_liberar(v, n);
         cerrar(d);
     }
+}
+
+/* Doce ramas, cada una con ocho veces la siguiente, y la última vacía: 8^12 caminos que no llevan a nada. */
+static void ramas_vacias(void) {
+    enum { NIVELES = 12 };
+    char t[NIVELES][140];
+    const char *obj[NIVELES + 4] = {"<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>",
+                                    "<< /Type /Pages /Kids [5 0 R 4 0 R] /Count 3 >>",
+                                    "<< /First << /Title (x) >> >>", "<< /Type /Page /Parent 2 0 R >>"};
+    for (int i = 0; i < NIVELES; i++) {
+        size_t k = (size_t)snprintf(t[i], sizeof(t[i]), "<< /Type /Pages /Parent %d 0 R /Count 1 /Kids [", i ? i + 4 : 2);
+        for (int j = 0; j < 8 && i < NIVELES - 1; j++) k += (size_t)snprintf(t[i] + k, sizeof(t[i]) - k, "%d 0 R ", i + 6);
+        snprintf(t[i] + k, sizeof(t[i]) - k, "] >>");
+        obj[4 + i] = t[i];
+    }
+    kv_doc *d = abrir(obj, NIVELES + 4, "");
+    kv_enlace *v;
+    double s = segundos();
+    int n = kv_doc_enlaces(d, 0, &v);
+    kv_enlaces_liberar(v, n);
+    s = segundos() - s;
+    COMPROBAR(s < 1.0, "%.1f s", s);
+    cerrar(d);
 }
 
 /* ---------- notas ---------- */
@@ -505,6 +529,7 @@ int main(void) {
     indice();
     enlaces();
     cuentas();
+    ramas_vacias();
     notas();
     grande();
     anotaciones_en_libro();
