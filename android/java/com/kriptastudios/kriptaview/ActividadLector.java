@@ -342,9 +342,15 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         vista.formulario = ses.guardado.formulario;
         vista.notas = ses.guardado.notas;
         ses.guardado.pantalla = this;
-        if (nuevo && cambiosDeAntes != null && tamanoDeAntes == ses.ap.tamano) ses.guardado.formulario.deTextos(cambiosDeAntes);
+        if (nuevo && (cambiosDeAntes != null || notasDeAntes != null)) {
+            if (tamanoDeAntes != ses.ap.tamano) { /* otro fichero: irían a donde no son */
+                Toast.makeText(this, R.string.no_recuperado, Toast.LENGTH_LONG).show();
+            } else {
+                if (cambiosDeAntes != null) ses.guardado.formulario.deTextos(cambiosDeAntes);
+                if (notasDeAntes != null) recuperarNotas();
+            }
+        }
         cambiosDeAntes = null;
-        if (nuevo && notasDeAntes != null && tamanoDeAntes == ses.ap.tamano) recuperarNotas();
         alCambiarFormulario();
         if (destinoPendiente != null) {
             Uri u = destinoPendiente;
