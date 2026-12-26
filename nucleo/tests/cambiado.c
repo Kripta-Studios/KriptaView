@@ -18,12 +18,9 @@ enum { EN_MEMORIA = 1 }; /* lo que ya se había leído se sigue leyendo aunque l
 enum { EN_MEMORIA = 0 };
 #endif
 #ifndef _WIN32
-#include <fcntl.h>
-#include <pthread.h>
+#include "golpe.h"
 #include <signal.h>
-#include <stdatomic.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 
 /* kv_interno.h */
@@ -317,29 +314,6 @@ static void repuesto(const char *ruta, const uint8_t *b, size_t n, double cuando
     remove(junto);
 }
 
-typedef struct golpes { const char *ruta; const uint8_t *b; size_t n; struct timespec fecha; atomic_bool ya, basta; } golpes;
-
-static void esperar_seguido(double s) {
-    const double hasta = segundos() + s;
-    while (segundos() < hasta) {}
-}
-
-static void *de_golpe(void *p) {
-    golpes *g = p;
-    const size_t medio = g->n / 2;
-    while (!atomic_load(&g->ya)) {}
-    while (!atomic_load(&g->basta)) {
-        int fd = open(g->ruta, O_WRONLY);
-        if (fd < 0 || ftruncate(fd, (off_t)medio) || ftruncate(fd, (off_t)g->n)) abort();
-        esperar_seguido(0.004);
-        if (pwrite(fd, g->b + medio, g->n - medio, (off_t)medio) != (ssize_t)(g->n - medio)) abort();
-        const struct timespec t[2] = {g->fecha, g->fecha};
-        if (futimens(fd, t) || close(fd)) abort();
-        esperar_seguido(0.05);
-    }
-    return NULL;
-}
-
 /* Mientras se guarda, lo vacían, lo agrandan de golpe, lo rellenan igual y le devuelven su fecha: a mitad se leen ceros y al acabar
  * parece que nadie lo ha tocado. O sale bien, o se dice. */
 static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n) {
@@ -389,6 +363,38 @@ static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n) {
     free(c);
 }
 
+/* Lo mismo mientras se abre uno de los que se copian a memoria: con huecos se puede leer, pero no guardar. */
+static void a_medio_abrir(void) {
+    enum { VUELTAS = 40 };
+    char ruta[300], copia[320];
+    size_t n;
+    uint8_t *b = hacer(8u << 20, &n);
+    snprintf(ruta, sizeof(ruta), "%s/kv_abrir_%d.pdf", KV_TMP, (int)getpid());
+    snprintf(copia, sizeof(copia), "%s.copia", ruta);
+    int bien = 0;
+    for (int v = 0; v < VUELTAS; v++) {
+        escribir_todo(ruta, b, n);
+        golpes g = {ruta, b, n, fecha_de(ruta), false, false};
+        pthread_t h;
+        if (pthread_create(&h, NULL, de_golpe, &g) != 0) abort();
+        atomic_store(&g.ya, true);
+        esperar_seguido(v * 2e-4);
+        kv_doc *d = kv_doc_abrir(ruta, NULL);
+        atomic_store(&g.basta, true);
+        pthread_join(h, NULL);
+        kv_nota_nueva nueva = {.pagina = 0, .clase = KV_NOTA_ICONO, .caja = {10, 10, 30, 30}, .texto = "mía"};
+        kv_edicion x = {.nuevas = &nueva, .n_nuevas = 1};
+        bool sale = d && kv_doc_guardar(d, &x, copia, -1) == KV_OK;
+        COMPROBAR(!sale || !con_hueco(copia), "al abrir, vuelta %d: se guarda una copia con ceros", v);
+        bien += sale;
+        kv_doc_cerrar(d);
+        remove(copia);
+    }
+    printf("a medio abrir: %d se guardan de %d\n", bien, VUELTAS);
+    remove(ruta);
+    free(b);
+}
+
 static void *cambiar_permisos(void *p) {
     golpes *g = p;
     for (int i = 0; !atomic_load(&g->basta); i++) {
@@ -405,6 +411,22 @@ static void con_permisos(const char *ruta, const uint8_t *b, size_t n) {
     snprintf(junto, sizeof(junto), "%s.junto", ruta);
     FILE *f = fopen(ruta, "wb");
     if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+    /* también al abrir uno pequeño: se queda como siempre */
+    size_t k;
+    uint8_t *p = hacer(8u << 20, &k);
+    escribir_todo(junto, p, k);
+    golpes q = {junto, p, k, {0, 0}, false, false};
+    pthread_t hq;
+    if (pthread_create(&hq, NULL, cambiar_permisos, &q) != 0) abort();
+    ESPERAR(atomic_load(&q.ya));
+    for (int i = 0; i < 10; i++) {
+        kv_doc *c = kv_doc_abrir(junto, NULL);
+        COMPROBAR(c && !kv_doc_cambiado(c) && kv_doc_guardable(c) == KV_OK, "abierto con los permisos cambiando");
+        kv_doc_cerrar(c);
+    }
+    atomic_store(&q.basta, true);
+    pthread_join(hq, NULL);
+    free(p);
     kv_doc *d = kv_doc_abrir(ruta, NULL);
     if (!d) abort();
     const kv_copiada uno = {.pagina = 0};
@@ -589,6 +611,7 @@ int main(void) {
         huecos_a_la_vez();
     }
     a_medias();
+    a_medio_abrir();
 #endif
     static const size_t rellenos[] = {1000, 17u << 20};
     for (int r = 0; r < 2; r++)

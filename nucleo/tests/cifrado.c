@@ -4,6 +4,9 @@
 #include <unistd.h>
 
 #include "prueba.h"
+#ifndef _WIN32
+#include "golpe.h"
+#endif
 
 static bool misma_copia(kv_doc *d, const char *ruta) {
     FILE *f = tmpfile();
@@ -172,6 +175,54 @@ static void protecciones(void) {
     }
 }
 
+#ifndef _WIN32
+/* Uno grande se guarda copiando el fichero, aunque el motor lea una copia en claro. */
+static void de_golpe_cifrado(const char *dir, const char *nombre) {
+    enum { VUELTAS = 15, RELLENO = 17 << 20 };
+    static const char *const que[] = {"copiar", "anotar", "copiar páginas"};
+    char ruta[1024], copia[1040];
+    size_t k;
+    snprintf(ruta, sizeof(ruta), "%s/%s.pdf", dir, nombre);
+    uint8_t *p = leer_fichero(ruta, &k), *b = malloc(k + RELLENO + 100);
+    const char *tabla = NULL;
+    for (size_t i = 0; i + 9 < k; i++) if (memcmp(p + i, "startxref", 9) == 0) tabla = (char *)p + i + 9;
+    if (!b || !tabla) abort();
+    memcpy(b, p, k);
+    memset(b + k, '%', RELLENO); /* un comentario, y otra vez dónde está la tabla */
+    b[k] = b[k + RELLENO - 1] = '\n';
+    size_t n = k + RELLENO + (size_t)snprintf((char *)b + k + RELLENO, 100, "startxref\n%ld\n%%%%EOF\n", strtol(tabla, NULL, 10));
+    snprintf(ruta, sizeof(ruta), "%s/kv_cifg_%d.pdf", KV_TMP, (int)getpid());
+    snprintf(copia, sizeof(copia), "%s.copia", ruta);
+    for (int m = 0; m < 3; m++) {
+        int bien = 0;
+        for (int v = 0; v < VUELTAS; v++) {
+            escribir_todo(ruta, b, n);
+            kv_doc *d = kv_doc_abrir_clave(ruta, -1, "clavé", NULL);
+            if (!d) abort();
+            golpes g = {ruta, b, n, fecha_de(ruta), false, false};
+            pthread_t h;
+            if (pthread_create(&h, NULL, de_golpe, &g) != 0) abort();
+            kv_nota_nueva nueva = {.clase = KV_NOTA_ICONO, .caja = {2, 2, 6, 6}, .texto = "mía"};
+            kv_edicion x = {.nuevas = &nueva, .n_nuevas = 1};
+            const kv_copiada una = {.pagina = 0};
+            atomic_store(&g.ya, true);
+            kv_err e = m == 0 ? kv_doc_copiar(d, copia, -1) : m == 1 ? kv_doc_guardar(d, &x, copia, -1) : kv_doc_copiar_paginas(d, &una, 1, copia, -1);
+            atomic_store(&g.basta, true);
+            pthread_join(h, NULL);
+            COMPROBAR(e == KV_OK || e == KV_E_CAMBIADO, "%s, %s, vuelta %d: da %d", nombre, que[m], v, (int)e);
+            COMPROBAR(e != KV_OK || !con_hueco(copia), "%s, %s, vuelta %d: se da por buena una copia con ceros", nombre, que[m], v);
+            bien += e == KV_OK;
+            kv_doc_cerrar(d);
+            remove(copia);
+        }
+        printf("%s de golpe, %s: %d bien de %d\n", nombre, que[m], bien, VUELTAS);
+    }
+    remove(ruta);
+    free(p);
+    free(b);
+}
+#endif
+
 int main(int argc, char **argv) {
     static const char *const nombres[] = {"rc4_40", "rc4_128", "aes_128", "aes_256_r5", "aes_256", "aes_256_flujos"};
     if (argc < 2) return 2;
@@ -206,6 +257,10 @@ int main(int argc, char **argv) {
     }
     solo_adjuntos(argv[1]);
     protecciones();
+#ifndef _WIN32
+    de_golpe_cifrado(argv[1], "rc4_128");
+    de_golpe_cifrado(argv[1], "aes_256");
+#endif
     for (int i = 0; i < 6; i++) { /* la clave de otro no vale aunque la contraseña sea la misma */
         char uno[1024], otro[1024];
         kv_err e;

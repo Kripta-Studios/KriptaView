@@ -31,7 +31,7 @@ struct kv_w_stat {
     uint64_t st_ino;          /* número del fichero en él */
     unsigned st_mode;
     int64_t st_size;
-    struct timespec st_mtim;
+    struct timespec st_mtim, st_ctim;
 };
 
 int kv_w_open(const char *ruta, int modo, ...);

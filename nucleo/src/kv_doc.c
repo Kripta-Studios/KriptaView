@@ -358,34 +358,30 @@ static struct timespec modificado(const struct stat *st) {
 #endif
 }
 
+static struct timespec tocado(const struct stat *st) {
+#if defined(__APPLE__)
+    return st->st_ctimespec;
+#else
+    return st->st_ctim;
+#endif
+}
+
+static bool misma(struct timespec a, struct timespec b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; }
+
 bool kv_archivo_intacto(const kv_doc *d) {
     struct stat st;
     if (atomic_load(&d->cambiado) || atomic_load(&d->con_ceros)) return false;
     if (fstat(d->fd, &st) != 0 || (uint64_t)st.st_size != d->n_archivo) return false;
-    struct timespec t = modificado(&st);
-    return t.tv_sec == d->fecha.tv_sec && t.tv_nsec == d->fecha.tv_nsec;
+    return misma(modificado(&st), d->fecha);
 }
 
-/* En Windows no hace falta: un fichero proyectado no se deja acortar. */
 struct timespec kv_archivo_toque(const kv_doc *d) {
-    struct timespec t = {0, 0};
-#if !defined(_WIN32)
     struct stat st;
-    if (d->fd < 0 || (d->datos && !d->proyectado) || fstat(d->fd, &st) != 0) return t;
-#if defined(__APPLE__)
-    t = st.st_ctimespec;
-#else
-    t = st.st_ctim;
-#endif
-#else
-    (void)d;
-#endif
-    return t;
+    return kv_solo_en_fichero(d) && fstat(d->fd, &st) == 0 ? tocado(&st) : (struct timespec){0, 0};
 }
 
 bool kv_archivo_quieto(const kv_doc *d, struct timespec desde) {
-    struct timespec t = kv_archivo_toque(d);
-    return kv_archivo_intacto(d) && t.tv_sec == desde.tv_sec && t.tv_nsec == desde.tv_nsec;
+    return misma(kv_archivo_toque(d), desde) && kv_archivo_intacto(d);
 }
 
 bool kv_archivo_entero(kv_doc *d) {
@@ -397,8 +393,23 @@ bool kv_archivo_entero(kv_doc *d) {
 
 bool kv_doc_cambiado(const kv_doc *d) { return d && atomic_load(&d->cambiado); }
 
-/* `fd` pasa a ser del documento. */
-static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err) {
+/* ¿Lo que se copió a memoria es lo que hay en el fichero? Lo reparado lleva la tabla nueva detrás. */
+static bool como_en_fichero(const kv_doc *d) {
+    const uint8_t *m = d->conservar_cifrado ? d->sellado : d->datos;
+    size_t i = 0, n = d->n_archivo;
+    uint8_t b[16384];
+    if (!m || n > KV_COPIA_MAX || (m == d->datos && d->n_datos < n)) return false;
+    while (i < n) {
+        ssize_t r = pread(d->fd, b, n - i < sizeof(b) ? n - i : sizeof(b), (off_t)i);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0 || memcmp(m + i, b, (size_t)r) != 0) return false;
+        i += (size_t)r;
+    }
+    return true;
+}
+
+/* `fd` pasa a ser del documento. `*a_medias`: alguien lo tocaba mientras se copiaba, reparaba o descifraba. */
+static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err, bool *a_medias) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) {
         close(fd);
@@ -414,6 +425,7 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     fijar(d, (size_t)st.st_size);
     /* En APFS fijar puede haber sustituido el descriptor por un clon. */
     if (fd != d->fd && fstat(d->fd, &st) != 0) return fallo(d, err, KV_E_FICHERO);
+    const struct timespec toque = tocado(&st);
     d->n_archivo = (size_t)st.st_size;
     d->fecha = modificado(&st);
     d->bp[0] = abrir_motor(d);
@@ -430,9 +442,13 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     d = preparar(d, contrasena, de, err);
-    /* Lo copiado, reparado o descifrado mientras otro programa lo escribía puede llevar huecos: se lee, pero no se edita,
-     * para que nunca acabe encima del bueno. */
-    if (d && d->datos && !d->proyectado && !kv_archivo_intacto(d)) {
+    /* Puede llevar huecos: se lee, pero no se edita, para que nunca acabe encima del bueno. */
+    if (d && d->datos && !d->proyectado) {
+        *a_medias = !kv_archivo_intacto(d) || fstat(d->fd, &st) != 0;
+        /* cambiarle los permisos o el nombre también es tocarlo, y no hace daño */
+        if (!*a_medias && !misma(tocado(&st), toque)) *a_medias = !como_en_fichero(d) || !kv_archivo_intacto(d);
+    }
+    if (*a_medias) {
         d->a_su_manera = true;
         atomic_store(&d->cambiado, true);
     }
@@ -441,9 +457,14 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
 
 static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_llave *de, kv_err *err) {
     if (!ruta && fd < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
-    int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
-    if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
-    return abrir_descriptor(mio, contrasena, de, err);
+    for (int vez = 0;; vez++) {
+        int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
+        bool a_medias = false;
+        kv_doc *d = abrir_descriptor(mio, contrasena, de, err, &a_medias);
+        if (!a_medias || vez > 0) return d;
+        kv_doc_cerrar(d);
+    }
 }
 
 kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err) {

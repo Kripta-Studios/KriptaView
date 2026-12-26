@@ -176,6 +176,10 @@ int kv_w_pipe(int fd[2]) { return _pipe(fd, 65536, _O_BINARY | _O_NOINHERIT); }
 
 /* ==================== Datos del fichero ==================== */
 
+static struct timespec fecha(uint64_t t) { /* desde 1601, en décimas de microsegundo */
+    return (struct timespec){(time_t)((int64_t)(t / 10000000u) - 11644473600LL), (long)(t % 10000000u) * 100};
+}
+
 static int datos(HANDLE h, struct kv_w_stat *s) {
     BY_HANDLE_FILE_INFORMATION i;
     memset(s, 0, sizeof(*s));
@@ -190,9 +194,9 @@ static int datos(HANDLE h, struct kv_w_stat *s) {
     s->st_mode = (i.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? 0x4000 : 0x8000) |
                  (i.dwFileAttributes & FILE_ATTRIBUTE_READONLY ? 0444 : 0666);
     s->st_size = (int64_t)i.nFileSizeHigh << 32 | i.nFileSizeLow;
-    const uint64_t t = ((uint64_t)i.ftLastWriteTime.dwHighDateTime << 32 | i.ftLastWriteTime.dwLowDateTime);
-    s->st_mtim.tv_sec = (time_t)((int64_t)(t / 10000000u) - 11644473600LL);
-    s->st_mtim.tv_nsec = (long)(t % 10000000u) * 100;
+    s->st_mtim = fecha((uint64_t)i.ftLastWriteTime.dwHighDateTime << 32 | i.ftLastWriteTime.dwLowDateTime);
+    FILE_BASIC_INFO b;
+    if (GetFileInformationByHandleEx(h, FileBasicInfo, &b, sizeof(b))) s->st_ctim = fecha((uint64_t)b.ChangeTime.QuadPart);
     return 0;
 }
 

@@ -739,8 +739,7 @@ kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(vo
 
 /* ---------- una foto de lo abierto ---------- */
 
-/* ¿Lo que hace falta para guardar está solo en el fichero, y es el mismo que otros pueden cambiar? */
-static bool solo_en_fichero(const kv_doc *d) {
+bool kv_solo_en_fichero(const kv_doc *d) {
     const uint8_t *m = d->conservar_cifrado || d->en_claro ? d->sellado : d->proyectado ? NULL : d->datos;
     return d->fd >= 0 && !m && !d->clonado;
 }
@@ -789,7 +788,7 @@ static void *hilo_foto(void *arg) {
 bool kv_doc_asegurar(kv_doc *d, const char *carpeta) {
     if (!d || !carpeta) return false;
     bool pedida = atomic_exchange(&d->foto_pedida, true);
-    if (!solo_en_fichero(d) || atomic_load(&d->foto) > 0) return true;
+    if (!kv_solo_en_fichero(d) || atomic_load(&d->foto) > 0) return true;
     if (pedida) return false;
     d->carpeta_foto = strdup(carpeta);
     if (d->carpeta_foto) d->hay_hilo_foto = kv_hilo(&d->hilo_foto, hilo_foto, d);
@@ -799,7 +798,7 @@ bool kv_doc_asegurar(kv_doc *d, const char *carpeta) {
 /* Si han cambiado el fichero y hace falta, el documento abierto otra vez desde la foto. KV_E_CAMBIADO si no se puede. */
 static kv_err de_la_foto(const kv_doc *d, kv_doc **v) {
     *v = NULL;
-    if (!solo_en_fichero(d) || kv_archivo_intacto(d)) return KV_OK;
+    if (!kv_solo_en_fichero(d) || kv_archivo_intacto(d)) return KV_OK;
     int foto = atomic_load(&d->foto);
     if (foto > 0) *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);
     return *v ? KV_OK : KV_E_CAMBIADO;
@@ -850,7 +849,7 @@ static kv_err escribir(const kv_doc *d, bool original, const char *ruta, int fd,
 
 /* Un fallo mientras otro programa toca el fichero es de eso, y no del destino ni del documento. */
 static kv_err culpa(const kv_doc *d, struct timespec toque, kv_err err) {
-    return err != KV_OK && solo_en_fichero(d) && !kv_archivo_quieto(d, toque) ? KV_E_CAMBIADO : err;
+    return err != KV_OK && kv_solo_en_fichero(d) && !kv_archivo_quieto(d, toque) ? KV_E_CAMBIADO : err;
 }
 
 static kv_err copiar(const kv_doc *d, const char *ruta, int fd) {
