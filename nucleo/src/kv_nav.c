@@ -378,7 +378,10 @@ static bool recorrer_paginas(kv_lector *l) {
         int pos = n.base, i = 0;
         for (; i < hijos->u.arr.len && pos < n.tope && !l->agotado; i++) {
             const bp_val *ref = hijos->u.arr.items[i];
-            if (!kv_es(ref, BP_VAL_REF)) continue;
+            if (!kv_es(ref, BP_VAL_REF)) {
+                cuadra = false; /* si es una página, lo dice el motor */
+                continue;
+            }
             vaciar(&y);
             const bp_val *hijo = kv_objeto(l, &y, ref->u.ref.num);
             if (!kv_es(hijo, BP_VAL_DICT)) {
