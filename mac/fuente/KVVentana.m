@@ -593,6 +593,7 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     [_doc guardarPosicion];
     [_escondeCursor invalidate];
     [self dormir];
+    [_lateral cerrar];
     [_visor cerrar];
     KVInicioSiNoQuedaNada();
 }

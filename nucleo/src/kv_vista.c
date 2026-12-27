@@ -415,7 +415,7 @@ void kv_vista_giro(kv_vista *v, int giro) {
     kv_vista_ir_pagina(v, p);
 }
 
-int kv_vista_giro_actual(const kv_vista *v) { return v->giro; }
+int kv_vista_giro_actual(const kv_vista *v) { return v ? v->giro : 0; }
 
 void kv_vista_ajustar(kv_vista *v, kv_ajuste a) {
     poner_al_dia(v);
@@ -474,8 +474,8 @@ void kv_vista_encuadrar(kv_vista *v, int pagina, kv_rect c, float cx, float cy) 
     encajar(v);
 }
 
-float kv_vista_zoom_actual(const kv_vista *v) { return (float)v->zoom; }
-kv_ajuste kv_vista_ajuste_actual(const kv_vista *v) { return v->ajuste; }
+float kv_vista_zoom_actual(const kv_vista *v) { return v ? (float)v->zoom : 1.0f; }
+kv_ajuste kv_vista_ajuste_actual(const kv_vista *v) { return v ? v->ajuste : KV_LIBRE; }
 
 void kv_vista_desplazar(kv_vista *v, double dx, double dy, double *resto_x, double *resto_y) {
     poner_al_dia(v);

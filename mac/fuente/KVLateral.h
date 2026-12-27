@@ -16,6 +16,7 @@ typedef enum KVPestana { KVMiniaturas = 0, KVIndice, KVMarcadores, KVPestanaCapa
 - (void)leerExtras;
 - (void)mostrar;             /* se ha desplegado */
 - (void)ocultar;
+- (void)cerrar;              /* con la ventana */
 - (void)documentoCambiado;
 - (void)paginaCambiada;
 - (void)hayDibujo;

@@ -258,7 +258,15 @@ static void margenes(void) {
     free(pdf);
 }
 
+/* Al cerrar, la interfaz aún pregunta por una vista que ya no está. */
+static void sin_vista(void) {
+    COMPROBAR(kv_vista_giro_actual(NULL) == 0 && kv_vista_zoom_actual(NULL) == 1.0f && kv_vista_ajuste_actual(NULL) == KV_LIBRE,
+              "sin vista: giro %d, zoom %g, ajuste %d", kv_vista_giro_actual(NULL), (double)kv_vista_zoom_actual(NULL),
+              (int)kv_vista_ajuste_actual(NULL));
+}
+
 int main(void) {
+    sin_vista();
     lamina();
     margenes();
     /* páginas de 600 x 800, y cada quinta apaisada de 900 x 500 */

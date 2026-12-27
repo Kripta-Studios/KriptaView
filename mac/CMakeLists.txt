@@ -115,14 +115,17 @@ if(KV_PRUEBAS AND KV_GUION)
         ENVIRONMENT "KV_GUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/cierre.guion;KV_LIMITE=300"
         FAIL_REGULAR_EXPRESSION "error -?[0-9];AddressSanitizer;runtime error")
 
-    # Otro programa cambia el fichero mientras se anota
-    add_executable(mac_recarga pruebas/recarga.m ${FUENTES})
-    set_target_properties(mac_recarga PROPERTIES OBJC_STANDARD 11 OBJC_EXTENSIONS ON)
-    target_include_directories(mac_recarga PRIVATE fuente)
-    target_compile_definitions(mac_recarga PRIVATE KV_GUION)
-    target_compile_options(mac_recarga PRIVATE -fobjc-arc ${KV_AVISOS} -Wno-unused-parameter)
-    target_link_libraries(mac_recarga PRIVATE kriptaview
-        "-framework AppKit" "-framework QuartzCore" "-framework IOSurface" "-framework ApplicationServices")
-    add_test(NAME mac_recarga COMMAND mac_recarga)
-    set_tests_properties(mac_recarga PROPERTIES TIMEOUT 120)
+    # Con las clases de la aplicación, sin enseñar la ventana. `recarga`: otro programa cambia el fichero mientras se anota.
+    # `cerrar`: con la ventana a medio colocar
+    foreach(p recarga cerrar)
+        add_executable(mac_${p} pruebas/${p}.m ${FUENTES})
+        set_target_properties(mac_${p} PROPERTIES OBJC_STANDARD 11 OBJC_EXTENSIONS ON)
+        target_include_directories(mac_${p} PRIVATE fuente)
+        target_compile_definitions(mac_${p} PRIVATE KV_GUION)
+        target_compile_options(mac_${p} PRIVATE -fobjc-arc ${KV_AVISOS} -Wno-unused-parameter)
+        target_link_libraries(mac_${p} PRIVATE kriptaview
+            "-framework AppKit" "-framework QuartzCore" "-framework IOSurface" "-framework ApplicationServices")
+        add_test(NAME mac_${p} COMMAND mac_${p})
+        set_tests_properties(mac_${p} PROPERTIES TIMEOUT 120)
+    endforeach()
 endif()

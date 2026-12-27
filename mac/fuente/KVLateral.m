@@ -269,6 +269,13 @@
 
 - (void)ocultar { _visible = NO; }
 
+/* La ventana puede colocarse una vez más después de cerrarse, y la tabla pediría las miniaturas de un documento que ya no está. */
+- (void)cerrar {
+    _visible = NO;
+    _mini.dataSource = nil;
+    _mini.delegate = nil;
+}
+
 - (void)vaciar {
     _raiz = nil;
     _nodos = nil;
