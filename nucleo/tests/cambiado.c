@@ -8,7 +8,7 @@
 #include "prueba.h"
 /* En APFS se lee de un clon, y al acortar no hay SIGBUS. En exFAT, sí: -DKV_SIN_CLON -DKV_TMP='"/Volumes/..."'.
  * En HFS+, además, -DKV_HFS: las fechas van de segundo en segundo, y por eso guardar también tarda; y lo que falta de un
- * fichero acortado se sigue leyendo, sin SIGBUS. */
+ * fichero acortado se sigue leyendo, sin SIGBUS. En exFAT y FAT32, -DKV_FAT: van de dos en dos. */
 #ifdef KV_HFS
 #define KV_VUELTAS 5
 #else
@@ -589,8 +589,8 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
     FILE *f = fopen(ruta, "wb");
     COMPROBAR(f && fwrite(b, 1, n, f) == n, "no se puede escribir %s", ruta);
     if (f) fclose(f);
-#ifdef KV_HFS
-    esperar_seguido(1.1); /* que el cambio caiga en otro segundo */
+#if defined(KV_HFS) || defined(KV_FAT)
+    esperar_seguido(2.1); /* que el cambio lleve otra fecha */
 #endif
     kv_err e;
     kv_doc *d = kv_doc_abrir(ruta, &e);
@@ -677,6 +677,122 @@ static void juntar(size_t relleno, int cual, bool asegurar) {
     free(b);
 }
 
+#ifndef _WIN32
+typedef enum toque { NADIE, RENOMBRAR, CEROS, REPONER, IGUALAR } toque;
+typedef struct vaciado {
+    int de;
+    const char *ruta;
+    const uint8_t *b;
+    size_t n, ns, cabe;
+    toque que;
+    bool hecho, sin_rastro;
+    uint8_t *sale;
+} vaciado;
+
+static void *vaciar_a_medias(void *p) {
+    vaciado *v = p;
+    ssize_t k;
+    while (v->ns < v->cabe && (k = read(v->de, v->sale + v->ns, v->cabe - v->ns)) > 0) {
+        v->ns += (size_t)k;
+        if (v->hecho || v->que == NADIE || v->ns < 1u << 20) continue;
+        v->hecho = true;
+        if (v->que == RENOMBRAR) {
+            char otro[320];
+            snprintf(otro, sizeof(otro), "%s.otro", v->ruta);
+            if (rename(v->ruta, otro) || rename(otro, v->ruta)) abort();
+            continue;
+        }
+        struct stat st;
+        if (stat(v->ruta, &st)) abort();
+        int fd = open(v->ruta, O_WRONLY | O_TRUNC);
+        if (fd < 0 || ftruncate(fd, (off_t)v->n)) abort();
+        if (v->que == IGUALAR && pwrite(fd, v->b, v->n, 0) != (ssize_t)v->n) abort();
+#ifdef __APPLE__
+        struct timespec t[2] = {st.st_mtimespec, st.st_mtimespec};
+#else
+        struct timespec t[2] = {st.st_mtim, st.st_mtim};
+#endif
+        if (v->que != CEROS && futimens(fd, t)) abort();
+        if (close(fd) || stat(v->ruta, &st)) abort();
+#ifdef __APPLE__
+        v->sin_rastro = v->que != CEROS && st.st_ctimespec.tv_sec == t[0].tv_sec && st.st_ctimespec.tv_nsec == t[0].tv_nsec;
+#else
+        v->sin_rastro = v->que != CEROS && st.st_ctim.tv_sec == t[0].tv_sec && st.st_ctim.tv_nsec == t[0].tv_nsec;
+#endif
+    }
+    return NULL;
+}
+
+/* Mientras sale un adjunto comprimido, vacían el PDF y lo agrandan de golpe: lo que falta son ceros, y parece dañado al final.
+ * O sale entero, o se dice. REPONER: y le devuelven su fecha,
+ * que en exFAT no deja rastro. IGUALAR: y el contenido. Si solo lo renombran, sale. */
+static void sacar(toque que) {
+    enum { LARGO = 17 << 20, BLOQUE = 65535 };
+    uint8_t *dentro = malloc(LARGO), *z = malloc(LARGO + LARGO / 1000 + 200);
+    if (!dentro || !z) abort();
+    uint32_t a = 1, b = 0;
+    for (size_t i = 0; i < LARGO; i++) {
+        dentro[i] = (uint8_t)(1 + i * 31 % 251);
+        a = (a + dentro[i]) % 65521;
+        b = (b + a) % 65521;
+    }
+    size_t k = (size_t)snprintf((char *)z, 200, "<< /Filter /FlateDecode /Length %zu >>\nstream\n",
+                                (size_t)LARGO + (LARGO + BLOQUE - 1) / BLOQUE * 5 + 6);
+    z[k++] = 0x78;
+    z[k++] = 1;
+    for (size_t i = 0; i < LARGO; i += BLOQUE) { /* sin comprimir */
+        const size_t m = LARGO - i < BLOQUE ? LARGO - i : BLOQUE;
+        const uint8_t cab[] = {i + m == LARGO, (uint8_t)m, (uint8_t)(m >> 8), (uint8_t)~m, (uint8_t)(~m >> 8)};
+        memcpy(z + k, cab, 5);
+        memcpy(z + k + 5, dentro + i, m);
+        k += 5 + m;
+    }
+    for (int i = 0; i < 4; i++) z[k++] = (uint8_t)((i < 2 ? b : a) >> (i & 1 ? 0 : 8));
+    k += (size_t)snprintf((char *)z + k, 20, "\nendstream");
+    static const char *const obj[] = {
+        "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a) << /Type /Filespec /F (a) /EF << /F 4 0 R >> >>] >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"};
+    trozo t[4];
+    for (int i = 0; i < 3; i++) t[i] = (trozo){(const uint8_t *)obj[i], strlen(obj[i])};
+    t[3] = (trozo){z, k};
+    size_t n;
+    uint8_t *pdf = pdf_trozos(t, 4, "", &n);
+    char ruta[300];
+    snprintf(ruta, sizeof(ruta), "%s/kv_sacar_%d.pdf", KV_TMP, (int)getpid());
+    FILE *f = fopen(ruta, "wb");
+    if (!f || fwrite(pdf, 1, n, f) != n || fclose(f)) abort();
+    kv_err e;
+    kv_doc *d = kv_doc_abrir(ruta, &e);
+    kv_adjunto *v = NULL;
+    const int hay = d ? kv_doc_adjuntos(d, -1, &v) : 0;
+    COMPROBAR(hay == 1, "hay %d adjuntos", hay);
+    int tubo[2];
+    pthread_t h;
+    vaciado x = {.ruta = ruta, .b = pdf, .n = n, .que = que, .sale = malloc(LARGO + 1), .cabe = LARGO + 1};
+    if (hay == 1) {
+        if (!x.sale || pipe(tubo)) abort();
+        x.de = tubo[0];
+        if (pthread_create(&h, NULL, vaciar_a_medias, &x)) abort();
+        e = kv_doc_adjunto_guardar(d, v[0].id, tubo[1], INT64_MAX, NULL);
+        close(tubo[1]);
+        pthread_join(h, NULL);
+        close(tubo[0]);
+        const bool igual = x.ns == LARGO && !memcmp(x.sale, dentro, LARGO);
+        if (!x.sin_rastro) COMPROBAR(e == KV_OK ? igual : que >= CEROS && e == KV_E_CAMBIADO, "sacar, caso %d: da %d, con %zu bytes", (int)que, (int)e, x.ns);
+#ifdef __linux__
+        if (que == CEROS || (que == REPONER && !x.sin_rastro)) COMPROBAR(e == KV_E_CAMBIADO, "sacar, caso %d: da %d", (int)que, (int)e);
+#endif
+    }
+    kv_adjuntos_liberar(v, hay);
+    kv_doc_cerrar(d);
+    remove(ruta);
+    free(x.sale);
+    free(pdf);
+    free(z);
+    free(dentro);
+}
+#endif
+
 int main(void) {
     for (int i = 0; i < 6; i++) juntar(i < 2 ? 1000 : 17u << 20, i & 1, i > 3);
     for (int que = VACIAR; que <= CRECER; que++)
@@ -690,6 +806,7 @@ int main(void) {
 #endif
     a_medias();
     a_medio_abrir();
+    for (int que = NADIE; que <= IGUALAR; que++) sacar((toque)que);
     static const int por_ciento[] = {40, 70, 99};
     for (int i = 0; i < 12; i++) abierto_cortado(i < 6 ? 20000 : 17u << 20, por_ciento[i % 3], i / 3 & 1);
 #endif

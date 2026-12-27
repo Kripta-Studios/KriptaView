@@ -1636,7 +1636,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             }
             if (error != Nucleo.OK) Guardado.quitar(app, a);
             int t = error == Nucleo.OK ? R.string.adjunto_guardado : n[0] >= Adjunto.TOPE ? R.string.adjunto_enorme
-                    : error == Nucleo.E_FORMATO ? R.string.adjunto_mal : R.string.adjunto_no;
+                    : error == Nucleo.E_CAMBIADO ? R.string.cambiado_texto : error == Nucleo.E_FORMATO ? R.string.adjunto_mal : R.string.adjunto_no;
             new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, t, Toast.LENGTH_LONG).show());
         });
     }
