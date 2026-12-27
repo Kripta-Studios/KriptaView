@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Los anticipos y las miniaturas se dibujan de uno en uno. Si hay dos páginas
+/* Los anticipos y las miniaturas se dibujan de uno en uno. Si una miniatura
+ * tarda, un tercer hilo va haciendo las demás; no toca nada que no sea eso, y
+ * si tarda otra, espera: con dos basta para el equipo. Si hay dos páginas
  * a la vista van a la vez, o con pocos núcleos, cuando una tarda. Si lo que
  * tarda es la única que se ve, el segundo hilo hace mientras una vista rápida;
  * y en los documentos pesados se guardan vistas pequeñas de las vecinas, para
@@ -18,7 +20,7 @@
 #include <unistd.h>
 
 enum { MAX_PEDIDOS = 192, MAX_MINIS = 32, MAX_CACHE = 384, SOLAPE = 2 };
-enum { MAX_PREVIAS = 24, MAX_FALTAN = 64, MAX_MEDIDAS = 16, ULTIMAS = 5, PACIENCIA = 250, DESCUIDO = 2000, LADO_BORRADOR = 512, LADO_RAPIDO = 288 };
+enum { MAX_LENTAS = 16, MAX_PREVIAS = 24, MAX_FALTAN = 64, MAX_MEDIDAS = 16, ULTIMAS = 5, PACIENCIA = 250, DESCUIDO = 2000, LADO_BORRADOR = 512, LADO_RAPIDO = 288 };
 enum { BORRADOR, VISIBLE, ADELANTO, MINIATURA, PREVIA };
 
 /* Cuánto se espera a la imagen buena antes de pedir la rápida, y desde cuánto tarda en dibujarse lo que cabe en la
@@ -28,6 +30,10 @@ enum { BORRADOR, VISIBLE, ADELANTO, MINIATURA, PREVIA };
 #endif
 #ifndef KV_PAGINA_PESADA
 #define KV_PAGINA_PESADA 25.0
+#endif
+/* Desde cuándo una miniatura no hace esperar a las demás (ms). */
+#ifndef KV_MINIATURA_LENTA
+#define KV_MINIATURA_LENTA 1000.0
 #endif
 
 typedef struct pedido {
@@ -55,6 +61,7 @@ typedef struct trabajador {
     int pagina;                 /* -1 cuando no está dibujando */
     pedido haciendo;
     struct timespec limite;     /* desde cuándo puede ayudar el compañero */
+    double empezo;              /* ms */
 } trabajador;
 
 struct kv_teselas {
@@ -65,7 +72,11 @@ struct kv_teselas {
     pthread_mutex_t mu;
     pthread_cond_t trabajo;
     trabajador equipo[2];
-    bool parar, hay_apoyo;
+    pthread_cond_t otras;       /* para `aparte`, que no debe quedarse con un aviso de los demás */
+    trabajador aparte;          /* solo si alguna miniatura ha tardado */
+    bool parar, hay_apoyo, hay_aparte, sin_aparte;
+    int lentas[MAX_LENTAS];     /* páginas cuya miniatura tardó, más uno */
+    int n_lentas;
     bool rapido, aplazar, veloz;
     bool por_devolver;          /* se ha dibujado algo desde la última vez que se devolvió memoria */
     struct timespec ocio;       /* cuándo hacerlo si no llega más trabajo */
@@ -216,6 +227,22 @@ static double turno(const kv_teselas *t, const trabajador *otro, const pedido *p
     return p->desde;
 }
 
+static bool haciendose(const trabajador *q, const pedido *p) { return q->pagina >= 0 && iguales(&q->haciendo, p); }
+
+/* La última miniatura pedida que no esté haciendo nadie. La que ya se sabe que tarda va al final, y solo si `todas`. */
+static pedido *otra_mini(kv_teselas *t, bool todas) {
+    pedido *lenta = NULL;
+    for (int i = t->n_mini - 1; i >= 0; i--) {
+        pedido *p = t->minis + i;
+        if (haciendose(t->equipo, p) || haciendose(t->equipo + 1, p) || haciendose(&t->aparte, p)) continue;
+        bool tarda = false;
+        for (int k = 0; k < MAX_LENTAS; k++) tarda |= t->lentas[k] == p->p.pagina + 1;
+        if (!tarda) return p;
+        if (!lenta) lenta = p;
+    }
+    return todas ? lenta : NULL;
+}
+
 /* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
  * el dibujo llega otro encuadre, se coteja su clave con la nueva cola.
  * Lo aplazado no estorba a las vistas pequeñas; `luego`: cuándo le toca. */
@@ -236,7 +263,7 @@ static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
     }
     if (mejor) return mejor;
     if (t->n_mini && t->aplazar) *luego = t->reanudar;
-    else if (t->n_mini && otro->pagina < 0) return t->minis + t->n_mini - 1;
+    else if (otro->pagina < 0 && (mejor = otra_mini(t, true))) return mejor;
     /* En marcha, la página que va a entrar corre tanta prisa como la que se está afinando. Dos a la vez, solo si se va
      * rápido: si se salta a otra, un hilo tiene que estar libre. Con una miniatura, que puede no acabar, nunca. */
     if (t->coste < KV_PAGINA_PESADA || (otro->pagina >= 0 && otro->haciendo.clase == MINIATURA)) return NULL;
@@ -348,7 +375,7 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_p
     p->hilos = en_paralelo ? minimo(t->hilos, 4) : t->hilos;
     if (solicitud->clase == MINIATURA) {
         p->hilos = minimo(t->hilos, 2);
-        p->prisa = KV_MINIATURA;
+        if (p->prisa == KV_A_LA_VISTA) p->prisa = KV_MINIATURA;
     }
     if (solicitud->clase == BORRADOR) p->hilos = minimo(t->hilos, 4);
     if (solicitud->clase == PREVIA) p->hilos = minimo(t->hilos, en_paralelo ? 2 : 4);
@@ -403,7 +430,7 @@ static bool plazo(struct timespec *fin, long ms) {
 
 /* Copiar el límite antes de soltar el cerrojo. Otro hilo puede cambiarlo
  * mientras esperamos. Tras cada despertar se vuelve a examinar la cola. */
-static bool esperar_hasta(kv_teselas *t, struct timespec fin) {
+static bool esperar_hasta(kv_teselas *t, pthread_cond_t *cond, struct timespec fin) {
     struct timespec ahora;
     if (clock_gettime(CLOCK_MONOTONIC, &ahora)) return false;
     if (ahora.tv_sec > fin.tv_sec || (ahora.tv_sec == fin.tv_sec && ahora.tv_nsec >= fin.tv_nsec)) return false;
@@ -411,9 +438,9 @@ static bool esperar_hasta(kv_teselas *t, struct timespec fin) {
     fin.tv_sec -= ahora.tv_sec;
     fin.tv_nsec -= ahora.tv_nsec;
     if (fin.tv_nsec < 0) { fin.tv_sec--; fin.tv_nsec += 1000000000L; }
-    pthread_cond_timedwait_relative_np(&t->trabajo, &t->mu, &fin);
+    pthread_cond_timedwait_relative_np(cond, &t->mu, &fin);
 #else
-    pthread_cond_timedwait(&t->trabajo, &t->mu, &fin);
+    pthread_cond_timedwait(cond, &t->mu, &fin);
 #endif
     return true;
 }
@@ -450,6 +477,66 @@ static void movimiento(kv_teselas *t, const kv_fotograma *f, int n) {
     t->visibles = f->n_visibles;
 }
 
+/* Con el cerrojo, que se suelta mientras se dibuja, y `yo` ya apuntado. */
+static void hacer(kv_teselas *t, trabajador *yo, pedido p, bool en_paralelo) {
+    size_t tope = t->tope;
+    double empieza = yo->empezo = ahora_ms();
+    pthread_mutex_unlock(&t->mu);
+    entrada *e = dibujar(t, &p, tope, en_paralelo);
+    double tarda = ahora_ms() - empieza;
+    pthread_mutex_lock(&t->mu);
+    yo->pagina = -1;
+    t->por_devolver = plazo(&t->ocio, 1000);
+    bool avisar = false;
+    bool vigente = terminar(t, &p);
+    bool visible = p.clase <= VISIBLE && p.hoja < t->visibles;
+    anotar(t, &p, tarda);
+    if (p.clase == MINIATURA && tarda > KV_MINIATURA_LENTA) t->lentas[t->n_lentas++ % MAX_LENTAS] = p.p.pagina + 1;
+    if (p.clase == VISIBLE && t->sin_afinar > 0) t->sin_afinar = ahora_ms();
+    if (vigente && e && e->bytes && !t->parar && hacer_hueco(t, e->bytes, visible)) {
+        e->necesaria = visible;
+        apilar(&t->cache, e);
+        t->bytes += e->bytes;
+        t->entradas++;
+        if (p.clase != MINIATURA) sin_borrador(t, &p);
+        avisar = visible || p.clase == MINIATURA;
+        if (pequena(p.clase))
+            for (int i = 0; i < t->n_faltan && !avisar; i++) avisar = t->faltan[i].pagina == p.p.pagina;
+    } else if (e) apilar(&t->libres, e);
+    /* el de aparte avisa siempre: quien devuelve la memoria es otro */
+    if (t->n || t->n_mini || t->n_previas || t->libres || yo == &t->aparte) pthread_cond_signal(&t->trabajo);
+    if (avisar && t->plataforma.repintar) {
+        pthread_mutex_unlock(&t->mu);
+        t->plataforma.repintar(t->plataforma.ctx);
+        pthread_mutex_lock(&t->mu);
+    }
+}
+
+/* Mientras una miniatura tarda, las demás. No coge las que ya se sabe que tardan: ocuparían el sitio de las rápidas. */
+static void *apartado(void *ctx) {
+    trabajador *yo = ctx;
+    kv_teselas *t = yo->t;
+    pthread_mutex_lock(&t->mu);
+    while (!t->parar) {
+        double toca = INFINITY;
+        for (int i = 0; i < 2; i++)
+            if (t->equipo[i].pagina >= 0 && t->equipo[i].haciendo.clase == MINIATURA) toca = t->equipo[i].empezo + KV_MINIATURA_LENTA;
+        pedido *q = isfinite(toca) ? otra_mini(t, false) : NULL;
+        if (!q) {
+            pthread_cond_wait(&t->otras, &t->mu);
+            continue;
+        }
+        if (esperar_hasta(t, &t->otras, instante(t->aplazar ? fmax(toca, t->reanudar) : toca))) continue;
+        pedido p = *q;
+        p.p.prisa = KV_MINIATURA_APARTE;
+        yo->haciendo = p;
+        yo->pagina = p.p.pagina;
+        hacer(t, yo, p, true);
+    }
+    pthread_mutex_unlock(&t->mu);
+    return NULL;
+}
+
 static void *trabajar(void *ctx) {
     trabajador *yo = ctx;
     kv_teselas *t = yo->t;
@@ -468,13 +555,21 @@ static void *trabajar(void *ctx) {
         double luego;
         pedido *candidato = siguiente(t, otro, &luego);
         if (!candidato && luego > 0) {
-            esperar_hasta(t, instante(luego));
+            esperar_hasta(t, &t->trabajo, instante(luego));
+            continue;
+        }
+        if (!candidato && !t->hay_aparte && !t->sin_aparte && otro->pagina >= 0 && otro->haciendo.clase == MINIATURA && otra_mini(t, false)) {
+            if (esperar_hasta(t, &t->trabajo, instante(otro->empezo + KV_MINIATURA_LENTA))) continue;
+            t->hay_aparte = kv_hilo(&t->aparte.hilo, apartado, &t->aparte);
+            t->sin_aparte = !t->hay_aparte;
             continue;
         }
         if (!candidato && t->por_devolver && otro->pagina < 0) {
-            if (esperar_hasta(t, t->ocio)) continue;
+            if (esperar_hasta(t, &t->trabajo, t->ocio)) continue;
             t->por_devolver = false;
+            const bool hay_aparte = t->hay_aparte;
             pthread_mutex_unlock(&t->mu);
+            if (hay_aparte) kv_doc_recoger(t->doc);
             kv_devolver_memoria();
             pthread_mutex_lock(&t->mu);
             continue;
@@ -485,41 +580,16 @@ static void *trabajar(void *ctx) {
         }
         /* Al despertar se vuelven a comprobar tanto la cola como el plazo. */
         bool en_paralelo = otro->pagina >= 0;
-        if (en_paralelo && esperar_hasta(t, otro->limite)) continue;
+        if (en_paralelo && esperar_hasta(t, &t->trabajo, otro->limite)) continue;
         pedido p = *candidato;
         yo->haciendo = p;
         yo->pagina = p.p.pagina;
         if (!plazo(&yo->limite, t->espera)) yo->limite = (struct timespec){0};
-        if (!en_paralelo && (siguiente(t, yo, &luego) || luego > 0)) pthread_cond_signal(&t->trabajo);
-        size_t tope = t->tope;
-        pthread_mutex_unlock(&t->mu);
-        double empieza = ahora_ms();
-        entrada *e = dibujar(t, &p, tope, en_paralelo);
-        double tarda = ahora_ms() - empieza;
-        pthread_mutex_lock(&t->mu);
-        yo->pagina = -1;
-        t->por_devolver = plazo(&t->ocio, 1000);
-        bool avisar = false;
-        bool vigente = terminar(t, &p);
-        bool visible = p.clase <= VISIBLE && p.hoja < t->visibles;
-        anotar(t, &p, tarda);
-        if (p.clase == VISIBLE && t->sin_afinar > 0) t->sin_afinar = ahora_ms();
-        if (vigente && e && e->bytes && !t->parar && hacer_hueco(t, e->bytes, visible)) {
-            e->necesaria = visible;
-            apilar(&t->cache, e);
-            t->bytes += e->bytes;
-            t->entradas++;
-            if (p.clase != MINIATURA) sin_borrador(t, &p);
-            avisar = visible || p.clase == MINIATURA;
-            if (pequena(p.clase))
-                for (int i = 0; i < t->n_faltan && !avisar; i++) avisar = t->faltan[i].pagina == p.p.pagina;
-        } else if (e) apilar(&t->libres, e);
-        if (t->n || t->n_mini || t->n_previas || t->libres) pthread_cond_signal(&t->trabajo);
-        if (avisar && t->plataforma.repintar) {
-            pthread_mutex_unlock(&t->mu);
-            t->plataforma.repintar(t->plataforma.ctx);
-            pthread_mutex_lock(&t->mu);
-        }
+        /* Con una miniatura, el otro se despierta para ver si tarda; o ya hay quien lo mire. */
+        const bool vigilar = p.clase == MINIATURA && otra_mini(t, false);
+        if (vigilar && t->hay_aparte) pthread_cond_signal(&t->otras);
+        if (!en_paralelo && ((vigilar && !t->hay_aparte) || siguiente(t, yo, &luego) || luego > 0)) pthread_cond_signal(&t->trabajo);
+        hacer(t, yo, p, en_paralelo);
     }
     pthread_mutex_unlock(&t->mu);
     return NULL;
@@ -540,6 +610,9 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     t->espera = t->hilos < 4 ? 100 : 0;
     if (pthread_mutex_init(&t->mu, NULL)) goto error;
     if (!iniciar_condicion(&t->trabajo)) goto error_mu;
+    if (!iniciar_condicion(&t->otras)) goto error_trabajo;
+    t->aparte.t = t;
+    t->aparte.pagina = -1;
     for (int i = 0; i < MAX_MEDIDAS; i++) t->medidas[i].pagina = -1;
     for (int i = 0; i < 2; i++) {
         t->equipo[i].t = t;
@@ -549,6 +622,8 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     t->hay_apoyo = kv_hilo(&t->equipo[1].hilo, trabajar, t->equipo + 1);
     return t;
 error_cond:
+    pthread_cond_destroy(&t->otras);
+error_trabajo:
     pthread_cond_destroy(&t->trabajo);
 error_mu:
     pthread_mutex_destroy(&t->mu);
@@ -562,12 +637,15 @@ void kv_teselas_liberar(kv_teselas *t) {
     pthread_mutex_lock(&t->mu);
     t->parar = true;
     pthread_cond_broadcast(&t->trabajo);
+    pthread_cond_broadcast(&t->otras);
     pthread_mutex_unlock(&t->mu);
     pthread_join(t->equipo[0].hilo, NULL);
     if (t->hay_apoyo) pthread_join(t->equipo[1].hilo, NULL);
+    if (t->hay_aparte) pthread_join(t->aparte.hilo, NULL); /* lo crean ellos, que ya han acabado */
     soltar(t, t->libres);
     soltar(t, t->retiradas);
     soltar(t, t->cache);
+    pthread_cond_destroy(&t->otras);
     pthread_cond_destroy(&t->trabajo);
     pthread_mutex_destroy(&t->mu);
     free(t);
@@ -904,6 +982,7 @@ void *kv_teselas_miniatura_tema(kv_teselas *t, int pagina, int ancho, kv_tema te
         }
         t->minis[t->n_mini++] = p;
         pthread_cond_signal(&t->trabajo);
+        if (t->hay_aparte) pthread_cond_signal(&t->otras);
     }
     pthread_mutex_unlock(&t->mu);
     return textura;

@@ -35,6 +35,7 @@ typedef struct textura {
 
 int kv_doc_paginas(const kv_doc *d) { (void)d; return 100; }
 unsigned kv_doc_version(const kv_doc *d) { return d->version; }
+void kv_doc_recoger(kv_doc *d) { (void)d; }
 
 void kv_doc_tam(kv_doc *d, int p, float *w, float *h) {
     EXIGIR(!pthread_equal(pthread_self(), d->ui));

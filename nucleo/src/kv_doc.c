@@ -620,6 +620,7 @@ void kv_doc_cerrar(kv_doc *d) {
     kv_capas_soltar(d);
     kv_ajeno_cerrar(d->ajeno);
     if (d->bt) cerrar_motor(d->bt);
+    if (d->bp[2]) cerrar_motor(d->bp[2]);
     if (d->bp[1]) cerrar_motor(d->bp[1]);
     cerrar_motor(d->bp[0]);
     soltar_archivo(d);
@@ -664,18 +665,27 @@ int kv_dibujo_tomar(kv_doc *d, bool primera, kv_prisa prisa) {
     for (;;) {
         /* un motor ajeno va con bp[0]: si parte de las teselas las hiciera KriptaPDF, no casarían */
         bool solo0 = primera || d->ajeno || d->bp1_fallo;
+        bool fondo = d->de_fondo[0] || d->de_fondo[1];
+        if (prisa == KV_MINIATURA_APARTE && fondo && !solo0 && !d->ocupado[2]) {
+            i = 2;
+            break;
+        }
         i = !d->ocupado[0] ? 0 : !solo0 && !d->ocupado[1] ? 1 : -1;
-        bool espera = (prisa != KV_A_LA_VISTA && (d->de_fondo[0] || d->de_fondo[1])) ||
-                      (prisa == KV_PORTADA && (d->ocupado[0] || d->ocupado[1]));
+        bool espera = (prisa != KV_A_LA_VISTA && fondo) ||
+                      (prisa == KV_PORTADA && (d->ocupado[0] || d->ocupado[1] || d->ocupado[2]));
         if (i >= 0 && !espera) break;
         pthread_cond_wait(&d->cv_bp, &d->mu_bp);
     }
     d->ocupado[i] = true;
     d->de_fondo[i] = prisa != KV_A_LA_VISTA;
     pthread_mutex_unlock(&d->mu_bp);
-    if (i == 0 || d->bp[1] || (d->bp[1] = abrir_motor(d))) {
+    if (d->bp[i] || (d->bp[i] = abrir_motor(d))) {
         kv_capas_aplicar(d, d->bp[i], &d->v_bp[i]);
         return i;
+    }
+    if (i == 2) { /* no hay memoria para otra: a esperar, como las demás */
+        kv_dibujo_dejar(d, 2);
+        return kv_dibujo_tomar(d, false, KV_MINIATURA);
     }
     pthread_mutex_lock(&d->mu_bp);
     d->bp1_fallo = true;
@@ -702,8 +712,22 @@ void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto) {
     if (alto) *alto = t[1];
 }
 
+/* Al acabar cada dibujo saldría caro: cerrar una instancia puede devolver al sistema toda la memoria libre del programa, y con
+ * gigas eso lo para un segundo. */
+void kv_doc_recoger(kv_doc *d) {
+    pthread_mutex_lock(&d->mu_bp);
+    bp_doc *sobra = d->ocupado[2] ? NULL : d->bp[2];
+    if (sobra) {
+        d->bp[2] = NULL;
+        d->v_bp[2] = 0;
+    }
+    pthread_mutex_unlock(&d->mu_bp);
+    if (sobra) cerrar_motor(sobra);
+}
+
 void kv_doc_soltar_memoria(kv_doc *d) {
     if (!d) return;
+    kv_doc_recoger(d);
     kv_textos_recortar(d);
     /* si hay un dibujo en marcha, ya soltará él lo suyo: aquí no se espera */
     pthread_mutex_lock(&d->mu_bp);
