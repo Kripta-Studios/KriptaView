@@ -29,7 +29,7 @@ ESPERAS = {
 
 
 # Las que Windows no trae y ponen el motor y el núcleo: en los demás sistemas son del sistema
-DE_SISTEMA = {"pthread.h", "dlfcn.h", "random.h", "resource.h", "unistd.h"}
+DE_SISTEMA = {"pthread.h", "dlfcn.h", "random.h", "resource.h", "time.h", "unistd.h"}
 
 
 def dependencia(ruta, nombre, cabeceras):

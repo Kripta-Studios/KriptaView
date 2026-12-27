@@ -9,6 +9,8 @@ enum { HONDO = 120 };
 /* con los saneadores cada función ocupa varias veces más */
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define CORTA (4u << 20)
+#elif defined(__GLIBC__) /* que descuenta las variables de cada hilo, unos 400 KB */
+#define CORTA (800u << 10)
 #else
 #define CORTA (512u << 10)
 #endif
