@@ -45,6 +45,7 @@ int kv_w_rename(const char *de, const char *a);
 int kv_w_fsync(int fd);
 int kv_w_stat(const char *ruta, struct kv_w_stat *s);
 int kv_w_fstat(int fd, struct kv_w_stat *s);
+bool kv_w_toque_de_fiar(int fd); /* st_ctim cambia siempre que alguien toca el fichero */
 ssize_t kv_w_pread(int fd, void *b, size_t n, int64_t pos);
 ssize_t kv_w_pwrite(int fd, const void *b, size_t n, int64_t pos);
 ssize_t kv_w_write(int fd, const void *b, size_t n);

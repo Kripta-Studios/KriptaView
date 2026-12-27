@@ -766,7 +766,7 @@ static bool fechas_de_fiar(const kv_doc *d) {
     struct statfs s;
     return fstatfs(d->fd, &s) == 0 && (strcmp(s.f_fstypename, "apfs") == 0 || strcmp(s.f_fstypename, "hfs") == 0);
 #elif defined(_WIN32)
-    return kv_archivo_toque(d).tv_sec > 0;
+    return kv_w_toque_de_fiar(d->fd);
 #else
     static const unsigned long si[] = {0xEF53, 0x9123683E, 0x58465342, 0xF2F52010, 0x01021994, 0x794C7630, 0x2FC12FC1};
     struct statfs s; /* ext2 a ext4, Btrfs, XFS, F2FS, tmpfs, overlayfs y ZFS */
