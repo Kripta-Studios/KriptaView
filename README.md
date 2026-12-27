@@ -4,7 +4,7 @@
 
 Lector de PDF ligero para **macOS**, **Windows**, **Android** y **Linux**, de Kripta Studios. Usa el motor [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF).
 
-> La versión actual es la 2.1.1: [descargarla](https://github.com/Kripta-Studios/KriptaView/releases) y [qué trae](docs/versiones/2.1.1.md).
+> La versión actual es la 2.2: [descargarla](https://github.com/Kripta-Studios/KriptaView/releases) y [qué trae](docs/versiones/2.2.0.md).
 
 ![KriptaView en Linux: el índice y las miniaturas junto a la página](docs/capturas/linux-lectura.png)
 

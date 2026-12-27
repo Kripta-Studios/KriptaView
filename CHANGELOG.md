@@ -2,6 +2,17 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.2](docs/versiones/2.2.0.md)
+
+- Arreglado: en algunos PDF había páginas en blanco, o con trozos sin fotos y con otra letra.
+- Mejorado: dibujar cuesta en total menos de la mitad de procesador en los 500 PDF de prueba.
+- Arreglado: en Android, lo escrito en un formulario se perdía si pasaba de 100.000 letras y el sistema cerraba la aplicación.
+- Arreglado: en Android, lo escrito sin guardar se quedaba en la caché al cambiar el aspecto, el idioma o el tamaño de letra.
+- Arreglado: una miniatura que tardaba impedía ver las demás de ese PDF.
+- Arreglado: en Windows, guardar en una memoria USB o en red esperaba a la página que se estuviera dibujando.
+- Arreglado: en Windows, salir esperaba hasta diez segundos a la página que se estuviera dibujando.
+- Mejorado: en Linux se devuelve la memoria de los PDF cerrados, y casi toda la de lo dibujado al minimizar.
+
 ## [2.1.1](docs/versiones/2.1.1.md)
 
 - Arreglado: en memorias USB (FAT32 y exFAT) y en red, si otro programa escribía en el PDF mientras lo abrías o lo guardabas, lo guardado podía quedar con partes en blanco sin aviso.
