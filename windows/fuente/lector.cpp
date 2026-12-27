@@ -173,7 +173,7 @@ void lector_portada() {
     fondo([d, r] {
         portada_hacer(d->d, *r, true);
         doc_dejar(d);
-    }, [r] { delete r; });
+    }, [r] { delete r; }, SAL_DEJA);
 }
 
 /* Recuerda por dónde va. `ya`: sin otro hilo, que el programa se acaba. */

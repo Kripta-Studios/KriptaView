@@ -72,7 +72,7 @@ if (-not (Test-Path (Join-Path $dentro 'KriptaView.exe'))) { Falla 'No se ha ins
 $datos = Join-Path $carpeta 'datos de prueba'
 $env:KRIPTAVIEW_DATOS = $datos
 [void](New-Item -ItemType Directory (Join-Path $datos 'portadas'))
-foreach ($f in 'ajustes.txt', 'ajustes.txt.12.nuevo', 'recientes.txt', 'portadas\0123456789abcdef.jpg', 'portadas\0123456789abcdef.jpg.12.nuevo',
+foreach ($f in 'ajustes.txt', 'ajustes.txt.12.nuevo', 'recientes.txt', 'apartados.txt', 'portadas\0123456789abcdef.jpg', 'portadas\0123456789abcdef.jpg.12.nuevo',
     'ajeno.ps1', 'portadas\vacaciones-26abc.jpg', 'portadas\ajena.jpg') { Set-Content (Join-Path $datos $f) 'x' }
 Lanzar (Join-Path $dentro 'desinstalar.exe') '/S', '/datos'
 for ($i = 0; $i -lt 100 -and (Test-Path $dentro); $i++) { Start-Sleep -Milliseconds 100 }

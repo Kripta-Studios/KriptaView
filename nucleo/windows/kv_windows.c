@@ -383,6 +383,16 @@ static void llevar_marcas(const wchar_t *de, const wchar_t *a) {
     free(b);
 }
 
+void kv_w_como(const char *este, const char *a) {
+    wchar_t *x = kv_w_ruta(este), *y = kv_w_ruta(a);
+    if (x && y) {
+        llevar_permisos(x, y);
+        llevar_marcas(x, y);
+    }
+    free(x);
+    free(y);
+}
+
 int kv_w_rename(const char *de, const char *a) {
     wchar_t *x = kv_w_ruta(de), *y = kv_w_ruta(a);
     bool bien = false;

@@ -4,16 +4,18 @@
 #include "aplicacion.h"
 
 extern "C" int kv_w_rename(const char *de, const char *a); /* sustituye de una vez, con los permisos y las marcas que tuviera */
+extern "C" void kv_w_como(const char *este, const char *a); /* le pone a `a` los de `este` */
 
 static bool en_marcha;
 static void (*seguir)();       /* lo que se iba a hacer cuando se preguntó por los cambios */
+static volatile LONG con_prisa; /* se quiere cerrar, o ir a otro documento, y se está guardando */
 static bool firma_vista;      /* se puede escribir en él sin preguntar: se ha aceptado, o ya lleva cambios */
 static Txt temporal;           /* el documento que se ve, con todo aplicado, que aún no está en su sitio */
 
 bool guardando() { return en_marcha; }
 bool guardar_a_medias() { return !temporal.vacio(); }
 
-constexpr int E_CAMBIADO = 100; /* detrás de los de kv_err */
+constexpr int E_CAMBIADO = 100, E_DIBUJANDO = 101; /* detrás de los de kv_err */
 struct G {
     Doc *viejo, *nuevo;
     Edicion *e;
@@ -36,6 +38,7 @@ static void fallo(int error) {
     Dialogo &d = dialogo_nuevo(T_no_guardado, t(error == KV_E_CONTRASENA ? T_no_rellenable : error == KV_E_LETRA ? T_no_guardado_letra :
                                                 error == KV_E_FICHERO ? T_no_guardado_sitio : error == KV_E_MEMORIA ? T_err_memoria :
                                                 error == KV_E_CAMBIADO ? T_no_guardado_perdido :
+                                                error == E_DIBUJANDO ? T_no_guardado_dibujo :
                                                 error == E_CAMBIADO ? T_no_guardado_cambiado : T_no_guardado_campos),
                                T_guardar_copia, T_cancelar, [](int k) {
         if (k == 0) guardar_copia();
@@ -87,7 +90,7 @@ static Txt al_lado(const wchar_t *ruta) {
     return forma(L"%ls%ls.%08lx.tmp", static_cast<const wchar_t *>(c), static_cast<const wchar_t *>(n), GetCurrentProcessId() ^ GetTickCount());
 }
 
-/* En un disco FAT o en red no se puede sustituir un fichero mientras se tiene abierto: hay que soltarlo antes */
+/* En un disco FAT o en red no se puede sustituir un fichero mientras se tiene abierto: hay que soltarlo antes, o apartarlo */
 static bool sustituye_abiertos(const wchar_t *ruta) {
     if (_wgetenv(L"KRIPTAVIEW_SIN_POSIX")) return false; /* para probarlo sin uno de esos discos */
     wchar_t raiz[MAX_PATH + 1];
@@ -135,6 +138,74 @@ static bool poner(const wchar_t *de, const wchar_t *a) {
     free(x);
     free(y);
     return bien;
+}
+
+/* «informe.pdf» → «informe (copia de seguridad).pdf», o con un número si ya hay una; vacío si no hay manera */
+static Txt copia_de(const wchar_t *ruta) {
+    Txt n = nombre_de(ruta), c;
+    c.poner(ruta, int(wcslen(ruta)) - n.largo());
+    const wchar_t *punto = wcsrchr(n, L'.');
+    Txt ext = punto && wcslen(punto) < 10 ? punto : L"";
+    int k = menor(n.largo() - ext.largo(), 200); /* un nombre no pasa de 255 */
+    if (k && IS_HIGH_SURROGATE(n[k - 1])) k--;
+    n.s[k] = 0;
+    for (int i = 1; i < 100; i++) {
+        Txt otra = i > 1 ? forma(L" %d", i) : Txt(L"");
+        Txt r = forma(en_ingles ? L"%ls%ls (backup copy%ls)%ls" : L"%ls%ls (copia de seguridad%ls)%ls", static_cast<const wchar_t *>(c),
+                      static_cast<const wchar_t *>(n), static_cast<const wchar_t *>(otra), static_cast<const wchar_t *>(ext));
+        if (GetFileAttributesW(ruta_larga(r)) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND) return r;
+    }
+    return Txt();
+}
+
+/* Un dibujo no se puede interrumpir, y mientras dure alguno el documento de antes no se cierra. Con el original abierto no se
+ * puede sustituir, pero sí cambiarle el nombre, y quien lo lee sigue leyendo lo mismo. */
+static bool apartar(G *g, const wchar_t *de) {
+    const wchar_t *a = g->real;
+    const Txt copia = copia_de(a);
+    if (copia.vacio()) return false;
+    char *x = a8(a), *y = a8(de);
+    kv_w_como(x, y); /* luego ya no habrá de quién tomarlos */
+    free(x);
+    free(y);
+    return apartado_sustituir(de, a, copia, poner, [](void *p) { return ajeno(static_cast<G *>(p)); }, g);
+}
+
+struct Relevo {                /* de los dos hilos y, al acabar, de la interfaz */
+    HANDLE cerrado = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    int faltan = 2;            /* que se cierre el de antes y que el nuevo esté en su sitio */
+    bool bien = false, cambiado = false, dibujando = false;
+};
+
+static void relevo_menos(Relevo *r) {
+    if (--r->faltan) return;
+    if (r->cerrado) CloseHandle(r->cerrado);
+    if (r->bien) fondo([] { apartados_revisar(); }, [] {}, SAL_ESPERA);
+    delete r;
+}
+
+/* En otro hilo. Lo normal es que el de antes se cierre enseguida; pasado un rato, se aparta. Si no se puede, se espera, y se dice, pero no
+ * para siempre: hay dibujos que no acaban, y mientras se guarda la ventana no se cierra. */
+static void sustituir(G *g, Relevo *r, const wchar_t *de) {
+    const bool libre = WaitForSingleObject(r->cerrado, 5000) == WAIT_OBJECT_0;
+    if (!libre) {
+        r->cambiado = ajeno(g);
+        r->bien = !r->cambiado && apartar(g, de);
+        if (!r->bien && !r->cambiado) r->cambiado = ajeno(g);
+        if (!r->bien && !r->cambiado) {
+            en_interfaz([] { avisar(t(T_guardar_espera), true); });
+            const double de_aqui = reloj();
+            while (!r->dibujando && WaitForSingleObject(r->cerrado, 0) != WAIT_OBJECT_0) {
+                Sleep(100);
+                r->dibujando = reloj() - de_aqui > (con_prisa ? 5 : 30);
+            }
+        }
+    }
+    if (!r->bien && !r->cambiado && !r->dibujando) {
+        r->cambiado = ajeno(g);
+        r->bien = !r->cambiado && poner(de, g->real);
+    }
+    if (r->bien && g->nuevo) fichero_huella(g->ruta, &g->nuevo->huella);
 }
 
 /* En otro hilo */
@@ -210,6 +281,7 @@ static void lanzar(const wchar_t *ruta, bool copia) {
     if (en_marcha || !lec.doc) return;
     campo_acabar();
     en_marcha = true;
+    InterlockedExchange(&con_prisa, seguir != nullptr);
     G *g = new G();
     g->viejo = lec.doc;
     g->ruta = ruta;
@@ -220,7 +292,7 @@ static void lanzar(const wchar_t *ruta, bool copia) {
     fondo([g] {
         hacer(g);
         doc_dejar(g->viejo);
-    }, [g] { acabar(g); });
+    }, [g] { acabar(g); }, SAL_ESPERA);
 }
 
 static void acabar(G *g) {
@@ -237,29 +309,23 @@ static void acabar(G *g) {
         en_marcha = true;
         Doc *v = lec.viejo;
         lec.viejo = nullptr;
-        doc_cerrar(v, [](void *p) {
-            G *q = static_cast<G *>(p);
-            struct R { bool bien, cambiado; } *r = new R();
-            Txt *de = new Txt(temporal);
-            fondo([q, r, de] {
-                r->cambiado = ajeno(q);
-                r->bien = !r->cambiado && poner(*de, q->real);
-                if (r->bien && q->nuevo) fichero_huella(q->ruta, &q->nuevo->huella);
-            }, [q, r, de] {
-                en_marcha = false;
-                if (r->bien) {
-                    temporal = L"";
-                    en_su_sitio(q);
-                    avisar(t(T_guardado));
-                } else fallo(r->cambiado ? E_CAMBIADO : KV_E_FICHERO);
-                if (r->bien) lo_siguiente();
-                delete de;
-                delete r;
-                delete q->e;
-                delete q;
-                repintar();
-            });
-        }, g);
+        Relevo *r = new Relevo();
+        doc_cerrar(v, [](void *p) { relevo_menos(static_cast<Relevo *>(p)); }, r, r->cerrado);
+        Txt *de = new Txt(temporal);
+        fondo([g, r, de] { sustituir(g, r, *de); }, [g, r, de] {
+            en_marcha = false;
+            if (r->bien) {
+                temporal = L"";
+                en_su_sitio(g);
+                avisar(t(T_guardado));
+            } else fallo(r->cambiado ? E_CAMBIADO : r->dibujando ? E_DIBUJANDO : KV_E_FICHERO);
+            if (r->bien) lo_siguiente();
+            delete de;
+            relevo_menos(r);
+            delete g->e;
+            delete g;
+            repintar();
+        }, SAL_ESPERA);
         repintar();
         return;
     } else {
@@ -324,6 +390,7 @@ void guardar_copia() {
 void con_cambios(Id seguir_sin, void (*f)()) {
     nota_a_medias();
     if (en_marcha) { /* se está guardando: después */
+        InterlockedExchange(&con_prisa, 1);
         seguir = f;
         return;
     }

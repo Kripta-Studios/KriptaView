@@ -1,0 +1,13 @@
+# Guardar sin poder sustituir lo abierto; prueba.cmake mata el programa en algún punto
+ventana 900 700 1
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+orden IR_PAGINA 0
+clic 500 385
+tecla fin
+escribe uno
+tecla esc
+retiene
+orden GUARDAR
+libera

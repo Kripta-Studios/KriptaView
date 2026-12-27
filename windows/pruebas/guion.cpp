@@ -26,10 +26,12 @@ bool prueba_al_paso;
 /* Disco lleno, o un corte a mitad, después de escribir tantos bytes: el enlazador pone esta función delante de la del núcleo */
 static volatile LONG64 cabe = -1;
 static bool corta;
+static volatile LONG tarda; /* milisegundos que tarda el disco la próxima vez que se escriba */
 extern "C" {
 SSIZE_T __real_kv_w_write(int fd, const void *b, size_t n);
 SSIZE_T __wrap_kv_w_write(int fd, const void *b, size_t n);
 SSIZE_T __wrap_kv_w_write(int fd, const void *b, size_t n) {
+    if (tarda) Sleep(DWORD(InterlockedExchange(&tarda, 0)));
     if (cabe < 0) return __real_kv_w_write(fd, b, n);
     if (int64_t(n) > cabe) {
         if (cabe) __real_kv_w_write(fd, b, size_t(cabe));
@@ -43,7 +45,7 @@ SSIZE_T __wrap_kv_w_write(int fd, const void *b, size_t n) {
 }
 }
 
-static const double TOPE = 120; /* con el ordenador muy cargado, las páginas pesadas tardan */
+static double TOPE = 120; /* con el ordenador muy cargado, las páginas pesadas tardan */
 static int fallos, renglon;
 static Txt carpeta;
 
@@ -72,6 +74,53 @@ static void fotograma() {
     if (perdida_ya && !usos && !prueba_con_tarjeta()) usos = contar(); /* perdida en marcha: desde aquí no puede bajar */
 }
 
+/* Con KV_TARDA, ahí el disco tarda. Con KV_CORTE, como si alguien matase el programa en ese punto, sin cerrar ni volcar nada; en el 7,
+ * como si otro programa cambiara el original */
+void prueba_punto(int n) {
+    wchar_t c[16];
+    if (GetEnvironmentVariableW(L"KV_TARDA", c, 16) && wcstol(c, nullptr, 10) == n) Sleep(20000); /* más que los 3 s del arranque, los 5 del cerrojo y los 10 de salir juntos */
+    if (!GetEnvironmentVariableW(L"KV_CORTE", c, 16) || wcstol(c, nullptr, 10) != n) return;
+    if (n != 7) TerminateProcess(GetCurrentProcess(), 77);
+    HANDLE h = CreateFileW(L"casillas.pdf", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD k = 0;
+    if (h == INVALID_HANDLE_VALUE || !WriteFile(h, "\n", 1, &k, nullptr)) TerminateProcess(GetCurrentProcess(), 78);
+    CloseHandle(h);
+}
+
+static double salir_en = 1e9; /* segundos */
+static Doc *retenido; /* como si un dibujo suyo no acabase: cerrarlo es un trabajo que se queda esperando */
+
+/* Otro proceso, como otra ventana que se abre ahora, que hace solo ese renglón */
+static void otro(const wchar_t *orden) {
+    wchar_t yo[MAX_PATH];
+    HANDLE de = nullptr, a = nullptr;
+    SECURITY_ATTRIBUTES s = {sizeof(s), nullptr, TRUE};
+    STARTUPINFOW i = {};
+    PROCESS_INFORMATION p = {};
+    DWORD n = 0, r = 99;
+    if (!GetModuleFileNameW(nullptr, yo, MAX_PATH) || !CreatePipe(&de, &a, &s, 0)) return falla(L"no hay otro proceso", orden);
+    SetHandleInformation(a, HANDLE_FLAG_INHERIT, 0);
+    i.cb = sizeof(i);
+    i.dwFlags = STARTF_USESTDHANDLES;
+    i.hStdInput = de;
+    i.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    i.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    Txt c = forma(L"\"%ls\" f", yo);
+    const bool bien = CreateProcessW(yo, c.s, nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &i, &p);
+    CloseHandle(de);
+    char *q = a8(orden);
+    if (bien) WriteFile(a, q, DWORD(strlen(q)), &n, nullptr);
+    free(q);
+    CloseHandle(a);
+    if (bien) {
+        WaitForSingleObject(p.hProcess, 60000);
+        GetExitCodeProcess(p.hProcess, &r);
+        CloseHandle(p.hThread);
+        CloseHandle(p.hProcess);
+    }
+    if (r) falla(forma(L"el otro proceso acaba con %lu", r), orden);
+}
+
 /* Hasta que no quede trabajo y tres fotogramas seguidos salgan iguales */
 static void esperar(double tope) {
     double de = reloj();
@@ -79,6 +128,7 @@ static void esperar(double tope) {
     int iguales = 0;
     Vec<uint8_t> px;
     do {
+        if (!IsWindow(vt.h)) return; /* ya se ha cerrado */
         fotograma();
         Sleep(15);
         uint64_t h = 1469598103934665603u;
@@ -88,7 +138,7 @@ static void esperar(double tope) {
             memcpy(&v, px.v + i, 8);
             h = (h ^ v) * 1099511628211u;
         }
-        iguales = h == antes && !tareas_en_marcha() ? iguales + 1 : 0;
+        iguales = h == antes && tareas_en_marcha() <= (retenido ? 1 : 0) ? iguales + 1 : 0;
         antes = h;
         if (reloj() - de > tope) {
             falla(L"no se está quieto", L"esperar");
@@ -279,7 +329,8 @@ static const struct { const wchar_t *n; int o; } ORDENES[] = {
     O(ATRAS), O(GUARDAR), O(GUARDAR_COPIA), O(ABRIR), O(COPIAR), O(TODO), O(TODA_PAGINA), O(RESALTAR), O(SUBRAYAR), O(TACHAR), O(DESHACER), O(REHACER),
     O(PANEL), O(PESTANA), O(IR_PAGINA), O(AJUSTES), O(PROPIEDADES), O(CAPAS), O(ADJUNTOS), O(FIRMAS), O(ATAJOS), O(ACERCA), O(DIBUJAR), O(NOTA),
     O(GIRAR), O(GIRAR_IZQ), O(DISPOSICION), O(COLOR), O(COMPLETA), O(PRESENTAR), O(ZOOM), O(AJUSTAR_ANCHO), O(AJUSTAR_PAGINA), O(TAM_REAL), O(PORTADA),
-    O(DOBLE_ANCHA), O(PONER_ASPECTO), O(BUSCAR), O(BUSCAR_SIG), O(BUSCAR_ANT), O(SALTO_ATRAS), O(SALTO_ADELANTE), O(LAPIZ_ACABAR), O(COMPARTIR)
+    O(DOBLE_ANCHA), O(PONER_ASPECTO), O(BUSCAR), O(BUSCAR_SIG), O(BUSCAR_ANT), O(SALTO_ATRAS), O(SALTO_ADELANTE), O(LAPIZ_ACABAR), O(COMPARTIR),
+    O(FIRMA_VER), O(ADJUNTO), O(CERRAR_VENTANA)
 #undef O
 };
 
@@ -426,6 +477,30 @@ static void hacer(wchar_t *s) {
         prueba_al_paso = true;
         medir_bajar(x, y);
         prueba_al_paso = false;
+    } else if (es(L"retiene") && lec.doc && !retenido) {
+        doc_tomar(retenido = lec.doc);
+    } else if (es(L"libera") && retenido) {
+        doc_dejar(retenido);
+        retenido = nullptr;
+        if (!*a) esperar(TOPE); /* libera ya: sin esperar */
+    } else if (es(L"otro")) {
+        otro(a);
+    } else if (es(L"tarda")) { /* milisegundos */
+        tarda = wcstol(a, nullptr, 10);
+    } else if (es(L"tope")) { /* cuántos segundos puede tardar en estarse quieto lo que siga */
+        TOPE = wcstod(a, nullptr);
+    } else if (es(L"salir_en")) { /* cuántos segundos puede tardar en acabar el programa después del último renglón */
+        salir_en = wcstod(a, nullptr);
+    } else if (es(L"arranca")) {
+        apartados_al_arrancar();
+    } else if (es(L"apartados")) { /* cuántos hay en la carpeta */
+        WIN32_FIND_DATAW d;
+        HANDLE f = FindFirstFileW(L"*(copia de seguridad*).pdf", &d);
+        if (f != INVALID_HANDLE_VALUE) {
+            do n++; while (FindNextFileW(f, &d));
+            FindClose(f);
+        }
+        if (n != int(wcstol(a, nullptr, 10))) falla(forma(L"hay %d apartados y se esperaban", n), a);
     } else if (es(L"elige")) {
         prueba_elige = a;
     } else if (es(L"hay") || es(L"falta")) {
@@ -485,8 +560,11 @@ int wmain(int n, wchar_t **v) {
         hacer(w.s);
         fflush(stdout);
     }
-    mandar(O_CERRAR_VENTANA);
+    if (IsWindow(vt.h)) mandar(O_CERRAR_VENTANA);
+    const double sale = reloj();
     acabar_tareas();
+    printf("salir: %.1f s\n", reloj() - sale);
+    if (reloj() - sale > salir_en) falla(L"tarda en salir", forma(L"%.1f s", reloj() - sale));
     tarjeta_entera();
     printf(fallos ? "%d fallos\n" : "bien\n", fallos);
     fflush(stdout);

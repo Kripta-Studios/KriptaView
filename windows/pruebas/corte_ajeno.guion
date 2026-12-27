@@ -1,0 +1,12 @@
+# Otro programa lo cambia cuando ya se iba a apartar. Se avisa sin esperar a que se cierre.
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+orden GUARDAR
+hay No se ha guardado
+apartados 0
+libera

@@ -1,0 +1,11 @@
+# El dibujo acaba al salir: la copia de seguridad se borra antes de irse, tarde lo que tarde
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+orden GUARDAR
+apartados 1
+libera ya

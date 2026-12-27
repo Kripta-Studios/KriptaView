@@ -42,6 +42,7 @@ int kv_w_dup(int fd);
 bool kv_w_temporal(char *ruta, size_t n); /* la carpeta de lo temporal */
 int kv_w_unlink(const char *ruta);
 int kv_w_rename(const char *de, const char *a);
+void kv_w_como(const char *este, const char *a); /* le pone a `a` los permisos y las marcas de `este`: lo que rename() ya hace al sustituir */
 int kv_w_fsync(int fd);
 int kv_w_stat(const char *ruta, struct kv_w_stat *s);
 int kv_w_fstat(int fd, struct kv_w_stat *s);

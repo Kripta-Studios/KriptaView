@@ -1,0 +1,58 @@
+# Guardar donde no se puede sustituir lo que está abierto, con un dibujo del documento de antes que no acaba
+ventana 1000 760 1
+# casillas.pdf
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+orden GUARDAR
+falta No se ha guardado
+falta Guardar
+apartados 1
+clic 500 385
+tecla fin
+escribe  y dos
+tecla esc
+hay Guardar
+libera
+apartados 0
+orden GUARDAR
+falta Guardar
+apartados 0
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno y dos
+tecla esc
+# grande.pdf
+abrir grande.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+orden GUARDAR
+falta No se ha guardado
+falta Guardar
+apartados 1
+clic 500 385
+tecla fin
+escribe  y dos
+tecla esc
+hay Guardar
+libera
+apartados 0
+orden GUARDAR
+falta Guardar
+apartados 0
+abrir grande.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno y dos
+tecla esc

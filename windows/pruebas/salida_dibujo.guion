@@ -1,0 +1,12 @@
+# Ya guardado, con un dibujo que no acaba: no se le espera
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+orden GUARDAR
+falta No se ha guardado
+apartados 1
+salir_en 4

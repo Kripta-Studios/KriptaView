@@ -1,0 +1,18 @@
+# Si no se puede apuntar, no se aparta: se espera a que se cierre
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+manda GUARDAR
+pausa 7
+apartados 0
+libera
+falta No se ha guardado
+falta Guardar
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno

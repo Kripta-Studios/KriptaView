@@ -183,5 +183,5 @@ void firma_ver(int i) {
     }, [r] {
         avisar(t(r->e == KV_OK ? T_guardado : T_no_guardado), r->e != KV_OK);
         delete r;
-    });
+    }, SAL_ESPERA);
 }
