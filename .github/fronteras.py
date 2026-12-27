@@ -19,6 +19,7 @@ COMENTARIOS = re.compile(LITERAL + r"|//[^\n]*|/\*.*?\*/", re.DOTALL)
 # marca el ritmo de una medición o reintenta una escritura del sistema.
 ESPERAS = {
     "nucleo/tests/esperar.h": 1,
+    "nucleo/src/kv_doc.c": 1,  # que pase el tic del reloj del disco: nadie avisa
     "android/pruebas/Pruebas.java": 1,
     "android/java/com/kriptastudios/kriptaview/Guardado.java": 1,
     "nucleo/herramientas/lectura.c": 1,

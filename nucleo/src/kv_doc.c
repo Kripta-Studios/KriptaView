@@ -8,6 +8,9 @@
 #include <time.h>
 #if defined(__APPLE__)
 #include <sys/clonefile.h>
+#include <sys/mount.h>
+#elif defined(__linux__)
+#include <sys/vfs.h>
 #endif
 
 /* ==================== Abrir y cerrar ==================== */
@@ -310,10 +313,27 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     return d;
 }
 
+static struct timespec modificado(const struct stat *st) {
+#if defined(__APPLE__)
+    return st->st_mtimespec;
+#else
+    return st->st_mtim;
+#endif
+}
+
+static bool misma(struct timespec a, struct timespec b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; }
+
 /* Si otro programa trunca un fichero proyectado en memoria (LaTeX al recompilar), leerlo mata el proceso con SIGBUS. Así
  * que se lee de una foto fija: en APFS, un clon anónimo, que no copia nada; en lo demás, los ficheros de hasta
  * KV_COPIA_MAX se leen a memoria. Los mayores se proyectan tal cual, con kv_hueco.c detrás. */
 #define KV_COPIA_MAX (16 * 1024 * 1024)
+
+/* FNV-1a: aquí no hay que defenderse de nadie, solo ver si algo ha cambiado. */
+static uint64_t resumir(uint64_t h, const uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211u;
+    return h;
+}
+#define RESUMEN 14695981039346656037u
 
 static void fijar(kv_doc *d, size_t n) {
 #if defined(__APPLE__)
@@ -334,13 +354,22 @@ static void fijar(kv_doc *d, size_t n) {
     }
 #endif
     if (n > KV_COPIA_MAX) return;
+    const size_t trozo = d->de_fiar ? n : 1 << 20;
+    struct stat antes, st;
+    const bool mirar = !d->de_fiar && fstat(d->fd, &antes) == 0;
     uint8_t *m = malloc(n);
     size_t k = 0;
     while (m && k < n) {
-        ssize_t r = pread(d->fd, m + k, n - k, (off_t)k);
+        ssize_t r = pread(d->fd, m + k, n - k < trozo ? n - k : trozo, (off_t)k);
         if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
+        if (r <= 0) { /* lo han acortado */
+            atomic_store(&d->cambiado, true);
+            break;
+        }
         k += (size_t)r;
+        /* al acabar, la fecha puede ser otra vez la de antes */
+        if (mirar && (fstat(d->fd, &st) != 0 || !misma(modificado(&st), modificado(&antes))))
+            atomic_store(&d->cambiado, true);
     }
     if (k == 0) {
         free(m);
@@ -349,25 +378,36 @@ static void fijar(kv_doc *d, size_t n) {
     d->datos = m;
     d->n_datos = k;
     d->copiado = true;
+    d->resumido = !d->de_fiar;
+    if (d->resumido) d->resumen = resumir(RESUMEN, m, k);
 }
 
-static struct timespec modificado(const struct stat *st) {
+/* ¿Queda siempre en el fichero que alguien lo ha tocado? FAT32, exFAT y muchos discos de red no llevan ctime, y se da en su lugar
+ * la de modificación, que cualquiera puede poner. */
+static bool toque_de_fiar(int fd) {
 #if defined(__APPLE__)
-    return st->st_mtimespec;
+    struct statfs s;
+    return fstatfs(fd, &s) == 0 && (strcmp(s.f_fstypename, "apfs") == 0 || strcmp(s.f_fstypename, "hfs") == 0);
+#elif defined(_WIN32)
+    return kv_w_toque_de_fiar(fd);
 #else
-    return st->st_mtim;
+    static const unsigned long si[] = {0xEF53, 0x9123683E, 0x58465342, 0xF2F52010, 0x01021994, 0x794C7630, 0x2FC12FC1};
+    struct statfs s; /* ext2 a ext4, Btrfs, XFS, F2FS, tmpfs, overlayfs y ZFS */
+    if (fstatfs(fd, &s) != 0) return false;
+    for (size_t i = 0; i < sizeof(si) / sizeof(*si); i++)
+        if ((unsigned long)s.f_type == si[i]) return true;
+    return false;
 #endif
 }
 
-static struct timespec tocado(const struct stat *st) {
+static struct timespec tocado(const kv_doc *d, const struct stat *st) {
+    if (!d->de_fiar) return modificado(st);
 #if defined(__APPLE__)
     return st->st_ctimespec;
 #else
     return st->st_ctim;
 #endif
 }
-
-static bool misma(struct timespec a, struct timespec b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; }
 
 bool kv_archivo_intacto(const kv_doc *d) {
     struct stat st;
@@ -378,30 +418,30 @@ bool kv_archivo_intacto(const kv_doc *d) {
 
 struct timespec kv_archivo_toque(const kv_doc *d) {
     struct stat st;
-    return kv_solo_en_fichero(d) && fstat(d->fd, &st) == 0 ? tocado(&st) : (struct timespec){0, 0};
+    return kv_solo_en_fichero(d) && fstat(d->fd, &st) == 0 ? tocado(d, &st) : (struct timespec){0, 0};
 }
 
-/* Lo que avanza de golpe el reloj de los ficheros: hasta 10 ms en Linux y 16 en Windows; en HFS+, un segundo. */
-static long tic(struct timespec t) { return t.tv_nsec ? 20000000L : 1020000000L; }
+/* Lo que avanza de golpe el reloj de los ficheros: hasta 10 ms en Linux y 16 en Windows; en HFS+, un segundo; en FAT32, dos. */
+static int64_t tic(const kv_doc *d, struct timespec t) { return t.tv_nsec ? 20000000 : d->de_fiar ? 1020000000 : 2020000000; }
 
 /* Los nanosegundos que faltan para que otro cambio ya no pueda llevar esa fecha. Si es de más adelante, el reloj es de otro
  * equipo: un tic entero. */
-static long falta(struct timespec t) {
+static int64_t falta(const kv_doc *d, struct timespec t) {
     struct timespec z;
     clock_gettime(CLOCK_REALTIME, &z);
-    const double hace = (double)(z.tv_sec - t.tv_sec) * 1e9 + (double)(z.tv_nsec - t.tv_nsec), n = (double)tic(t);
-    return hace < 0 ? tic(t) : hace > n ? 0 : (long)(n - hace) + 1;
+    const double hace = (double)(z.tv_sec - t.tv_sec) * 1e9 + (double)(z.tv_nsec - t.tv_nsec), n = (double)tic(d, t);
+    return hace < 0 ? tic(d, t) : hace > n ? 0 : (int64_t)(n - hace) + 1;
 }
 
-static void esperar(long n) {
-    struct timespec z = {n / 1000000000L, n % 1000000000L};
+static void esperar(int64_t n) {
+    struct timespec z = {(time_t)(n / 1000000000), (long)(n % 1000000000)};
     while (nanosleep(&z, &z) != 0 && errno == EINTR) {}
 }
 
 struct timespec kv_archivo_asentado(const kv_doc *d) {
     struct timespec t = kv_archivo_toque(d), antes;
-    long n;
-    for (int i = 0; (n = falta(t)) > 0; i++) {
+    int64_t n;
+    for (int i = 0; (n = falta(d, t)) > 0; i++) {
         if (i == (t.tv_nsec ? 5 : 2)) return (struct timespec){-1, 0}; /* no para: con ninguna fecha estará quieto */
         esperar(n);
         antes = t;
@@ -440,18 +480,31 @@ bool kv_doc_fichero(const kv_doc *d, int64_t *tam, int64_t *segundos, int64_t *n
     return true;
 }
 
-/* ¿Lo que se copió a memoria es lo que hay en el fichero? Lo reparado lleva la tabla nueva detrás. */
+/* ¿Lo que se copió a memoria es lo que hay en el fichero? Sin resumen se mira lo de memoria, que si se reparó lleva la tabla
+ * nueva detrás, y a veces la cabecera delante: entonces dice que no. */
 static bool como_en_fichero(const kv_doc *d) {
     const uint8_t *m = d->conservar_cifrado ? d->sellado : d->datos;
     size_t i = 0, n = d->n_archivo;
     uint8_t b[16384];
-    if (!m || n > KV_COPIA_MAX || (m == d->datos && d->n_datos < n)) return false;
+    uint64_t h = RESUMEN;
+    if (!d->resumido && (!m || n > KV_COPIA_MAX || (m == d->datos && d->n_datos < n))) return false;
     while (i < n) {
         ssize_t r = pread(d->fd, b, n - i < sizeof(b) ? n - i : sizeof(b), (off_t)i);
         if (r < 0 && errno == EINTR) continue;
-        if (r <= 0 || memcmp(m + i, b, (size_t)r) != 0) return false;
+        if (r <= 0 || (!d->resumido && memcmp(m + i, b, (size_t)r) != 0)) return false;
+        if (d->resumido) h = resumir(h, b, (size_t)r);
         i += (size_t)r;
     }
+    return !d->resumido || h == d->resumen;
+}
+
+bool kv_archivo_otro(kv_doc *d) {
+    struct stat st; /* sin mirar `cambiado`: quien va a escribir encima puede fiarse de la fecha */
+    if (atomic_load(&d->otro)) return true;
+    if (!d->resumido || fstat(d->fd, &st) != 0 || (uint64_t)st.st_size != d->n_archivo || !misma(modificado(&st), d->fecha) ||
+        como_en_fichero(d)) return false;
+    atomic_store(&d->otro, true);
+    atomic_store(&d->cambiado, true);
     return true;
 }
 
@@ -464,23 +517,26 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
         return fallo(NULL, err, KV_E_MEMORIA);
     }
     d->fd = fd;
+    d->de_fiar = toque_de_fiar(fd);
     struct stat st;
     struct timespec antes = {-1, 0};
     if (espera && fstat(fd, &st) == 0) {
-        antes = tocado(&st);
-        esperar(falta(antes));
+        antes = tocado(d, &st);
+        esperar(falta(d, antes));
     }
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
     if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
     if ((uint64_t)st.st_size > SIZE_MAX) return fallo(d, err, KV_E_FICHERO);
     d->dispositivo = st.st_dev;
     d->inodo = st.st_ino;
+    const int64_t queda = falta(d, tocado(d, &st)); /* antes de leer: al acabar puede haber pasado ya, y el cambio no */
     fijar(d, (size_t)st.st_size);
     /* En APFS fijar puede haber sustituido el descriptor por un clon. */
     if (fd != d->fd && fstat(d->fd, &st) != 0) return fallo(d, err, KV_E_FICHERO);
     /* Con un clon da igual. De los demás, uno pequeño se compara al acabar; los grandes solo importan si se copian a memoria. */
-    const struct timespec toque = tocado(&st);
-    const bool recien = !d->clonado && falta(toque) > 0 && !misma(toque, antes), grande = (uint64_t)st.st_size > KV_COPIA_MAX;
+    const struct timespec toque = tocado(d, &st);
+    const bool recien = !d->clonado && queda > 0 && !misma(toque, antes);
+    const bool grande = (uint64_t)st.st_size > KV_COPIA_MAX;
     d->n_archivo = (size_t)st.st_size;
     d->fecha = modificado(&st);
     d->bp[0] = abrir_motor(d);
@@ -495,7 +551,8 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
         d->bp[0] = abrir_motor(d);
     }
     /* al repararlo cambia, y ya no se puede comparar */
-    if (recien && !espera && (!sirve(d->bp[0]) || d->a_su_manera || (grande && pide_contrasena(d->bp[0])))) {
+    const bool dudoso = recien || atomic_load(&d->cambiado);
+    if (dudoso && !espera && (!sirve(d->bp[0]) || d->a_su_manera || (grande && pide_contrasena(d->bp[0])))) {
         *a_medias = true; /* otra vez, y esperando */
         return fallo(d, err, KV_E_FORMATO);
     }
@@ -505,8 +562,8 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     /* Puede llevar huecos: se lee, pero no se edita, para que nunca acabe encima del bueno. */
     if (d && d->datos && !d->proyectado) {
         *a_medias = !kv_archivo_intacto(d) || fstat(d->fd, &st) != 0;
-        /* cambiarle los permisos o el nombre también es tocarlo, y no hace daño */
-        if (!*a_medias && (recien || !misma(tocado(&st), toque))) *a_medias = !como_en_fichero(d) || !kv_archivo_intacto(d);
+        /* cambiarle los permisos o el nombre también es tocarlo, y no hace daño; y si la fecha no es de fiar, siempre */
+        if (!*a_medias && (recien || !misma(tocado(d, &st), toque) || d->resumido)) *a_medias = !como_en_fichero(d) || !kv_archivo_intacto(d);
     }
     if (*a_medias) {
         d->a_su_manera = true;

@@ -32,11 +32,15 @@ struct kv_doc {
     size_t n_archivo;
     dev_t dispositivo;
     ino_t inodo;               /* los del fichero de entrada, antes de clonarlo */
+    bool de_fiar;              /* su disco lleva la fecha del último toque: kv_archivo_toque */
     struct timespec fecha;     /* para detectar escrituras sobre el mismo descriptor cuando no hay copia */
     atomic_bool cambiado;      /* se ha detectado una */
     atomic_bool con_ceros;     /* y se ha leído donde ya no había fichero: lo que tiene el motor no es de fiar (kv_hueco.c) */
     bool clonado;              /* `fd` es un clon: nadie más lo puede cambiar */
     bool proyectado;           /* `datos` es una proyección propia */
+    uint64_t resumen;          /* de lo que se copió del fichero al abrirlo, si `resumido`: donde la fecha no es de fiar */
+    bool resumido;
+    atomic_bool otro;          /* y ya no es eso lo que hay (kv_archivo_otro) */
     bool copiado;              /* `datos` es una copia propia, de malloc (fichero pequeño, reparado o descifrado) */
     bool reparado;             /* `datos` lleva detrás una tabla de referencias rehecha: no es el fichero tal cual */
     bool a_su_manera;          /* el motor ha tenido que rehacer la tabla: se puede leer, no editar */
@@ -84,11 +88,15 @@ struct kv_doc {
 };
 
 bool kv_archivo_intacto(const kv_doc *d); /* y si alguna vez no lo estuvo, ya no, aunque lo repongan igual */
+/* Donde la fecha no es de fiar: es la misma, pero en el fichero ya no está lo que se copió a memoria al abrirlo. */
+bool kv_archivo_otro(kv_doc *d); /* y si alguna vez lo dijo, siempre */
 /* Quien lo vacía, lo agranda de golpe, lo rellena y le devuelve su fecha lo deja intacto, pero lo leído entre medias son ceros.
  * Eso solo lo delata la fecha del último toque (ctime), que no se puede poner. También cambia al renombrarlo o al darle permisos,
- * así que se compara la de empezar una operación con la de acabarla, y nunca con la de abrir. */
+ * así que se compara la de empezar una operación con la de acabarla, y nunca con la de abrir.
+ * En FAT32, exFAT y por red no la hay, o no es de fiar: vale la de modificación, y para guardar se aparta una copia. */
 struct timespec kv_archivo_toque(const kv_doc *d);
-/* La de empezar: si lo acaban de tocar, espera a que otro cambio no pueda llevar la misma fecha (20 ms; en HFS+, un segundo). */
+/* La de empezar: si lo acaban de tocar, espera a que otro cambio no pueda llevar la misma fecha: 20 ms; en HFS+,
+ * un segundo; en FAT32, dos. */
 struct timespec kv_archivo_asentado(const kv_doc *d);
 /* ¿Lo que hace falta para guardar está solo en el fichero, y es el mismo que otros pueden cambiar? De un cifrado se guarda el
  * original, aunque el motor lea una copia en claro. */
