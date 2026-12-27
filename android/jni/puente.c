@@ -148,7 +148,7 @@ static jint f_pintar(JNIEnv *j, jclass k, jlong p, jint pagina, jint ancho, jint
     uint8_t *px = (*j)->GetDirectBufferAddress(j, destino);
     if (!px || ancho <= 0 || alto <= 0 || (*j)->GetDirectBufferCapacity(j, destino) < (jlong)ancho * alto * 4) return -1;
     kv_pintar q = {.pagina = pagina, .ancho = ancho, .alto = alto, .w = ancho, .h = alto, .giro = giro,
-                   .pixel = KV_RGBA, .tema = (kv_tema)tema, .hilos = 0};
+                   .pixel = KV_RGBA, .tema = (kv_tema)tema, .hilos = 2, .prisa = KV_PORTADA};
     return kv_doc_pintar(S(p)->d, &q, px, (size_t)ancho * 4);
 }
 

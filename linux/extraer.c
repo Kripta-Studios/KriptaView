@@ -70,6 +70,7 @@ static void confirmar(ventana *v, documento *d, gpointer datos) {
         pedir_clave(v, e->ruta, true, e->con_clave, iniciar, e, liberar);
     } else if (e->limite) aviso(v, T("El adjunto supera el límite elegido. Vuelve a guardarlo con un límite mayor."));
     else if (e->error == KV_E_FICHERO) aviso(v, T("No se pudo guardar el adjunto. Comprueba el espacio y los permisos."));
+    else if (e->error == KV_E_CAMBIADO) aviso(v, T("Otro programa ha cambiado este fichero. Vuelve a abrirlo para ver la versión nueva."));
     else if (e->error) aviso(v, T("No se pudo leer el adjunto."));
     else {
         char *tam = g_format_size(e->escritos);

@@ -96,7 +96,7 @@ final class Almacen {
     /** Dibuja y guarda la de la primera página, si no estaba o si el documento ha cambiado. Bloquea. */
     void hacerMiniatura(Documento d, Recientes.Entrada x, boolean otra) {
         File f = miniatura(x);
-        if ((f.exists() && !otra) || !d.tomar()) return;
+        if ((f.exists() && !otra) || !d.tomarDibujo()) return;
         Bitmap m = null;
         try {
             float[] t = new float[2];
@@ -118,7 +118,7 @@ final class Almacen {
             Log.w("KriptaView", "miniatura", e);
         } finally {
             if (m != null) m.recycle();
-            d.dejar();
+            d.dejarDibujo();
         }
     }
 

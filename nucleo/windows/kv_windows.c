@@ -213,6 +213,17 @@ int kv_w_fstat(int fd, struct kv_w_stat *s) {
     return -1;
 }
 
+/* En FAT32 y exFAT no hay ChangeTime. Por red llega la que diga el servidor, que en esos discos es la de modificación; y como
+ * sistema de ficheros puede decir también NTFS. */
+bool kv_w_toque_de_fiar(int fd) {
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    wchar_t s[MAX_PATH + 1];
+    FILE_REMOTE_PROTOCOL_INFO r;
+    if (h == INVALID_HANDLE_VALUE || GetFileInformationByHandleEx(h, FileRemoteProtocolInfo, &r, sizeof(r))) return false;
+    return GetVolumeInformationByHandleW(h, NULL, 0, NULL, NULL, NULL, s, MAX_PATH + 1) &&
+           (!wcscmp(s, L"NTFS") || !wcscmp(s, L"ReFS"));
+}
+
 int kv_w_stat(const char *ruta, struct kv_w_stat *s) {
     wchar_t *w = kv_w_ruta(ruta);
     HANDLE h = w ? CreateFileW(w, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,

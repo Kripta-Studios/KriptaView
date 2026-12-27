@@ -177,6 +177,7 @@ static const int64_t TOPE = 1ll << 30; /* uno que dice ser pequeño puede descom
         }
         if (sitio) [m removeItemAtURL:sitio error:NULL];
         NSString *s = e == KV_OK ? L(@"Adjunto guardado") : n >= TOPE ? L(@"El adjunto ocupa más de 1 GB y no se ha guardado.")
+                    : e == KV_E_CAMBIADO ? L(@"El fichero ha cambiado en el disco")
                     : e == KV_E_FORMATO ? L(@"El adjunto está dañado y no se puede leer.") : L(@"No se ha podido guardar el adjunto en ese sitio.");
         dispatch_async(dispatch_get_main_queue(), ^{ listo(s); });
     });

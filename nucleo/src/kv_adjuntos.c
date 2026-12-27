@@ -157,11 +157,16 @@ void kv_adjuntos_liberar(kv_adjunto *v, int n) {
 
 /* ==================== Guardar ==================== */
 
-typedef struct salida { int fd; int64_t tope, escritos; } salida;
+typedef struct salida { int fd; int64_t tope, escritos; uint64_t resumen; bool entero; } salida; /* fd < 0: solo se resume */
 
 static kv_err escribir(salida *s, const uint8_t *p, size_t n) {
     bool cabe = (uint64_t)n <= (uint64_t)(s->tope - s->escritos);
     if (!cabe) n = (size_t)(s->tope - s->escritos);
+    for (size_t i = 0; i < n; i++) s->resumen = (s->resumen ^ p[i]) * 1099511628211u; /* FNV-1a */
+    if (s->fd < 0) {
+        s->escritos += (int64_t)n;
+        n = 0;
+    }
     while (n > 0) {
         ssize_t k = write(s->fd, p, n < TROZO ? n : TROZO);
         if (k < 0 && errno == EINTR) continue;
@@ -191,13 +196,12 @@ static filtros que_filtros(kv_lector *l, const bp_val *flujo) {
     return expande ? OTROS_EXPANDEN : OTROS;
 }
 
-kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos) {
-    if (escritos) *escritos = 0;
+static kv_err sacar(kv_doc *d, int id, salida *s) {
     kv_lector l;
-    if (!d || id <= 0 || fd < 0 || tope <= 0) return KV_E_ARGUMENTO;
     if (d->adjuntos_cifrados) return KV_E_CONTRASENA;
+    const bool del_fichero = d->fd >= 0 && (!d->datos || d->proyectado);
+    const struct timespec toque = del_fichero ? kv_archivo_asentado(d) : (struct timespec){0, 0};
     if (!kv_lector_abrir(&l, d)) return KV_E_MEMORIA;
-    salida s = {.fd = fd, .tope = tope};
     const bp_val *v = kv_objeto(&l, &l.t, id);
     /* Los datos y el descriptor del documento de lectura no cambian hasta cerrarlo, así que se lee sin su cerrojo: guardar
      * uno grande no para el texto ni los enlaces. */
@@ -218,22 +222,45 @@ kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *
     }
     kv_lector_cerrar(&l);
 
+    uint8_t *trozo = entero || e ? NULL : malloc(TROZO);
+    if (!trozo && !entero && !e) e = KV_E_MEMORIA;
     if (fs) {
-        uint8_t *trozo = malloc(TROZO);
-        if (!trozo) e = KV_E_MEMORIA;
         for (bool fin = false; !fin && !e;) {
             int64_t k = bp_flate_stream_read(fs, trozo, TROZO, &fin);
             if (k < 0) e = KV_E_FORMATO;
-            else if (k > 0) e = escribir(&s, trozo, (size_t)k);
+            else if (k > 0) e = escribir(s, trozo, (size_t)k);
         }
-        free(trozo);
         bp_flate_stream_close(fs);
     } else if (entero) {
-        e = escribir(&s, entero, n_entero);
-    } else if (!e) {
-        e = escribir(&s, b->data + off, n);
+        e = escribir(s, entero, n_entero);
+    } else {
+        /* por una copia: lo que se resume tiene que ser lo que se escribe, aunque el fichero cambie entre medias */
+        for (size_t i = 0, m; i < n && !e; i += m) {
+            m = n - i < TROZO ? n - i : TROZO;
+            memcpy(trozo, b->data + off + i, m);
+            e = escribir(s, trozo, m);
+        }
     }
+    free(trozo);
     free(entero);
+    /* lo que lee ceros porque alguien lo ha vaciado parece solo dañado al final */
+    s->entero = e == KV_OK;
+    if (del_fichero && (e == KV_OK || e == KV_E_FORMATO || e == KV_E_FICHERO) && !kv_archivo_quieto(d, toque)) e = KV_E_CAMBIADO;
+    return e;
+}
+
+kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos) {
+    if (escritos) *escritos = 0;
+    if (!d || id <= 0 || fd < 0 || tope <= 0) return KV_E_ARGUMENTO;
+    salida s = {.fd = fd, .tope = tope};
+    kv_err e = sacar(d, id, &s);
+    /* Sustituirlo por otro, borrarlo o cambiarle los permisos también es tocarlo, y lo que se lee es lo mismo. La fecha no
+     * basta para saberlo, que se puede devolver: se vuelve a leer, y si sale igual, lo escrito vale. */
+    if (e == KV_E_CAMBIADO && s.entero && kv_archivo_intacto(d)) {
+        salida otra = {.fd = -1, .tope = tope};
+        (void)sacar(d, id, &otra);
+        if (otra.entero && otra.escritos == s.escritos && otra.resumen == s.resumen && kv_archivo_intacto(d)) e = KV_OK;
+    }
     if (escritos) *escritos = s.escritos;
     return e;
 }

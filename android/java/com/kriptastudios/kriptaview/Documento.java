@@ -39,6 +39,7 @@ final class Documento {
     final boolean guardable;
     private java.util.List<Runnable> alCerrar = new java.util.ArrayList<>(); /* null: ya está cerrado del todo */
     private int usos = 1;
+    private int dibujos; /* de los usos, los que solo dibujan */
     private boolean cerrado;
 
     private final Nucleo.Escucha escucha = new Nucleo.Escucha() {
@@ -96,9 +97,23 @@ final class Documento {
         return true;
     }
 
-    void dejar() {
+    void dejar() { dejar(false); }
+
+    /** Lo mismo que `tomar`, para un dibujo: puede durar minutos y no se puede interrumpir, así que no se le espera siempre. */
+    synchronized boolean tomarDibujo() {
+        if (!tomar()) return false;
+        dibujos++;
+        return true;
+    }
+
+    void dejarDibujo() { dejar(true); }
+
+    private void dejar(boolean dibujo) {
         synchronized (this) {
-            if (--usos > 0) return;
+            if (dibujo) dibujos--;
+            usos--;
+            notifyAll();
+            if (usos > 0) return;
         }
         Hilos.cierre(() -> {
             Nucleo.cerrar(s);
@@ -106,6 +121,7 @@ final class Documento {
             synchronized (this) {
                 v = alCerrar;
                 alCerrar = null;
+                notifyAll();
             }
             for (Runnable r : v) r.run();
         });
@@ -130,6 +146,25 @@ final class Documento {
             }
         }
         r.run();
+    }
+
+    /**
+     * Lo mismo, pero sin esperar a los dibujos más de `tope` ms. Hasta que no quede nada más con el documento (quien saca un
+     * adjunto o busca necesita su fichero como está) no empieza a contar. `r` se llama una vez, quizá con el documento abierto.
+     */
+    void alCerrar(Runnable r, int tope) {
+        Hilos.cierre(() -> {
+            try {
+                synchronized (this) {
+                    while (usos > dibujos) wait();
+                    final long hasta = System.nanoTime() + tope * 1000000L;
+                    for (long n; alCerrar != null && (n = hasta - System.nanoTime()) > 0;) wait(n / 1000000L + 1);
+                }
+            } catch (InterruptedException e) {
+                /* nadie interrumpe estos hilos */
+            }
+            r.run();
+        });
     }
 
     synchronized boolean cerrado() {

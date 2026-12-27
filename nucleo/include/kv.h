@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define KV_VERSION "2.1.0"
+#define KV_VERSION "2.1.1"
 
 typedef struct kv_rect { float x0, y0, x1, y1; } kv_rect;
 /* Cuadrilátero (el texto puede ir girado): inicio-arriba, fin-arriba, fin-abajo, inicio-abajo. */
@@ -89,6 +89,10 @@ kv_tema kv_tema_fondo_propio(uint32_t rgb);        /* la tinta la pone el contra
 uint32_t kv_tema_color(kv_tema t, uint32_t rgb);   /* cómo se ve un color de la página; el papel, el de 0xFFFFFF */
 bool kv_tema_es_oscuro(kv_tema t);                 /* ¿texto claro sobre papel oscuro? */
 
+/* Un dibujo no se puede interrumpir y los hay de minutos; en un documento caben dos a la vez. Los que no son lo que se está
+ * mirando van de uno en uno, para que quede sitio: KV_MINIATURA empieza en cuanto lo hay, y KV_PORTADA, si nadie dibuja. */
+typedef enum kv_prisa { KV_A_LA_VISTA = 0, KV_MINIATURA, KV_PORTADA } kv_prisa;
+
 typedef struct kv_pintar {
     int pagina;
     int ancho, alto;       /* tamaño en píxeles de la página entera, ya girada */
@@ -97,6 +101,7 @@ typedef struct kv_pintar {
     kv_pixel pixel;
     kv_tema tema;
     int hilos;             /* 0 = todos los del equipo */
+    kv_prisa prisa;
 } kv_pintar;
 /* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien;
  * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */
@@ -210,8 +215,9 @@ void kv_adjuntos_liberar(kv_adjunto *lista, int n);
 /* Escribe el contenido en `fd` a trozos, sin cerrarlo, y nunca más de `tope` bytes: si no cabe, KV_E_ARGUMENTO con
  * *escritos == tope (un PDF pequeño puede llevar dentro algo enorme). KV_E_FICHERO si falla la escritura y KV_E_FORMATO si
  * está dañado o en un formato que no se sabe leer; si solo está dañado el final, sale lo que se pueda y KV_OK.
- * KV_E_CONTRASENA si el documento se lee sin contraseña pero sus adjuntos la piden: kv_doc_abrir_clave los da. Tras un
- * error, quien llama borra lo escrito. `escritos` puede ser NULL. No impide leer ni dibujar el documento. Bloquea. */
+ * KV_E_CONTRASENA si el documento se lee sin contraseña pero sus adjuntos la piden: kv_doc_abrir_clave los da.
+ * KV_E_CAMBIADO si otro programa toca el fichero mientras tanto, o ya lo había cambiado, y no se leyó a memoria al abrirlo. Tras
+ * un error, quien llama borra lo escrito. `escritos` puede ser NULL. No impide leer ni dibujar el documento. Bloquea. */
 kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos);
 
 /* ==================== Formularios (kv_formularios.c) ==================== */

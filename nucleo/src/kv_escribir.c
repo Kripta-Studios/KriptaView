@@ -8,15 +8,13 @@
 
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <time.h>
 #ifndef _WIN32
 #include <sys/statvfs.h>
 #endif
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <sys/clonefile.h>
-#include <sys/mount.h>
-#elif defined(__linux__)
-#include <sys/vfs.h>
 #endif
 
 /* ==================== Sintaxis ==================== */
@@ -759,24 +757,6 @@ static bool hay_sitio(const char *carpeta, size_t n) {
 #endif
 }
 
-/* ¿Queda siempre en el fichero que alguien lo ha tocado? FAT32, exFAT y muchos discos de red no llevan ctime, y se da en su lugar
- * la de modificación, que cualquiera puede poner. */
-static bool fechas_de_fiar(const kv_doc *d) {
-#if defined(__APPLE__)
-    struct statfs s;
-    return fstatfs(d->fd, &s) == 0 && (strcmp(s.f_fstypename, "apfs") == 0 || strcmp(s.f_fstypename, "hfs") == 0);
-#elif defined(_WIN32)
-    return kv_archivo_toque(d).tv_sec > 0;
-#else
-    static const unsigned long si[] = {0xEF53, 0x9123683E, 0x58465342, 0xF2F52010, 0x01021994, 0x794C7630, 0x2FC12FC1};
-    struct statfs s; /* ext2 a ext4, Btrfs, XFS, F2FS, tmpfs, overlayfs y ZFS */
-    if (fstatfs(d->fd, &s) != 0) return false;
-    for (size_t i = 0; i < sizeof(si) / sizeof(*si); i++)
-        if ((unsigned long)s.f_type == si[i]) return true;
-    return false;
-#endif
-}
-
 /* Copia el fichero en `a`; con `comparar`, mira si es lo que ya hay. KV_E_FICHERO si no se puede escribir. */
 static kv_err pasar(const kv_doc *d, int a, bool comparar) {
     enum { TROZO = 1 << 20 };
@@ -789,6 +769,8 @@ static kv_err pasar(const kv_doc *d, int a, bool comparar) {
         if (r <= 0) e = KV_E_CAMBIADO;
         else if (!comparar) e = kv_escribir_todo(a, m, (size_t)r) ? KV_OK : KV_E_FICHERO;
         else if (pread(a, m + TROZO, (size_t)r, (off_t)i) != r || memcmp(m, m + TROZO, (size_t)r) != 0) e = KV_E_CAMBIADO;
+        /* donde no queda dicho que lo han tocado, solo se ve mientras lo tocan */
+        if (e == KV_OK && !d->de_fiar && !kv_archivo_intacto(d)) e = KV_E_CAMBIADO;
         if (e == KV_OK) i += (size_t)r;
     }
     free(m);
@@ -805,12 +787,14 @@ static kv_err hacer_foto(kv_doc *d, const char *carpeta) {
     char *tmp = hecha ? NULL : malloc(k + sizeof(nombre));
     if (tmp && hay_sitio(carpeta, d->n_archivo)) {
         struct timespec toque = kv_archivo_asentado(d);
+        const bool para = toque.tv_sec != -1; /* si no, no hay nada que copiar */
         memcpy(tmp, carpeta, k);
         memcpy(tmp + k, nombre, sizeof(nombre));
-        int fd = mkstemp(tmp); /* solo del usuario */
+        int fd = para ? mkstemp(tmp) : -1; /* solo del usuario */
+        if (!para) e = KV_E_CAMBIADO;
         if (fd >= 0) unlink(tmp); /* sin nombre desde ya: se borra al cerrarlo, también si el programa se cae */
         if (fd >= 0) e = pasar(d, fd, false);
-        if (e == KV_OK && !fechas_de_fiar(d)) e = pasar(d, fd, true);
+        if (e == KV_OK && !d->de_fiar) e = pasar(d, fd, true);
         if (e == KV_OK && !kv_archivo_quieto(d, toque)) e = KV_E_CAMBIADO;
         if (e == KV_OK) atomic_store(&d->foto, fd + 1);
         else if (fd >= 0) close(fd);
@@ -845,20 +829,21 @@ static kv_err foto_ahora(kv_doc *d) {
     const char *en[] = {getenv("TMPDIR"), "/var/tmp", "/tmp"}; /* /tmp puede estar en memoria */
 #endif
     kv_err e = KV_E_FICHERO;
+    const time_t desde = time(NULL); /* en FAT32 cada intento puede esperar cuatro segundos */
     for (size_t i = 0; i < sizeof(en) / sizeof(*en) && e == KV_E_FICHERO; i++) {
         if (!en[i] || !*en[i]) continue;
         e = KV_E_CAMBIADO;
-        for (int k = 0; k < 3 && e == KV_E_CAMBIADO; k++) e = hacer_foto(d, en[i]);
+        for (int k = 0; k < 3 && e == KV_E_CAMBIADO && (k == 0 || time(NULL) - desde < 4); k++) e = hacer_foto(d, en[i]);
     }
     return e;
 }
 
 kv_err kv_de_la_foto(kv_doc *d, kv_doc **v) {
     *v = NULL;
-    if (kv_archivo_a_medias(d)) return KV_E_CAMBIADO;
+    if (kv_archivo_a_medias(d) || kv_archivo_otro(d)) return KV_E_CAMBIADO;
     if (!kv_solo_en_fichero(d)) return KV_OK;
-    bool intacto = kv_archivo_intacto(d), fiar = fechas_de_fiar(d);
-    if (intacto && fiar) return KV_OK;
+    bool intacto = kv_archivo_intacto(d);
+    if (intacto && d->de_fiar) return KV_OK;
     if (intacto && atomic_load(&d->foto) <= 0) {
         /* sin sitio para la foto se guarda desde el fichero; si no para de cambiar, no, que no habría forma de notarlo */
         if (foto_ahora(d) == KV_E_CAMBIADO) return KV_E_CAMBIADO;

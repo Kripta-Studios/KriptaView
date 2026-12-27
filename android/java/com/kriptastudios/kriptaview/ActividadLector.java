@@ -373,7 +373,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         actualizarVolver();
         if (!nuevo) return;
         barras(true, false);
-        if (!ses.ap.protegido) interfaz.postDelayed(() -> Hilos.fondo(() -> almacen.hacerMiniatura(d, x, false)), 1200);
+        if (!ses.ap.protegido) interfaz.postDelayed(() -> Hilos.portadas(() -> almacen.hacerMiniatura(d, x, false)), 1200);
         almacen.apuntar(x);
         leerEtiquetas(d);
         leerPiezas(d);
@@ -1632,7 +1632,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
             }
             if (error != Nucleo.OK) Guardado.quitar(app, a);
             int t = error == Nucleo.OK ? R.string.adjunto_guardado : n[0] >= Adjunto.TOPE ? R.string.adjunto_enorme
-                    : error == Nucleo.E_FORMATO ? R.string.adjunto_mal : R.string.adjunto_no;
+                    : error == Nucleo.E_CAMBIADO ? R.string.cambiado_texto : error == Nucleo.E_FORMATO ? R.string.adjunto_mal : R.string.adjunto_no;
             new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, t, Toast.LENGTH_LONG).show());
         });
     }
@@ -1919,7 +1919,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         guardarPosicion(true);
         Documento d = ap.doc;
         Recientes.Entrada x = ap.entrada;
-        if (!ap.protegido) Hilos.fondo(() -> almacen.hacerMiniatura(d, x, true));
+        if (!ap.protegido) Hilos.portadas(() -> almacen.hacerMiniatura(d, x, true));
         alCambiarFormulario();
         Toast.makeText(this, R.string.guardado, Toast.LENGTH_SHORT).show();
         if (seguir != null) seguir.run();

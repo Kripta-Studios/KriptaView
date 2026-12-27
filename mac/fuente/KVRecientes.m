@@ -181,7 +181,7 @@ static NSArray<NSString *> *orden(NSDictionary *t) {
         int w = 240, h = (int)fmin(fmax(round(w * b / a), 80), 480);
         NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4
             hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-        kv_pintar p = {.ancho = w, .alto = h, .w = w, .h = h, .pixel = KV_RGBA, .hilos = 1};
+        kv_pintar p = {.ancho = w, .alto = h, .w = w, .h = h, .pixel = KV_RGBA, .hilos = 2, .prisa = KV_PORTADA};
         if (!r || kv_doc_pintar(f.doc, &p, r.bitmapData, (size_t)w * 4) != 0) return;
         r = [r bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace] ?: r;
         NSData *d = [r representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @.82}];

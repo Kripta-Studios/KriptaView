@@ -3,6 +3,7 @@ package com.kriptastudios.kriptaview;
 
 import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -24,12 +25,17 @@ final class Hilos {
     private static final ThreadPoolExecutor TEXTO = uno("kv-texto", new Pila(), 1);
     private static final ThreadPoolExecutor FONDO = uno("kv-fondo", new LinkedBlockingQueue<>(), 2);
     private static final ThreadPoolExecutor FICHEROS = uno("kv-ficheros", new LinkedBlockingQueue<>(), 1);
-    private static final ThreadPoolExecutor CIERRE = uno("kv-cierre", new LinkedBlockingQueue<>(), 2);
+    private static final ThreadPoolExecutor PORTADAS = uno("kv-portadas", new LinkedBlockingQueue<>(), 1);
+    /** Uno por cierre: solo esperan, y uno que no acabe no puede retener a los demás. */
+    private static final ThreadPoolExecutor CIERRE = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 10, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), r -> new Thread(r, "kv-cierre"));
 
     /** Texto, enlaces y notas de una página. */
     static void texto(Runnable r) { TEXTO.execute(r); }
     /** Abrir, índice, propiedades, imprimir. */
     static void fondo(Runnable r) { FONDO.execute(r); }
+    /** La primera página de cada documento, para el inicio: puede tardar mucho y nadie la está esperando. */
+    static void portadas(Runnable r) { PORTADAS.execute(r); }
     /** Leer y escribir recientes, en orden. */
     static void ficheros(Runnable r) { FICHEROS.execute(r); }
     /** Lo que espera a otros hilos; aparte, para que un cierre lento no retrase la apertura siguiente. */

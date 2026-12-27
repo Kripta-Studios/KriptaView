@@ -2,6 +2,13 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.1.1](docs/versiones/2.1.1.md)
+
+- Arreglado: en memorias USB (FAT32 y exFAT) y en red, si otro programa escribía en el PDF mientras lo abrías o lo guardabas, lo guardado podía quedar con partes en blanco sin aviso.
+- Arreglado: si otro programa vaciaba un PDF grande mientras guardabas uno de sus adjuntos, el adjunto podía salir cortado y se daba por bueno.
+- Arreglado: una miniatura que tardaba minutos en dibujarse impedía ver las demás páginas; en Android, también abrir otro PDF y guardar.
+- Mejorado: organizar páginas aguanta que otro programa toque el fichero, igual que anotar.
+
 ## [2.1](docs/versiones/2.1.0.md)
 
 - Arreglado: si otro programa cambia un PDF grande mientras lo lees, KriptaView ya no se cierra; los cambios sin guardar casi siempre se pueden guardar.
