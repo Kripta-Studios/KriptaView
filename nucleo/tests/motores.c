@@ -47,8 +47,8 @@ static uint8_t *hacer(int blancos, size_t *largo) {
     static const char *const obj[] = {"<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [10 0 R 11 0 R] /Count 2 /MediaBox [0 0 60 60] >>",
         "<< /Length 5 >>\nstream\n/X Do\nendstream",
-        "<< /Type /XObject /Subtype /Form /BBox [0 0 60 60] /Resources << /Font << /F 5 0 R >> >> /Length 58 >>\nstream\n"
-        "1 0 0 rg 0 0 60 60 re f BT /F 10 Tf 5 5 Td (Hola) Tj ET   \nendstream",
+        ("<< /Type /XObject /Subtype /Form /BBox [0 0 60 60] /Resources << /Font << /F 5 0 R >> >> /Length 58 >>\nstream\n"
+         "1 0 0 rg 0 0 60 60 re f BT /F 10 Tf 5 5 Td (Hola) Tj ET   \nendstream"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"};
     char *cab = malloc(CAP), *t = malloc(CAP), *b = malloc(CAP);
     if (!cab || !t || !b) abort();
