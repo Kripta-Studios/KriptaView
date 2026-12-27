@@ -71,6 +71,7 @@ bool kv_doc_asegurar(kv_doc *d, const char *carpeta);
 int kv_doc_paginas(const kv_doc *d);
 void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto); /* en puntos; nunca 0 */
 void kv_doc_soltar_memoria(kv_doc *d); /* aviso de poca memoria */
+void kv_doc_recoger(kv_doc *d); /* solo lo de KV_MINIATURA_APARTE, si no se está usando */
 
 /* Metadatos: "Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate" y, del
  * fichero, "Version" («1.7»). De /Info y, lo que falte, de XMP. Las fechas, en ISO 8601 («2024-01-31T12:34:56+01:00», o
@@ -90,8 +91,10 @@ uint32_t kv_tema_color(kv_tema t, uint32_t rgb);   /* cómo se ve un color de la
 bool kv_tema_es_oscuro(kv_tema t);                 /* ¿texto claro sobre papel oscuro? */
 
 /* Un dibujo no se puede interrumpir y los hay de minutos; en un documento caben dos a la vez. Los que no son lo que se está
- * mirando van de uno en uno, para que quede sitio: KV_MINIATURA empieza en cuanto lo hay, y KV_PORTADA, si nadie dibuja. */
-typedef enum kv_prisa { KV_A_LA_VISTA = 0, KV_MINIATURA, KV_PORTADA } kv_prisa;
+ * mirando van de uno en uno, para que quede sitio: KV_MINIATURA empieza en cuanto lo hay, y KV_PORTADA, si nadie dibuja.
+ * KV_MINIATURA_APARTE no espera al de fondo que esté en marcha: va en un tercer sitio, uno solo, que cuesta abrir el documento
+ * otra vez y se cierra con kv_doc_recoger. */
+typedef enum kv_prisa { KV_A_LA_VISTA = 0, KV_MINIATURA, KV_PORTADA, KV_MINIATURA_APARTE } kv_prisa;
 
 typedef struct kv_pintar {
     int pagina;

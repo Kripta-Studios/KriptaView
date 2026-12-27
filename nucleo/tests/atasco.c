@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Un dibujo de fondo que no acaba no deja sin dibujar la página que se mira. Solo en Linux: con el motor ya ocupado, y antes de
  * dibujar, se pasa por aquí (--wrap), y a quien se le ha dicho se queda parado hasta que se le abre.
+ * Una miniatura que no acaba tampoco deja sin las demás.
  * Y mientras tanto se puede escribir encima del fichero, como hace Android al guardar: ni se cae, ni daña lo escrito. */
 #include <fcntl.h>
 #include <pthread.h>
@@ -24,6 +25,22 @@ void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version) {
         ESPERAR(atomic_load(&abierto));
     }
     __real_kv_capas_aplicar(d, motor, version);
+}
+
+/* Las teselas dibujan en sus hilos: aquí se les dice qué miniaturas no acaban (un bit por página) y se apunta cuáles empiezan. */
+static atomic_uint no_acaban, empezadas;
+
+int __real_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
+int __wrap_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
+int __wrap_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
+    const bool antes = se_para;
+    if (p->prisa != KV_A_LA_VISTA) {
+        atomic_fetch_or(&empezadas, 1u << p->pagina);
+        se_para = antes || (atomic_load(&no_acaban) >> p->pagina & 1);
+    }
+    const int r = __real_kv_doc_pintar(d, p, px, paso);
+    se_para = antes;
+    return r;
 }
 
 typedef struct uno {
@@ -98,6 +115,77 @@ static uint8_t *grande(char letra, size_t *n) {
     return b;
 }
 
+static void *dar(void *ctx, int w, int h, uint8_t **px, size_t *paso) {
+    (void)ctx;
+    *paso = (size_t)w * 4;
+    return *px = malloc((size_t)w * (size_t)h * 4);
+}
+static void quitar(void *ctx, void *textura) { (void)ctx, free(textura); }
+
+static bool hay(kv_teselas *t, int pagina) { return kv_teselas_miniatura(t, pagina, 32, NULL, NULL) != NULL; }
+
+static void cerrar_paso(unsigned cuales) {
+    atomic_store(&abierto, false);
+    atomic_store(&paradas, 0);
+    atomic_store(&empezadas, 0);
+    atomic_store(&no_acaban, cuales);
+}
+
+static void mirar_pagina(void) {
+    for (int i = 0; i < 50; i++) {
+        uno v;
+        lanzar(&v, false, KV_A_LA_VISTA);
+        ESPERAR(atomic_load(&v.hecho));
+        pthread_join(v.h, NULL);
+    }
+}
+
+/* Con un documento de cuatro páginas ya en `doc`. */
+static void miniaturas(void) {
+    const kv_plataforma p = {.tomar = dar, .soltar = quitar, .pixel = KV_RGBA};
+    kv_teselas *t = kv_teselas_nuevas(doc, &p, 64u << 20);
+    if (!t) abort();
+    /* una parada: las otras tres salen, y la página también */
+    cerrar_paso(1u << 0);
+    COMPROBAR(!hay(t, 0), "sale una miniatura sin dibujar");
+    ESPERAR(atomic_load(&paradas) == 1);
+    ESPERAR(hay(t, 1) & hay(t, 2) & hay(t, 3)); /* & y no &&: que se pidan todas */
+    COMPROBAR(!hay(t, 0) && atomic_load(&paradas) == 1, "la parada no tenía que acabar");
+    mirar_pagina();
+    atomic_store(&abierto, true);
+    ESPERAR(hay(t, 0));
+    /* ya se sabe que la 0 tarda: aunque sea la última pedida, no la coge quien hace las demás */
+    kv_teselas_tope(t, 0);
+    kv_teselas_tope(t, 64u << 20);
+    cerrar_paso(1u << 1);
+    COMPROBAR(!hay(t, 1), "las miniaturas no se han soltado");
+    ESPERAR(atomic_load(&paradas) == 1);
+    ESPERAR(hay(t, 2) & hay(t, 3) & !hay(t, 0));
+    COMPROBAR(!(atomic_load(&empezadas) & 1u << 0), "la que tarda no se ha dejado para el final");
+    atomic_store(&abierto, true);
+    ESPERAR(hay(t, 0) & hay(t, 1));
+    /* dos paradas: la tercera espera, y la página no */
+    kv_teselas_tope(t, 0);
+    kv_teselas_liberar(t);
+    t = kv_teselas_nuevas(doc, &p, 64u << 20);
+    if (!t) abort();
+    cerrar_paso(1u << 0 | 1u << 1);
+    (void)hay(t, 0);
+    ESPERAR(atomic_load(&paradas) == 1);
+    (void)hay(t, 1);
+    ESPERAR(atomic_load(&paradas) == 2);
+    COMPROBAR(!hay(t, 2), "tres miniaturas a la vez");
+    mirar_pagina();
+    COMPROBAR(!hay(t, 2) && !(atomic_load(&empezadas) & 1u << 2), "tres miniaturas a la vez, después");
+    atomic_store(&abierto, true);
+    ESPERAR(hay(t, 0) & hay(t, 1) & hay(t, 2) & hay(t, 3));
+    kv_teselas_liberar(t);
+    uno v; /* solo empieza si no ha quedado nada ocupado */
+    lanzar(&v, false, KV_PORTADA);
+    ESPERAR(atomic_load(&v.hecho));
+    pthread_join(v.h, NULL);
+}
+
 static atomic_bool basta;
 
 static void *sin_parar(void *arg) {
@@ -170,6 +258,12 @@ int main(void) {
     kv_doc_cerrar(doc);
     size_t nv, nn;
     uint8_t *viejo = grande(' ', &nv), *nuevo = grande('x', &nn);
+    f = fopen(ruta, "wb");
+    if (!f || fwrite(viejo, 1, nv, f) != nv || fclose(f)) abort();
+    doc = kv_doc_abrir(ruta, NULL);
+    if (!doc) abort();
+    miniaturas();
+    kv_doc_cerrar(doc);
     for (int i = 0; i < 12; i++) encima(ruta, viejo, nv, nuevo, nn, i % 4);
     free(viejo);
     free(nuevo);

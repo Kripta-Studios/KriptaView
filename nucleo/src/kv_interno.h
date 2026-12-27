@@ -20,10 +20,11 @@ typedef struct kv_llave {
     bool metadatos;
 } kv_llave;
 
-/* Un kv_doc abre el fichero en el motor hasta tres veces: `bp[0]` y `bp[1]` solo dibujan y `bt` lee texto, enlaces e
+/* Un kv_doc abre el fichero en el motor hasta cuatro veces: las de `bp` solo dibujan y `bt` lee texto, enlaces e
  * índice. Los topes por página del motor son del documento, no de la llamada, así que mezclarlos en uno haría que sacar
  * texto gastase el presupuesto del dibujo. `bp[1]` se abre si piden un dibujo con otro en marcha: el motor no se puede
- * interrumpir, y sin ella una página que tarda segundos dejaría en blanco a las demás. */
+ * interrumpir, y sin ella una página que tarda segundos dejaría en blanco a las demás. `bp[2]` es de las miniaturas, mientras
+ * haya una que tarda (KV_MINIATURA_APARTE). */
 struct kv_doc {
     int fd;                    /* propio, para reabrir el mismo fichero aunque lo hayan sustituido; -1 en memoria */
     const uint8_t *datos;      /* si no es NULL, el motor lee de aquí y no de `fd` */
@@ -49,9 +50,9 @@ struct kv_doc {
     bool en_claro;             /* `datos` es la versión descifrada con `llave` */
     kv_llave llave;
 
-    bp_doc *bp[2];
-    bool ocupado[2];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */
-    bool de_fondo[2];          /* quien ocupa bp[i] no es lo que se está mirando (kv_prisa) */
+    bp_doc *bp[3];
+    bool ocupado[3];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */
+    bool de_fondo[3];          /* quien ocupa bp[i] no es lo que se está mirando (kv_prisa) */
     bool bp1_fallo;
     pthread_mutex_t mu_bp;
     pthread_cond_t cv_bp;      /* ha quedado uno libre */
@@ -85,7 +86,7 @@ struct kv_doc {
     struct kv_capas *capas;    /* kv_capas.c */
     atomic_uint version;       /* sube cada vez que se encienden o apagan capas */
     atomic_bool capas_cambiadas; /* no están como las trae el documento */
-    unsigned v_bp[2], v_bt;    /* la versión que tiene puesta cada instancia; de quien la ocupa */
+    unsigned v_bp[3], v_bt;    /* la versión que tiene puesta cada instancia; de quien la ocupa */
 };
 
 bool kv_archivo_intacto(const kv_doc *d); /* y si alguna vez no lo estuvo, ya no, aunque lo repongan igual */
