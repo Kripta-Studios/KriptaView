@@ -89,6 +89,10 @@ kv_tema kv_tema_fondo_propio(uint32_t rgb);        /* la tinta la pone el contra
 uint32_t kv_tema_color(kv_tema t, uint32_t rgb);   /* cómo se ve un color de la página; el papel, el de 0xFFFFFF */
 bool kv_tema_es_oscuro(kv_tema t);                 /* ¿texto claro sobre papel oscuro? */
 
+/* Un dibujo no se puede interrumpir y los hay de minutos; en un documento caben dos a la vez. Los que no son lo que se está
+ * mirando van de uno en uno, para que quede sitio: KV_MINIATURA empieza en cuanto lo hay, y KV_PORTADA, si nadie dibuja. */
+typedef enum kv_prisa { KV_A_LA_VISTA = 0, KV_MINIATURA, KV_PORTADA } kv_prisa;
+
 typedef struct kv_pintar {
     int pagina;
     int ancho, alto;       /* tamaño en píxeles de la página entera, ya girada */
@@ -97,6 +101,7 @@ typedef struct kv_pintar {
     kv_pixel pixel;
     kv_tema tema;
     int hilos;             /* 0 = todos los del equipo */
+    kv_prisa prisa;
 } kv_pintar;
 /* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien;
  * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */

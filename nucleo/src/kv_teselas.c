@@ -238,8 +238,8 @@ static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
     if (t->n_mini && t->aplazar) *luego = t->reanudar;
     else if (t->n_mini && otro->pagina < 0) return t->minis + t->n_mini - 1;
     /* En marcha, la página que va a entrar corre tanta prisa como la que se está afinando. Dos a la vez, solo si se va
-     * rápido: si se salta a otra, un hilo tiene que estar libre. */
-    if (t->coste < KV_PAGINA_PESADA) return NULL;
+     * rápido: si se salta a otra, un hilo tiene que estar libre. Con una miniatura, que puede no acabar, nunca. */
+    if (t->coste < KV_PAGINA_PESADA || (otro->pagina >= 0 && otro->haciendo.clase == MINIATURA)) return NULL;
     if (otro->pagina < 0 || (t->en_marcha && t->hilos >= 4 && (t->rapido || otro->haciendo.clase == VISIBLE)))
         for (int i = 0; i < t->n_previas; i++)
             if (t->previas[i].p.pagina >= 0 && t->previas[i].p.pagina != otro->pagina) return t->previas + i;
@@ -346,7 +346,10 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_p
     if ((size_t)p->w > tope / 4 / (size_t)p->h) return NULL;
     p->pixel = t->plataforma.pixel;
     p->hilos = en_paralelo ? minimo(t->hilos, 4) : t->hilos;
-    if (solicitud->clase == MINIATURA) p->hilos = minimo(t->hilos, 2);
+    if (solicitud->clase == MINIATURA) {
+        p->hilos = minimo(t->hilos, 2);
+        p->prisa = KV_MINIATURA;
+    }
     if (solicitud->clase == BORRADOR) p->hilos = minimo(t->hilos, 4);
     if (solicitud->clase == PREVIA) p->hilos = minimo(t->hilos, en_paralelo ? 2 : 4);
     entrada *e = calloc(1, sizeof(*e));
@@ -531,7 +534,8 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     t->plataforma = *p;
     t->tope = tope_bytes;
     long n = sysconf(_SC_NPROCESSORS_ONLN);
-    t->hilos = n < 2 ? 1 : n > 8 ? 8 : (int)n;
+    /* Dos aunque haya un núcleo: con uno solo, el motor tarda minutos en páginas que con dos hace en un segundo. */
+    t->hilos = n < 2 ? 2 : n > 8 ? 8 : (int)n;
     /* El motor reparte mal una página entre muchos hilos: con núcleos de sobra, dos páginas a la vez acaban antes. */
     t->espera = t->hilos < 4 ? 100 : 0;
     if (pthread_mutex_init(&t->mu, NULL)) goto error;

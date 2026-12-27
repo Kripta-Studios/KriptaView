@@ -141,7 +141,7 @@ kv_err kv_doc_acoplar_motor(kv_doc *d, const kv_motor *motor, const char *contra
             return e;
         }
     }
-    kv_dibujo_tomar(d, true);
+    kv_dibujo_tomar(d, true, KV_A_LA_VISTA);
     pthread_mutex_lock(&d->mu_bp); /* también lo mira quien elige instancia */
     viejo = d->ajeno;
     d->ajeno = a;

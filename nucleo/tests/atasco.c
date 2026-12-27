@@ -1,0 +1,178 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Un dibujo de fondo que no acaba no deja sin dibujar la página que se mira. Solo en Linux: con el motor ya ocupado, y antes de
+ * dibujar, se pasa por aquí (--wrap), y a quien se le ha dicho se queda parado hasta que se le abre.
+ * Y mientras tanto se puede escribir encima del fichero, como hace Android al guardar: ni se cae, ni daña lo escrito. */
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <unistd.h>
+
+#include "esperar.h"
+#include "prueba.h"
+
+enum { LADO = 32 };
+static kv_doc *doc;
+static atomic_bool abierto;
+static atomic_int paradas;
+static _Thread_local bool se_para;
+
+void __real_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version);
+void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version);
+void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version) {
+    if (se_para) {
+        atomic_fetch_add(&paradas, 1);
+        ESPERAR(atomic_load(&abierto));
+    }
+    __real_kv_capas_aplicar(d, motor, version);
+}
+
+typedef struct uno {
+    pthread_t h;
+    bool se_para;
+    kv_prisa prisa;
+    atomic_bool hecho;
+} uno;
+
+static void *dibujar(void *arg) {
+    uno *u = arg;
+    uint8_t px[LADO * LADO * 4];
+    se_para = u->se_para;
+    kv_pintar q = {.ancho = LADO, .alto = LADO, .w = LADO, .h = LADO, .hilos = 1, .prisa = u->prisa};
+    if (kv_doc_pintar(doc, &q, px, LADO * 4) == 0) atomic_store(&u->hecho, true);
+    return NULL;
+}
+
+static void lanzar(uno *u, bool para, kv_prisa prisa) {
+    u->se_para = para;
+    u->prisa = prisa;
+    atomic_store(&u->hecho, false);
+    if (pthread_create(&u->h, NULL, dibujar, u)) abort();
+}
+
+/* `primero`, parado en el motor; llegan otros de fondo y luego lo que se mira, muchas veces, que tiene que salir siempre. */
+static void probar(const char *que, kv_prisa primero) {
+    uno a, b, c, v;
+    const bool dos = primero != KV_A_LA_VISTA; /* con la página parada, la miniatura sí puede empezar */
+    atomic_store(&abierto, false);
+    atomic_store(&paradas, 0);
+    lanzar(&a, true, primero);
+    ESPERAR(atomic_load(&paradas) == 1);
+    lanzar(&b, true, KV_PORTADA);
+    if (dos) lanzar(&c, true, KV_MINIATURA);
+    for (int i = 0; i < 200; i++) {
+        lanzar(&v, false, KV_A_LA_VISTA);
+        ESPERAR(atomic_load(&v.hecho)); /* si no llega, los de fondo se han quedado con todo */
+        pthread_join(v.h, NULL);
+    }
+    COMPROBAR(atomic_load(&paradas) == 1, "%s: otro de fondo se ha puesto a dibujar", que);
+    atomic_store(&abierto, true);
+    pthread_join(a.h, NULL);
+    pthread_join(b.h, NULL);
+    if (dos) pthread_join(c.h, NULL);
+    COMPROBAR(atomic_load(&a.hecho) && atomic_load(&b.hecho) && (!dos || atomic_load(&c.hecho)), "%s: los de fondo no acaban", que);
+}
+
+/* Cuatro páginas con mucho que dibujar detrás de 17 MB, para que se lea proyectado, sin copiarlo a memoria. */
+static uint8_t *grande(char letra, size_t *n) {
+    enum { RELLENO = 17 << 20, RAYAS = 20000 };
+    char *r = malloc(RELLENO + 100), *c = malloc(RAYAS * 40 + 100);
+    if (!r || !c) abort();
+    size_t kr = (size_t)snprintf(r, 100, "<< /Length %d >>\nstream\n", (int)RELLENO), kc = 0;
+    memset(r + kr, letra, RELLENO);
+    memcpy(r + kr + RELLENO, "\nendstream", 10);
+    char *rayas = malloc(RAYAS * 40);
+    if (!rayas) abort();
+    for (int i = 0; i < RAYAS; i++) kc += (size_t)snprintf(rayas + kc, 40, "%d %d %d 1 re f\n", i % 90, i % 97, 1 + i % 7);
+    size_t cab = (size_t)snprintf(c, 100, "<< /Length %zu >>\nstream\n", kc);
+    memcpy(c + cab, rayas, kc);
+    memcpy(c + cab + kc, "\nendstream", 10);
+    free(rayas);
+    const char *const o[] = {"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 4/Kids[5 0 R 6 0 R 7 0 R 8 0 R]>>",
+                             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R>>"};
+#define T(s) {(const uint8_t *)(s), strlen(s)}
+    const trozo t[] = {T(o[0]), T(o[1]), {(uint8_t *)r, kr + RELLENO + 10}, {(uint8_t *)c, cab + kc + 10}, T(o[2]), T(o[2]), T(o[2]), T(o[2])};
+#undef T
+    uint8_t *b = pdf_trozos(t, 8, "", n);
+    free(r);
+    free(c);
+    return b;
+}
+
+static atomic_bool basta;
+
+static void *sin_parar(void *arg) {
+    uint8_t px[LADO * LADO * 4];
+    for (int i = *(const int *)arg; !atomic_load(&basta); i++) {
+        kv_pintar q = {.pagina = i % 4, .ancho = LADO, .alto = LADO, .w = LADO, .h = LADO, .hilos = 2};
+        (void)kv_doc_pintar(doc, &q, px, LADO * 4); /* bien o en blanco: ya no lo va a ver nadie */
+        kv_texto_soltar(kv_doc_texto(doc, i % 4));
+    }
+    return NULL;
+}
+
+/* `momento`: 0, el parado sigue con el fichero vacío; 1, con la mitad; 2, ya entero; 3, no hay nadie parado, y dos dibujan sin parar. */
+static void encima(const char *ruta, const uint8_t *viejo, size_t nv, const uint8_t *nuevo, size_t nn, int momento) {
+    FILE *f = fopen(ruta, "wb");
+    if (!f || fwrite(viejo, 1, nv, f) != nv || fclose(f)) abort();
+    doc = kv_doc_abrir(ruta, NULL);
+    if (!doc) abort();
+    uno a;
+    pthread_t h[2];
+    static const int desde[2] = {0, 1};
+    atomic_store(&abierto, false);
+    atomic_store(&paradas, 0);
+    atomic_store(&basta, false);
+    if (momento < 3) {
+        lanzar(&a, true, KV_PORTADA);
+        ESPERAR(atomic_load(&paradas) == 1);
+    } else {
+        for (int i = 0; i < 2; i++) if (pthread_create(&h[i], NULL, sin_parar, (void *)(uintptr_t)&desde[i])) abort();
+    }
+    int fd = open(ruta, O_WRONLY | O_TRUNC);
+    if (fd < 0) abort();
+    for (size_t i = 0; i < nn; ) {
+        if (momento < 3 && (int)(2 * i / nn) == momento && !atomic_load(&abierto)) {
+            atomic_store(&abierto, true);
+            pthread_join(a.h, NULL);
+        }
+        ssize_t k = write(fd, nuevo + i, nn - i < 1 << 20 ? nn - i : 1 << 20);
+        if (k <= 0) abort();
+        i += (size_t)k;
+    }
+    if (close(fd)) abort();
+    if (momento == 2) {
+        atomic_store(&abierto, true);
+        pthread_join(a.h, NULL);
+    }
+    atomic_store(&basta, true);
+    for (int i = 0; momento == 3 && i < 2; i++) pthread_join(h[i], NULL);
+    kv_doc_cerrar(doc);
+    COMPROBAR(empieza_por(ruta, nuevo, nn), "momento %d: lo escrito no está entero", momento);
+    doc = kv_doc_abrir(ruta, NULL);
+    COMPROBAR(doc && kv_doc_paginas(doc) == 4 && kv_doc_guardable(doc) == KV_OK, "momento %d: lo escrito no se abre bien", momento);
+    kv_doc_cerrar(doc);
+}
+
+int main(void) {
+    const char *const obj[] = {"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+                               "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>"};
+    size_t n;
+    uint8_t *b = pdf_de(obj, 3, &n);
+    const char *ruta = KV_TMP "/kv_atasco.pdf";
+    FILE *f = fopen(ruta, "wb");
+    if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+    free(b);
+    doc = kv_doc_abrir(ruta, NULL);
+    if (!doc) abort();
+    probar("portada", KV_PORTADA);
+    probar("miniatura", KV_MINIATURA);
+    probar("la página que se mira", KV_A_LA_VISTA);
+    kv_doc_cerrar(doc);
+    size_t nv, nn;
+    uint8_t *viejo = grande(' ', &nv), *nuevo = grande('x', &nn);
+    for (int i = 0; i < 12; i++) encima(ruta, viejo, nv, nuevo, nn, i % 4);
+    free(viejo);
+    free(nuevo);
+    remove(ruta);
+    return fallos != 0;
+}

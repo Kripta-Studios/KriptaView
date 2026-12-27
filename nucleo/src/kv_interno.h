@@ -51,6 +51,7 @@ struct kv_doc {
 
     bp_doc *bp[2];
     bool ocupado[2];           /* bajo mu_bp, como bp1_fallo; quien ocupa bp[i] es el único que lo toca */
+    bool de_fondo[2];          /* quien ocupa bp[i] no es lo que se está mirando (kv_prisa) */
     bool bp1_fallo;
     pthread_mutex_t mu_bp;
     pthread_cond_t cv_bp;      /* ha quedado uno libre */
@@ -135,7 +136,7 @@ bp_doc *kv_lectura_tomar(kv_doc *d);
 void kv_lectura_dejar(kv_doc *d);
 
 /* Ocupa una de las instancias de dibujo y da cuál; `primera`: tiene que ser bp[0]. Espera si no hay ninguna libre. */
-int kv_dibujo_tomar(kv_doc *d, bool primera);
+int kv_dibujo_tomar(kv_doc *d, bool primera, kv_prisa prisa);
 void kv_dibujo_dejar(kv_doc *d, int i);
 
 /* Documento cifrado que el motor no ha podido abrir: lo escribe en claro en *datos (free). KV_E_CONTRASENA si no

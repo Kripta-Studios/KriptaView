@@ -252,7 +252,8 @@ bool portada_hacer(kv_doc *d, const wchar_t *ruta, bool otra) {
     p.ancho = p.w = 240;
     p.alto = p.h = entre(80, int(240 * b / a + 0.5f), 480);
     p.pixel = KV_BGRA;
-    p.hilos = 1;
+    p.hilos = 2;
+    p.prisa=KV_PORTADA;
     uint8_t *px = static_cast<uint8_t *>(pedir(size_t(p.ancho) * size_t(p.alto) * 4));
     bool bien = kv_doc_pintar(d, &p, px, size_t(p.ancho) * 4) == 0;
     if (bien) {

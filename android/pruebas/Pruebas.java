@@ -80,6 +80,7 @@ final class Pruebas {
             busqueda(pdf);
             errores(raiz, tmp);
             carreras(pdf);
+            sinCerrar(pdf);
             formulario(raiz, tmp);
             anotar(pdf, tmp);
             piezas(tmp);
@@ -661,6 +662,30 @@ final class Pruebas {
         comprobar(fin.await(20, TimeUnit.SECONDS), "se cierra");
         comprobar(m.vivas.get() == 0, "texturas sin soltar: %d de %d", m.vivas.get(), m.hechas.get());
         comprobar(!d.tomar(), "cerrado no se puede tomar");
+    }
+
+    /** Un dibujo que no acaba tiene tomado el documento: quien espera al cierre sigue, una sola vez. A lo demás sí lo espera. */
+    private static void sinCerrar(File pdf) throws Exception {
+        Memoria m = new Memoria();
+        Documento d = abrir(pdf, null, m);
+        comprobar(d.tomar() && d.tomarDibujo(), "tomado");
+        AtomicInteger veces = new AtomicInteger();
+        CountDownLatch sigue = new CountDownLatch(1), fin = new CountDownLatch(1);
+        d.alCerrar(() -> {
+            veces.incrementAndGet();
+            sigue.countDown();
+        }, 50);
+        d.alCerrar(fin::countDown);
+        d.cerrar();
+        comprobar(!d.tomarDibujo(), "cerrado no se puede tomar para dibujar");
+        comprobar(!sigue.await(400, TimeUnit.MILLISECONDS), "espera a quien no dibuja");
+        d.dejar();
+        comprobar(sigue.await(20, TimeUnit.SECONDS) && fin.getCount() == 1, "no espera al dibujo");
+        d.dejarDibujo();
+        comprobar(fin.await(20, TimeUnit.SECONDS) && veces.get() == 1, "se cierra, y sigue solo una vez: %d", veces.get());
+        CountDownLatch ya = new CountDownLatch(1);
+        d.alCerrar(ya::countDown, 1000000);
+        comprobar(ya.await(20, TimeUnit.SECONDS), "cerrado, no espera nada");
     }
 
     private static final class Cuadro {

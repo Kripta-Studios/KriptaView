@@ -29,7 +29,7 @@ import java.util.Set;
  *
  * El documento abierto puede estar leyendo su fichero mientras se ve, así que nunca se escribe en él: se escribe entero
  * en un temporal, se abre ese, releva al viejo en la pantalla y, con el viejo ya cerrado, se copia a su sitio y se
- * comprueba. Si la copia falla no se pierde nada: el temporal lo tiene todo y se puede llevar a otra parte.
+ * comprueba. Si al viejo solo le queda un dibujo que no acaba, se copia igual: ya no lo va a ver nadie. Si la copia falla no se pierde nada: el temporal lo tiene todo y se puede llevar a otra parte.
  */
 final class Guardado {
     interface Pantalla {
@@ -47,6 +47,8 @@ final class Guardado {
     boolean cortado;
     /** Otra aplicación lo ha cambiado desde que se abrió: no se ha tocado. */
     boolean cambiado;
+    /** Lo que se espera a los dibujos del viejo, en ms. */
+    private static final int ESPERA = 5000;
     /** De `alGuardar`, además de los de Nucleo. */
     static final int CAMBIADO = 100;
     /** Se puede escribir en él sin preguntar: no está firmado, se ha aceptado, o ya lleva cambios. */
@@ -109,7 +111,7 @@ final class Guardado {
                 }
                 borrar(temporal);
                 temporal = hecho;
-                Runnable sigue = () -> viejo.alCerrar(() -> Hilos.fondo(() -> llevar(app, a.doc, destino, recien)));
+                Runnable sigue = () -> viejo.alCerrar(() -> Hilos.fondo(() -> llevar(app, a.doc, destino, recien)), ESPERA);
                 if (pantalla == null || viejo.cerrado()) { /* se ha ido mientras tanto: se acaba de guardar igual */
                     a.doc.cerrar();
                     sigue.run();

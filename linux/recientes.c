@@ -368,7 +368,7 @@ static void *retratar(void *datos) {
     int alto = (int)lround(ANCHO_PORTADA*(double)h/(double)w);
     alto = CLAMP(alto, 80, 480);
     kv_pintar p = {.ancho=ANCHO_PORTADA, .alto=MAX(1, (int)lround(ANCHO_PORTADA*(double)h/(double)w)),
-                   .w=ANCHO_PORTADA, .h=alto, .pixel=KV_BGRA, .tema=KV_CLARO, .hilos=1};
+                   .w=ANCHO_PORTADA, .h=alto, .pixel=KV_BGRA, .tema=KV_CLARO, .hilos=2, .prisa=KV_PORTADA};
     p.h = MIN(alto, p.alto);
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, p.w, p.h);
     if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
