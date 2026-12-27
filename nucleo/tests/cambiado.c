@@ -9,11 +9,6 @@
 /* En APFS se lee de un clon, y al acortar no hay SIGBUS. En exFAT, sí: -DKV_SIN_CLON -DKV_TMP='"/Volumes/..."'.
  * En HFS+, además, -DKV_HFS: las fechas van de segundo en segundo, y por eso guardar también tarda; y lo que falta de un
  * fichero acortado se sigue leyendo, sin SIGBUS. En exFAT y FAT32, -DKV_FAT: van de dos en dos. */
-#ifdef KV_HFS
-#define KV_VUELTAS 5
-#else
-#define KV_VUELTAS 20
-#endif
 #if defined(__linux__) || defined(KV_SIN_CLON)
 #define SIN_CLON 1
 #else
@@ -29,6 +24,12 @@ enum { EN_MEMORIA = 0 };
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+
+#ifdef KV_HFS
+#define KV_VUELTAS 5
+#else
+#define KV_VUELTAS 20
+#endif
 
 /* kv_interno.h */
 void kv_hueco_vigilar(const void *p, size_t n, atomic_bool *aviso);
