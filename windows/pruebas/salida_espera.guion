@@ -1,0 +1,22 @@
+# No se puede apartar el original y el dibujo no acaba: al querer cerrar se dice por qué no se ha guardado, y no se pierde nada
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+manda GUARDAR
+pausa 6
+tope 20
+manda CERRAR_VENTANA
+hay No se ha guardado
+hay Una página aún se está dibujando*
+apartados 0
+pulsa Cancelar
+hay Guardar
+elige salvada.pdf
+orden GUARDAR
+falta No se ha guardado
+falta Guardar
+salir_en 4

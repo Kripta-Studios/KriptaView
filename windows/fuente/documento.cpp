@@ -92,7 +92,7 @@ void doc_teselas(Doc *d) {
         kv_teselas *t = d->teselas;
         d->teselas = nullptr;
         doc_tomar(d);
-        fondo([t] { kv_teselas_liberar(t); }, [d] { doc_dejar(d); });
+        fondo([t] { kv_teselas_liberar(t); }, [d] { doc_dejar(d); }, SAL_DEJA);
     }
     kv_plataforma p = {nullptr, tomar, nullptr, soltar, hay_dibujo, KV_BGRA};
     d->teselas = kv_teselas_nuevas(d->d, &p, tope_teselas());
@@ -131,7 +131,7 @@ void doc_cerrar(Doc *d, void (*despues)(void *), void *ctx, HANDLE cerrado) {
         kv_doc_cerrar(d->d);
         delete d;
         if (cerrado) SetEvent(cerrado);
-    }, [despues, ctx] { if (despues) despues(ctx); });
+    }, [despues, ctx] { if (despues) despues(ctx); }, SAL_DEJA);
 }
 
 Txt etiqueta(const Doc *d, int p) {

@@ -130,7 +130,12 @@ enum Icono {
 
 /* ==================== Trabajos en otro hilo (base.cpp) ==================== */
 
+/* Qué se hace con cada uno al salir del programa (acabar_tareas): esperarlo un rato; hasta que acabe, porque escribe o borra ficheros del
+ * usuario; o casi nada, como a los dibujos, que pueden no acabar nunca, y a lo que tiene que esperarlos */
+enum Al_salir { SAL_PLAZO, SAL_ESPERA, SAL_DEJA, SAL_CLASES };
+
 struct Tarea {
+    Al_salir al_salir = SAL_PLAZO;
     virtual ~Tarea() {}
     virtual void hacer() = 0;     /* en otro hilo */
     virtual void despues() = 0;   /* de vuelta en el de interfaz */
@@ -138,8 +143,9 @@ struct Tarea {
 void tarea_lanzar(Tarea *t);
 void tarea_interfaz(Tarea *t);    /* solo despues(); desde cualquier hilo */
 int tareas_en_marcha();
+int tareas_en_marcha(Al_salir cuales);
 
-template <class F, class G> void fondo(F f, G g) {
+template <class F, class G> void fondo(F f, G g, Al_salir al_salir = SAL_PLAZO) {
     struct X : Tarea {
         F f;
         G g;
@@ -147,7 +153,9 @@ template <class F, class G> void fondo(F f, G g) {
         void hacer() override { f(); }
         void despues() override { g(); }
     };
-    tarea_lanzar(new X(std::move(f), std::move(g)));
+    X *x = new X(std::move(f), std::move(g));
+    x->al_salir = al_salir;
+    tarea_lanzar(x);
 }
 template <class G> void en_interfaz(G g) {
     struct X : Tarea {

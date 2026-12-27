@@ -8,13 +8,14 @@ extern "C" void kv_w_como(const char *este, const char *a); /* le pone a `a` los
 
 static bool en_marcha;
 static void (*seguir)();       /* lo que se iba a hacer cuando se preguntó por los cambios */
+static volatile LONG con_prisa; /* se quiere cerrar, o ir a otro documento, y se está guardando */
 static bool firma_vista;      /* se puede escribir en él sin preguntar: se ha aceptado, o ya lleva cambios */
 static Txt temporal;           /* el documento que se ve, con todo aplicado, que aún no está en su sitio */
 
 bool guardando() { return en_marcha; }
 bool guardar_a_medias() { return !temporal.vacio(); }
 
-constexpr int E_CAMBIADO = 100; /* detrás de los de kv_err */
+constexpr int E_CAMBIADO = 100, E_DIBUJANDO = 101; /* detrás de los de kv_err */
 struct G {
     Doc *viejo, *nuevo;
     Edicion *e;
@@ -37,6 +38,7 @@ static void fallo(int error) {
     Dialogo &d = dialogo_nuevo(T_no_guardado, t(error == KV_E_CONTRASENA ? T_no_rellenable : error == KV_E_LETRA ? T_no_guardado_letra :
                                                 error == KV_E_FICHERO ? T_no_guardado_sitio : error == KV_E_MEMORIA ? T_err_memoria :
                                                 error == KV_E_CAMBIADO ? T_no_guardado_perdido :
+                                                error == E_DIBUJANDO ? T_no_guardado_dibujo :
                                                 error == E_CAMBIADO ? T_no_guardado_cambiado : T_no_guardado_campos),
                                T_guardar_copia, T_cancelar, [](int k) {
         if (k == 0) guardar_copia();
@@ -172,26 +174,34 @@ static bool apartar(G *g, const wchar_t *de) {
 struct Relevo {                /* de los dos hilos y, al acabar, de la interfaz */
     HANDLE cerrado = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     int faltan = 2;            /* que se cierre el de antes y que el nuevo esté en su sitio */
-    bool bien = false, cambiado = false;
+    bool bien = false, cambiado = false, dibujando = false;
 };
 
 static void relevo_menos(Relevo *r) {
     if (--r->faltan) return;
     if (r->cerrado) CloseHandle(r->cerrado);
-    if (r->bien) fondo([] { apartados_revisar(); }, [] {});
+    if (r->bien) fondo([] { apartados_revisar(); }, [] {}, SAL_ESPERA);
     delete r;
 }
 
-/* En otro hilo. Lo normal es que el de antes se cierre enseguida; pasado un rato, se aparta, y si no se puede, se espera. */
+/* En otro hilo. Lo normal es que el de antes se cierre enseguida; pasado un rato, se aparta. Si no se puede, se espera, y se dice, pero no
+ * para siempre: hay dibujos que no acaban, y mientras se guarda la ventana no se cierra. */
 static void sustituir(G *g, Relevo *r, const wchar_t *de) {
     const bool libre = WaitForSingleObject(r->cerrado, 5000) == WAIT_OBJECT_0;
     if (!libre) {
         r->cambiado = ajeno(g);
         r->bien = !r->cambiado && apartar(g, de);
         if (!r->bien && !r->cambiado) r->cambiado = ajeno(g);
-        if (!r->bien && !r->cambiado) WaitForSingleObject(r->cerrado, INFINITE);
+        if (!r->bien && !r->cambiado) {
+            en_interfaz([] { avisar(t(T_guardar_espera), true); });
+            const double de_aqui = reloj();
+            while (!r->dibujando && WaitForSingleObject(r->cerrado, 0) != WAIT_OBJECT_0) {
+                Sleep(100);
+                r->dibujando = reloj() - de_aqui > (con_prisa ? 5 : 30);
+            }
+        }
     }
-    if (!r->bien && !r->cambiado) {
+    if (!r->bien && !r->cambiado && !r->dibujando) {
         r->cambiado = ajeno(g);
         r->bien = !r->cambiado && poner(de, g->real);
     }
@@ -271,6 +281,7 @@ static void lanzar(const wchar_t *ruta, bool copia) {
     if (en_marcha || !lec.doc) return;
     campo_acabar();
     en_marcha = true;
+    InterlockedExchange(&con_prisa, seguir != nullptr);
     G *g = new G();
     g->viejo = lec.doc;
     g->ruta = ruta;
@@ -281,7 +292,7 @@ static void lanzar(const wchar_t *ruta, bool copia) {
     fondo([g] {
         hacer(g);
         doc_dejar(g->viejo);
-    }, [g] { acabar(g); });
+    }, [g] { acabar(g); }, SAL_ESPERA);
 }
 
 static void acabar(G *g) {
@@ -307,14 +318,14 @@ static void acabar(G *g) {
                 temporal = L"";
                 en_su_sitio(g);
                 avisar(t(T_guardado));
-            } else fallo(r->cambiado ? E_CAMBIADO : KV_E_FICHERO);
+            } else fallo(r->cambiado ? E_CAMBIADO : r->dibujando ? E_DIBUJANDO : KV_E_FICHERO);
             if (r->bien) lo_siguiente();
             delete de;
             relevo_menos(r);
             delete g->e;
             delete g;
             repintar();
-        });
+        }, SAL_ESPERA);
         repintar();
         return;
     } else {
@@ -379,6 +390,7 @@ void guardar_copia() {
 void con_cambios(Id seguir_sin, void (*f)()) {
     nota_a_medias();
     if (en_marcha) { /* se está guardando: después */
+        InterlockedExchange(&con_prisa, 1);
         seguir = f;
         return;
     }

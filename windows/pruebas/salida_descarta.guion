@@ -1,0 +1,16 @@
+# No se ha podido guardar y se cierra sin guardar: no queda nada al lado, tampoco de un PDF grande, que se lee proyectado
+ventana 1000 760 1
+abrir grande.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+manda GUARDAR
+pausa 6
+manda CERRAR_VENTANA
+hay No se ha guardado
+pulsa Cancelar
+manda CERRAR_VENTANA
+pulsa Descartar
+salir_en 4

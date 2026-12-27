@@ -533,7 +533,7 @@ void adjunto_guardar(int id, const wchar_t *nombre) {
         avisar(t(r->e == KV_OK ? T_adjunto_guardado : r->enorme ? T_adjunto_enorme : r->e == KV_E_CAMBIADO ? T_cambiado_texto
                  : r->e == KV_E_FICHERO ? T_adjunto_no : T_adjunto_mal), r->e != KV_OK);
         delete r;
-    });
+    }, SAL_ESPERA);
 }
 
 /* ==================== Propiedades ==================== */

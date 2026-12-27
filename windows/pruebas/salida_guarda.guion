@@ -1,0 +1,11 @@
+# Se sale guardando, con un dibujo que no acaba y un disco muy lento: se guarda entero, y al dibujo no se le espera
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+tarda 11000
+manda GUARDAR
+salir_en 45

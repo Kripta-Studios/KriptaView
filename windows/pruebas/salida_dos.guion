@@ -1,0 +1,34 @@
+# Arranca otra ventana mientras esta sustituye el fichero, y otra mientras un dibujo de esta lee la copia
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+escribe uno
+tecla esc
+retiene
+manda GUARDAR
+pausa 7
+otro arranca
+esperar
+falta No se ha guardado
+falta Guardar
+apartados 1
+clic 500 385
+tecla fin
+escribe  y dos
+tecla esc
+otro arranca
+apartados 1
+hay Guardar
+libera
+apartados 0
+orden GUARDAR
+falta Guardar
+apartados 0
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno y dos
+tecla esc

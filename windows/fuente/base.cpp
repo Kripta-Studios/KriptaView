@@ -125,7 +125,7 @@ void idioma_del_sistema() {
 
 /* ==================== Trabajos ==================== */
 
-static LONG en_marcha;
+static LONG en_marcha[SAL_CLASES];
 
 static void llevar(Tarea *q, WPARAM lanzada) {
     /* la cola admite 10.000 mensajes; si está llena, se espera a que se vacíe */
@@ -143,7 +143,7 @@ static unsigned __stdcall correr(void *p) {
 }
 
 void tarea_lanzar(Tarea *q) {
-    InterlockedIncrement(&en_marcha);
+    InterlockedIncrement(&en_marcha[q->al_salir]);
     /* 0: la pila del programa, que reserva los 8 MiB que puede pedir un PDF muy anidado */
     uintptr_t h = _beginthreadex(nullptr, 0, correr, q, 0, nullptr);
     if (h) {
@@ -156,12 +156,14 @@ void tarea_lanzar(Tarea *q) {
 
 void tarea_interfaz(Tarea *q) { llevar(q, 0); }
 
-int tareas_en_marcha() { return int(en_marcha); }
+int tareas_en_marcha(Al_salir cuales) { return int(en_marcha[cuales]); }
+
+int tareas_en_marcha() { return tareas_en_marcha(SAL_PLAZO) + tareas_en_marcha(SAL_ESPERA) + tareas_en_marcha(SAL_DEJA); }
 
 LRESULT CALLBACK mensajes_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m != WM_TAREA) return DefWindowProcW(h, m, w, l);
     Tarea *q = reinterpret_cast<Tarea *>(l);
-    if (w) InterlockedDecrement(&en_marcha);
+    if (w) InterlockedDecrement(&en_marcha[q->al_salir]);
     q->despues();
     delete q;
     return 0;

@@ -1,0 +1,8 @@
+# Se sale guardando un adjunto, con un dibujo que no acaba
+ventana 1000 760 1
+abrir adjunto.pdf
+retiene
+elige suelto.txt
+tarda 11000
+manda ADJUNTO 0
+salir_en 20

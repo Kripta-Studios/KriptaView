@@ -95,14 +95,17 @@ void preparar() {
     free(f);
 }
 
-/* Lo que quede a medias: apuntar por dónde se iba, cerrar, imprimir. Lo que no sea imprimir no debería tardar. */
+/* Lo que quede a medias. Guardar, borrar una copia de seguridad e imprimir, hasta que acabe; lo demás no debería tardar. Un dibujo no se
+ * puede interrumpir, y los hay que no acaban: a esos, y a cerrar el documento, que los espera, se les da un segundo. */
 #ifndef KV_PRUEBAS_UI
 static
 #endif
 void acabar_tareas() {
     double de = reloj();
     MSG m;
-    while (tareas_en_marcha() > 0 && (imprimiendo() || reloj() - de < 10)) {
+    for (;;) {
+        if (imprimiendo() || tareas_en_marcha(SAL_ESPERA)) de = reloj(); /* al acabar puede dejar otro trabajo */
+        else if (!tareas_en_marcha() || reloj() - de > (tareas_en_marcha(SAL_PLAZO) ? 10 : 1)) return;
         MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
     }

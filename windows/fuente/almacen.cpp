@@ -178,6 +178,23 @@ bool apartado_sustituir(const wchar_t *de, const wchar_t *a, const wchar_t *copi
     return true;
 }
 
+/* Solo si nadie la tiene abierta: la puede estar leyendo un dibujo de otra ventana */
+static bool borrar_suelta(const wchar_t *ruta) {
+    const Txt r = ruta_larga(ruta);
+    for (int i = 0; i < 5; i++) {
+        HANDLE h = CreateFileW(r, DELETE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            FILE_DISPOSITION_INFO q = {TRUE};
+            const bool bien = SetFileInformationByHandle(h, FileDispositionInfo, &q, sizeof(q));
+            CloseHandle(h);
+            return bien;
+        }
+        if (GetLastError() != ERROR_SHARING_VIOLATION) return false;
+        Sleep(100); /* un antivirus la suelta enseguida */
+    }
+    return false;
+}
+
 /* Lo que no se pueda saber hoy se deja apuntado. Solo se borra la copia si es la nuestra y el nuevo está entero en su sitio. */
 static void resolver(bool comprobado, DWORD disco, const Fichero &nuevo, const Fichero &viejo, const wchar_t *copia, const wchar_t *original) {
     if (disco_de(original) != disco) return;
@@ -195,7 +212,7 @@ static void resolver(bool comprobado, DWORD disco, const Fichero &nuevo, const F
             prueba_punto(6);
         } else if (hay && (comprobado || igual(o, nuevo))) {
             prueba_punto(4);
-            if (!DeleteFileW(ruta_larga(copia))) return; /* se está leyendo aún */
+            if (!borrar_suelta(copia)) return; /* se está leyendo aún */
             prueba_punto(5);
         }
         /* Si no, se queda a la vista: o el usuario se ha llevado el nuevo a otra parte, o no se sabe cuál de los dos es el bueno. */
@@ -227,17 +244,15 @@ void apartados_revisar() {
     }
 }
 
-static DWORD WINAPI revisar(void *) {
-    apartados_revisar();
-    return 0;
-}
-
 void apartados_al_arrancar() {
     if (esta(en_datos(L"apartados.txt")) != 1) return;
-    HANDLE h = CreateThread(nullptr, 0, revisar, nullptr, 0, nullptr);
+    HANDLE h = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!h) return;
+    fondo([h] {
+        apartados_revisar();
+        SetEvent(h);
+    }, [h] { CloseHandle(h); }, SAL_ESPERA);
     WaitForSingleObject(h, 3000); /* un equipo de la red que no contesta tarda más */
-    CloseHandle(h);
 }
 
 /* ==================== Recientes ==================== */
