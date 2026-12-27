@@ -29,7 +29,8 @@ struct Doc {
 };
 /* Lo abre. Con `de`, un fichero que viene de ese, sin volver a pedir la contraseña. Bloquea. */
 Doc *doc_abrir(const wchar_t *ruta, const char *clave, const Doc *de, kv_err *e);
-void doc_cerrar(Doc *d, void (*despues)(void *) = nullptr, void *ctx = nullptr); /* cuando nadie lo use, en otro hilo */
+/* Cuando nadie lo use, en otro hilo; `cerrado`, si lo hay, se activa en cuanto está, antes que `despues` */
+void doc_cerrar(Doc *d, void (*despues)(void *) = nullptr, void *ctx = nullptr, HANDLE cerrado = nullptr);
 void doc_teselas(Doc *d);                 /* las crea, o las vuelve a crear si se ha perdido la tarjeta gráfica */
 Txt etiqueta(const Doc *d, int pagina);   /* «iv», o su número */
 inline void doc_tomar(Doc *d) { InterlockedIncrement(&d->usos); }

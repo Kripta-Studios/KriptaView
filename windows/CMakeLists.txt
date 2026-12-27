@@ -42,11 +42,13 @@ if(KV_PRUEBAS)
     kv_ventana(prueba_ventana)
     target_compile_definitions(prueba_ventana PRIVATE KV_PRUEBAS_UI)
     target_link_options(prueba_ventana PRIVATE -Wl,--wrap=kv_w_write)
-    foreach(g lectura cambios perdidas cierre tarjeta tarjeta_moviendo)
+    foreach(g lectura cambios perdidas cierre atasco corte tarjeta tarjeta_moviendo)
         add_test(NAME windows_${g} COMMAND ${CMAKE_COMMAND} "-DVENTANA=$<TARGET_FILE:prueba_ventana>" "-DGUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/${g}.guion"
             "-DRAIZ=${PROJECT_SOURCE_DIR}" "-DCARPETA=${CMAKE_CURRENT_BINARY_DIR}/pruebas/${g}" -P "${CMAKE_CURRENT_SOURCE_DIR}/pruebas/prueba.cmake")
         set_tests_properties(windows_${g} PROPERTIES TIMEOUT 600)
     endforeach()
+    set_tests_properties(windows_atasco windows_corte PROPERTIES ENVIRONMENT KRIPTAVIEW_SIN_POSIX=1)
+    set_tests_properties(windows_corte PROPERTIES TIMEOUT 1200) # arranca el programa unas treinta veces
     # la misma, con la tarjeta perdida entre pedirla y usarla
     add_test(NAME windows_tarjeta_muerta COMMAND ${CMAKE_COMMAND} "-DVENTANA=$<TARGET_FILE:prueba_ventana>" "-DGUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/tarjeta.guion"
         "-DRAIZ=${PROJECT_SOURCE_DIR}" "-DCARPETA=${CMAKE_CURRENT_BINARY_DIR}/pruebas/tarjeta_muerta" -P "${CMAKE_CURRENT_SOURCE_DIR}/pruebas/prueba.cmake")

@@ -114,6 +114,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int mostrar) {
     int n = 0;
     wchar_t **v = CommandLineToArgvW(GetCommandLineW(), &n);
     if (!ventana_crear(mostrar)) return 1;
+    apartados_al_arrancar();
     int k = 0;
     for (int i = 1; v && i < n; i++) {
         if (!*v[i]) continue;

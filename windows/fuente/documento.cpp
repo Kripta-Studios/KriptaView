@@ -116,12 +116,13 @@ Doc *doc_abrir(const wchar_t *ruta, const char *clave, const Doc *de, kv_err *e)
     return d;
 }
 
-void doc_cerrar(Doc *d, void (*despues)(void *), void *ctx) {
+void doc_cerrar(Doc *d, void (*despues)(void *), void *ctx, HANDLE cerrado) {
     if (!d) {
+        if (cerrado) SetEvent(cerrado);
         if (despues) despues(ctx);
         return;
     }
-    fondo([d] {
+    fondo([d, cerrado] {
         if (d->teselas) kv_teselas_liberar(d->teselas);
         while (d->usos > 0) Sleep(2);
         kv_adjuntos_liberar(d->adjuntos, d->n_adjuntos);
@@ -129,6 +130,7 @@ void doc_cerrar(Doc *d, void (*despues)(void *), void *ctx) {
         free(d->etiquetas);
         kv_doc_cerrar(d->d);
         delete d;
+        if (cerrado) SetEvent(cerrado);
     }, [despues, ctx] { if (despues) despues(ctx); });
 }
 

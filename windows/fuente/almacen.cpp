@@ -10,10 +10,14 @@ Ajustes ajustes;
 
 struct Cerrojo {
     HANDLE h;
-    Cerrojo() : h(CreateMutexW(nullptr, FALSE, L"Local\\KriptaViewDatos")) { if (h) WaitForSingleObject(h, 5000); }
+    bool mio = false; /* a los cinco segundos se sigue sin él */
+    Cerrojo() : h(CreateMutexW(nullptr, FALSE, L"Local\\KriptaViewDatos")) {
+        const DWORD r = h ? WaitForSingleObject(h, 5000) : WAIT_FAILED;
+        mio = r == WAIT_OBJECT_0 || r == WAIT_ABANDONED;
+    }
     ~Cerrojo() {
         if (!h) return;
-        ReleaseMutex(h);
+        if (mio) ReleaseMutex(h);
         CloseHandle(h);
     }
 };
@@ -54,6 +58,186 @@ void ajustes_escribir() {
     for (auto &c : CLAVES) n += snprintf(s + n, sizeof(s) - size_t(n), "%s=%d\n", c.nombre, ajustes.*c.donde);
     Cerrojo q;
     fichero_poner(en_datos(L"ajustes.txt"), s, size_t(n));
+}
+
+/* ==================== Originales apartados ==================== */
+
+/* Un renglón por cada uno, con tabuladores: si el nuevo ya se ha comprobado, número de serie del disco, tamaño y resumen del nuevo,
+ * los de la copia, y las rutas de la copia y del original. En E: puede haber hoy otra memoria USB: el disco dice si se puede mirar,
+ * y el resumen, si los ficheros son ellos. */
+struct Fichero { uint64_t tam, resumen; };
+static bool igual(const Fichero &a, const Fichero &b) { return a.tam == b.tam && a.resumen == b.resumen; }
+
+/* 1 está, 0 no está, -1 no se sabe: sin la memoria USB puesta o sin red */
+static int esta(const wchar_t *ruta) {
+    if (GetFileAttributesW(ruta_larga(ruta)) != INVALID_FILE_ATTRIBUTES) return 1;
+    return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : -1;
+}
+
+/* 0 si no se sabe */
+static DWORD disco_de(const wchar_t *ruta) {
+    wchar_t raiz[MAX_PATH + 1];
+    DWORD n = 0;
+    return GetVolumePathNameW(ruta, raiz, MAX_PATH) && GetVolumeInformationW(raiz, nullptr, 0, &n, nullptr, nullptr, nullptr, 0) ? n : 0;
+}
+
+/* Tamaño y FNV-1a de lo que hay, y todo lo suyo ya en el disco si `volcar` */
+static bool resumir(const wchar_t *ruta, bool volcar, Fichero *q) {
+    HANDLE h = CreateFileW(ruta_larga(ruta), volcar ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    enum { TROZO = 1 << 20 };
+    uint8_t *b = static_cast<uint8_t *>(pedir(TROZO));
+    DWORD k = 0;
+    bool bien = !volcar || FlushFileBuffers(h);
+    *q = {0, 14695981039346656037u};
+    while (bien && (bien = ReadFile(h, b, TROZO, &k, nullptr)) && k) {
+        for (DWORD i = 0; i < k; i++) q->resumen = (q->resumen ^ b[i]) * 1099511628211u;
+        q->tam += k;
+    }
+    free(b);
+    CloseHandle(h);
+    return bien && q->tam;
+}
+
+/* Quita lo apuntado de esa copia y, si hay `renglon`, lo pone */
+static bool apuntar(const char *copia, const char *renglon) {
+    Cerrojo q;
+    Vec<uint8_t> v, n;
+    if (!q.mio) return false;
+    if (!fichero_leer(en_datos(L"apartados.txt"), v, 1 << 20)) {
+        if (esta(en_datos(L"apartados.txt"))) return false; /* lo hay y no se puede leer: que no se pierda */
+        v.vaciar();
+    }
+    v.poner(0);
+    auto anadir = [&n](const char *s, size_t k) {
+        for (size_t i = 0; i < k; i++) n.poner(uint8_t(s[i]));
+        n.poner('\n');
+    };
+    for (const char *p = reinterpret_cast<const char *>(v.v); *p;) {
+        const size_t k = strcspn(p, "\n");
+        const char *c = p;
+        for (int i = 0; i < 6 && c; i++) {
+            c = static_cast<const char *>(memchr(c, '\t', size_t(p + k - c)));
+            if (c) c++;
+        }
+        const size_t m = strlen(copia);
+        if (c && !(size_t(p + k - c) > m && !memcmp(c, copia, m) && c[m] == '\t')) anadir(p, k);
+        p += p[k] ? k + 1 : k;
+    }
+    if (renglon) anadir(renglon, strlen(renglon));
+    if (n.n) return fichero_poner(en_datos(L"apartados.txt"), n.v, size_t(n.n));
+    return DeleteFileW(en_datos(L"apartados.txt")) || GetLastError() == ERROR_FILE_NOT_FOUND;
+}
+
+static bool apuntar(const wchar_t *copia, const wchar_t *original, const Fichero &nuevo, const Fichero &viejo, bool comprobado) {
+    char *c = a8(copia);
+    char *r = a8(forma(L"%d\t%lx\t%llu\t%llx\t%llu\t%llx\t%ls\t%ls", comprobado ? 1 : 0, disco_de(original), static_cast<unsigned long long>(nuevo.tam),
+                       static_cast<unsigned long long>(nuevo.resumen), static_cast<unsigned long long>(viejo.tam),
+                       static_cast<unsigned long long>(viejo.resumen), copia, original));
+    const bool bien = apuntar(c, r);
+    free(c);
+    free(r);
+    return bien;
+}
+
+static void olvidar(const wchar_t *copia) {
+    char *c = a8(copia);
+    apuntar(c, nullptr);
+    free(c);
+}
+
+static bool mover(const wchar_t *de, const wchar_t *a) { return MoveFileExW(ruta_larga(de), ruta_larga(a), MOVEFILE_WRITE_THROUGH); }
+
+bool apartado_sustituir(const wchar_t *de, const wchar_t *a, const wchar_t *copia, bool (*poner)(const wchar_t *, const wchar_t *), bool (*cambiado)(void *),
+                        void *dato) {
+    Fichero nuevo, viejo, puesto;
+    if (!resumir(de, false, &nuevo) || !resumir(a, false, &viejo)) return false;
+    prueba_punto(7);
+    {
+        Cerrojo q; /* otra ventana que arranque ahora vería el apunte sin la copia, o que falta el original */
+        if (!q.mio || esta(copia) || !apuntar(copia, a, nuevo, viejo, false)) return false; /* la copia puede ser ya de otra ventana */
+        prueba_punto(0);
+        if (cambiado(dato) || !mover(a, copia)) { /* leerlos puede haber tardado: que no sea ya de otro programa */
+            olvidar(copia);
+            return false;
+        }
+        prueba_punto(1);
+        for (int i = 0; !poner(de, a); i++) {
+            if (mover(copia, a)) {
+                olvidar(copia);
+                return false;
+            }
+            if (i == 5) return false; /* sigue apuntado */
+            Sleep(100);
+        }
+    }
+    prueba_punto(2);
+    if (resumir(a, true, &puesto) && igual(puesto, nuevo)) apuntar(copia, a, nuevo, viejo, true);
+    prueba_punto(3);
+    return true;
+}
+
+/* Lo que no se pueda saber hoy se deja apuntado. Solo se borra la copia si es la nuestra y el nuevo está entero en su sitio. */
+static void resolver(bool comprobado, DWORD disco, const Fichero &nuevo, const Fichero &viejo, const wchar_t *copia, const wchar_t *original) {
+    if (disco_de(original) != disco) return;
+    /* sin el cerrojo, que leerlos puede tardar */
+    Fichero c = {}, o = {};
+    const bool leida = esta(copia) == 1, hay_original = esta(original) == 1;
+    if ((leida && !resumir(copia, false, &c)) || (leida && hay_original && !comprobado && !resumir(original, true, &o))) return;
+    Cerrojo q;
+    const int hay_copia = esta(copia), hay = esta(original);
+    if (!q.mio || disco_de(original) != disco || (!disco && !hay_copia && !hay)) return;
+    if (hay_copia < 0 || hay < 0 || (hay_copia == 1) != leida || (hay == 1) != hay_original) return; /* o ha cambiado ahora mismo */
+    if (hay_copia && igual(c, viejo)) {
+        if (!hay && !comprobado) {
+            if (!mover(copia, original)) return;
+            prueba_punto(6);
+        } else if (hay && (comprobado || igual(o, nuevo))) {
+            prueba_punto(4);
+            if (!DeleteFileW(ruta_larga(copia))) return; /* se está leyendo aún */
+            prueba_punto(5);
+        }
+        /* Si no, se queda a la vista: o el usuario se ha llevado el nuevo a otra parte, o no se sabe cuál de los dos es el bueno. */
+    }
+    olvidar(copia);
+}
+
+void apartados_revisar() {
+    Vec<uint8_t> v;
+    {
+        Cerrojo q;
+        if (!fichero_leer(en_datos(L"apartados.txt"), v, 1 << 20)) return;
+    }
+    v.poner(0);
+    Vec<char *> renglones;
+    for (char *p = strtok(reinterpret_cast<char *>(v.v), "\n"); p; p = strtok(nullptr, "\n")) renglones.poner(p);
+    /* Del último al primero: si hay dos del mismo original, la copia más nueva es la que vuelve */
+    for (int i = renglones.n; i-- > 0;) {
+        char *c[8];
+        int n = 0;
+        for (char *q = renglones[i]; q && n < 8; n++) {
+            c[n] = q;
+            q = strchr(q, '\t');
+            if (q) *q++ = 0;
+        }
+        if (n < 8) continue;
+        const Fichero nuevo = {strtoull(c[2], nullptr, 10), strtoull(c[3], nullptr, 16)}, viejo = {strtoull(c[4], nullptr, 10), strtoull(c[5], nullptr, 16)};
+        resolver(*c[0] == '1', strtoul(c[1], nullptr, 16), nuevo, viejo, a16(c[6]), a16(c[7]));
+    }
+}
+
+static DWORD WINAPI revisar(void *) {
+    apartados_revisar();
+    return 0;
+}
+
+void apartados_al_arrancar() {
+    if (esta(en_datos(L"apartados.txt")) != 1) return;
+    HANDLE h = CreateThread(nullptr, 0, revisar, nullptr, 0, nullptr);
+    if (!h) return;
+    WaitForSingleObject(h, 3000); /* un equipo de la red que no contesta tarda más */
+    CloseHandle(h);
 }
 
 /* ==================== Recientes ==================== */

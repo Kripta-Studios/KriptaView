@@ -72,6 +72,19 @@ static void fotograma() {
     if (perdida_ya && !usos && !prueba_con_tarjeta()) usos = contar(); /* perdida en marcha: desde aquí no puede bajar */
 }
 
+/* Como si alguien matase el programa en ese punto, sin cerrar ni volcar nada; en el 7, como si otro programa cambiara el original */
+void prueba_punto(int n) {
+    wchar_t c[16];
+    if (!GetEnvironmentVariableW(L"KV_CORTE", c, 16) || wcstol(c, nullptr, 10) != n) return;
+    if (n != 7) TerminateProcess(GetCurrentProcess(), 77);
+    HANDLE h = CreateFileW(L"casillas.pdf", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD k = 0;
+    if (h == INVALID_HANDLE_VALUE || !WriteFile(h, "\n", 1, &k, nullptr)) TerminateProcess(GetCurrentProcess(), 78);
+    CloseHandle(h);
+}
+
+static Doc *retenido; /* como si un dibujo suyo no acabase: cerrarlo es un trabajo que se queda esperando */
+
 /* Hasta que no quede trabajo y tres fotogramas seguidos salgan iguales */
 static void esperar(double tope) {
     double de = reloj();
@@ -88,7 +101,7 @@ static void esperar(double tope) {
             memcpy(&v, px.v + i, 8);
             h = (h ^ v) * 1099511628211u;
         }
-        iguales = h == antes && !tareas_en_marcha() ? iguales + 1 : 0;
+        iguales = h == antes && tareas_en_marcha() <= (retenido ? 1 : 0) ? iguales + 1 : 0;
         antes = h;
         if (reloj() - de > tope) {
             falla(L"no se está quieto", L"esperar");
@@ -426,6 +439,22 @@ static void hacer(wchar_t *s) {
         prueba_al_paso = true;
         medir_bajar(x, y);
         prueba_al_paso = false;
+    } else if (es(L"retiene") && lec.doc && !retenido) {
+        doc_tomar(retenido = lec.doc);
+    } else if (es(L"libera") && retenido) {
+        doc_dejar(retenido);
+        retenido = nullptr;
+        esperar(TOPE);
+    } else if (es(L"arranca")) {
+        apartados_al_arrancar();
+    } else if (es(L"apartados")) { /* cuántos hay en la carpeta */
+        WIN32_FIND_DATAW d;
+        HANDLE f = FindFirstFileW(L"*(copia de seguridad*).pdf", &d);
+        if (f != INVALID_HANDLE_VALUE) {
+            do n++; while (FindNextFileW(f, &d));
+            FindClose(f);
+        }
+        if (n != int(wcstol(a, nullptr, 10))) falla(forma(L"hay %d apartados y se esperaban", n), a);
     } else if (es(L"elige")) {
         prueba_elige = a;
     } else if (es(L"hay") || es(L"falta")) {

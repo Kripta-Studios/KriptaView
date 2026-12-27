@@ -1,0 +1,11 @@
+# Lo guardado antes del corte está
+ventana 900 700 1
+ventana 1000 760 1
+abrir casillas.pdf
+orden AJUSTAR_ANCHO
+orden IR_PAGINA 0
+clic 500 385
+tecla ctrl+a
+tecla ctrl+c
+copiado uno
+tecla esc

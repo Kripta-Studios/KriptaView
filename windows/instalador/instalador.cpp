@@ -295,6 +295,7 @@ static int instalar() {
 /* Lo que escribe el programa en su carpeta de datos (almacen.cpp), por su nombre: puede haber cosas de otro */
 static void borrar_datos(const wchar_t *c) {
     static const wchar_t *const SUYOS[] = {L"ajustes.txt", L"ajustes.txt.*.nuevo", L"recientes.txt", L"recientes.txt.*.nuevo",
+                                           L"apartados.txt", L"apartados.txt.*.nuevo",
                                            L"portadas\\????????????????.jpg", L"portadas\\????????????????.jpg.*.nuevo"};
     wchar_t p[RUTA], m[RUTA], r[RUTA];
     if (!unir(p, c, L"portadas")) return;
