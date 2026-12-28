@@ -82,11 +82,15 @@ static const wchar_t *const FICHEROS[] = {
     L"fuentes\\Arimo-Italic.ttf", L"fuentes\\Arimo-BoldItalic.ttf", L"fuentes\\Tinos-Regular.ttf", L"fuentes\\Tinos-Bold.ttf", L"fuentes\\Tinos-Italic.ttf",
     L"fuentes\\Tinos-BoldItalic.ttf", L"fuentes\\Cousine-Regular.ttf", L"fuentes\\Cousine-Bold.ttf", L"fuentes\\Cousine-Italic.ttf", L"fuentes\\Cousine-BoldItalic.ttf"};
 
-/* Los que se apartaron otra vez, si ya nadie los usa */
+/* Los que se apartaron otra vez, si ya nadie los usa, y los avisos de otra versión, que pueden llevar otro número */
 static void limpiar(const wchar_t *c) {
     wchar_t r[RUTA], v[RUTA];
-    for (const wchar_t *f : FICHEROS)
+    for (const wchar_t *f : FICHEROS) {
         for (int i = 0; i < 100 && unir(r, c, f) && _snwprintf(v, RUTA, L"%ls.%d.viejo", r, i) > 0; i++) DeleteFileW(v);
+        const wchar_t *nombre = wcsncmp(f, L"avisos\\", 7) ? nullptr : wcschr(f, L'_');
+        for (int i = 1; nombre && i < 100; i++)
+            if (_snwprintf(r, RUTA, L"avisos\\%d%ls", i, nombre) > 0 && unir(v, c, r)) DeleteFileW(v);
+    }
 }
 
 static bool escribir(const wchar_t *r, const uint8_t *p, uint64_t n) {

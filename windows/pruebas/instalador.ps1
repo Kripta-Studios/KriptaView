@@ -33,7 +33,17 @@ function Lanzar($programa, $opciones) {
 
 $antes = @(Foto)
 Lanzar $instalador '/S', "`"/D=$carpeta`""
+# Encima de la 2.1.1, que numeraba así sus avisos: ni se quedan ni se toca lo que no es suyo
+$avisos = Join-Path $carpeta 'avisos'
+$suyos = @(Get-ChildItem $avisos).Name
+Set-Content (Join-Path $avisos '5_mio.txt') 'del usuario'
+foreach ($f in '5_Quijote-MIT', '6_cmap-resources-BSD', '7_Adobe_Glyph_List', '8_Arimo_Tinos_Cousine_OFL', '9_mingw-w64_winpthreads_GCC') {
+    Set-Content (Join-Path $avisos "$f.txt") 'de otra versión'
+}
 Lanzar $instalador '/S', "`"/D=$carpeta`""
+foreach ($c in Compare-Object ($suyos + '5_mio.txt') @(Get-ChildItem $avisos).Name) { Falla "Avisos tras actualizar: $($c.SideIndicator) $($c.InputObject)" }
+if (Select-String -Path (Join-Path $avisos '*') -Pattern 'de otra versión' -Encoding utf8) { Falla 'Queda un aviso de otra versión' }
+Remove-Item (Join-Path $avisos '5_mio.txt')
 foreach ($f in 'KriptaView.exe', 'desinstalar.exe', 'avisos\1_KriptaView_NOTICE.txt', 'avisos\2_LICENSE.txt', 'avisos\4_libdeflate.txt', 'fuentes\OFL.txt') {
     if (-not (Test-Path (Join-Path $carpeta $f))) { Falla "Falta $f" }
 }
