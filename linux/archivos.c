@@ -165,6 +165,8 @@ static void soltar_teselas(documento *ignorado, gpointer teselas) {
 void desconectar(ventana *v) {
     if (v->ajustar_barras) g_source_remove(v->ajustar_barras);
     v->ajustar_barras = 0;
+    if (v->falta_id) g_source_remove(v->falta_id);
+    v->falta_id = 0;
     cerrar_lectura(v);
     if (v->organizador) gtk_widget_destroy(v->organizador);
     if (v->firmas) gtk_widget_destroy(v->firmas);

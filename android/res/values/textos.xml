@@ -83,6 +83,7 @@
     <string name="err_titulo">Can’t open the document</string>
     <string name="err_fichero">The file no longer exists, or the app that holds it does not allow reading it.</string>
     <string name="err_formato">It isn’t a PDF, or it is too damaged to read.</string>
+    <string name="falta_contenido">Part of this page is missing: there isn’t enough memory.</string>
     <string name="err_memoria">There isn’t enough memory to open it.</string>
     <string name="err_proteccion">This type of protection isn’t supported.</string>
     <string name="cambiado_titulo">The file has changed</string>

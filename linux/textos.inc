@@ -197,6 +197,7 @@
 {"Ninguna aplicación puede abrirlo", "No app can open this"},
 /* Abrir */
 {"No se puede abrir el documento", "Can’t open the document"},
+{"A esta página le falta contenido: no hay memoria suficiente.", "Part of this page is missing: there isn’t enough memory."},
 {"No hay memoria suficiente para abrirlo.", "There isn’t enough memory to open it."},
 {"Este tipo de protección no se admite.", "This type of protection isn’t supported."},
 {"Otro programa ha cambiado este fichero. Vuelve a abrirlo para ver la versión nueva.",

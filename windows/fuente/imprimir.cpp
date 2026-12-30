@@ -59,7 +59,11 @@ static bool pagina(HDC dc, kv_doc *d, int p) {
         q.h = k;
         q.giro = giro;
         q.pixel = KV_BGRA;
-        kv_doc_pintar(d, &q, px, size_t(mw) * 4); /* una que no se puede dibujar sale en blanco */
+        /* una que no se puede leer sale en blanco; a medias por falta de memoria, no se imprime */
+        if (kv_doc_pintar(d, &q, px, size_t(mw) * 4) == KV_INCOMPLETA) {
+            bien = false;
+            break;
+        }
         BITMAPINFO b = {};
         b.bmiHeader.biSize = sizeof(b.bmiHeader);
         b.bmiHeader.biWidth = mw;

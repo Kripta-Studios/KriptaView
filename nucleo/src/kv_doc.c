@@ -795,6 +795,18 @@ static void medidas_motor(bp_doc *b, int pagina, int W, int H, double *w, double
     if (fabs(justo - *menor) < 1.0) *menor = justo;
 }
 
+/* Si no le cabe ni el lienzo, el motor deja el búfer como estaba, y ahí puede haber un trozo de otra página. Se marcan unas filas
+ * antes de dibujar: sobre un fondo opaco nunca deja un píxel transparente. */
+enum { CADA = 16 };
+static void marcar(uint8_t *px, size_t paso, int h) {
+    for (int y = 0; y < h; y += CADA) px[(size_t)y * paso + 3] = 0;
+}
+
+static bool pintado(const uint8_t *px, size_t paso, int h) {
+    for (int y = 0; y < h; y += CADA) if (px[(size_t)y * paso + 3] == 0) return false;
+    return true;
+}
+
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     if (!d || !p || !px || p->pagina < 0 || p->pagina >= d->n || p->w <= 0 || p->h <= 0 || p->ancho <= 0 ||
         p->alto <= 0 || !kv_tema_vale(p->tema) || p->x < 0 || p->y < 0 || p->w > p->ancho - p->x || p->h > p->alto - p->y ||
@@ -814,9 +826,14 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     uint8_t *lienzo = px;
     if (giro != 0 || paso != justo) {
         lienzo = malloc(justo * (size_t)oh);
-        if (!lienzo) { /* en blanco también aquí */
-            for (int y = 0; y < p->h; y++) memset(px + (size_t)y * paso, 255, (size_t)p->w * 4);
-            return -1;
+        if (!lienzo) {
+            for (int y = 0; y < p->h; y++) {
+                uint8_t *fila = px + (size_t)y * paso;
+                memset(fila, 255, (size_t)p->w * 4);
+                kv_colorear(p->tema, fila, (size_t)p->w);
+                if (p->pixel == KV_BGRA) a_bgra(fila, (size_t)p->w);
+            }
+            return KV_INCOMPLETA;
         }
     }
 
@@ -837,17 +854,23 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
         o.vy1 = (oy + oh) / h;
     }
     int r = entero ? 0 : -1;
+    bool sin_pintar = false;
     /* un motor ajeno no sabe de capas: si no están como las trae el documento, dibuja KriptaPDF */
     if (entero && (cual != 0 || !d->ajeno || atomic_load(&d->capas_cambiadas) ||
         !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))) {
         bp_hide_field_values(b, p->sin_valores);
-        r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo);
+        marcar(lienzo, justo, oh);
+        r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo) == 0 ? 0 : -1;
+        if (bp_render_incomplete()) { /* dice lo del último dibujo de este hilo: solo vale aquí */
+            sin_pintar = r != 0 && !pintado(lienzo, justo, oh);
+            r = r == 0 ? KV_SIMPLE : KV_INCOMPLETA;
+        }
     }
-    if (r == 0 && !kv_archivo_entero(d)) r = -1; /* lo han acortado mientras: puede haber salido cualquier cosa */
+    if (!kv_archivo_entero(d)) r = -1; /* lo han acortado mientras: puede haber salido cualquier cosa */
     kv_dibujo_dejar(d, cual);
 
     size_t n = (size_t)ow * (size_t)oh;
-    if (r != 0) memset(lienzo, 255, n * 4); /* página ilegible: en blanco, y quien llama lo sabe por el valor devuelto */
+    if (r < 0 || sin_pintar) memset(lienzo, 255, n * 4); /* en blanco, y quien llama lo sabe por el valor devuelto */
     kv_colorear(p->tema, lienzo, n);
     if (p->pixel == KV_BGRA) a_bgra(lienzo, n);
 
@@ -859,5 +882,5 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
         }
         free(lienzo);
     }
-    return r == 0 ? 0 : -1;
+    return r;
 }

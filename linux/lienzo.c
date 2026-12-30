@@ -97,6 +97,13 @@ bool cubre_vista(const kv_fotograma *f, const kv_pieza *p, int n) {
     return cubierto;
 }
 
+static gboolean decir_falta(gpointer datos) {
+    ventana *v = datos;
+    v->falta_id = 0;
+    aviso(v, T("A esta página le falta contenido: no hay memoria suficiente."));
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
     documento *d = v->doc;
     if (!d || v->ancho < 1 || v->alto < 1) return FALSE;
@@ -111,6 +118,7 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
         .velocidad = v->vy, .en_gesto = v->en_gesto };
     int cantidad = d->relevo ? piezas_relevo(v, &f, piezas, G_N_ELEMENTS(piezas)) : -1;
     if (cantidad < 0) cantidad = kv_teselas_fotograma(d->teselas, &f, piezas, G_N_ELEMENTS(piezas));
+    if (kv_teselas_avisar(d->teselas) && !v->falta_id) v->falta_id = g_idle_add(decir_falta, v); /* no se cambia la ventana a medio pintar */
     cairo_save(cr);
     cairo_scale(cr, 1./v->escala, 1./v->escala);
     GdkRGBA fondo;

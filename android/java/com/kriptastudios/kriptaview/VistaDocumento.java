@@ -49,6 +49,8 @@ final class VistaDocumento extends View {
         void alCambiarNotas();
         /** Se ha tocado dónde va una nota. */
         void alPonerNota(int pagina, float x, float y);
+        /** A una página que se ve le falta contenido: no hay memoria. */
+        void alFaltar();
         void alSaltar(int desdePagina);
         void alSeleccionar(boolean hay);
         void alCambiarCajaSeleccion();
@@ -274,6 +276,7 @@ final class VistaDocumento extends View {
         Documento d = doc;
         boolean gesto = pinza.ampliando() || zoomRapido || anima == ZOOM;
         Nucleo.fotograma(d.s, velocidad, gesto, tema, cuenta, ids, hojas, ranuras, piezas);
+        if (Nucleo.falta(d.s) && oyente != null) post(oyente::alFaltar);
         int nh = cuenta[0], np = cuenta[1];
         for (int i = 0; i < nh; i++) {
             float x = hojas[i * 4], y = hojas[i * 4 + 1];

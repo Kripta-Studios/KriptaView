@@ -82,6 +82,7 @@ T(contrasena_texto, L"«%ls» está protegido. La contraseña no se guarda en ni
 T(err_titulo, L"No se puede abrir el documento", L"Can’t open the document")
 T(err_fichero, L"El fichero ya no existe, o no se puede leer.", L"The file no longer exists, or it can’t be read.")
 T(err_formato, L"No es un PDF, o está demasiado dañado para leerlo.", L"It isn’t a PDF, or it is too damaged to read.")
+T(falta_contenido, L"A esta página le falta contenido: no hay memoria suficiente.", L"Part of this page is missing: there isn’t enough memory.")
 T(err_memoria, L"No hay memoria suficiente para abrirlo.", L"There isn’t enough memory to open it.")
 T(err_proteccion, L"Este tipo de protección no se admite.", L"This type of protection isn’t supported.")
 T(cambiado_titulo, L"El fichero ha cambiado", L"The file has changed")

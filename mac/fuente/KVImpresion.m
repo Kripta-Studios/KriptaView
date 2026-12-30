@@ -103,7 +103,7 @@ static BOOL pintar(encargo e) {
     pthread_attr_set_qos_class_np(&a, qos_class_self(), 0);
     if (pthread_create(&h, &a, pintarlo, &e) == 0) pthread_join(h, NULL);
     pthread_attr_destroy(&a);
-    return e.error == 0;
+    return e.error == 0 || e.error == KV_SIMPLE;
 }
 
 /* NULL si no se ha podido dibujar: nunca una página en blanco que parezca buena. */

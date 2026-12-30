@@ -125,6 +125,8 @@ final class Nucleo {
     static native int cajasPantalla(long s, long texto, int pagina, int desde, int hasta, float[] cuadrilateros);
     static native void fotograma(long s, double velocidad, boolean gesto, int tema, int[] cuenta, int[] ids,
             float[] hojas, int[] ranuras, float[] piezas);
+    /** Tras el fotograma: a una página que se ve le falta contenido por falta de memoria. Una vez por visita. */
+    static native boolean falta(long s);
     static native int miniatura(long s, int pagina, int ancho);
     static native void tope(long s, long bytes);
     static native int temaPropio(int papel);

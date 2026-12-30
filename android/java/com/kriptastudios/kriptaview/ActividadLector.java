@@ -878,6 +878,10 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         if (ses != null && !ses.cambioDicho && Nucleo.cambiado(ses.ap.doc.s)) avisarCambio();
     };
 
+    @Override public void alFaltar() {
+        Toast.makeText(this, R.string.falta_contenido, Toast.LENGTH_LONG).show();
+    }
+
     /** Otra aplicación ha cambiado el fichero: lo que falte sale en blanco hasta volver a abrirlo. */
     private void avisarCambio() {
         ses.cambioDicho = true;

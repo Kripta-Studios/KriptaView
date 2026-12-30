@@ -507,6 +507,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
         .velocidad = v, .en_gesto = self.enGesto,
     };
     int k = kv_teselas_fotograma(_pintor.teselas, &f, _piezas, PIEZAS);
+    BOOL falta = kv_teselas_avisar(_pintor.teselas);
     BOOL cubierto = _nueva && [self cubre:h n:nv piezas:k];
     if (_vieja == 0 || CACurrentMediaTime() > _vieja || cubierto) {
         _vieja = 0;
@@ -533,6 +534,7 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
         _dichoZoom = z;
         [_delegado visorCambio:self];
     }
+    if (falta) [_delegado visor:self decir:L(@"A esta página le falta contenido: no hay memoria suficiente.")];
 }
 
 /* Tras recargar: ¿tiene ya algo que enseñar cada hoja visible? */

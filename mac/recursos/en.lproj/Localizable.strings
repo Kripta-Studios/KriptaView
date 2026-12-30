@@ -143,6 +143,7 @@
 "No se puede abrir el documento" = "Can’t open the document";
 "El fichero ya no existe, o no se puede leer." = "The file no longer exists, or it can’t be read.";
 "No es un PDF, o está demasiado dañado para leerlo." = "It isn’t a PDF, or it is too damaged to read.";
+"A esta página le falta contenido: no hay memoria suficiente." = "Part of this page is missing: there isn’t enough memory.";
 "No hay memoria suficiente para abrirlo." = "There isn’t enough memory to open it.";
 "Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden guardar. Siguen a la vista por si quieres copiarlos." = "Another program has changed this file and there is no copy left of what you opened, so your changes can’t be saved. They are still on screen in case you want to copy them.";
 "Este tipo de protección no se admite." = "This type of protection isn’t supported.";

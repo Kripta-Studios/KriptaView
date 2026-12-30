@@ -192,7 +192,7 @@ struct ventana {
     int nivel_anterior, apartado, apartado_visible;
     GtkAdjustment *x, *y;
     documento *doc;
-    guint abrir_id, ocultar_id, impresiones, inhibicion, ajustar_barras;
+    guint abrir_id, ocultar_id, impresiones, inhibicion, ajustar_barras, falta_id;
     int escala, ancho, alto;
     float densidad;
     bool actualizando, completa, presentacion, barra_oculta, mano, arrastre, en_gesto;

@@ -107,8 +107,10 @@ typedef struct kv_pintar {
     kv_prisa prisa;
     bool sin_valores;      /* sin el valor de los KV_CAMPO_SIN_ASPECTO: los escribirá quien llama */
 } kv_pintar;
-/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien;
- * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */
+/* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien. Si ha faltado memoria queda
+ * lo que se haya podido pintar, y más tarde puede salir mejor: KV_INCOMPLETA, falta algo; KV_SIMPLE, está todo, pero algo puede
+ * haberse pintado con menos detalle. Con un error es negativo y `px` queda en blanco (o sin tocar, si no valen los argumentos). */
+enum { KV_INCOMPLETA = 1, KV_SIMPLE = 2 };
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 
 /* Que las páginas las dibuje otro motor (kv_motor.h); NULL, vuelve a KriptaPDF. Texto, enlaces e índice los sigue dando
@@ -611,6 +613,9 @@ typedef struct kv_pieza {         /* un rectángulo que dibujar, en orden */
  * texturas devueltas, también las de kv_teselas_miniatura, siguen vivas hasta la llamada siguiente. Una textura puede
  * llevar uno o dos píxeles de más en los bordes: hay que respetar u0..v1. */
 int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope);
+/* ¿Hay que decir que a una página que se ve le falta contenido por falta de memoria? Desde el hilo de interfaz, tras el fotograma.
+ * true una vez por página y visita. Lo que haya salido así se vuelve a pedir al volver a verlo o con otro zoom, no antes. */
+bool kv_teselas_avisar(kv_teselas *t);
 /* Miniatura (ancho en píxeles): la textura si está; si no, la pide con la prioridad más baja y devuelve NULL. */
 void *kv_teselas_miniatura(kv_teselas *t, int pagina, int ancho, int *w, int *h);
 /* La variante anterior equivale a KV_CLARO. El tema forma parte de la clave de la miniatura.

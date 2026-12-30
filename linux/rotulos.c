@@ -287,7 +287,8 @@ bool completar_campos_impresos(kv_doc *pdf, const kv_pintar *p, cairo_surface_t 
 bool pintar_hoja_impresa(kv_doc *pdf, kv_pintar p, cairo_surface_t *s) {
     p.sin_valores = true;
     cairo_surface_flush(s);
-    if (kv_doc_pintar(pdf, &p, cairo_image_surface_get_data(s), (size_t)cairo_image_surface_get_stride(s))) return false;
+    const int r = kv_doc_pintar(pdf, &p, cairo_image_surface_get_data(s), (size_t)cairo_image_surface_get_stride(s));
+    if (r != 0 && r != KV_SIMPLE) return false;
     cairo_surface_mark_dirty(s);
     return completar_campos_impresos(pdf, &p, s);
 }

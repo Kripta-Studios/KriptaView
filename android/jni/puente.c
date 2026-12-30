@@ -321,6 +321,7 @@ static jfloat f_cuerpo(JNIEnv *j, jclass k, jint tipo, jint marcas, jint giro, j
 }
 
 static jint f_guardable(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_guardable(S(p)->d); }
+static jboolean f_falta(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_teselas_avisar(S(p)->t); }
 static jboolean f_cambiado(JNIEnv *j, jclass k, jlong p) { (void)j; (void)k; return kv_doc_cambiado(S(p)->d); }
 static void f_asegurar(JNIEnv *j, jclass k, jlong p, jbyteArray carpeta) {
     (void)k;
@@ -894,6 +895,7 @@ static const JNINativeMethod g_metodos[] = {
     {"guardable", "(J)I", (void *)f_guardable},
     {"firmado", "(J)Z", (void *)f_firmado},
     {"cambiado", "(J)Z", (void *)f_cambiado},
+    {"falta", "(J)Z", (void *)f_falta},
     {"asegurar", "(J[B)V", (void *)f_asegurar},
     {"guardar", "(J[I[[B[I[F[[B[[F[[I[I[[B[I[B)I", (void *)f_guardar},
     {"capas", "(J)[Ljava/lang/Object;", (void *)f_capas},

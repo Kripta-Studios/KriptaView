@@ -82,6 +82,7 @@
     <string name="err_titulo">No se puede abrir el documento</string>
     <string name="err_fichero">El fichero ya no existe, o la aplicación que lo guarda no deja leerlo.</string>
     <string name="err_formato">No es un PDF, o está demasiado dañado para leerlo.</string>
+    <string name="falta_contenido">A esta página le falta contenido: no hay memoria suficiente.</string>
     <string name="err_memoria">No hay memoria suficiente para abrirlo.</string>
     <string name="err_proteccion">Este tipo de protección no se admite.</string>
     <string name="cambiado_titulo">El fichero ha cambiado</string>

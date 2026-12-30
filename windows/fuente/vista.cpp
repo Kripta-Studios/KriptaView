@@ -278,6 +278,7 @@ static void piezas(Doc *d, bool debajo) {
     if (debajo) f.n = f.n_visibles;
     static kv_pieza v[512];
     int n = kv_teselas_fotograma(d->teselas, &f, v, 512);
+    if (!debajo && kv_teselas_avisar(d->teselas)) en_interfaz([] { avisar(t(T_falta_contenido), true); });
 #ifdef KV_PRUEBAS_UI
     if (!debajo) medir(f, v, n);
 #endif

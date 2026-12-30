@@ -25,6 +25,7 @@ struct kv_doc {
     int retener_desde;           /* cuántos dibujos pasan antes de pararlo */
     int demora;                  /* ms por dibujo */
     bool parar_motor, fallo, fallo_paso;
+    int falta;                   /* lo que devuelve el motor si no falla */
     unsigned version; /* solo la cambia y la mira la interfaz */
 };
 typedef struct textura {
@@ -104,14 +105,14 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     pthread_cond_broadcast(&d->cv);
     while (d->parar_motor && este >= d->retener_desde && (d->retenida < 0 || p->pagina == d->retenida) && p->alto > d->retener_alto)
         pthread_cond_wait(&d->cv, &d->mu);
-    bool fallo = d->fallo;
+    const int r = d->fallo ? -1 : d->falta;
     const double fin = segundos() + d->demora * 1e-3;
     pthread_mutex_unlock(&d->mu);
     ESPERAR(segundos() >= fin);
     px[0] = (uint8_t)p->pagina;
     px[1] = (uint8_t)p->tema;
     px[paso * (p->h - 1) + 4 * (p->w - 1)] = 123;
-    return fallo ? -1 : 0;
+    return r;
 }
 
 static int leer(kv_doc *d, const int *contador) {
@@ -347,6 +348,94 @@ static void extremos(void) {
     EXIGIR(!kv_teselas_fotograma(t, &f, p, 24));
     esperar(&d, &d.avisos, 3);
     EXIGIR(kv_teselas_fotograma(t, &f, p, 24) == 1);
+    cerrar(&d, t);
+}
+
+static void poner_falta(kv_doc *d, int falta) {
+    pthread_mutex_lock(&d->mu);
+    d->falta = falta;
+    pthread_mutex_unlock(&d->mu);
+}
+
+/* Si falta memoria se enseña lo que haya, se dice una vez y se repite al volver, no mientras se mira. */
+static void a_medias(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja a = {1, 0, 0, 600, 800}, b = {50, 0, 0, 600, 800};
+    kv_fotograma f = foto(&a), g = foto(&b);
+    kv_pieza p[8];
+    poner_falta(&d, KV_INCOMPLETA);
+    EXIGIR(!kv_teselas_fotograma(t, &f, p, 8) && !kv_teselas_avisar(t));
+    esperar(&d, &d.avisos, 1);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && kv_teselas_avisar(t) && !kv_teselas_avisar(t));
+    textura *vieja = p[0].textura;
+    EXIGIR(vieja->datos[0] == 1 && vieja->datos[4] == 0); /* lo del motor, no papel */
+    for (int i = 0; i < 50; i++) EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].textura == vieja && !kv_teselas_avisar(t));
+    /* las miniaturas van detrás de lo que se ve: si se estuviera repitiendo la página, saldría antes */
+    EXIGIR(!kv_teselas_miniatura(t, 2, 120, NULL, NULL));
+    esperar(&d, &d.avisos, 2);
+    EXIGIR(d.dibujos[1].pagina == 2 && leer(&d, &d.iniciados) == 2);
+
+    EXIGIR(!kv_teselas_fotograma(t, &g, p, 8));
+    esperar(&d, &d.avisos, 3);
+    EXIGIR(kv_teselas_fotograma(t, &g, p, 8) == 1 && kv_teselas_avisar(t));
+    /* al volver, otra vez, con lo que había a la vista mientras tanto; y si vuelve a faltar, se dice de nuevo */
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].textura == vieja && !kv_teselas_avisar(t));
+    esperar(&d, &d.avisos, 4);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].textura != vieja && kv_teselas_avisar(t));
+    /* con otro zoom también, pero sin repetir el aviso: no se ha dejado de ver */
+    a.ancho = 660;
+    a.alto = 880;
+    kv_teselas_fotograma(t, &f, p, 8);
+    esperar(&d, &d.avisos, 5);
+    EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && !kv_teselas_avisar(t));
+
+    /* solo más simple: no se dice, pero tampoco se queda */
+    poner_falta(&d, KV_SIMPLE);
+    kv_teselas_fotograma(t, &g, p, 8);
+    esperar(&d, &d.avisos, 6);
+    EXIGIR(kv_teselas_fotograma(t, &g, p, 8) == 1 && !kv_teselas_avisar(t));
+    poner_falta(&d, 0);
+    kv_teselas_fotograma(t, &f, p, 8);
+    esperar(&d, &d.avisos, 7);
+    kv_teselas_fotograma(t, &g, p, 8);
+    esperar(&d, &d.avisos, 8);
+    /* ya con memoria, las dos son definitivas */
+    for (int i = 0; i < 10; i++) {
+        EXIGIR(kv_teselas_fotograma(t, &f, p, 8) == 1 && p[0].nitida && !kv_teselas_avisar(t));
+        EXIGIR(kv_teselas_fotograma(t, &g, p, 8) == 1 && p[0].nitida && !kv_teselas_avisar(t));
+    }
+    EXIGIR(leer(&d, &d.iniciados) == 8);
+    cerrar(&d, t);
+}
+
+/* Una miniatura a medias no se repite por pedirla mucho, sino cuando a su página ya no le falta nada; y no deja un hueco. */
+static void miniatura_a_medias(void) {
+    kv_doc d;
+    kv_teselas *t = nuevo(&d, 64 * MIB);
+    kv_hoja a = {1, 0, 0, 600, 800};
+    kv_fotograma f = foto(&a);
+    kv_pieza p[8];
+    poner_falta(&d, KV_INCOMPLETA);
+    EXIGIR(!kv_teselas_miniatura(t, 1, 120, NULL, NULL));
+    esperar(&d, &d.avisos, 1);
+    void *vieja = kv_teselas_miniatura(t, 1, 120, NULL, NULL);
+    EXIGIR(vieja);
+    for (int i = 0; i < 20; i++) EXIGIR(kv_teselas_miniatura(t, 1, 120, NULL, NULL) == vieja);
+    EXIGIR(leer(&d, &d.iniciados) == 1);
+    poner_falta(&d, 0);
+    kv_teselas_fotograma(t, &f, p, 8);
+    esperar(&d, &d.avisos, 2);
+    int w = 0, h = 0;
+    EXIGIR(kv_teselas_miniatura(t, 1, 120, &w, &h) == vieja && w == 120 && h == 160);
+    esperar(&d, &d.avisos, 3);
+    void *nueva = kv_teselas_miniatura(t, 1, 120, NULL, NULL);
+    EXIGIR(nueva && nueva != vieja);
+    for (int i = 0; i < 20; i++) {
+        kv_teselas_fotograma(t, &f, p, 8);
+        EXIGIR(kv_teselas_miniatura(t, 1, 120, NULL, NULL) == nueva);
+    }
+    EXIGIR(leer(&d, &d.iniciados) == 3);
     cerrar(&d, t);
 }
 
@@ -702,6 +791,8 @@ int main(int argc, char **argv) {
     zoom();
     capas();
     extremos();
+    a_medias();
+    miniatura_a_medias();
     al_alejar();
     desplazamiento();
     pagina_lenta();

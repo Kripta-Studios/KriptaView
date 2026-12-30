@@ -12,6 +12,7 @@ Lo principal de cada versión. El detalle está en las notas enlazadas.
 - Arreglado: una miniatura que tardaba impedía ver las demás de ese PDF.
 - Arreglado: en Windows, guardar en una memoria USB o en red esperaba a la página que se estuviera dibujando.
 - Arreglado: en Windows, salir esperaba hasta diez segundos a la página que se estuviera dibujando.
+- Arreglado: si faltaba memoria para dibujar una página, salía incompleta sin aviso. Ahora lo dice y lo vuelve a intentar al volver a ella.
 - Mejorado: en Linux se devuelve la memoria de los PDF cerrados, y casi toda la de lo dibujado al minimizar.
 
 ## [2.1.1](docs/versiones/2.1.1.md)

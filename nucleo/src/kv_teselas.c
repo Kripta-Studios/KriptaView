@@ -52,6 +52,8 @@ typedef struct entrada {
     void *textura;
     size_t bytes;
     bool prestada, necesaria;
+    int falta;                  /* KV_INCOMPLETA o KV_SIMPLE: no es definitiva */
+    bool vista, caduca;         /* si no es definitiva: ya se ha enseñado; hay que pedirla otra vez, y hasta que llegue sirve de fondo */
     struct entrada *sig;
 } entrada;
 
@@ -91,6 +93,9 @@ struct kv_teselas {
     pedido cola[MAX_PEDIDOS], minis[MAX_MINIS], previas[MAX_PREVIAS];
     int n, n_mini, n_previas;
     bool en_marcha;             /* se está desplazando */
+    int avisadas[MAX_FALTAN];   /* páginas a la vista de las que ya se ha dicho que les falta contenido */
+    int n_avisadas;
+    bool avisar;
     ausente faltan[MAX_FALTAN]; /* páginas a la vista sin nada que enseñar, y desde cuándo */
     int n_faltan;
     struct { int pagina; double ms; } medidas[MAX_MEDIDAS];  /* lo que tardó el último trozo de cada página */
@@ -150,12 +155,38 @@ static void soltar(kv_teselas *t, entrada *lista) {
 static entrada *buscar(kv_teselas *t, const pedido *p) {
     for (entrada **it = &t->cache; *it; it = &(*it)->sig) {
         entrada *e = *it;
-        if (!iguales(&e->clave, p)) continue;
+        if (e->caduca || !iguales(&e->clave, p)) continue;
         *it = e->sig;
         apilar(&t->cache, e);
         return e;
     }
     return NULL;
+}
+
+static void quitar(kv_teselas *t, entrada **it) {
+    entrada *e = *it;
+    *it = e->sig;
+    t->bytes -= e->bytes;
+    t->entradas--;
+    apilar(e->prestada ? &t->retiradas : &t->libres, e);
+}
+
+/* Lo que salió con poca memoria se repite una vez por visita: cuando deja de verse. Repetirlo a la vista sería no parar.
+ * De una miniatura no se sabe si se ve: se repite cuando a su página ya no le falta nada. */
+static void caducar(kv_teselas *t) {
+    for (entrada *e = t->cache; e; e = e->sig)
+        if (e->falta && e->vista && !e->necesaria) e->caduca = true;
+}
+
+/* Ya está `hecha`: sobra la que caducó, y su miniatura puede salir mejor. */
+static void relevar(kv_teselas *t, const entrada *hecha) {
+    for (entrada **it = &t->cache; *it;) {
+        entrada *e = *it;
+        if (e->caduca && iguales(&e->clave, &hecha->clave)) { quitar(t, it); continue; }
+        if (!hecha->falta && e->falta && e->clave.clase == MINIATURA && e->clave.p.pagina == hecha->clave.p.pagina &&
+            hecha->clave.clase != MINIATURA) e->caduca = true;
+        it = &e->sig;
+    }
 }
 
 static bool hacer_hueco(kv_teselas *t, size_t bytes, bool visible) {
@@ -172,11 +203,7 @@ static bool hacer_hueco(kv_teselas *t, size_t bytes, bool visible) {
             for (entrada **it = &t->cache; *it; it = &(*it)->sig) victima = it;
         }
         if (!victima) return false;
-        entrada *e = *victima;
-        *victima = e->sig;
-        t->bytes -= e->bytes;
-        t->entradas--;
-        apilar(e->prestada ? &t->retiradas : &t->libres, e);
+        quitar(t, victima);
     }
     return true;
 }
@@ -388,7 +415,11 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_p
     e->textura = t->plataforma.tomar(ctx, p->w, p->h, &px, &paso);
     if (!e->textura) { free(e); return NULL; }
     bool bien = px && paso >= (size_t)p->w * 4 && paso <= tope / (size_t)p->h;
-    if (bien && kv_doc_pintar(t->doc, p, px, paso) != 0) papel(p, px, paso);
+    if (bien) e->falta = kv_doc_pintar(t->doc, p, px, paso);
+    if (e->falta < 0) {
+        papel(p, px, paso);
+        e->falta = 0;
+    }
     /* También se cierra la escritura de una superficie que no se publicará. */
     if (t->plataforma.lista) t->plataforma.lista(ctx, e->textura);
     /* Hay que retirar primero la solicitud de la cola. La plataforma puede
@@ -496,6 +527,7 @@ static void hacer(kv_teselas *t, trabajador *yo, pedido p, bool en_paralelo) {
     if (p.clase == VISIBLE && t->sin_afinar > 0) t->sin_afinar = ahora_ms();
     if (vigente && e && e->bytes && !t->parar && hacer_hueco(t, e->bytes, visible)) {
         e->necesaria = visible;
+        relevar(t, e);
         apilar(&t->cache, e);
         t->bytes += e->bytes;
         t->entradas++;
@@ -873,6 +905,31 @@ static void pedir_previas(kv_teselas *t, const kv_fotograma *f, int visibles, si
     }
 }
 
+static void hay_que_avisar(kv_teselas *t, int pagina) {
+    for (int i = 0; i < t->n_avisadas; i++) if (t->avisadas[i] == pagina) return;
+    if (t->n_avisadas == MAX_FALTAN) return;
+    t->avisadas[t->n_avisadas++] = pagina;
+    t->avisar = true;
+}
+
+/* Las que ya no se ven, fuera: al volver a ellas se avisa otra vez. */
+static void olvidar_avisos(kv_teselas *t, const kv_fotograma *f) {
+    int n = 0;
+    for (int i = 0; i < t->n_avisadas; i++)
+        for (int k = 0; k < f->n_visibles; k++)
+            if (f->hojas[k].pagina == t->avisadas[i]) { t->avisadas[n++] = t->avisadas[i]; break; }
+    t->n_avisadas = n;
+}
+
+bool kv_teselas_avisar(kv_teselas *t) {
+    if (!t) return false;
+    pthread_mutex_lock(&t->mu);
+    bool si = t->avisar;
+    t->avisar = false;
+    pthread_mutex_unlock(&t->mu);
+    return si;
+}
+
 int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas, int tope) {
     if (!t || !f || (f->n > 0 && !f->hojas) || f->n < 0 ||
         f->n_visibles < 0 || f->n_visibles > f->n) return 0;
@@ -894,6 +951,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     t->n = t->n_previas = 0;
     t->version = kv_doc_version(t->doc);
     movimiento(t, f, n);
+    olvidar_avisos(t, f);
     size_t queda = t->tope;
     int anticipos = 0;
     for (int i = 0; i < n; i++) {
@@ -911,7 +969,8 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
         if (!visible) anticipos++;
         if (e) {
             if (visible) {
-                e->necesaria = true;
+                e->necesaria = e->vista = true;
+                if (e->falta == KV_INCOMPLETA) hay_que_avisar(t, p->p.pagina);
                 if (listas_n < tope) listas[listas_n++] = pieza(e, f->hojas + p->hoja, t->version);
             }
         } else {
@@ -950,6 +1009,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
             if (!tiene) borrador(t, f, i, &queda, 0);
         }
     }
+    caducar(t);
     pedir_previas(t, f, visibles, queda);
     if (listas_n) memcpy(piezas + fondos_n, listas, (size_t)listas_n * sizeof(*piezas));
     if (t->n || t->n_previas || t->libres) pthread_cond_signal(&t->trabajo);
@@ -970,13 +1030,15 @@ void *kv_teselas_miniatura_tema(kv_teselas *t, int pagina, int ancho, kv_tema te
                  .w = ancho, .version = kv_doc_version(t->doc) };
     void *textura = NULL;
     pthread_mutex_lock(&t->mu);
-    entrada *e = buscar(t, &p);
-    if (e) {
-        e->prestada = true;
-        textura = e->textura;
-        if (w) *w = e->clave.w;
-        if (h) *h = e->clave.h;
-    } else if (t->tope && indice(t->minis, t->n_mini, &p) < 0) {
+    entrada *e = buscar(t, &p), *hay = e;
+    if (!e) for (hay = t->cache; hay && !iguales(&hay->clave, &p); ) hay = hay->sig; /* caducada: mientras llega la nueva */
+    if (hay) {
+        hay->prestada = true;
+        textura = hay->textura;
+        if (w) *w = hay->clave.w;
+        if (h) *h = hay->clave.h;
+    }
+    if (!e && t->tope && indice(t->minis, t->n_mini, &p) < 0) {
         if (t->n_mini == MAX_MINIS) {
             t->n_mini--;
             memmove(t->minis, t->minis + 1, (size_t)t->n_mini * sizeof(p));
