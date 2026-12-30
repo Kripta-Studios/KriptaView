@@ -601,6 +601,9 @@ static void con_foto(size_t relleno, cambio que, bool asegurar) {
         (void)kv_doc_asegurar(d, KV_TMP);
         ESPERAR(kv_doc_asegurar(d, KV_TMP)); /* copia 17 MB en segundo plano */
     }
+#if !defined(KV_HFS) && !defined(KV_FAT)
+    if (!asegurar && relleno >= 16u << 20) esperar_seguido(0.03); /* que el cambio lleve otra fecha: avanza hasta 10 ms de golpe en Linux y 16 en Windows */
+#endif
     bool hecho = true;
     if (que == VACIAR || que == CORTAR) {
         hecho = truncate(ruta, que == VACIAR ? 0 : 4096) == 0;
