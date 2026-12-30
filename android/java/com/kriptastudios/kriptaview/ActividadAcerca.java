@@ -22,6 +22,8 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
+import java.util.Comparator;
 
 /** Versión, licencia y avisos de lo que lleva dentro la aplicación; con AVISO, el texto de uno de ellos. */
 public final class ActividadAcerca extends Actividad {
@@ -82,7 +84,9 @@ public final class ActividadAcerca extends Actividad {
         codigo.setPaddingRelative(Ui.dp(this, 4), 0, Ui.dp(this, 16), 0);
         l.addView(codigo, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         parrafo(l, 13, R.color.texto_suave, getString(R.string.avisos));
-        for (String f : getAssets().list(CARPETA)) {
+        String[] avisos = getAssets().list(CARPETA);
+        Arrays.sort(avisos, Comparator.comparingInt(f -> Integer.parseInt(f.substring(0, f.indexOf('_')))));
+        for (String f : avisos) {
             TextView t = Ui.texto(this, 16, R.color.texto, false);
             t.setText(nombre(f));
             t.setGravity(Gravity.CENTER_VERTICAL);
