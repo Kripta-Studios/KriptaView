@@ -94,7 +94,7 @@ static void avisar(void *ctx) {
 
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     EXIGIR(!pthread_equal(pthread_self(), d->ui));
-    EXIGIR(p->pixel == KV_BGRA && p->hilos > 0);
+    EXIGIR(p->pixel == KV_BGRA && p->hilos > 0 && p->sin_valores);
     EXIGIR(paso == (size_t)p->w * 4 + 16);
     EXIGIR(p->x >= 0 && p->x <= p->ancho - p->w && p->y >= 0 && p->y <= p->alto - p->h);
     pthread_mutex_lock(&d->mu);
@@ -161,7 +161,7 @@ static kv_teselas *nuevo(kv_doc *d, size_t presupuesto) {
     d->retenida = -1;
     EXIGIR(!pthread_mutex_init(&d->mu, NULL));
     EXIGIR(!pthread_cond_init(&d->cv, NULL));
-    kv_plataforma p = { d, tomar, lista, soltar, avisar, KV_BGRA };
+    kv_plataforma p = { d, tomar, lista, soltar, avisar, KV_BGRA, true };
     kv_teselas *t = kv_teselas_nuevas(d, &p, presupuesto);
     EXIGIR(t);
     return t;

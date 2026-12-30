@@ -6,6 +6,7 @@ Lo principal de cada versión. El detalle está en las notas enlazadas.
 
 - Arreglado: en algunos PDF había páginas en blanco, o con trozos sin fotos y con otra letra.
 - Mejorado: dibujar cuesta en total menos de la mitad de procesador en los 500 PDF de prueba.
+- Arreglado: el valor de los campos y las notas de texto que no traen su propio dibujo no salía en algunos sistemas.
 - Arreglado: en Android, lo escrito en un formulario se perdía si pasaba de 100.000 letras y el sistema cerraba la aplicación.
 - Arreglado: en Android, lo escrito sin guardar se quedaba en la caché al cambiar el aspecto, el idioma o el tamaño de letra.
 - Arreglado: una miniatura que tardaba impedía ver las demás de ese PDF.

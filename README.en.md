@@ -28,7 +28,7 @@ On Linux you can also type on the page, place images and hand-drawn signatures, 
 
 Windows and Linux also check **digital signatures**: whether the document has changed since it was signed, who signed it, and whether their certificate leads to an authority your system trusts. The version that was signed can be saved separately on Windows, and opened and compared with the current one on Linux. The check is local: it does not tell whether a certificate has been revoked.
 
-Forms can be filled in and saved on every platform. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as each change is applied) without running any JavaScript. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
+Forms can be filled in and saved on every platform. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as each change is applied) without running any JavaScript. When a field or a text note comes without its own appearance, it is drawn with Latin, Greek or Cyrillic letters; other scripts, such as Arabic or Chinese, may be missing: a note shows an empty box for each missing letter and a field shows no value, except in the Linux and Windows windows and when printing from Linux. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
 
 ## Install
 

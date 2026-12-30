@@ -62,9 +62,46 @@ static bool fila_contiene(GtkTreeView *vista, int i, const char *s) {
     return si;
 }
 
+/* Lo oscuro de «Otro», que no trae su dibujo, a 2 píxeles por punto. */
+static int tinta_de_otro(cairo_surface_t *s) {
+    int n = 0, paso = cairo_image_surface_get_stride(s);
+    cairo_surface_flush(s);
+    const guint8 *px = cairo_image_surface_get_data(s);
+    for (int y = 380; y < 440; y++)
+        for (int x = 40; x < 420; x++) n += px[y*paso+4*x+1] < 200;
+    return n;
+}
+
+/* El valor de un campo sin dibujo propio, una sola vez: o el motor o nosotros. */
+static void comprobar_una_vez(kv_doc *pdf) {
+    kv_pintar q = {.ancho=620, .alto=640, .w=620, .h=640, .pixel=KV_BGRA, .hilos=2};
+    cairo_surface_t *buf[4];
+    for (int i = 0; i < 4; i++) {
+        buf[i] = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 620, 640);
+        cairo_t *cr = cairo_create(buf[i]);
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_paint(cr);
+        cairo_destroy(cr);
+        cairo_surface_flush(buf[i]);
+    }
+    for (int i = 0; i < 2; i++) {
+        q.sin_valores = i && plataforma_cairo(NULL).sin_valores;
+        COMPROBAR(!kv_doc_pintar(pdf, &q, cairo_image_surface_get_data(buf[i]), (size_t)cairo_image_surface_get_stride(buf[i])), "dibujar la página");
+        cairo_surface_mark_dirty(buf[i]);
+    }
+    COMPROBAR(tinta_de_otro(buf[0]) > 10, "una portada lleva el valor");
+    COMPROBAR(!tinta_de_otro(buf[1]), "en la página, el motor no escribe el valor que escribimos nosotros");
+    q.sin_valores = false;
+    COMPROBAR(completar_campos_impresos(pdf, &q, buf[2]) && pintar_hoja_impresa(pdf, q, buf[3]), "la hoja impresa");
+    int solo = tinta_de_otro(buf[2]), hoja = tinta_de_otro(buf[3]);
+    COMPROBAR(solo > 10 && hoja == solo, "en papel el valor sale una vez, %d píxeles y %d", hoja, solo);
+    for (int i = 0; i < 4; i++) cairo_surface_destroy(buf[i]);
+}
+
 static void comprobar_dibujo(capa *c, documento *d) {
     cairo_surface_t *buf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 620, 640);
-    kv_pintar q = {.ancho=620, .alto=640, .w=620, .h=640, .pixel=KV_BGRA, .hilos=2};
+    kv_pintar q = {.ancho=620, .alto=640, .w=620, .h=640, .pixel=KV_BGRA, .hilos=2,
+                   .sin_valores=plataforma_cairo(NULL).sin_valores};
     int paso = cairo_image_surface_get_stride(buf), rojos = 0, codigo = 0, giro = 0, fijo = 0, verdes = 0;
     guint8 *px = cairo_image_surface_get_data(buf);
     COMPROBAR(!kv_doc_pintar(d->pdf, &q, px, (size_t)paso), "dibujar el formulario con su aspecto original");
@@ -245,6 +282,7 @@ int prueba_calculos(ventana *principal, ventana **otra, const char *carpeta) {
                   "separar los dos cálculos del único campo editado");
         comprobar_dibujo(c, d);
         comprobar_giros(d->pdf);
+        comprobar_una_vez(d->pdf);
         guardar_en(v, copia, false);
         imprimir(v, papel);
         break;

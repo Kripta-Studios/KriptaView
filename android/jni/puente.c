@@ -98,7 +98,7 @@ static jboolean f_visor(JNIEnv *j, jclass k, jlong p, jobject escucha, jobjectAr
     (void)k;
     sesion *s = S(p);
     if (!kva_texturas_iniciar(&s->tex, j, escucha, tabla)) return JNI_FALSE;
-    kv_plataforma pl = {&s->tex, kva_tomar, kva_lista, kva_soltar, al_repintar, KV_RGBA};
+    kv_plataforma pl = {&s->tex, kva_tomar, kva_lista, kva_soltar, al_repintar, KV_RGBA, false};
     s->t = kv_teselas_nuevas(s->d, &pl, (size_t)tope);
     return s->t != NULL;
 }

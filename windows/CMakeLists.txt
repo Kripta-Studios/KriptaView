@@ -43,7 +43,7 @@ if(KV_PRUEBAS)
     target_compile_definitions(prueba_ventana PRIVATE KV_PRUEBAS_UI)
     target_link_options(prueba_ventana PRIVATE -Wl,--wrap=kv_w_write)
     foreach(g lectura cambios perdidas cierre atasco corte salida_dibujo salida_guarda salida_copia salida_arranca salida_firma salida_adjunto salida_espera salida_cierra salida_descarta salida_dos
-            tarjeta tarjeta_moviendo)
+            tarjeta tarjeta_moviendo campos)
         add_test(NAME windows_${g} COMMAND ${CMAKE_COMMAND} "-DVENTANA=$<TARGET_FILE:prueba_ventana>" "-DGUION=${CMAKE_CURRENT_SOURCE_DIR}/pruebas/${g}.guion"
             "-DRAIZ=${PROJECT_SOURCE_DIR}" "-DCARPETA=${CMAKE_CURRENT_BINARY_DIR}/pruebas/${g}" -P "${CMAKE_CURRENT_SOURCE_DIR}/pruebas/prueba.cmake")
         set_tests_properties(windows_${g} PROPERTIES TIMEOUT 600)

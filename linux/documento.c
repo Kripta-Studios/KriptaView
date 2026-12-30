@@ -189,12 +189,7 @@ static void preparar_hoja(pagina_impresa *e) {
     if (!pdf) return;
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, e->p.w, e->p.h);
     if (cairo_surface_status(s) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(s); return; }
-    cairo_surface_flush(s);
-    uint8_t *px = cairo_image_surface_get_data(s);
-    int paso = cairo_image_surface_get_stride(s);
-    if (kv_doc_pintar(pdf, &e->p, px, (size_t)paso)) { cairo_surface_destroy(s); return; }
-    cairo_surface_mark_dirty(s);
-    if (!completar_campos_impresos(pdf, &e->p, s)) { cairo_surface_destroy(s); return; }
+    if (!pintar_hoja_impresa(pdf, e->p, s)) { cairo_surface_destroy(s); return; }
     e->superficie = s;
 }
 

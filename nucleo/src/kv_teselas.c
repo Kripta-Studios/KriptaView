@@ -372,6 +372,7 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_p
     }
     if ((size_t)p->w > tope / 4 / (size_t)p->h) return NULL;
     p->pixel = t->plataforma.pixel;
+    p->sin_valores = t->plataforma.sin_valores; /* la miniatura también: fondo() la enseña mientras llega la página */
     p->hilos = en_paralelo ? minimo(t->hilos, 4) : t->hilos;
     if (solicitud->clase == MINIATURA) {
         p->hilos = minimo(t->hilos, 2);

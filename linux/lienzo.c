@@ -22,7 +22,7 @@ static void terminar(void *ctx, void *tx) { (void)ctx; cairo_surface_mark_dirty(
 static void soltar(void *ctx, void *tx) { (void)ctx; cairo_surface_destroy(tx); }
 
 kv_plataforma plataforma_cairo(avisador *avisos) {
-    return (kv_plataforma){ avisos, reservar, terminar, soltar, avisar_interfaz, KV_BGRA };
+    return (kv_plataforma){ avisos, reservar, terminar, soltar, avisar_interfaz, KV_BGRA, true };
 }
 
 static void dibujar_pieza(cairo_t *cr, const kv_pieza *p) {

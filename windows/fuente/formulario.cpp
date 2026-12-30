@@ -425,17 +425,18 @@ static void texto(const kv_campo &c, float w, float h, kv_tema tema) {
     plumilla.f->Release();
 }
 
-static void marca(const kv_campo &c, float w, float h, D2D1_COLOR_F papel, D2D1_COLOR_F tinta) {
+/* `tapar`: lo de debajo ya no vale; si no, el fondo y el borde los ha dibujado el motor */
+static void marca(const kv_campo &c, float w, float h, bool tapar, D2D1_COLOR_F papel, D2D1_COLOR_F tinta) {
     float l = menor(w, h) * 0.72f, x = (w - l) / 2, y = (h - l) / 2;
     bool si = campo_marcado(c);
     if (c.tipo == KV_CAMPO_RADIO) {
         D2D1_ELLIPSE e = D2D1::Ellipse(D2D1::Point2F(w / 2, h / 2), l / 2, l / 2);
-        vt.d->FillEllipse(e, pincel(papel));
+        if (tapar) vt.d->FillEllipse(e, pincel(papel));
         e.radiusX = e.radiusY = l * 0.32f;
         if (si) vt.d->FillEllipse(e, pincel(tinta));
         return;
     }
-    vt.d->FillRectangle(caja(x, y, l, l), pincel(papel));
+    if (tapar) vt.d->FillRectangle(caja(x, y, l, l), pincel(papel));
     if (!si) return;
     ID2D1SolidColorBrush *b = pincel(tinta);
     vt.d->DrawLine(D2D1::Point2F(x + l * 0.12f, y + l * 0.55f), D2D1::Point2F(x + l * 0.42f, y + l * 0.85f), b, l * 0.14f);
@@ -468,13 +469,13 @@ void campos_dibujar(int pagina) {
         D2D1_RECT_F r = D2D1::RectF(c.caja.x0, c.caja.y0, c.caja.x1, c.caja.y1);
         if (distinto || sin) {
             float m = marcable(c) ? 0 : mayor(c.borde, 0.f);
-            if (!marcable(c)) vt.d->FillRectangle(D2D1::RectF(r.left + m, r.top + m, r.right - m, r.bottom - m), pincel(papel));
+            if (distinto && !marcable(c)) vt.d->FillRectangle(D2D1::RectF(r.left + m, r.top + m, r.right - m, r.bottom - m), pincel(papel));
             /* el texto derecho, desde su esquina */
             float a = c.giro % 180 ? h : w, b = c.giro % 180 ? w : h;
             vt.d->SetTransform(D2D1::Matrix3x2F::Translation(-a / 2, -b / 2) * D2D1::Matrix3x2F::Rotation(float(c.giro)) *
                                D2D1::Matrix3x2F::Translation((r.left + r.right) / 2, (r.top + r.bottom) / 2) * *D2D1::Matrix3x2F::ReinterpretBaseType(&base));
             vt.d->PushAxisAlignedClip(D2D1::RectF(0, 0, a, b), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            if (marcable(c)) marca(c, a, b, papel, rgb(kv_tema_color(tema, uint32_t(c.color))));
+            if (marcable(c)) marca(c, a, b, distinto, papel, rgb(kv_tema_color(tema, uint32_t(c.color))));
             else texto(c, a, b, tema);
             vt.d->PopAxisAlignedClip();
             vt.d->SetTransform(base);

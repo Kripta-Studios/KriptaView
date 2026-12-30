@@ -357,7 +357,9 @@ int kv_doc_campos(kv_doc *d, int pagina, kv_campo **lista) {
         k->id = c.num[0] > 0 && c.num[c.dueno] > 0 ? c.num[0] : 0;
         k->marcas = (c.ff & F_LECTURA ? KV_CAMPO_SOLO_LECTURA : 0u) | (c.ff & F_OBLIGATORIO ? KV_CAMPO_OBLIGATORIO : 0u);
         bool boton = c.tipo == KV_CAMPO_CASILLA || c.tipo == KV_CAMPO_RADIO;
-        if (boton ? !estado(&l, &l.t, c.nivel[0]) : !kv_es(kv_de(&l, &l.t, kv_de(&l, &l.t, c.nivel[0], "AP"), "N"), BP_VAL_STREAM))
+        const bp_val *normal = kv_de(&l, &l.t, kv_de(&l, &l.t, c.nivel[0], "AP"), "N");
+        /* una casilla puede traer solo cómo se ve pulsada (/D), y eso no se dibuja */
+        if (boton ? !normal || kv_es(normal, BP_VAL_NULL) || !estado(&l, &l.t, c.nivel[0]) : !kv_es(normal, BP_VAL_STREAM))
             k->marcas |= KV_CAMPO_SIN_ASPECTO;
         if (!(bp_val_int(kv_de(&l, &l.t, c.nivel[0], "F"), 0) & A_IMPRIME)) k->marcas |= KV_CAMPO_SOLO_PANTALLA;
         k->rotulo = kv_texto_val(heredado(&l, &l.t, &c, "TU"), KV_LINEA);

@@ -10,7 +10,8 @@ static const char *const OBJ[] = {
     "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /DA (/Helv 0 Tf 0 g) /XFA (vieja) >> >>",
     "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 300] >>",
     "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 7 0 R 9 0 R 10 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /Annots [8 0 R << /Subtype /Widget /FT /Tx /T (suelto) /Rect [0 0 9 9] >> 21 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /Annots [8 0 R << /Subtype /Widget /FT /Tx /T (suelto) /Rect [0 0 9 9] >> 21 0 R "
+    "<< /Subtype /Widget /FT /Btn /T (pulsada) /AS /Si /Rect [200 10 220 30] /AP << /D << /Si 20 0 R /Off 20 0 R >> >> >>] >>",
     "<< /Subtype /Widget /FT /Tx /F 4 /T (nombre) /TU (Tu nombre) /V (Ana) /MaxLen 20 /Q 1 /Rect [10 270 110 290] /Ff 2 >>",
     "<< /T (casa) /Kids [22 0 R] >>",
     "<< /Subtype /Widget /Parent 22 0 R /Rect [10 240 110 260] /V (suyo) /RV (suyo) /MK << /BG [1 1 0] /BC [0] >> >>",
@@ -46,10 +47,16 @@ static bool vale(const char *a, const char *b) { return a && b ? strcmp(a, b) ==
 #define VALOR(c, bueno) COMPROBAR(vale((c)->valor, bueno), "%s: «%s»", (c)->nombre, (c)->valor ? (c)->valor : "(nada)")
 
 /* Píxeles no blancos de una caja de la página. */
+static bool sin_valores;
 static int tinta(kv_doc *d, int pagina, kv_rect c, uint32_t color) {
     static uint8_t px[300 * 300 * 4];
-    kv_pintar p = {.pagina = pagina, .ancho = 300, .alto = 300, .w = 300, .h = 300, .hilos = 1};
+    kv_pintar p = {.pagina = pagina, .ancho = 300, .alto = 300, .w = 300, .h = 300, .hilos = 1, .sin_valores = sin_valores};
+    /* el motor escribe con printf dónde va cada campo, y con coma decimal no lo entiende */
+    char idioma[64];
+    snprintf(idioma, sizeof(idioma), "%s", setlocale(LC_NUMERIC, NULL));
+    setlocale(LC_NUMERIC, "C");
     COMPROBAR(kv_doc_pintar(d, &p, px, 1200) == 0, "pintar");
+    setlocale(LC_NUMERIC, idioma);
     int n = 0;
     for (int y = (int)c.y0; y < (int)c.y1; y++)
         for (int x = (int)c.x0; x < (int)c.x1; x++) {
@@ -76,12 +83,19 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     COMPROBAR(kv_campo_cuerpo(c, "Ana") == c->cuerpo && kv_campo_cuerpo(c, "Una frase que no cabe a ese tamaño") < 8.0f, "cuerpo automático");
     COMPROBAR(campo(v, k, "casa.calle", 0)->fija && campo(v, k, "casa.calle", 0)->cuerpo == 10.0f && campo(v, k, "casa.calle", 0)->color == 0xFF0000 &&
               kv_campo_cuerpo(campo(v, k, "casa.calle", 0), "Una frase muy larga que no cabe a ese tamaño") == 10.0f, "letra fijada");
-    COMPROBAR(tinta(d, 0, c->caja, 0) == 0, "sin aspecto no se dibuja");
+    for (int vez = 0; vez < 2; vez++) {
+        sin_valores = false;
+        COMPROBAR(tinta(d, 0, c->caja, 0) > 20, "sin aspecto, su valor lo escribe el motor");
+        sin_valores = true;
+        COMPROBAR(tinta(d, 0, c->caja, 0) == 0, "y si se le pide, no");
+        sin_valores = false;
+    }
     kv_rect r_nombre = c->caja, r_calle = campo(v, k, "casa.calle", 0)->caja, r_lista = campo(v, k, "lista", 0)->caja;
     VALOR(campo(v, k, "largo", 0), "uno\ndos");
     VALOR(campo(v, k, "casa.calle", 0), "suyo");
     COMPROBAR(!(c->marcas & KV_CAMPO_SOLO_PANTALLA) && campo(v, k, "largo", 0)->marcas & KV_CAMPO_SOLO_PANTALLA, "imprimir");
     COMPROBAR((campo(v, k, "largo", 0)->marcas & ~(KV_CAMPO_SIN_ASPECTO | KV_CAMPO_SOLO_PANTALLA)) == (KV_CAMPO_VARIAS_LINEAS | KV_CAMPO_AUTOMATICO), "varias líneas");
+    COMPROBAR(!(campo(v, k, "casilla", 0)->marcas & KV_CAMPO_SIN_ASPECTO), "la casilla trae su aspecto");
     COMPROBAR(!campo(v, k, "casilla", 0)->marcado && campo(v, k, "radio", 1)->marcado && !campo(v, k, "radio", 0)->marcado, "marcas");
     VALOR(campo(v, k, "radio", 0), "a");
     c = campo(v, k, "combo", 0);
@@ -95,7 +109,8 @@ static void ciclo(const uint8_t *pdf, size_t n) {
     kv_campos_liberar(v, k);
     k = kv_doc_campos(d, 1, &v);
     COMPROBAR(campo(v, k, "casa.calle", 0)->giro == 270, "campo girado");
-    COMPROBAR(k == 3 && campo(v, k, "suelto", 0)->id == 0 && (campo(v, k, "clave", 0)->marcas & ~(KV_CAMPO_SIN_ASPECTO | KV_CAMPO_SOLO_PANTALLA)) == (KV_CAMPO_CONTRASENA | KV_CAMPO_AUTOMATICO), "página 2: %d", k);
+    COMPROBAR(campo(v, k, "pulsada", 0)->marcado && campo(v, k, "pulsada", 0)->marcas & KV_CAMPO_SIN_ASPECTO, "solo trae /D");
+    COMPROBAR(k == 4 && campo(v, k, "suelto", 0)->id == 0 && (campo(v, k, "clave", 0)->marcas & ~(KV_CAMPO_SIN_ASPECTO | KV_CAMPO_SOLO_PANTALLA)) == (KV_CAMPO_CONTRASENA | KV_CAMPO_AUTOMATICO), "página 2: %d", k);
     kv_campos_liberar(v, k);
 
     COMPROBAR(kv_doc_guardable(d) == KV_OK, "se puede guardar");

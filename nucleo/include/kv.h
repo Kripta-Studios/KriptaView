@@ -105,6 +105,7 @@ typedef struct kv_pintar {
     kv_tema tema;
     int hilos;             /* 0 = todos los del equipo */
     kv_prisa prisa;
+    bool sin_valores;      /* sin el valor de los KV_CAMPO_SIN_ASPECTO: los escribirá quien llama */
 } kv_pintar;
 /* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien;
  * si no, `px` queda en blanco (salvo que los argumentos no valgan, y entonces no se toca). */
@@ -237,7 +238,7 @@ enum {
     KV_CAMPO_AUTOMATICO = 128, /* el tamaño de la letra depende del texto: kv_campo_cuerpo */
     KV_CAMPO_CALCULADO = 256,  /* su valor sale de otros: kv_doc_calcular */
     KV_CAMPO_SIN_CALCULAR = 512, /* también, pero con un JavaScript que no entendemos: se quedará como esté */
-    KV_CAMPO_SIN_ASPECTO = 1024, /* el PDF no trae cómo se ve: en la página dibujada no sale, aunque tenga valor */
+    KV_CAMPO_SIN_ASPECTO = 1024, /* el PDF no trae cómo se ve: su valor lo escribe el motor, salvo con kv_pintar.sin_valores */
     KV_CAMPO_SOLO_PANTALLA = 2048 /* el documento no pide que se imprima */
 };
 
@@ -582,6 +583,7 @@ typedef struct kv_plataforma {
     void (*soltar)(void *ctx, void *textura);  /* desde cualquier hilo */
     void (*repintar)(void *ctx);               /* desde un hilo de dibujo: hay algo nuevo que enseñar */
     kv_pixel pixel;
+    bool sin_valores;      /* kv_pintar.sin_valores, también en las miniaturas */
 } kv_plataforma;
 
 kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_bytes);

@@ -516,7 +516,8 @@ static void sellos(const uint8_t *pdf, size_t n) {
         COMPROBAR(z->caja.x0 == 20 && fabsf(z->caja.x1 - 200) < 0.05f && z->caja.y1 - z->caja.y0 < (x.y1 - x.y0) * 0.7f && z->color == 0xFF0000, "texto ensanchado");
         kv_notas_liberar(w, k);
         pintar(d, p);
-        COMPROBAR(tinta(20, 240, 200, 260, 0) > 100 && tinta(150, 200, 250, 235, 0) == 0, "el texto, en su sitio nuevo, en la %d", p);
+        /* por su color: en la 0, el motor dibuja ahí la nota sin /AP del documento */
+        COMPROBAR(tinta(20, 240, 200, 260, 0xFF0000) > 100 && tinta(150, 200, 250, 235, 0xFF0000) == 0, "el texto, en su sitio nuevo, en la %d", p);
         /* hasta 190: debajo empieza el resaltado sin /AP del documento, que el motor dibuja */
         COMPROBAR(tinta(130, 105, 190, 145, 0x0000FF) > 100 && tinta(35, 155, 85, 190, 0) == 0, "el trazo, igual, en la %d", p);
         const kv_nota_cambio s = {p, id[2], false, -1, NULL, &g};

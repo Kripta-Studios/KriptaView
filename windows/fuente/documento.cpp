@@ -94,7 +94,7 @@ void doc_teselas(Doc *d) {
         doc_tomar(d);
         fondo([t] { kv_teselas_liberar(t); }, [d] { doc_dejar(d); }, SAL_DEJA);
     }
-    kv_plataforma p = {nullptr, tomar, nullptr, soltar, hay_dibujo, KV_BGRA};
+    kv_plataforma p = {nullptr, tomar, nullptr, soltar, hay_dibujo, KV_BGRA, true};
     d->teselas = kv_teselas_nuevas(d->d, &p, tope_teselas());
     d->graficos = perdida;
 }

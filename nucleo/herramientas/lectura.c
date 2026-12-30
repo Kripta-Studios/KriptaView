@@ -175,7 +175,7 @@ static void leer(const char *ruta, int w, int h, size_t tope) {
     kv_err e;
     kv_doc *d = kv_doc_abrir(ruta, &e);
     if (!d) { printf("%s: no abre (%d)\n", ruta, e); return; }
-    kv_plataforma pl = {NULL, tomar, NULL, soltar, repintar, KV_RGBA};
+    kv_plataforma pl = {NULL, tomar, NULL, soltar, repintar, KV_RGBA, false};
     lector l = {kv_vista_nueva(d), kv_teselas_nuevas(d, &pl, tope), w, h, false};
     kv_vista_ventana(l.v, w, h, 1.0f);
     kv_vista_ajustar(l.v, KV_AJUSTE_ANCHO);

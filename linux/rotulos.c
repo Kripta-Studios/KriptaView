@@ -282,3 +282,12 @@ bool completar_campos_impresos(kv_doc *pdf, const kv_pintar *p, cairo_surface_t 
     kv_campos_liberar(c.campos, c.n_campos);
     return bien;
 }
+
+/* Los valores que no traen su dibujo los escribimos nosotros: el motor, no, o saldrían dos veces. */
+bool pintar_hoja_impresa(kv_doc *pdf, kv_pintar p, cairo_surface_t *s) {
+    p.sin_valores = true;
+    cairo_surface_flush(s);
+    if (kv_doc_pintar(pdf, &p, cairo_image_surface_get_data(s), (size_t)cairo_image_surface_get_stride(s))) return false;
+    cairo_surface_mark_dirty(s);
+    return completar_campos_impresos(pdf, &p, s);
+}

@@ -366,6 +366,13 @@ static void hacer(wchar_t *s) {
         esperar(TOPE);
         Vec<uint8_t> px;
         if (!dibujo_leer(px) || !imagen_escribir(forma(L"%ls\\%ls.png", static_cast<const wchar_t *>(carpeta), a), px.v, vt.pw, vt.ph, false)) falla(L"no sale la captura", a);
+    } else if (es(L"rojo") || es(L"sin_rojo")) { /* algún píxel de lo que se ve */
+        esperar(TOPE);
+        Vec<uint8_t> px;
+        if (!dibujo_leer(px)) return falla(L"no sale la captura", s);
+        int rojos = 0;
+        for (int i = 0; i + 3 < px.n; i += 4) rojos += px[i] < 60 && px[i + 1] < 60 && px[i + 2] > 200;
+        if ((rojos > 0) != es(L"rojo")) falla(forma(L"%d píxeles rojos", rojos), s);
     } else if (es(L"pulsa") || es(L"derecho")) {
         fotograma();
         Pieza *p = busca(a, true);

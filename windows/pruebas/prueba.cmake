@@ -62,6 +62,20 @@ if(GUION MATCHES "atasco|descarta")
     file(WRITE "${CARPETA}/grande.pdf" "${p}${hueco}\nxref\n0 164\n0000000000 65535 f \n${tabla}trailer\n<< /Size 164 /Root 1 0 R >>\nstartxref\n${n}\n%%EOF\n")
 endif()
 
+# Un campo sin dibujo propio, con el valor en rojo. El de contraseña no lo escribimos nunca: si se ve algo, lo ha escrito el motor
+if(GUION MATCHES "campos")
+    foreach(cual texto 0 clave 8193)
+        if(cual MATCHES "[a-z]")
+            set(nombre ${cual})
+            continue()
+        endif()
+        file(WRITE "${CARPETA}/${nombre}.pdf" "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>\nendobj\n"
+            "2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Annots [4 0 R] >>\nendobj\n"
+            "4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /Ff ${cual} /T (a) /V (HHH) /Rect [50 200 350 280] /P 3 0 R /DA (/Helv 60 Tf 1 0 0 rg) /F 4 >>\nendobj\n"
+            "trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n")
+    endforeach()
+endif()
+
 set(ENV{KRIPTAVIEW_DATOS} "${CARPETA}/datos")
 
 # Se mata el programa en cada punto de la sustitución y se arranca otra vez. El original no puede faltar ni quedar a medias.
@@ -278,6 +292,9 @@ if(GUION MATCHES "cambios" AND NOT EXISTS "${CARPETA}/copia.pdf")
     message(FATAL_ERROR "Falta la copia")
 endif()
 file(GLOB restos "${CARPETA}/*")
+if(GUION MATCHES "campos")
+    list(REMOVE_ITEM restos "${CARPETA}/texto.pdf") # la ha puesto esta prueba
+endif()
 list(LENGTH restos n)
 if(n GREATER 7)
     message(FATAL_ERROR "Sobran ficheros: ${restos}")

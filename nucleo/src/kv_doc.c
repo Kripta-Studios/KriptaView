@@ -839,8 +839,10 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     int r = entero ? 0 : -1;
     /* un motor ajeno no sabe de capas: si no están como las trae el documento, dibuja KriptaPDF */
     if (entero && (cual != 0 || !d->ajeno || atomic_load(&d->capas_cambiadas) ||
-        !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo)))
+        !kv_ajeno_dibujar(d, p->pagina, W, H, ox, oy, ow, oh, p->hilos, lienzo))) {
+        bp_hide_field_values(b, p->sin_valores);
         r = bp_render_page(b, p->pagina, ow, oh, &o, lienzo);
+    }
     if (r == 0 && !kv_archivo_entero(d)) r = -1; /* lo han acortado mientras: puede haber salido cualquier cosa */
     kv_dibujo_dejar(d, cual);
 
