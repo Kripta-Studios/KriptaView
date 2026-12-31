@@ -6,6 +6,7 @@
 
 #include "kv.h"
 #include "kv_texto.h"
+#include "plan.h"
 
 #define EXPORTAR(nombre) __attribute__((export_name(#nombre))) nombre
 #define IMPORTAR(nombre) __attribute__((import_module("kv"), import_name(#nombre))) nombre
