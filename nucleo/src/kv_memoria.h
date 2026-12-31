@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #if defined(__GLIBC__) || defined(__ANDROID__)
 #include <malloc.h>
+#elif defined(__APPLE__)
+#include <TargetConditionals.h>
 #endif
 
 #if defined(__has_feature)
@@ -25,9 +27,16 @@ static inline void kv_devolver_memoria(void) {
 #elif defined(__APPLE__)
     /* malloc guarda los 64 últimos bloques grandes que se soltaron y malloc_zone_pressure_relief no los toca (macOS 27).
      * Otros 64 sin usar, que no ocupan nada, ponen a aquellos en la calle. */
-    void *volatile v[64];
-    for (int i = 0; i < 64; i++) v[i] = malloc((size_t)256 << 20);
-    for (int i = 0; i < 64; i++) free(v[i]);
+    enum {
+#if TARGET_OS_OSX
+        BLOQUES = 64, MEGAS = 256
+#else
+        BLOQUES = 16, MEGAS = 64 /* en iOS las direcciones de cada aplicación son pocas: 16 GB de golpe no caben */
+#endif
+    };
+    void *volatile v[BLOQUES];
+    for (int i = 0; i < BLOQUES; i++) v[i] = malloc((size_t)MEGAS << 20);
+    for (int i = 0; i < BLOQUES; i++) free(v[i]);
 #elif defined(__ANDROID__) && defined(M_PURGE)
     (void)mallopt(M_PURGE, 0);
 #elif defined(__GLIBC__)

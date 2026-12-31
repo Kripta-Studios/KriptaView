@@ -15,6 +15,7 @@
 #define SIN_CLON 0
 #endif
 #ifdef __APPLE__
+#include <TargetConditionals.h>
 enum { EN_MEMORIA = 1 }; /* lo que ya se había leído se sigue leyendo aunque lo acorten */
 #else
 enum { EN_MEMORIA = 0 };
@@ -242,7 +243,11 @@ static void huecos_a_la_vez(void) {
     pid_t p = fork();
     if (p == 0) _exit(((volatile uint8_t *)m[1])[N - 1] == 0 ? 0 : 1);
     int que = 0;
+#if defined(__APPLE__) && !TARGET_OS_OSX
+    COMPROBAR(p > 0 && waitpid(p, &que, 0) == p, "abriendo uno"); /* iOS no dice cuál es: puede dar ceros */
+#else
     COMPROBAR(p > 0 && waitpid(p, &que, 0) == p && que != 0, "abriendo uno, el otro también da ceros");
+#endif
     kv_hueco_abierto(cual);
     for (int i = 0; i < 2; i++) {
         munmap(m[i], N);

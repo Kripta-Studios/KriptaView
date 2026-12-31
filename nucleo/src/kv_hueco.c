@@ -8,12 +8,18 @@
 #if defined(__linux__) || defined(__APPLE__)
 
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
 #include <libproc.h>
+#else
+#include <mach/mach.h>
+#endif
 #endif
 
 enum { HUECOS = 256, ABRIENDO = 16 }; /* a la vez; las que no quepan quedan como sin esto */
@@ -26,7 +32,22 @@ static struct sigaction antes;
 static uintptr_t hoja;
 
 /* El inodo del fichero proyectado en `p`, y hasta dónde llega; o 0. Desde el manejador: solo llamadas al sistema. */
-#if defined(__APPLE__)
+#define INODO_CUALQUIERA ULLONG_MAX /* es un fichero, y no se sabe cuál */
+#if defined(__APPLE__) && !TARGET_OS_OSX
+/* iOS no dice qué fichero es. Los que se estén abriendo a la vez quedan todos avisados: el que no era se leerá sin poder
+ * editarlo, y al volver a abrirlo estará bien. */
+static unsigned long long inodo_en(uintptr_t p, uintptr_t *hasta) {
+    vm_address_t de = p;
+    vm_size_t n = 0;
+    vm_region_extended_info_data_t r;
+    mach_msg_type_number_t cuantos = VM_REGION_EXTENDED_INFO_COUNT;
+    mach_port_t objeto = MACH_PORT_NULL;
+    if (vm_region_64(mach_task_self(), &de, &n, VM_REGION_EXTENDED_INFO, (vm_region_info_t)&r, &cuantos, &objeto) != KERN_SUCCESS ||
+        p < de || !r.external_pager || (r.protection & VM_PROT_EXECUTE)) return 0;
+    *hasta = de + n;
+    return INODO_CUALQUIERA;
+}
+#elif defined(__APPLE__)
 static unsigned long long inodo_en(uintptr_t p, uintptr_t *hasta) {
     struct proc_regionwithpathinfo r;
     if (proc_pidinfo(getpid(), PROC_PIDREGIONPATHINFO, p, &r, sizeof(r)) != (int)sizeof(r) || p < r.prp_prinfo.pri_address) return 0;
@@ -82,7 +103,7 @@ static uintptr_t final_de(uintptr_t p) {
     for (int i = 0; i < ABRIENDO; i++) {
         unsigned long long uno = atomic_load(&abriendo[i].ino);
         if (uno && !ino && !(ino = inodo_en(p, &hasta))) return 0;
-        if (!uno || uno != ino) continue;
+        if (!uno || (uno != ino && ino != INODO_CUALQUIERA)) continue;
         atomic_bool *aviso = atomic_load(&abriendo[i].aviso); /* si se abre dos veces a la vez, a los dos */
         if (aviso) atomic_store(aviso, true);
         si = true;
