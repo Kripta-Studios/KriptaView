@@ -174,8 +174,6 @@ jobs:
     timeout-minutes: 25
     env:
       EMSCRIPTEN: 7.0.5
-      PLAYWRIGHT: 1.66.1
-      KV_PW: ${{ github.workspace }}/../pw
     steps:
       - uses: actions/checkout@v5
         with:
@@ -191,21 +189,12 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           web/despliegue/construir.sh
           web/despliegue/paquete.sh paquete/KriptaView-web.zip
-      - uses: actions/setup-node@v5
+      - uses: actions/upload-artifact@v5
         with:
-          node-version: 24
-      - name: Navegadores para las pruebas
-        timeout-minutes: 6
-        run: |
-          npm install --silent --no-audit --no-fund --prefix "$KV_PW" "playwright@$PLAYWRIGHT"
-          "$KV_PW/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
-      - name: Probar la aplicación
-        timeout-minutes: 12
-        run: |
-          node web/herramientas/textos.mjs --comprobar
-          web/pruebas/todo.sh dist capturas
+          name: KriptaView-web
+          path: paquete/KriptaView-web.zip
+          if-no-files-found: error
       - name: Probar el despliegue, con el paquete y un Caddy de verdad
-        if: success() || failure()
         timeout-minutes: 4
         run: |
           shellcheck -x web/despliegue/*.sh web/pruebas/*.sh web/vista/*.sh
@@ -222,14 +211,41 @@ jobs:
           echo "47e8351c2317b427af14a103e763ca1118a3d2396a88b4c0669cdec9c4a68a957690194e2423a1633f53135741c33a41bdac2b55515b7d0f7adc8b733add50d9  $RUNNER_TEMP/caddy.deb" | sha512sum --check
           sudo dpkg -i "$RUNNER_TEMP/caddy.deb"
           web/pruebas/despliegue-systemd.sh "$RUNNER_TEMP/web/KriptaView-web"
-      - uses: actions/upload-artifact@v5
+  pruebas-web:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        navegador: [chromium, firefox, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT: 1.66.1
+      KV_PW: ${{ github.workspace }}/../pw
+      KV_PLAZO: 20000 # la máquina es lenta: más paciencia
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
           name: KriptaView-web
-          path: paquete/KriptaView-web.zip
-          if-no-files-found: error
+          path: paquete
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Navegadores para las pruebas
+        timeout-minutes: 6
+        run: |
+          npm install --silent --no-audit --no-fund --prefix "$KV_PW" "playwright@$PLAYWRIGHT"
+          "$KV_PW/node_modules/.bin/playwright" install --with-deps ${{ matrix.navegador }}
+      - name: Probar la aplicación
+        timeout-minutes: 15
+        run: |
+          node web/herramientas/textos.mjs --comprobar
+          unzip -q paquete/KriptaView-web.zip && mv KriptaView-web/dist dist
+          web/pruebas/todo.sh dist capturas ${{ matrix.navegador }}
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: capturas-web
+          name: capturas-web-${{ matrix.navegador }}
           path: capturas
           retention-days: 7
