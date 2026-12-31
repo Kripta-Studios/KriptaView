@@ -113,6 +113,22 @@ static void *hilo_tamanos(void *arg) {
     return NULL;
 }
 
+int kv_doc_medir(kv_doc *d, int ms) {
+    if (!d) return 0;
+    const double limite = ahora_ms() + ms;
+    while (!d->hay_hilo_tam && ahora_ms() < limite) {
+        int i = atomic_load(&d->n_tam);
+        bp_doc *b = i < d->n ? kv_lectura_tomar(d) : NULL;
+        if (!b) break;
+        int hasta = i + 64 < d->n ? i + 64 : d->n;
+        for (; i < hasta; i++) d->tam_malas = medir(b, i, d->tam + 2 * (size_t)i) ? 0 : d->tam_malas + 1;
+        kv_lectura_dejar(d);
+        for (; d->tam_malas >= PERDIDAS && i < d->n; i++) memcpy(d->tam + 2 * (size_t)i, d->tam0, sizeof(d->tam0));
+        atomic_store_explicit(&d->n_tam, i, memory_order_release);
+    }
+    return kv_doc_tam_sabidos(d);
+}
+
 /* El motor no distingue «falta la contraseña» de otros errores. */
 static bool pide_contrasena(const bp_doc *b) {
     return b->cifra_tr != 0 && b->cifra == NULL;
@@ -647,7 +663,7 @@ kv_doc *kv_abrir_foto(const kv_doc *de, int foto) {
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) { return kv_doc_abrir_clave(ruta, -1, NULL, err); }
 kv_doc *kv_doc_abrir_fd(int fd, kv_err *err) { return kv_doc_abrir_clave(NULL, fd, NULL, err); }
 
-static kv_doc *abrir_datos(const uint8_t *datos, size_t n, kv_err *err) {
+static kv_doc *abrir_datos(const uint8_t *datos, size_t n, const char *contrasena, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) return fallo(NULL, err, KV_E_MEMORIA);
     d->faltas_bt = kv_faltas();
@@ -657,16 +673,20 @@ static kv_doc *abrir_datos(const uint8_t *datos, size_t n, kv_err *err) {
     d->bp[0] = abrir_motor(d);
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
-    return preparar(d, NULL, NULL, err);
+    return preparar(d, contrasena, NULL, err);
 }
 
-kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
+kv_doc *kv_doc_abrir_memoria_clave(const uint8_t *datos, size_t n, const char *contrasena, kv_err *err) {
     if (!datos || n == 0) return fallo(NULL, err, KV_E_ARGUMENTO);
     for (int veces = 0;;) {
         const unsigned faltas = kv_faltas();
-        kv_doc *d = abrir_datos(datos, n, err);
+        kv_doc *d = abrir_datos(datos, n, contrasena, err);
         if (!falto(d, err, faltas, &veces)) return d;
     }
+}
+
+kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
+    return kv_doc_abrir_memoria_clave(datos, n, NULL, err);
 }
 
 void kv_doc_cerrar(kv_doc *d) {

@@ -58,6 +58,7 @@ int main(void) {
     COMPROBAR(d && e == KV_OK, "abrir: %d", e);
     if (!d) return 1;
     COMPROBAR(kv_doc_paginas(d) == 2, "páginas %d", kv_doc_paginas(d));
+    COMPROBAR(kv_doc_medir(d, 0) == 2, "tamaños que se saben al abrir: %d", kv_doc_medir(d, 0));
     float a, b;
     kv_doc_tam(d, 0, &a, &b);
     COMPROBAR(a == W && b == H, "tamaño %g x %g", a, b);

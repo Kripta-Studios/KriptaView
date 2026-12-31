@@ -55,6 +55,7 @@ kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_
  * entra con la clave de `de`, y si no vale, KV_E_CONTRASENA. `ruta` y `fd`, como en kv_doc_abrir_clave. */
 kv_doc *kv_doc_abrir_como(const kv_doc *de, const char *ruta, int fd, kv_err *err); /* bloquea */
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
+kv_doc *kv_doc_abrir_memoria_clave(const uint8_t *datos, size_t n, const char *contrasena, kv_err *err);
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 /* Otro programa ha cambiado el fichero mientras se leía de él: hay que volver a abrirlo. Las páginas que ya no están enteras
  * salen en blanco. Solo pasa con los grandes que no se han podido copiar al abrirlos. Se sabe al leer una página; aquí no se
@@ -70,6 +71,9 @@ bool kv_doc_fichero(const kv_doc *d, int64_t *tam, int64_t *segundos, int64_t *n
 bool kv_doc_asegurar(kv_doc *d, const char *carpeta);
 int kv_doc_paginas(const kv_doc *d);
 void kv_doc_tam(kv_doc *d, int pagina, float *ancho, float *alto); /* en puntos; nunca 0 */
+/* Cuántas páginas, desde la primera, tienen ya su tamaño; las demás dan el de la primera. Donde no hay hilos (la web), sigue
+ * midiendo antes unos `ms`. */
+int kv_doc_medir(kv_doc *d, int ms);
 void kv_doc_soltar_memoria(kv_doc *d); /* aviso de poca memoria */
 void kv_doc_recoger(kv_doc *d); /* solo el tercer sitio (kv_prisa), si no se está usando */
 

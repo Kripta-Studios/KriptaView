@@ -73,6 +73,7 @@ struct kv_doc {
     float tam0[2];             /* lo que se supone de las que faltan */
     pthread_t hilo_tam;
     bool hay_hilo_tam;
+    int tam_malas;             /* kv_doc_medir: seguidas que no se han podido medir */
     pthread_t hilo_foto;       /* kv_doc_asegurar */
     bool hay_hilo_foto;
     atomic_bool foto_pedida;

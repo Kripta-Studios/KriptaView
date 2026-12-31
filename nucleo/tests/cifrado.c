@@ -240,6 +240,13 @@ int main(int argc, char **argv) {
         COMPROBAR(!d && e == KV_E_CONTRASENA, "%s sin contraseña: %d", nombres[i], e);
         COMPROBAR(!kv_doc_abrir_clave(ruta, -1, "otra", &e) && e == KV_E_CONTRASENA, "%s con una mala: %d", nombres[i], e);
         static const char *const claves[] = {"clavé", "dueño"};
+        size_t n_pdf;
+        uint8_t *pdf = leer_fichero(ruta, &n_pdf);
+        COMPROBAR(!kv_doc_abrir_memoria_clave(pdf, n_pdf, "otra", &e) && e == KV_E_CONTRASENA, "%s en memoria, con una mala: %d", nombres[i], e);
+        d = kv_doc_abrir_memoria_clave(pdf, n_pdf, claves[i % 2], &e);
+        COMPROBAR(d && e == KV_OK && misma_copia(d, ruta), "%s en memoria: %d", nombres[i], e);
+        kv_doc_cerrar(d);
+        free(pdf);
         for (int k = 0; k < 2; k++) {
             d = kv_doc_abrir_clave(ruta, -1, claves[k], &e);
             COMPROBAR(d && e == KV_OK, "%s con «%s»: %d", nombres[i], claves[k], e);
