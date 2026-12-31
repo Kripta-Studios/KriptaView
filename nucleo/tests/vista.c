@@ -406,6 +406,18 @@ int main(void) {
     COMPROBAR(kv_vista_hojas(v, 0.0, h, 64) == 1 && h[0].pagina == 42, "modo página");
     kv_vista_desplazar(v, 0, 100, NULL, &ry);
     COMPROBAR(cerca(ry, 100, 0.01), "ajustada, no se desplaza: %g", ry);
+    double arriba, abajo;
+    kv_vista_tramo(v, &arriba, &abajo);
+    COMPROBAR(arriba == abajo, "ajustada, el tramo es un punto: de %g a %g", arriba, abajo);
+    kv_vista_zoom(v, 3.0f, 500, 400);
+    kv_vista_tramo(v, &arriba, &abajo);
+    COMPROBAR(abajo > arriba, "ampliada, hay por dónde moverse: de %g a %g", arriba, abajo);
+    for (int fin = 0; fin < 2; fin++) {
+        kv_vista_poner(v, 0, fin ? abajo : arriba);
+        kv_vista_posicion(v, NULL, &y, NULL, NULL);
+        COMPROBAR(cerca(y, fin ? abajo : arriba, 0.01) && kv_vista_pagina(v) == 42, "en el extremo %d: %g, página %d", fin, y, kv_vista_pagina(v));
+    }
+    kv_vista_ajustar(v, KV_AJUSTE_PAGINA);
 
     /* modo página: un enlace a media página no cae en la siguiente, y atrás vuelve a la centrada, no a la anterior */
     kv_vista *w = kv_vista_nueva(d);

@@ -490,6 +490,10 @@ void kv_vista_posicion(const kv_vista *v, double *x, double *y, double *ancho, d
     if (alto) *alto = fmax(v->vh, y_fila(v, v->filas));
 }
 
+void kv_vista_tramo(const kv_vista *v, double *arriba, double *abajo) {
+    tramo(v, arriba, abajo);
+}
+
 void kv_vista_poner(kv_vista *v, double x, double y) {
     poner_al_dia(v);
     v->x = x;

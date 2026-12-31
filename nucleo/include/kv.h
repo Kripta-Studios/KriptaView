@@ -560,6 +560,8 @@ kv_ajuste kv_vista_ajuste_actual(const kv_vista *v);
 void kv_vista_desplazar(kv_vista *v, double dx, double dy, double *resto_x, double *resto_y);
 /* `y` va de -superior a alto_total - alto de la ventana + inferior; los totales no cuentan los márgenes. */
 void kv_vista_posicion(const kv_vista *v, double *x, double *y, double *ancho_total, double *alto_total);
+/* Entre qué dos `y` se puede mover, sin los márgenes: en página a página, solo por la que se lee; iguales si cabe entera. */
+void kv_vista_tramo(const kv_vista *v, double *arriba, double *abajo);
 void kv_vista_poner(kv_vista *v, double x, double y);
 int kv_vista_pagina(const kv_vista *v);                 /* la que se está leyendo */
 void kv_vista_ir_pagina(kv_vista *v, int pagina);
