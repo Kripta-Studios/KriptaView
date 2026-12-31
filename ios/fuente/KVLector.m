@@ -1534,25 +1534,27 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     __weak KVLector *yo = self;
     KVAnotador *an = _anotador;
     KVPagina *p = _vista;
+    BOOL iconos = self.ancha; /* los lleva el menú de macOS, no el de Android */
+    UIImage *(^de)(NSString *) = ^UIImage *(NSString *n) { return iconos ? [UIImage systemImageNamed:n] : nil; };
     if (self.abierto) {
         if (_ap.doc.guardable) {
-            [a addObject:[self accion:L(@"dibujar") imagen:nil al:^{ [an dibujar]; }]];
-            [a addObject:[self accion:L(@"anadir_nota") imagen:nil al:^{
+            [a addObject:[self accion:L(@"dibujar") imagen:de(@"pencil.tip") al:^{ [an dibujar]; }]];
+            [a addObject:[self accion:L(@"anadir_nota") imagen:de(@"note.text") al:^{
                 [p quitarSeleccion];
                 [an comentar];
             }]];
         }
-        [b addObject:[self accion:L(@"compartir") imagen:nil al:^{ [yo compartirDocumento]; }]];
-        [b addObject:[self accion:L(@"imprimir") imagen:nil al:^{ [yo imprimir]; }]];
-        if (_conCapas) [b addObject:[self accion:L(@"capas") imagen:nil al:^{ [yo pestana:3]; }]];
-        if (_adjuntos.count) [b addObject:[self accion:L(@"adjuntos") imagen:nil al:^{ [yo pestana:4]; }]];
-        if (_firmado) [b addObject:[self accion:L(@"firmas") imagen:nil al:^{ [yo abrirFirmas]; }]];
-        [b addObject:[self accion:L(@"propiedades") imagen:nil al:^{ [yo propiedades]; }]];
-        [c addObject:[self accion:L(@"pantalla_completa") imagen:nil al:^{ [yo barras:NO animar:YES]; }]];
-        if (self.ancha) [c addObject:[self accion:L(@"presentacion") imagen:nil al:^{ [yo presentar]; }]];
-        if (_guardado.hay && _ap.escribible) [c addObject:[self accion:L(@"guardar_copia") imagen:nil al:^{ [yo guardarCopia]; }]];
+        [b addObject:[self accion:L(@"compartir") imagen:de(@"square.and.arrow.up") al:^{ [yo compartirDocumento]; }]];
+        [b addObject:[self accion:L(@"imprimir") imagen:de(@"printer") al:^{ [yo imprimir]; }]];
+        if (_conCapas) [b addObject:[self accion:L(@"capas") imagen:de(@"square.3.layers.3d") al:^{ [yo pestana:3]; }]];
+        if (_adjuntos.count) [b addObject:[self accion:L(@"adjuntos") imagen:de(@"paperclip") al:^{ [yo pestana:4]; }]];
+        if (_firmado) [b addObject:[self accion:L(@"firmas") imagen:de(@"checkmark.seal") al:^{ [yo abrirFirmas]; }]];
+        [b addObject:[self accion:L(@"propiedades") imagen:de(@"info.circle") al:^{ [yo propiedades]; }]];
+        [c addObject:[self accion:L(@"pantalla_completa") imagen:de(@"arrow.up.left.and.arrow.down.right") al:^{ [yo barras:NO animar:YES]; }]];
+        if (self.ancha) [c addObject:[self accion:L(@"presentacion") imagen:de(@"play.rectangle") al:^{ [yo presentar]; }]];
+        if (_guardado.hay && _ap.escribible) [c addObject:[self accion:L(@"guardar_copia") imagen:de(@"square.and.arrow.down") al:^{ [yo guardarCopia]; }]];
     }
-    [c addObject:[self accion:L(@"abrir_otro") imagen:nil al:^{ [yo elegirOtro]; }]];
+    [c addObject:[self accion:L(@"abrir_otro") imagen:de(@"folder.badge.plus") al:^{ [yo elegirOtro]; }]];
     NSMutableArray *r = [NSMutableArray new];
     for (NSArray *g in @[a, b, c]) if (g.count) [r addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:g]];
     return r;

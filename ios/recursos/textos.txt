@@ -83,6 +83,7 @@ adelante | Forward | Adelante
 girar_izquierda | Rotate Left | Girar a la izquierda
 girar_derecha | Rotate Right | Girar a la derecha
 lateral | Show or Hide Sidebar | Mostrar u ocultar la barra lateral
+pagina_marcada | Page %@, bookmarked | Página %@, con marcador
 presentacion | Presentation | Presentación
 presentacion_salir | Exit Presentation | Salir de la presentación
 presentacion_ayuda | Tap to go on, or on the left to go back. Touch and hold, or press Esc, to exit. | Toca para avanzar o, a la izquierda, para retroceder. Mantén pulsado o pulsa Esc para salir.

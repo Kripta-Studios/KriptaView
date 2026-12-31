@@ -107,6 +107,7 @@
 @implementation KVCeldaPagina {
     CALayer *_hoja;
     UILabel *_numero;
+    UIImageView *_cinta;
     IOSurfaceRef _s;
     KVDoc *_doc;
     int _pagina;
@@ -124,6 +125,10 @@
     _numero.textAlignment = NSTextAlignmentCenter;
     _numero.adjustsFontSizeToFitWidth = YES;
     [self.contentView addSubview:_numero];
+    _cinta = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"bookmark.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15]]];
+    _cinta.tintColor = KVPintura(KVAcento);
+    _cinta.contentMode = UIViewContentModeCenter;
+    [self.contentView addSubview:_cinta];
     self.isAccessibilityElement = YES;
     return self;
 }
@@ -147,13 +152,14 @@
     [self tomar:NULL];
     _pintada = NO;
 }
-- (void)poner:(int)p de:(KVDoc *)d etiqueta:(NSString *)e actual:(BOOL)si {
+- (void)poner:(int)p de:(KVDoc *)d etiqueta:(NSString *)e actual:(BOOL)si marcada:(BOOL)marcada {
     _doc = d;
     _pagina = p;
     _actual = si;
     _numero.text = e;
     _numero.textColor = KVPintura(si ? KVAcento : KVTextoSuave);
-    self.accessibilityLabel = LF(@"pagina_n", e);
+    _cinta.hidden = !marcada;
+    self.accessibilityLabel = LF(marcada ? @"pagina_marcada" : @"pagina_n", e);
     self.accessibilityTraits = UIAccessibilityTraitButton | (si ? UIAccessibilityTraitSelected : 0);
     [self setNeedsLayout];
     [self pintar];
@@ -169,6 +175,7 @@
     _hoja.borderWidth = _actual ? 3 : 1 / self.traitCollection.displayScale;
     _hoja.borderColor = [KVPintura(_actual ? KVAcento : KVContorno) resolvedColorWithTraitCollection:self.traitCollection].CGColor;
     _numero.frame = CGRectMake(0, t.height - pie, t.width, pie);
+    _cinta.frame = CGRectMake(CGRectGetMaxX(_hoja.frame) - 24, _hoja.frame.origin.y - 3, 18, 20);
 }
 - (void)pintar {
     if (!_doc) return;
@@ -315,7 +322,7 @@ static UIView *centrado(UILabel *t) {
     _actual = p;
     for (KVCeldaPagina *c in _rejilla.visibleCells) {
         int k = (int)[_rejilla indexPathForCell:c].item;
-        if (k == antes || k == p) [c poner:k de:_doc etiqueta:[self etiqueta:k] actual:k == p];
+        if (k == antes || k == p) [c poner:k de:_doc etiqueta:[self etiqueta:k] actual:k == p marcada:[self conCinta:k]];
     }
     if (_colocada && !_rejilla.hidden && !_rejilla.isDragging && !_rejilla.isDecelerating) [self asomarPagina:YES];
     if (_entradas) [self apartadoActual];
@@ -337,6 +344,8 @@ static UIView *centrado(UILabel *t) {
     [_rejilla scrollToItemAtIndexPath:[NSIndexPath indexPathForItem:_actual inSection:0] atScrollPosition:UICollectionViewScrollPositionCenteredVertically animated:NO];
     [self aLaVista];
 }
+/* En el panel del iPad, como en macOS, las páginas marcadas llevan su cinta. */
+- (BOOL)conCinta:(int)p { return !_pestanas && [_marcas hayDe:p a:p + 1]; }
 - (void)repintar {
     if (_rejilla.hidden) return;
     for (KVCeldaPagina *c in _rejilla.visibleCells) if (!c.pintada) [c pintar];
@@ -429,7 +438,13 @@ static UIView *centrado(UILabel *t) {
     [_lista reloadData];
     [self mirarMarcas];
 }
-- (void)mirarMarcas { _lista.backgroundView = _filas.count ? nil : centrado(_sinMarcas); }
+- (void)mirarMarcas {
+    _lista.backgroundView = _filas.count ? nil : centrado(_sinMarcas);
+    for (KVCeldaPagina *c in _rejilla.visibleCells) {
+        int k = (int)[_rejilla indexPathForCell:c].item;
+        [c poner:k de:_doc etiqueta:[self etiqueta:k] actual:k == _actual marcada:[self conCinta:k]];
+    }
+}
 - (void)quitar:(int)p {
     NSUInteger i = [_filas indexOfObject:@(p)];
     if (i == NSNotFound) return;
@@ -449,7 +464,7 @@ static UIView *centrado(UILabel *t) {
 - (UICollectionViewCell *)collectionView:(UICollectionView *)c cellForItemAtIndexPath:(NSIndexPath *)i {
     KVCeldaPagina *x = [c dequeueReusableCellWithReuseIdentifier:@"p" forIndexPath:i];
     int p = (int)i.item;
-    [x poner:p de:_doc etiqueta:[self etiqueta:p] actual:p == _actual];
+    [x poner:p de:_doc etiqueta:[self etiqueta:p] actual:p == _actual marcada:[self conCinta:p]];
     return x;
 }
 - (void)collectionView:(UICollectionView *)c didSelectItemAtIndexPath:(NSIndexPath *)i { (void)c; _alPagina((int)i.item); }
