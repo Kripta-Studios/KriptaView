@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "KriptaView",
+  "version": "1.0.0",
+  "description": "Abre los PDF con KriptaView en lugar del visor del navegador. No salen de este equipo.",
+  "browser_specific_settings": { "gecko": { "id": "kriptaview@kripta-studios", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } },
+  "icons": { "128": "icono.png" },
+  "action": { "default_title": "KriptaView", "default_icon": "icono.png" },
+  "background": { "scripts": ["fondo.js"] },
+  "permissions": ["webRequest", "webRequestBlocking", "webRequestFilterResponse"],
+  "host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [{ "resources": ["index.html"], "matches": ["<all_urls>"] }],
+  "content_security_policy": { "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'" }
+}

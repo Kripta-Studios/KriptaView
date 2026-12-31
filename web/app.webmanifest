@@ -1,0 +1,13 @@
+{
+  "name": "KriptaView",
+  "description": "Lector de PDF. Los documentos no salen de este equipo.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#d5d8e0",
+  "theme_color": "#e4e2de",
+  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "file_handlers": [{ "action": "./", "accept": { "application/pdf": [".pdf"] }, "launch_type": "multiple-clients" }],
+  "launch_handler": { "client_mode": "navigate-new" }
+}

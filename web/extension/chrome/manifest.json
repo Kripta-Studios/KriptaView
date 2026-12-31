@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "KriptaView",
+  "version": "1.0.0",
+  "description": "Abre los PDF con KriptaView en lugar del visor del navegador. No salen de este equipo.",
+  "minimum_chrome_version": "151",
+  "icons": { "128": "icono.png" },
+  "action": { "default_title": "KriptaView" },
+  "background": { "service_worker": "fondo.js" },
+  "mime_types_handler": { "application/pdf": { "handler_url": "index.html", "can_embed": true } },
+  "content_security_policy": { "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'" }
+}

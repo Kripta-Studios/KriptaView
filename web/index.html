@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>KriptaView</title>
+<link rel="icon" href="icono.svg">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header id="cabecera" role="toolbar" aria-label="KriptaView">
+  <div class="grupo">
+    <button id="abrir" title="Abrir (Ctrl+O)"><svg><use href="iconos.svg#abrir"/></svg></button>
+    <button id="ver-panel" title="Panel lateral (F4)" aria-pressed="false"><svg><use href="iconos.svg#indice"/></svg></button>
+  </div>
+  <div class="grupo">
+    <button id="anterior" title="Página anterior"><svg><use href="iconos.svg#izquierda"/></svg></button>
+    <input id="pagina" title="Página" inputmode="numeric" autocomplete="off"><span id="total"></span>
+    <button id="siguiente" title="Página siguiente"><svg><use href="iconos.svg#derecha"/></svg></button>
+    <button id="alejar" class="ancha" title="Alejar"><svg><use href="iconos.svg#menos"/></svg></button>
+    <button id="zoom" class="texto ancha" title="Zoom" popovertarget="menu-zoom"></button>
+    <button id="acercar" class="ancha" title="Acercar"><svg><use href="iconos.svg#mas"/></svg></button>
+  </div>
+  <div class="grupo">
+    <button id="buscar" title="Buscar (Ctrl+F)"><svg><use href="iconos.svg#buscar"/></svg></button>
+    <button id="menu-boton" title="Menú" popovertarget="menu"><svg><use href="iconos.svg#menu"/></svg></button>
+  </div>
+</header>
+<div id="cuerpo">
+  <aside id="panel" hidden>
+    <div class="pestanas" role="tablist">
+      <button role="tab" id="p-paginas" aria-controls="paginas" aria-selected="true" data-t="Páginas"></button>
+      <button role="tab" id="p-indice" aria-controls="indice" aria-selected="false" data-t="Índice"></button>
+      <button role="tab" id="p-marcas" aria-controls="marcas" aria-selected="false" data-t="Marcas"></button>
+    </div>
+    <div id="paginas" role="tabpanel" tabindex="0"></div>
+    <nav id="indice" role="tabpanel" hidden></nav>
+    <div id="marcas" role="tabpanel" hidden><nav></nav><button id="marcar"></button></div>
+  </aside>
+  <main id="documento" tabindex="0"></main>
+  <form id="busqueda" role="search" hidden>
+    <input id="consulta" type="search" placeholder="Buscar en el documento" autocomplete="off" spellcheck="false">
+    <output id="cuenta"></output>
+    <button type="button" id="b-anterior" title="Resultado anterior"><svg><use href="iconos.svg#arriba"/></svg></button>
+    <button id="b-siguiente" title="Resultado siguiente"><svg><use href="iconos.svg#abajo"/></svg></button>
+    <button type="button" id="b-cerrar" title="Cerrar"><svg><use href="iconos.svg#cerrar"/></svg></button>
+  </form>
+  <section id="inicio" hidden>
+    <img src="icono.svg" alt="" width="96" height="96">
+    <h1 data-t="Abre un PDF"></h1>
+    <button id="elegir" class="principal" data-t="Elegir fichero"></button>
+    <p data-t="O arrástralo aquí. No sale de este equipo."></p>
+  </section>
+  <div id="aviso" role="status" hidden></div>
+</div>
+<div id="menu-zoom" class="menu" popover>
+  <button data-ajuste="3" data-t="Automático"></button><button data-ajuste="1" data-t="Ajustar al ancho"></button><button data-ajuste="2" data-t="Ajustar la página"></button><button data-zoom="1" data-t="Tamaño real"></button>
+  <hr><button data-zoom=".5">50 %</button><button data-zoom=".75">75 %</button><button data-zoom="1.25">125 %</button><button data-zoom="1.5">150 %</button><button data-zoom="2">200 %</button><button data-zoom="4">400 %</button>
+</div>
+<div id="menu" class="menu" popover>
+  <h2 data-t="Color de la página"></h2>
+  <label><input type="radio" name="papel" value="0"><span data-t="Colores originales"></span></label>
+  <label><input type="radio" name="papel" value="1"><span data-t="Sepia"></span></label>
+  <label><input type="radio" name="papel" value="2"><span data-t="Gris oscuro"></span></label>
+  <label><input type="radio" name="papel" value="3"><span data-t="Invertir (fondo negro)"></span></label>
+  <label><input type="radio" name="papel" value="propio"><span data-t="Fondo personalizado…"></span><input type="color" id="fondo" value="#c7edcc"></label>
+  <h2 data-t="Aspecto"></h2>
+  <label><input type="radio" name="aspecto" value="light dark"><span data-t="Sistema"></span></label>
+  <label><input type="radio" name="aspecto" value="light"><span data-t="Claro"></span></label>
+  <label><input type="radio" name="aspecto" value="dark"><span data-t="Oscuro"></span></label>
+  <h2 data-t="Vista"></h2>
+  <label><input type="checkbox" id="m-continuo"><span data-t="Continuo"></span><kbd>C</kbd></label>
+  <label><input type="checkbox" id="m-doble"><span data-t="Doble página"></span><kbd>D</kbd></label>
+  <label><input type="checkbox" id="m-portada"><span data-t="Portada suelta"></span><kbd>⇧D</kbd></label>
+  <button data-orden="derecha"><span data-t="Girar a la derecha"></span><kbd>R</kbd></button>
+  <button data-orden="completa"><span data-t="Pantalla completa"></span><kbd>F11</kbd></button>
+  <hr>
+  <button data-orden="guardar"><span data-t="Guardar una copia"></span><kbd>Ctrl+S</kbd></button>
+  <button data-orden="imprimir"><span data-t="Imprimir"></span><kbd>Ctrl+P</kbd></button>
+  <button data-orden="propiedades"><span data-t="Propiedades"></span><kbd>Ctrl+I</kbd></button>
+  <button data-orden="devolver" id="devolver" hidden><span data-t="Abrir con el visor del navegador"></span></button>
+</div>
+<dialog id="clave"><form method="dialog">
+  <h2 data-t="Este PDF pide una contraseña"></h2><p id="clave-mal" role="alert"></p>
+  <input id="clave-valor" type="password" placeholder="Contraseña" autocomplete="off">
+  <menu><button type="button" data-t="Cancelar"></button><button value="si" class="principal" data-t="Abrir"></button></menu>
+</form></dialog>
+<dialog id="propiedades"><h2 data-t="Propiedades"></h2><dl></dl><form method="dialog"><menu><button class="principal" data-t="Cerrar"></button></menu></form></dialog>
+<div id="papel"></div>
+</body>
+</html>
