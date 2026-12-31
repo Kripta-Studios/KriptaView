@@ -9,8 +9,16 @@
  * object streams se descifran como flujo y lo que llevan dentro queda como estaba, igual que sus entradas de la xref. */
 #include "kv_escribir.h"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && !TARGET_OS_OSX /* en iOS getentropy no es pública */
+static int al_azar(void *p, size_t n) { arc4random_buf(p, n); return 0; }
+#else
 #include <sys/random.h>
 #include <unistd.h>
+#define al_azar getentropy
+#endif
 
 enum { M_NADA = 0, M_RC4, M_AES, M_RARO };
 
@@ -252,7 +260,7 @@ static uint8_t *cifrar(const kv_llave *c, int m, int num, int gen, bp_arena *a, 
     }
     bp_cf_aes x;
     size_t l = n / 16 * 16 + 16;
-    if (getentropy(s, 16) != 0 || !bp_cf_aes_clave(&x, k, (size_t)nk)) return NULL;
+    if (al_azar(s, 16) != 0 || !bp_cf_aes_clave(&x, k, (size_t)nk)) return NULL;
     if (n) memcpy(s + 16, d, n);
     memset(s + 16 + n, (int)(l - n), l - n);
     bp_cf_aes_cbc_cifra(&x, s, s + 16, l);

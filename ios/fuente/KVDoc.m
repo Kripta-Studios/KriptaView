@@ -2,7 +2,6 @@
 #import "KVDoc.h"
 #include "kv_hilo.h"
 
-#import <IOSurface/IOSurface.h>
 #include <os/lock.h>
 #include <os/proc.h>
 #include <stdatomic.h>

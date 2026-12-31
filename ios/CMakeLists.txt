@@ -12,7 +12,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(KV_PAQUETE com.kriptastudios.kriptaview CACHE STRING "Identificador de la aplicación")
     set(KV_PLATAFORMA "	<key>LSRequiresIPhoneOS</key><true/>
 	<key>MinimumOSVersion</key><string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
-	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>")
 else()
     set(CATALYST TRUE)
@@ -111,6 +110,7 @@ set_target_properties(KriptaViewApp PROPERTIES
     XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
     XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${KV_EQUIPO}"
     XCODE_ATTRIBUTE_ENABLE_BITCODE NO
+    XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES # con Xcode, -fobjc-arc no llega como opción suelta
     XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT "dwarf-with-dsym"
     XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING YES # los símbolos, en el .dSYM y no en la aplicación
     XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT YES
@@ -141,6 +141,7 @@ if(KV_INTERFAZ AND CMAKE_GENERATOR STREQUAL "Xcode" AND INTERFAZ)
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
         XCODE_ATTRIBUTE_GENERATE_INFOPLIST_FILE YES
         XCODE_ATTRIBUTE_CLANG_ENABLE_MODULES YES
+        XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
         XCODE_ATTRIBUTE_ENABLE_TESTING_SEARCH_PATHS YES
     )
     target_compile_options(KriptaViewPruebas PRIVATE -fobjc-arc ${KV_AVISOS} -Wno-unused-parameter)

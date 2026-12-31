@@ -45,7 +45,7 @@ CGImageRef KVMezclar(IOSurfaceRef s, CGRect parte, NSArray<KVMezcla *> *v, CGAff
     if (!w || !h || x + w > IOSurfaceGetWidth(s) || y + h > IOSurfaceGetHeight(s)) return NULL;
     CGContextRef g = CGBitmapContextCreate(NULL, w, h, 8, 0, espacio, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
     if (!g) return NULL;
-    if (IOSurfaceLock(s, kIOSurfaceLockReadOnly, NULL) != kIOReturnSuccess) {
+    if (IOSurfaceLock(s, kIOSurfaceLockReadOnly, NULL) != KERN_SUCCESS) {
         CGContextRelease(g);
         return NULL;
     }
