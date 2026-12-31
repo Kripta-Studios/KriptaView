@@ -35,7 +35,7 @@ configura() { # carpeta, opciones...
 compila() { # carpeta, objetivos...
     local d=$1
     shift
-    ninja -C "$d" -j "$J" "$@" >"$d/ninja.log" 2>&1 || { grep -vE '^\[|^/usr/bin' "$d/ninja.log" >&2 || true; exit 1; }
+    ninja -C "$d" -j "$J" -k 0 "$@" >"$d/ninja.log" 2>&1 || { grep -vE '^\[|^/usr/bin' "$d/ninja.log" >&2 || true; exit 1; }
 }
 CATALYST=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET= "-DCMAKE_C_COMPILER_TARGET=arm64-apple-ios$MINIMO-macabi" "-DCMAKE_OBJC_COMPILER_TARGET=arm64-apple-ios$MINIMO-macabi")
 
@@ -54,7 +54,7 @@ para_ios() { # sdk, plataforma, opciones de cmake...
     configura "$d" -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$MINIMO \
         -DKV_PRUEBAS=OFF -DKV_ESTRICTO="${KV_ESTRICTO:-ON}" "$@"
     xcodebuild -project "$d/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "generic/platform=$plataforma" \
-        -derivedDataPath "$d/derivados" -jobs "$J" "${XCODE[@]}" >"$d/xcodebuild.log" 2>&1 || { grep -E 'error:|warning:|FAILED|ld: ' "$d/xcodebuild.log" | sort -u | head -60 >&2; tail -5 "$d/xcodebuild.log" >&2; exit 1; }
+        -derivedDataPath "$d/derivados" -jobs "$J" -IDEBuildingContinueBuildingAfterErrors=YES "${XCODE[@]}" >"$d/xcodebuild.log" 2>&1 || { grep -E 'error:|warning:|FAILED|ld: ' "$d/xcodebuild.log" | sort -u | head -60 >&2; tail -5 "$d/xcodebuild.log" >&2; exit 1; }
 }
 aplicacion() { find "$B/$1" -name KriptaView.app -path '*/ios/Release*' | head -1; }
 

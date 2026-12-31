@@ -18,6 +18,9 @@ permissions:
   contents: read
 env:
   QUE: ${{ inputs.que || github.ref_name }}
+defaults:
+  run:
+    shell: bash # con pipefail: si no, «| tee» se traga los fallos
 jobs:
   dispositivo:
     if: contains(fromJSON('["todo", "dispositivo"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/dispositivo')
@@ -65,12 +68,12 @@ jobs:
           date +%s >salida/.desde
           case $QUE in *ipad*) N='iPad Pro 11-inch (M5)' ;; *) N='iPhone 17' ;; esac
           xcrun simctl boot "$N" & # va arrancando mientras se compila
-          (ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1; echo $? >salida/.p) &
-          KV_GUION=ON ios/compilar.sh simulador 2>&1 | tee salida/simulador.txt
-          R=${PIPESTATUS[0]}
+          (ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1 && touch salida/.p) &
+          r=0
+          KV_GUION=ON ios/compilar.sh simulador 2>&1 | tee salida/simulador.txt || r=1
           wait
           cat salida/pruebas-sim.txt
-          [ "$R$(cat salida/.p)" = 00 ]
+          [ $r = 0 ] && [ -f salida/.p ]
       - name: iPhone
         if: "!contains(env.QUE, 'ipad')"
         timeout-minutes: 12
