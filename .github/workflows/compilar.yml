@@ -250,3 +250,8 @@ jobs:
           name: capturas-web-${{ matrix.navegador }}
           path: capturas
           retention-days: 7
+  ios: # sin firmar: para instalarlo hay que firmarlo con una cuenta de Apple
+    if: inputs.completa
+    uses: ./.github/workflows/ios.yml
+    with:
+      que: todo

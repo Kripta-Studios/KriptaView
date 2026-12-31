@@ -11,6 +11,9 @@ on:
         type: choice
         options: [todo, dispositivo, simulador, iphone, ipad]
         default: todo
+  workflow_call: # desde compilar.yml, para probar y publicar
+    inputs:
+      que: {type: string, required: true}
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -26,8 +29,6 @@ jobs:
     if: contains(fromJSON('["todo", "dispositivo"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/dispositivo')
     runs-on: macos-26
     timeout-minutes: 12
-    permissions:
-      contents: write # solo para la rama de resultados
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,25 +38,21 @@ jobs:
         run: |
           mkdir -p salida
           { date +%s >salida/.desde; xcodebuild -version; ios/compilar.sh dispositivo; } 2>&1 | tee salida/dispositivo.txt
-          ios/pruebas/mirar_ipa.sh ios/build/iphoneos/ipa/KriptaView-sin-firmar.ipa 2>&1 | tee salida/ipa.txt
-          cp ios/build/iphoneos/ipa/KriptaView-sin-firmar.ipa salida/
+          ios/pruebas/mirar_ipa.sh ios/build/iphoneos/ipa/KriptaView-ios.ipa 2>&1 | tee salida/ipa.txt
+          cp ios/build/iphoneos/ipa/KriptaView-ios.ipa salida/
           (cd "$(dirname "$(find ios/build/iphoneos -name 'KriptaView.app.dSYM' | head -1)")" && zip -qr - KriptaView.app.dSYM) >salida/KriptaView.dSYM.zip
       - name: Registros
         if: always()
         run: cp ios/build/iphoneos/*.log salida/ 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
+        with: {name: KriptaView-iOS, path: salida/KriptaView-ios.ipa, if-no-files-found: error}
+      - uses: actions/upload-artifact@v5
         if: always()
         with: {name: dispositivo, path: salida, retention-days: 14, compression-level: 1}
-      - name: Resultados a su rama
-        if: always() && github.repository == 'Kripta-Studios/kriptaview-ios-ci'
-        run: ios/pruebas/resultados.sh dispositivo salida
-        env: {ESTADO: '${{ job.status }}'}
   simulador:
     if: contains(fromJSON('["todo", "simulador", "iphone", "ipad"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/simulador') || startsWith(github.ref_name, 'ci/iphone') || startsWith(github.ref_name, 'ci/ipad')
     runs-on: macos-26
     timeout-minutes: 32
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -85,10 +82,6 @@ jobs:
       - name: Registros
         if: always()
         run: cp ios/build/iphonesimulator/*.log salida/ 2>/dev/null || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with: {name: simulador, path: salida, retention-days: 14}
-      - name: Resultados a su rama
-        if: always() && github.repository == 'Kripta-Studios/kriptaview-ios-ci'
-        run: ios/pruebas/resultados.sh simulador salida
-        env: {ESTADO: '${{ job.status }}'}

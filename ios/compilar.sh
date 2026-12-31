@@ -133,9 +133,9 @@ dispositivo)
     rm -rf "$B/iphoneos/ipa"
     mkdir -p "$B/iphoneos/ipa/Payload"
     ditto "$APP" "$B/iphoneos/ipa/Payload/KriptaView.app"
-    (cd "$B/iphoneos/ipa" && zip -qry -9 KriptaView-sin-firmar.ipa Payload)
+    (cd "$B/iphoneos/ipa" && zip -qry -9 KriptaView-ios.ipa Payload)
     echo "$APP"
-    echo "$B/iphoneos/ipa/KriptaView-sin-firmar.ipa"
+    echo "$B/iphoneos/ipa/KriptaView-ios.ipa"
     ;;
 xcode)
     con_xcode iphoneos
