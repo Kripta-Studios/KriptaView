@@ -87,7 +87,11 @@ export function dialogo({ titulo, clase = '', cuerpo = [], botones = [], alCerra
   if (foco) { foco.focus(); foco.select?.(); }
   return { e, fin, pie, cerrar: v => e.close(v ?? '') };
 }
-export const preguntar = (titulo, texto, botones) => dialogo({ titulo, clase: 'pregunta', cuerpo: [].concat(texto).map(t => h('p', {}, t)), botones }).fin;
+export const preguntar = (titulo, texto, botones) => {
+  const { pie, fin } = dialogo({ titulo, clase: 'pregunta', cuerpo: [].concat(texto).map(t => h('p', {}, t)), botones });
+  pie.querySelector('.principal')?.focus();        // Intro nunca descarta nada
+  return fin;
+};
 
 /** La hoja que sube desde abajo, como en el teléfono: se cierra con Esc, tocando fuera o arrastrándola. */
 export function hoja({ titulo, clase = '', cuerpo, alCerrar }) {

@@ -51,7 +51,7 @@ export class Anotador {
     this.tono = circulo(0, T('Color de la anotación'), () => this.paleta(this.tono, this.colores[this.util], c => this.color(c), COLOR[this.util]));
     this.fijos = h('span', { className: 'grupo vivos' }, VIVOS.map(([c, t]) => circulo(c, T(t), () => this.color(c), false)));
     this.des = boton('deshacer', T('Deshacer (Ctrl+Z)'), () => app.ordenes.deshacer()); this.re = boton('rehacer', T('Rehacer (Ctrl+Mayús+Z)'), () => app.ordenes.rehacer());
-    this.sitio = boton('subir', T('Mover herramientas arriba'), () => { const si = $('anotar').classList.toggle('arriba'); this.sitio.replaceChildren(icono(si ? 'bajar' : 'subir')); this.sitio.title = this.sitio.ariaLabel = T(si ? 'Mover herramientas abajo' : 'Mover herramientas arriba'); });
+    this.sitio = boton('subir', T('Mover herramientas arriba'), () => { const si = $('anotar').classList.toggle('arriba'); this.sitio.replaceChildren(icono(si ? 'bajar' : 'subir')); this.sitio.title = this.sitio.ariaLabel = T(si ? 'Mover herramientas abajo' : 'Mover herramientas arriba'); }, { className: 'redondo sitio' });
     this.fin = boton('hecho', T('Hecho (Esc)'), () => this.cerrar());
     this.normal = h('div', { className: 'grupo', role: 'toolbar', 'aria-label': T('Herramientas de anotación') }, h('span', { className: 'grupo ancho' }, this.utiles, this.insertar), this.tono, this.fijos, this.des, this.re, this.sitio, this.fin);
     this.coordenadas = h('output', { className: 'coordenadas' });
