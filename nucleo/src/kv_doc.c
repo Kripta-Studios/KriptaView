@@ -115,6 +115,26 @@ static void *hilo_tamanos(void *arg) {
 
 #ifdef BP_TROZOS
 void kv_trozos(const uint8_t *datos, size_t n, void (*traer)(size_t desde, size_t n)) { bp_trozos_poner(datos, n, traer); }
+
+size_t kv_doc_peso(kv_doc *d, int pagina) {
+    size_t n = 0;
+    bp_doc *b = d ? kv_lectura_tomar(d) : NULL;
+    if (!b) return 0;
+    bp_arena a;
+    bp_arena_init(&a, 4096);
+    bp_page_resolved p;
+    if (bp_resolve_page(b, &a, pagina, &p) == 0) {
+        const bp_val *v = bp_dict_get_resolved(b, &a, p.page_dict, "Contents");
+        const bool lista = v && v->type == BP_VAL_ARRAY;
+        for (int i = 0; v && i < (lista ? v->u.arr.len : 1); i++) {
+            const bp_val *f = lista ? bp_resolve(b, &a, v->u.arr.items[i]) : v;
+            if (f && f->type == BP_VAL_STREAM) n += f->u.stream.data_len;
+        }
+    }
+    bp_arena_free(&a);
+    kv_lectura_dejar(d);
+    return n;
+}
 #endif
 
 int kv_doc_medir(kv_doc *d, int ms) {

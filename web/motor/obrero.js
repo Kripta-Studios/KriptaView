@@ -192,6 +192,14 @@ function ponerTrozo(a, v) {
     for (let i = Math.ceil(a / TROZO); i * TROZO < b && Math.min((i + 1) * TROZO, partes.total) <= b; i++) partes.hay[i] = 1;
 }
 
+// Bytes de contenido de una página: motor.js decide con ellos cuántos Workers hacen falta. A medio bajar no se mira.
+let pesos = new Map();
+const pesoDe = (pagina) => {
+    if (partes) return 0;
+    if (!pesos.has(pagina)) pesos.set(pagina, M._kv_doc_peso(doc, pagina));
+    return pesos.get(pagina);
+};
+
 const soltar = (v) => {
     if (!v) return;
     if (v.doc) M._kv_doc_cerrar(v.doc);
@@ -205,6 +213,7 @@ function cerrar() {
     fondo = firmado = clave = partes = null;
     M._web_trozos(0, 0);
     doc = datos = paginas = medidas = 0;
+    pesos = new Map();
 }
 
 // Devuelve {doc, datos}. `p`, los bytes en la memoria del motor: se los queda, también si falla.
@@ -368,7 +377,7 @@ const operaciones = {
         // las que faltan van con el tamaño de la primera hasta que llegue su aviso
         const medida = tamanos(0, paginas);
         return { paginas, sabidos: medidas, tam: medida, rasgos: M._kv_doc_rasgos(doc),
-            guardable: ERRORES[M._kv_doc_guardable(doc)] || 0, version: M._kv_doc_version(doc), pasar: [medida.buffer] };
+            guardable: ERRORES[M._kv_doc_guardable(doc)] || 0, version: M._kv_doc_version(doc), peso: pesoDe(0), pasar: [medida.buffer] };
     },
 
     async pintar({ pagina, ancho, alto, x, y, w, h, giro = 0, tema = 0, sinValores = false }) {
@@ -377,7 +386,7 @@ const operaciones = {
         try {
             const bien = M._web_pintar(fondo?.doc ?? doc, pagina, ancho, alto, x, y, w, h, giro, tema, sinValores, p) === 0;
             const imagen = await createImageBitmap(new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, p, n), w, h));
-            return { imagen, bien, pasar: [imagen] };
+            return { imagen, bien, peso: pesoDe(pagina), pasar: [imagen] };
         } finally {
             M._free(p);
         }

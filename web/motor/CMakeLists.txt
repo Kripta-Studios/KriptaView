@@ -12,7 +12,7 @@ target_link_options(kv PRIVATE -Oz)
 # Lo que obrero.js llama del núcleo sin pasar por puente.c
 set(exportadas
     malloc free
-    kv_doc_cerrar kv_doc_paginas kv_doc_medir kv_doc_rasgos kv_doc_guardable kv_doc_version kv_doc_soltar_memoria
+    kv_doc_cerrar kv_doc_paginas kv_doc_medir kv_doc_rasgos kv_doc_guardable kv_doc_version kv_doc_peso kv_doc_soltar_memoria
     kv_doc_capa_poner kv_doc_capas_reponer
     kv_doc_texto kv_texto_n kv_texto_cars kv_texto_soltar
     kv_busqueda_por_trozos kv_busqueda_seguir kv_busqueda_estado kv_busqueda_pagina kv_busqueda_cerrar)

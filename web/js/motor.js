@@ -6,6 +6,9 @@ const PLAZO = 15000, LARGO = 60000;   // sin decir nada en este tiempo, y con al
 const LARGAS = new Set(['abrir', 'fondo', 'guardar', 'copiarPaginas', 'unir', 'firmado', 'firmas', 'comparar', 'adjunto']);
 const GRANDE = 64 << 20;          // por encima, una sola copia del PDF en memoria
 const cuantos = () => Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+// Cada Worker gasta la copia del PDF y lo que descomprime. Casi todo va igual de rápido con dos; un plano, con cuatro. Con peso() de
+// una página, los bytes de su contenido, se sabe cuál es. Tras un rato quieto se queda uno, el que lee.
+const NORMALES = 2, PESADA = 1 << 20, CALMA = 5000;
 
 // El motor se compila una vez y se reparte. En WebKit, una vez por Worker: si comparten el módulo, su compilador se cae
 // a veces (BBQPlan, tryReserveCalleeForInstall) y se lleva la pestaña. Lo cuenta pruebas/caidas-webkit.mjs.
@@ -169,16 +172,19 @@ export class Motor extends EventTarget {
   // siempre, y ese se tira: así, desde entonces, todo es como si se hubiera abierto entero.
   #parcial = null; #completo = null;
   #letras = new Map(); #avisar = 0; #sinLetras = 0;   // las que se han traído para este documento (js/letras.js)
+  #cola = [];      // los que esperan a que haya uno libre
+  #tope = 1; #quiero = 1; #fijos = false; #calma = 0; #dormidos = 0;   // Workers: como mucho, ahora, y los que había antes de la calma
   /** Cuántos están abriendo el documento todavía. */
   porAbrir = 0;
 
   /**
    * Falla con ErrorMotor: KV_E_CONTRASENA, KV_E_FORMATO, KV_E_RED…
    * @param {Blob | {url: string}} fuente
+   * `obreros`: esos, siempre; si no se dice, los que hagan falta.
    * @param {{obreros?: number, alProgreso?: (bajado: number, total: number) => void, siempre?: boolean}} opciones  `total`, 0 si no
    *   se sabe; `siempre`, para las pruebas: por trozos aunque la red sea rápida
    */
-  static async abrir(fuente, clave, { obreros = cuantos(), alProgreso, siempre = false } = {}) {
+  static async abrir(fuente, clave, { obreros, alProgreso, siempre = false } = {}) {
     const m = new Motor();
     m.#clave = clave;
     let bytes = fuente;
@@ -195,6 +201,7 @@ export class Motor extends EventTarget {
     try { await m.#entero(bytes, obreros); } catch (e) { m.cerrar(); throw e; }
     return m;
   }
+  #hayLibre() { for (const si of this.#cola.splice(0)) si(); this.dispatchEvent(new Event('libre')); }
   #di(que, datos) { this.dispatchEvent(Object.assign(new Event(que), { datos })); }
   // Abre con lo que haya, y el resto se baja cuando esté dibujada la primera página. false si este PDF hay que leerlo entero.
   async #porTrozos(bajada, obreros) {
@@ -220,18 +227,20 @@ export class Motor extends EventTarget {
     if (this.#cerrado) return;
     await this.#entero(bytes, obreros);
     this.#parcial = null;
-    this.#obreros = this.#obreros.filter(o => o !== obrero);
+    this.#obreros = this.#obreros.filter(o => o !== obrero); this.#completar();
     for (let i = 0; i < 50 && (obrero.dibujando || obrero.leyendo); i++) await dormir(20);
     obrero.matar();
     if (this.#cerrado) return;
     const { info } = this;
     this.#di('tamanos', { aviso: 'tamanos', desde: 0, tam: info.tam.slice(0, 2 * info.sabidos) });
     this.#di('completo', { info });
-    this.dispatchEvent(new Event('libre'));
+    this.#hayLibre();
   }
   async #entero(bytes, obreros) {
     this.#bytes = bytes;
-    const n = bytes.size > GRANDE ? 1 : obreros;
+    this.#tope = bytes.size > GRANDE ? 1 : obreros ?? cuantos();
+    this.#fijos = obreros !== undefined;
+    const n = this.#quiero = this.#fijos ? this.#tope : Math.min(NORMALES, this.#tope);
     // En WebKit, si varios arrancan a la vez, a alguno se le escapa el service worker: sin conexión, se cae al nacer.
     const todos = Array.from({ length: WEBKIT ? 1 : n }, () => this.#nuevo());
     const abiertos = todos.map(async o => o.pedir('abrir', { bytes, clave: this.#clave, modulo: await moduloDeObrero() }));
@@ -239,7 +248,7 @@ export class Motor extends EventTarget {
     // Con el primero que abre ya se puede dibujar; los demás se van sumando.
     todos.forEach((o, i) => abiertos[i].then(r => this.#abierto(o, r), () => { this.porAbrir--; o.matar(); }));
     try { await Promise.any(abiertos); } catch (e) { throw e.errors[0]; }
-    for (let i = todos.length; i < n; i++) this.#sumar();
+    this.#completar();
   }
   #abierto(o, info) {
     this.porAbrir--;
@@ -247,11 +256,13 @@ export class Motor extends EventTarget {
     if (this.#parcial && !this.#parcial.visto) { this.#parcial.visto = true; Object.assign(this.info, info); }
     this.info ??= info;
     // Lo que se haya cambiado mientras abría. Va por delante de todo lo que se le pida.
-    for (const [id, encendida] of this.#capas) o.pedir('cambiarCapa', { id, encendida }).catch(() => {});
-    if (this.#fondo.length) o.pedir('fondo', { notas: this.#fondo }).catch(() => {});
-    for (const l of this.#letras.values()) o.pedir('letras', l).catch(() => {});
+    const antes = [...this.#capas].map(([id, encendida]) => o.pedir('cambiarCapa', { id, encendida }));
+    if (this.#fondo.length) antes.push(o.pedir('fondo', { notas: this.#fondo }));
+    for (const l of this.#letras.values()) antes.push(o.pedir('letras', l));
+    if (antes.length) Promise.allSettled(antes).then(() => this.#hayLibre());
     this.#obreros.push(o);
-    this.dispatchEvent(new Event('libre'));
+    this.#pesa(info.peso);
+    this.#hayLibre();
   }
   #nuevo() {
     return new Obrero(a => {
@@ -267,18 +278,35 @@ export class Motor extends EventTarget {
     const o = this.#nuevo();
     this.porAbrir++;
     try { this.#abierto(o, await o.pedir('abrir', { bytes: this.#bytes, clave: this.#clave, modulo: await moduloDeObrero() })); }
-    catch { this.porAbrir--; o.matar(); }
+    catch { this.porAbrir--; o.matar(); this.#tope = Math.max(1, this.#obreros.length); }   // no cabe, o el File ya no se lee: con los que hay
+  }
+  #completar() { while (this.#obreros.length + this.porAbrir < Math.min(this.#quiero, this.#tope)) this.#sumar(); }
+  #pesa(peso) { if (peso > PESADA && !this.#fijos && this.#quiero < this.#tope) { this.#quiero = this.#tope; this.#completar(); } }
+  // Hay trabajo: que vuelvan los que había, y a contar otra vez la calma
+  #moverse() {
+    if (this.#fijos || this.#parcial || this.#cerrado) return;
+    clearTimeout(this.#calma); this.#calma = setTimeout(() => this.#descansar(), CALMA);
+    if (this.#dormidos) { this.#quiero = this.#dormidos; this.#dormidos = 0; this.#completar(); }
+  }
+  #descansar() {
+    if (this.#parcial || this.#cerrado) return;
+    if (this.porAbrir || this.#obreros.some(o => !this.#libre(o))) return this.#moverse();
+    if (this.#quiero === 1) return;
+    this.#dormidos = this.#quiero; this.#quiero = 1;
+    for (const o of this.#obreros.splice(1)) o.matar();
   }
   async #caido(o) {
     this.#obreros = this.#obreros.filter(x => x !== o);
     if (this.#cerrado || !this.info) return;       // mientras se abre, de eso se ocupa abrir
     if (o === this.#parcial?.obrero) return void this.#parcial.bajada.seguir();   // se sigue cuando esté todo
     await this.#sumar();
-    this.dispatchEvent(new Event(this.#obreros.length ? 'libre' : 'perdido'));
+    if (this.#obreros.length) return this.#hayLibre();
+    for (const si of this.#cola.splice(0)) si();
+    this.dispatchEvent(new Event('perdido'));
   }
 
-  /** Cuántos pueden dibujar ahora. */
-  get libres() { return this.#obreros.reduce((n, o) => n + this.#libre(o), 0); }
+  /** Cuántos pueden dibujar ahora. Se pregunta para darles trabajo: los que faltaran se ponen a abrir y cuentan en porAbrir. */
+  get libres() { this.#moverse(); return this.#obreros.reduce((n, o) => n + this.#libre(o), 0); }
   #libre(o) { return !o.dibujando && !o.leyendo; }
 
   /** Trae letras que el PDF no lleva dentro y las pone en todos los Workers. false si ya estaban o no se han podido bajar. */
@@ -310,19 +338,22 @@ export class Motor extends EventTarget {
   reintentarLetras() { if (!this.#cerrado && this.#sinLetras) { this.#sinLetras = 0; this.dispatchEvent(new Event('letras')); } }
 
   /**
-   * Lo pedido, en un Worker libre. Si faltan letras, da lo que hay, con `incompleta` a true, y las trae: al llegar avisa con el suceso `letras`,
+   * Lo pedido, en un Worker libre o en el primero que lo esté. Si faltan letras, da lo que hay, con `incompleta` a true, y las trae: al llegar avisa con el suceso `letras`,
    * y hay que volver a pintar. Con `esperar` (imprimir, copiar) no vuelve hasta que están. Si no se pueden bajar, suceso `sinLetras`.
    * @returns {Promise<ImageBitmap>}
    */
   async pintar(p) {
     if (this.#parcial && !this.#obreros.length) await this.#todo();
-    const o = this.#obreros.findLast(o => this.#libre(o)), parcial = o === this.#parcial?.obrero;
-    if (!o) throw new ErrorMotor('CAIDO');
-    o.dibujando = true;
-    let r;
-    try { r = await o.pedir('pintar', p); }
+    let o, r;
+    while (!(o = this.#obreros.findLast(o => this.#libre(o)))) {
+      if (this.#cerrado || !(this.#obreros.length + this.porAbrir)) throw new ErrorMotor('CAIDO');
+      await new Promise(si => this.#cola.push(si));
+    }
+    const parcial = o === this.#parcial?.obrero;
+    o.dibujando = true; this.#moverse();
+    try { r = await o.pedir('pintar', p); this.#pesa(r.peso); }
     catch (e) { if (e.codigo !== 'CAIDO' || !parcial || this.#cerrado) throw e; }
-    finally { o.dibujando = false; this.#parcial?.bajada.seguir(); }
+    finally { o.dibujando = false; this.#cola.shift()?.(); this.#parcial?.bajada.seguir(); }
     if (!r) {
       if (this.#parcial) await this.#todo();       // hacía falta el PDF entero
       return this.pintar(p);
@@ -331,7 +362,6 @@ export class Motor extends EventTarget {
     const puestas = this.#ponerLetras(r.faltan);
     if (p.esperar && await puestas) {
       r.imagen.close();
-      while (!this.libres && this.#obreros.length) await new Promise(si => setTimeout(si, 20));   // mientras llegaban, puede haberse puesto con otra cosa
       return this.pintar(p);
     }
     r.imagen.incompleta = true;
@@ -346,7 +376,7 @@ export class Motor extends EventTarget {
       const r = await o.pedir(op, datos);
       return r.faltan && await this.#ponerLetras(r.faltan) ? this.leer(op, datos, repetir) : r;
     } catch (e) { if (e.codigo !== 'CAIDO' || !repetir || this.#cerrado) throw e; return this.leer(op, datos, false); }
-    finally { if (this.#libre(o)) this.dispatchEvent(new Event('libre')); }
+    finally { if (this.#libre(o)) this.#hayLibre(); }
   }
   // Lo que haya que esperar a tener el PDF entero
   #todo() { this.#parcial.bajada.seguir(); return this.#completo; }
@@ -354,7 +384,7 @@ export class Motor extends EventTarget {
   async #aTodos(op, datos) {
     if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
     const r = await Promise.allSettled(this.#obreros.map(o => o.pedir(op, datos)));
-    this.dispatchEvent(new Event('libre'));
+    this.#hayLibre();
     const bien = r.find(x => x.status === 'fulfilled');
     if (!bien) throw r[0].reason;
     return bien.value;
@@ -379,5 +409,5 @@ export class Motor extends EventTarget {
   async bytes() { return this.#bytes ?? (this.#parcial.bajada.seguir(), this.#parcial.bajada.entero); }
   /** El mismo contenido en otro Blob, para los Workers que se abran después: el File de antes puede dejar de leerse. */
   cambiarFuente(blob) { this.#bytes = blob; }
-  cerrar() { this.#cerrado = true; this.#parcial?.bajada.cortar(); for (const o of this.#obreros) o.matar(); this.#obreros = []; }
+  cerrar() { this.#cerrado = true; clearTimeout(this.#calma); this.#parcial?.bajada.cortar(); for (const o of this.#obreros) o.matar(); this.#obreros = []; for (const si of this.#cola.splice(0)) si(); }
 }

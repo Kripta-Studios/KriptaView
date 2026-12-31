@@ -60,6 +60,8 @@ kv_doc *kv_doc_abrir_memoria_clave(const uint8_t *datos, size_t n, const char *c
 /* Antes de abrir de memoria un PDF que aún se está bajando: `datos` es el sitio de los n bytes, y se llama a `traer` antes de leer los que
  * aún no se hayan pedido; con n = 0, hace falta el fichero entero. Con datos NULL, ya no falta nada. Uno a la vez. */
 void kv_trozos(const uint8_t *datos, size_t n, void (*traer)(size_t desde, size_t n));
+/* Bytes del contenido de una página como están en el fichero, sin letras ni imágenes: si tardará en dibujarse. */
+size_t kv_doc_peso(kv_doc *d, int pagina);
 #endif
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 /* Otro programa ha cambiado el fichero mientras se leía de él: hay que volver a abrirlo. Las páginas que ya no están enteras

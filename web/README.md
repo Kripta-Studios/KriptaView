@@ -26,7 +26,7 @@ Son ficheros estáticos, con todas las rutas relativas: valen en cualquier carpe
 - **Firefox 140+:** `about:debugging#/runtime/this-firefox`, «Cargar complemento temporal», `reparto/firefox/manifest.json`. Se quita al cerrar Firefox. Los PDF del disco los sigue abriendo Firefox, porque no deja que los lea ninguna extensión: hay que elegirlos o arrastrarlos.
 
 ## Cómo está hecho
-- `motor/`: un Worker con el motor y su copia del documento. `js/motor.js` lleva hasta cuatro y reparte el dibujo; si uno se cae o se atasca, abre otro.
+- `motor/`: un Worker con el motor y su copia del documento. `js/motor.js` lleva dos (hasta cuatro si la página es pesada, uno tras un rato quieto) y reparte el dibujo; si uno se cae o se atasca, abre otro.
 - `vista/`: `vista.wasm`, lo que del núcleo va en el hilo de la interfaz: qué página se ve, qué trozos hay que dibujar y qué texto se elige.
 - `js/visor.js`: la hoja. El desplazamiento es el del navegador, y cada trozo dibujado es un `<canvas>`; los enlaces, los campos y lo que se está dibujando van encima.
 - `js/app.js`: los menús, las barras y el teclado. En el ordenador es como la de Linux y en el teléfono como la de Android; los iconos y los textos salen de ellas con `herramientas/`. Lo que no hace falta para leer (`organizar.js`, `firmas.js`, `anotar.js`, `lectura.js`…) se pide al usarlo.
@@ -44,6 +44,7 @@ node web/pruebas/azar.mjs dist x.pdf 40        # acciones al azar; repite una co
 web/pruebas/despliegue.sh dist "$(command -v caddy)"        # poner, volver y quitar, con otras webs delante
 node web/pruebas/extension-chrome.mjs reparto/chrome x.pdf capturas        # y extension-firefox.mjs con reparto/firefox
 node web/pruebas/trozos.mjs dist        # abrir mientras se baja, y cortes de red
+node web/pruebas/obreros.mjs dist        # cuántos Workers hay en cada momento
 node web/pruebas/caidas-webkit.mjs dist x.pdf 60        # pestañas que se caen en WebKit
 node web/pruebas/medir.mjs chromium kv dist 5 x.pdf        # tiempos; o pdfjs y la carpeta de pdf.js
 ```
