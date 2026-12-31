@@ -252,7 +252,7 @@ enum { TOPE = 100, TOPE_MARCADOS = 1000 };
     if (!otra && [ficheros() fileExistsAtPath:u.path]) return;
     float w = 0, h = 0;
     kv_doc_tam(d.d, 0, &w, &h);
-    CGImageRef im = KVImagenDePagina(d, 0, 240, MAX(80, MIN(480, (int)lroundf(240 * h / w))));
+    CGImageRef im = KVPortada(d, 240, MAX(80, MIN(480, (int)lroundf(240 * h / w))));
     if (!im) return;
     [ficheros() createDirectoryAtURL:u.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
     NSMutableData *s = [NSMutableData new];
@@ -301,16 +301,15 @@ KVHuella KVHuellaDe(NSURL *u) {
         if (clave) [clave resetBytesInRange:NSMakeRange(0, clave.length)];
         return KV_E_FICHERO;
     }
-    struct stat st;
-    if (fstat(fd, &st) == 0) {
-        _huella = huella(&st);
-        _tamano = st.st_size;
-    }
     _protegido = clave != nil;
     kv_err e = KV_OK;
     self.doc = [KVDoc abrirFd:fd clave:clave como:nil error:&e];
     close(fd);
     if (!_doc) return e;
+    int64_t tam = 0, segundos = 0, nanos = 0;
+    kv_doc_fichero(_doc.d, &tam, &segundos, &nanos); /* el que se ha leído: mirado aparte podría ser ya otro */
+    _huella = (KVHuella){tam, segundos * 1000000000 + nanos};
+    _tamano = tam;
     [self apuntarEn:a];
     return KV_OK;
 }
@@ -633,7 +632,10 @@ KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, KVHuella *antes, NSURL *diario
                 r = KVEscribirEncima(nuevo, u, diario);
                 if (antes) *antes = KVHuellaDe(u); /* aunque se haya deshecho, la fecha es otra, y la hemos cambiado nosotros */
             }
-            else if (r == KVGuardadoBien) olvidarApuntes(diario, u);
+            else if (r == KVGuardadoBien) {
+                olvidarApuntes(diario, u);
+                if (antes) *antes = KVHuellaDe(u); /* antes de soltarlo: después ya puede ser la de otro */
+            }
         }];
     return r;
 }
@@ -711,6 +713,7 @@ static void borrar(NSURL *t) { if (t) [ficheros() removeItemAtURL:t.URLByDeletin
         KVGuardar que = d ? KVColocar(t, destino, &h, KVDiario()) : err == KV_E_FICHERO ? KVGuardarSinSitio : KVGuardarNucleo;
         borrar(t);
         KVApertura *nueva = que == KVGuardadoBien ? [ap mudadaA:destino doc:d almacen:a] : nil;
+        [nueva tocada:h];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (nueva) [self relevar:nueva edicion:e ap:ap];
             else {

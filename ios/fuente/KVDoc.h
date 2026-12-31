@@ -35,6 +35,12 @@ size_t KVTopeTexturas(void);
 + (nullable instancetype)abrirFd:(int)fd clave:(nullable NSMutableData *)clave como:(nullable KVDoc *)de error:(kv_err *)err;
 - (nullable NSString *)meta:(NSString *)clave;       /* bloquea */
 - (void)tope:(size_t)bytes;
+/* Otra aplicación ha cambiado el fichero mientras se leía de él: salen páginas en blanco hasta volver a abrirlo. */
+@property (nonatomic, readonly) BOOL cambiado;
+/* Al empezar a cambiar algo: así, aunque otra aplicación cambie el fichero, se podrá guardar una copia. No espera. */
+- (void)asegurar;
+/* A lo que se ve le falta contenido porque no hay memoria. Tras cada fotograma; YES una vez por página y visita. */
+- (BOOL)leFaltaContenido;
 /* La interfaz ha terminado con él: no se dibuja nada más. */
 - (void)parar;
 @end
@@ -43,6 +49,8 @@ size_t KVTopeTexturas(void);
 IOSurfaceRef KVSuperficie(void *textura);
 /* Una página en memoria, RGBA con la de color de la pantalla. Bloquea; con pila. */
 CGImageRef _Nullable KVImagenDePagina(KVDoc *d, int pagina, int ancho, int alto) CF_RETURNS_RETAINED;
+/* La primera, para recientes: espera a que nadie más dibuje ese documento. Bloquea. */
+CGImageRef _Nullable KVPortada(KVDoc *d, int ancho, int alto) CF_RETURNS_RETAINED;
 
 /* ---------- lo que se ha leído de las páginas ---------- */
 
@@ -80,6 +88,7 @@ CGImageRef _Nullable KVImagenDePagina(KVDoc *d, int pagina, int ancho, int alto)
 @property (nonatomic, readonly) kv_hallazgo actual;         /* pagina -1: ninguno */
 @property (nonatomic, readonly) int numero, total;          /* numero desde 0; -1: ninguno */
 @property (nonatomic, readonly) BOOL fin, buscando;
+@property (nonatomic, readonly) BOOL incompleta;            /* en alguna página no ha habido memoria para buscar: puede haber más */
 @property (nonatomic, readonly) NSUInteger version;
 @property (nonatomic, copy, nullable) dispatch_block_t alEncontrar; /* hilo principal, como mucho cada 80 ms */
 - (void)buscar:(NSString *)s opciones:(unsigned)o en:(KVDoc *)d desde:(int)pagina;

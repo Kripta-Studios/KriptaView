@@ -83,7 +83,7 @@ typedef NS_ENUM(NSInteger, KVGuardar) {
 };
 
 /* Pone `nuevo` en el sitio de `destino`, que queda entero de una versión o de la otra, pase lo que pase. `antes`: cómo
- * estaba al abrirlo; NULL, no se mira. Si se ha tenido que escribir encima y no ha salido, vuelve con la de ahora. Bloquea. */
+ * estaba al abrirlo; NULL, no se mira. Vuelve con la de ahora si se ha guardado, o si se ha tenido que escribir encima y no ha salido. Bloquea. */
 KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, KVHuella *_Nullable antes, NSURL *diario);
 /* Lo mismo donde no se deja sustituir el fichero, solo escribir en él: con la versión nueva y la de antes apuntadas en
  * `diario`, para acabar o deshacer aunque se corte a mitad. */

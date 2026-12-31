@@ -178,7 +178,7 @@ static void busqueda(KVDoc *d) {
     COMPROBAR(hay && h.total == 4 && h.actual.pagina == 1 && h.numero == 2, "%d resultados, en el %d", h.total, h.numero);
     COMPROBAR([h mover:1 desde:0] && h.numero == 3 && [h mover:1 desde:0] && h.numero == 0 && [h mover:-1 desde:0] && h.numero == 3, "da la vuelta");
     [h buscar:@"hola" opciones:KV_BUSCAR_MAYUSCULAS en:d desde:0];
-    COMPROBAR(esperar(^BOOL { return h.fin; }) && h.total == 2, "mayúsculas");
+    COMPROBAR(esperar(^BOOL { return h.fin; }) && h.total == 2 && !h.incompleta, "mayúsculas");
     [h acabar];
     COMPROBAR(!h.buscando && h.actual.pagina == -1, "acabar");
 }
@@ -272,18 +272,25 @@ static NSUInteger temporales(void) {
 static NSArray<KVNota *> *deTrazo(KVDoc *d) { /* en la segunda página, que trae además una nota bloqueada */
     return [[KVNota leer:d.d pagina:1] filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(KVNota *n, NSDictionary *b) { return n.clase == KV_NOTA_TRAZO; }]];
 }
+static BOOL esaHuella(KVApertura *ap, NSURL *u) {
+    KVHuella h = KVHuellaDe(u);
+    return h.tam > 0 && h.tam == ap.huella.tam && h.ns == ap.huella.ns;
+}
+
 static void guardarBien(KVAlmacen *a) {
     NSURL *u = en(@"bien.pdf");
     [documento(1000) writeToURL:u atomically:YES];
     KVApertura *ap = abrir(u, a, NULL);
     [ap.entrada.marcas alternarDe:1 a:2];
     COMPROBAR(ap.escribible && ap.doc.guardable && ap.entrada.permiso, "escribible");
+    COMPROBAR(esaHuella(ap, u) && !ap.doc.cambiado, "la huella es la del fichero que se ha leído");
     KVGuardado *g = conCambios(ap.doc);
     __block BOOL relevado = NO;
     g.relevar = ^(KVDoc *n, dispatch_block_t hecho) { (void)n; relevado = YES; hecho(); };
     vuelta v = guardar(g, ap, a, NO);
     COMPROBAR(v.que == KVGuardadoBien && relevado && !g.hay && !g.enMarcha, "guardado: %d %d", (int)v.que, v.error);
     COMPROBAR([ap.entrada.marcas hayDe:1 a:2], "los marcadores siguen");
+    COMPROBAR(esaHuella(ap, u), "la huella, la de lo guardado");
     KVDoc *d = abrirDoc(u);
     COMPROBAR([campo([KVCampo leer:d.d pagina:0], @"nombre").valor isEqualToString:@"Eva"], "el campo");
     COMPROBAR([KVNota leer:d.d pagina:0].count == 0, "la nota borrada");

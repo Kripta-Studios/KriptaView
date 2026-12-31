@@ -5,9 +5,7 @@
 #import <IOSurface/IOSurface.h>
 #include <os/lock.h>
 #include <os/proc.h>
-#include <signal.h>
 #include <stdatomic.h>
-#include <sys/mman.h>
 #include <unistd.h>
 
 /* ==================== Hilos ==================== */
@@ -57,19 +55,9 @@ void KVConPila(dispatch_block_t b) {
 
 /* ==================== Motor ==================== */
 
-/* Leer un trozo de fichero que ya no está (otro lo ha acortado, o el sistema lo ha cerrado con llave) mataría el proceso: se
- * rellena con ceros. */
-static void alFaltarPagina(int senal, siginfo_t *info, void *ctx) {
-    (void)ctx;
-    uintptr_t pag = (uintptr_t)getpagesize(), p = (uintptr_t)info->si_addr & ~(pag - 1);
-    if (mmap((void *)p, pag, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0) == MAP_FAILED) signal(senal, SIG_DFL);
-}
-
 void KVPrepararMotor(NSString *carpeta) {
     static dispatch_once_t una;
     dispatch_once(&una, ^{
-        struct sigaction a = {.sa_sigaction = alFaltarPagina, .sa_flags = SA_SIGINFO};
-        sigaction(SIGBUS, &a, NULL);
         /* el motor cuenta con toda la memoria del aparato, y el sistema cierra la aplicación mucho antes: la mitad de lo que le queda */
 #if TARGET_OS_IPHONE
         size_t libre = os_proc_available_memory();
@@ -235,6 +223,9 @@ static void repintar(void *ctx) {
     NSString *s = [KVCadena(kv_doc_meta(_d, clave.UTF8String)) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return s.length ? s : nil;
 }
+- (BOOL)cambiado { return kv_doc_cambiado(_d); }
+- (void)asegurar { kv_doc_asegurar(_d, NSTemporaryDirectory().fileSystemRepresentation); }
+- (BOOL)leFaltaContenido { return _teselas && kv_teselas_avisar(_teselas); }
 - (void)tope:(size_t)bytes {
     if (_teselas) kv_teselas_tope(_teselas, bytes);
     if (bytes < 64u << 20) [_superficies vaciar];
@@ -262,16 +253,16 @@ static void repintar(void *ctx) {
 }
 @end
 
-CGImageRef KVImagenDePagina(KVDoc *d, int pagina, int w, int h) {
+static CGImageRef imagen(KVDoc *d, int pagina, int w, int h, kv_prisa prisa, int hilos) CF_RETURNS_RETAINED {
     __block uint8_t *px = calloc((size_t)w * (size_t)h, 4);
     if (!px) return NULL;
     __block int mal = 0;
     KVConPila(^{
-        kv_pintar q = {.pagina = pagina, .ancho = w, .alto = h, .w = w, .h = h, .pixel = KV_RGBA};
+        kv_pintar q = {.pagina = pagina, .ancho = w, .alto = h, .w = w, .h = h, .pixel = KV_RGBA, .prisa = prisa, .hilos = hilos};
         mal = kv_doc_pintar(d.d, &q, px, (size_t)w * 4);
     });
     CGImageRef r = NULL;
-    if (!mal) {
+    if (!mal || mal == KV_SIMPLE) { /* con algo de menos, no: parecería buena */
         CGColorSpaceRef e = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CFDataRef datos = CFDataCreateWithBytesNoCopy(NULL, px, (CFIndex)w * h * 4, kCFAllocatorMalloc);
         CGDataProviderRef de = datos ? CGDataProviderCreateWithCFData(datos) : NULL;
@@ -284,6 +275,9 @@ CGImageRef KVImagenDePagina(KVDoc *d, int pagina, int w, int h) {
     free(px);
     return r;
 }
+
+CGImageRef KVImagenDePagina(KVDoc *d, int pagina, int w, int h) { return imagen(d, pagina, w, h, KV_A_LA_VISTA, 0); }
+CGImageRef KVPortada(KVDoc *d, int w, int h) { return imagen(d, 0, w, h, KV_PORTADA, 2); }
 
 /* ==================== Páginas leídas ==================== */
 
@@ -477,6 +471,7 @@ static void hayHallazgos(void *ctx) {
 }
 - (void)dealloc { [self acabar]; }
 - (BOOL)buscando { return _b != NULL; }
+- (BOOL)incompleta { return _b && kv_busqueda_sin_leer(_b) > 0; }
 - (void)pedir:(int)pagina car:(int)car sentido:(int)s {
     _desdePagina = pagina;
     _desdeCar = car;
