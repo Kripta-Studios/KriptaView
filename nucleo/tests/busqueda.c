@@ -250,6 +250,16 @@ int main(void) {
                       "por página: «%s», opciones %u, vez %d: %d y no %d", varias[j % 6], op, vez, leidos, suma);
             kv_busqueda_cerrar(b);
         }
+        b = kv_busqueda_por_trozos(d, varias[j % 6], op, j * 17);
+        kv_busqueda_estado(b, &total, &vistas, &fin);
+        COMPROBAR(!total && !vistas && !fin, "por trozos, avanza sola: %d hallazgos, %d páginas", total, vistas);
+        int trozos = 1;
+        while (kv_busqueda_seguir(b, 0)) trozos++;
+        kv_busqueda_estado(b, NULL, &vistas, &fin);
+        m = kv_busqueda_leer(b, 0, todos, 4000);
+        COMPROBAR(fin && vistas == PAGINAS && trozos >= PAGINAS && !kv_busqueda_seguir(b, 0), "por trozos: %d, %d páginas", trozos, vistas);
+        COMPROBAR(m == suma && memcmp(uno, todos, (size_t)m * sizeof(*uno)) == 0, "por trozos: «%s», opciones %u: %d y no %d", varias[j % 6], op, m, suma);
+        kv_busqueda_cerrar(b);
     }
 
     cercanos(d);

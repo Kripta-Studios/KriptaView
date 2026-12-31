@@ -500,6 +500,9 @@ typedef struct kv_busqueda kv_busqueda;
 typedef void (*kv_busqueda_aviso)(void *ctx); /* desde el hilo de búsqueda; hay hallazgos nuevos o ha terminado */
 kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opciones, int pagina,
                                kv_busqueda_aviso aviso, void *ctx);
+/* La misma, sin hilo: avanza con kv_busqueda_seguir, que busca durante unos `ms` y devuelve si le queda. */
+kv_busqueda *kv_busqueda_por_trozos(kv_doc *d, const char *consulta, unsigned opciones, int pagina);
+bool kv_busqueda_seguir(kv_busqueda *b, int ms);
 void kv_busqueda_cerrar(kv_busqueda *b); /* la corta y espera a su hilo */
 /* Copia los hallazgos desde el número `desde`, por orden de página. Devuelve cuántos ha copiado. */
 int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope);

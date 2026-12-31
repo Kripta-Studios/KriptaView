@@ -219,6 +219,13 @@ struct kv_busqueda {
     lista detras, delante;     /* de `primera` al final, y las del principio, que van antes al leer */
     int vistas, sin_leer;
     bool terminada;
+
+    /* de quien busca: su hilo o kv_busqueda_seguir */
+    int total, avisados;
+    double ultimo;
+    plegado aux;
+    lista l;
+    kv_letras s;
 };
 
 static double ahora_ms(void) {
@@ -227,46 +234,65 @@ static double ahora_ms(void) {
     return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
 }
 
-static void *hilo_busqueda(void *arg) {
-    kv_busqueda *b = arg;
-    int n = kv_doc_paginas(b->d), total = 0, avisados = 0;
-    double ultimo = -1e9;
-    plegado aux = {0};
-    lista l = {0};
-    kv_letras s = {0};
-    for (int k = 0; k < n && b->q.n > 0 && total < MAX_HALLAZGOS && !atomic_load(&b->cortar); k++) {
-        int pagina = (int)(((int64_t)b->primera + k) % n);
-        l.n = 0;
-        l.tope = MAX_HALLAZGOS - total;
-        bool leida = kv_doc_letras(b->d, pagina, &b->cortar, &s) &&
-                     (buscar(s.v, s.n, pagina, &b->q, b->opciones, &aux, &l) || l.n == l.tope) && !s.falta;
-        pthread_mutex_lock(&b->mu);
-        lista *a = pagina >= b->primera ? &b->detras : &b->delante;
-        int i = 0;
-        for (; i < l.n && hallar(a, l.v[i]); i++) total++;
-        b->vistas = k + 1;
-        b->sin_leer += !leida || i < l.n;
-        pthread_mutex_unlock(&b->mu);
-        if (total > avisados && b->aviso && !atomic_load(&b->cortar) && ahora_ms() - ultimo >= AVISO_MS) {
-            b->aviso(b->ctx);
-            ultimo = ahora_ms();
-            avisados = total;
-        }
+/* La página siguiente; false si ya no queda ninguna. */
+static bool una_pagina(kv_busqueda *b) {
+    int n = kv_doc_paginas(b->d), k = b->vistas; /* solo la cambia quien busca */
+    if (k >= n || b->q.n <= 0 || b->total >= MAX_HALLAZGOS || atomic_load(&b->cortar)) return false;
+    int pagina = (int)(((int64_t)b->primera + k) % n);
+    b->l.n = 0;
+    b->l.tope = MAX_HALLAZGOS - b->total;
+    bool leida = kv_doc_letras(b->d, pagina, &b->cortar, &b->s) &&
+                 (buscar(b->s.v, b->s.n, pagina, &b->q, b->opciones, &b->aux, &b->l) || b->l.n == b->l.tope) && !b->s.falta;
+    pthread_mutex_lock(&b->mu);
+    lista *a = pagina >= b->primera ? &b->detras : &b->delante;
+    int i = 0;
+    for (; i < b->l.n && hallar(a, b->l.v[i]); i++) b->total++;
+    b->vistas = k + 1;
+    b->sin_leer += !leida || i < b->l.n;
+    pthread_mutex_unlock(&b->mu);
+    if (b->total > b->avisados && b->aviso && !atomic_load(&b->cortar) && ahora_ms() - b->ultimo >= AVISO_MS) {
+        b->aviso(b->ctx);
+        b->ultimo = ahora_ms();
+        b->avisados = b->total;
     }
-    free(l.v);
-    free(s.v);
-    free(s.bytes);
-    free(aux.u);
-    free(aux.i);
-    if (atomic_load(&b->cortar)) return NULL;
+    return true;
+}
+
+static void rematar(kv_busqueda *b) {
+    free(b->l.v);
+    free(b->s.v);
+    free(b->s.bytes);
+    free(b->aux.u);
+    free(b->aux.i);
+    b->l = (lista){0};
+    b->s = (kv_letras){0};
+    b->aux = (plegado){0};
+    if (atomic_load(&b->cortar)) return;
     pthread_mutex_lock(&b->mu);
     b->terminada = true;
     pthread_mutex_unlock(&b->mu);
     if (b->aviso) b->aviso(b->ctx);
+}
+
+static void *hilo_busqueda(void *arg) {
+    while (una_pagina(arg)) {}
+    rematar(arg);
     return NULL;
 }
 
-kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opciones, int pagina, kv_busqueda_aviso aviso, void *ctx) {
+bool kv_busqueda_seguir(kv_busqueda *b, int ms) {
+    if (!b || b->hay_hilo || b->terminada) return false;
+    double limite = ahora_ms() + ms;
+    do {
+        if (una_pagina(b)) continue;
+        rematar(b);
+        return false;
+    } while (ahora_ms() < limite);
+    return true;
+}
+
+static kv_busqueda *crear(kv_doc *d, const char *consulta, unsigned opciones, int pagina, kv_busqueda_aviso aviso, void *ctx,
+                          bool con_hilo) {
     if (!d) return NULL;
     kv_busqueda *b = calloc(1, sizeof(*b));
     if (!b) return NULL;
@@ -276,21 +302,31 @@ kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opcione
     b->primera = pagina < 0 ? 0 : pagina >= n ? n - 1 : pagina;
     b->aviso = aviso;
     b->ctx = ctx;
+    b->ultimo = -1e9;
     b->detras.tope = b->delante.tope = MAX_HALLAZGOS;
     plegar_consulta(&b->q, consulta, opciones);
     pthread_mutex_init(&b->mu, NULL);
-    b->hay_hilo = !b->q.mal && kv_hilo(&b->hilo, hilo_busqueda, b);
-    if (!b->hay_hilo) {
+    b->hay_hilo = con_hilo && !b->q.mal && kv_hilo(&b->hilo, hilo_busqueda, b);
+    if (!b->hay_hilo && (con_hilo || b->q.mal)) {
         b->terminada = true;
         b->sin_leer = n;
     }
     return b;
 }
 
+kv_busqueda *kv_busqueda_nueva(kv_doc *d, const char *consulta, unsigned opciones, int pagina, kv_busqueda_aviso aviso, void *ctx) {
+    return crear(d, consulta, opciones, pagina, aviso, ctx, true);
+}
+
+kv_busqueda *kv_busqueda_por_trozos(kv_doc *d, const char *consulta, unsigned opciones, int pagina) {
+    return crear(d, consulta, opciones, pagina, NULL, NULL, false);
+}
+
 void kv_busqueda_cerrar(kv_busqueda *b) {
     if (!b) return;
     atomic_store(&b->cortar, true);
     if (b->hay_hilo) pthread_join(b->hilo, NULL);
+    else rematar(b);
     pthread_mutex_destroy(&b->mu);
     free(b->detras.v);
     free(b->delante.v);
