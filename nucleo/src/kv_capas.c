@@ -219,7 +219,7 @@ static struct kv_capas *capas_de(kv_doc *d) {
         /* sin capas leídas nadie ha podido cambiar nada: l.b tiene lo que trae el documento */
         numeros todos = {0};
         const bp_val *oc = kv_dic(kv_de(&l, &l.a, l.catalogo, "OCProperties"));
-        if (rellenar(&l, c, oc, &todos)) {
+        if (rellenar(&l, c, oc, &todos) && !kv_lectura_falta(d)) { /* si no, se quedarían así */
             pthread_mutex_lock(&d->mu_capas);
             d->capas = c;
             pthread_mutex_unlock(&d->mu_capas);

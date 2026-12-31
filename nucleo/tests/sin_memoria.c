@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Falta memoria de verdad mientras se dibuja, se lee el texto o se busca: desde cada una de las reservas grandes, fallan todas, o solo esa.
  * Tiene que verse lo que se haya podido pintar, nunca lo que hubiera antes en el búfer; la búsqueda no puede decir que no hay nada
- * si no ha podido leer, y con memoria otra vez, todo como siempre. */
+ * si no ha podido leer, ni guardar algo a medias y decir que está bien, y con memoria otra vez, todo como siempre. */
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <unistd.h>
 
 #include "esperar.h"
 #include "kv_interno.h"
@@ -112,9 +113,7 @@ static bool iguales(const kv_texto *a, const kv_texto *b) {
     return true;
 }
 
-static void probar_texto(void) {
-    size_t n;
-    uint8_t *b = con_texto(&n);
+static void probar_texto(const char *cual, const uint8_t *b, size_t n) {
     int perdidas = 0, vueltas = 0, medias = 0, sin;
     kv_doc *limpio = kv_doc_abrir_memoria(b, n, NULL);
     const kv_texto *todo = limpio ? kv_doc_texto(limpio, 0) : NULL;
@@ -154,7 +153,7 @@ static void probar_texto(void) {
         if (t) kv_texto_soltar(t);
         kv_doc_cerrar(d);
     }
-    printf("sin_memoria, texto: %d vueltas, %d búsquedas sin nada, %d textos a medias\n", vueltas, perdidas, medias);
+    printf("sin_memoria, texto%s: %d vueltas, %d búsquedas sin nada, %d textos a medias\n", cual, vueltas, perdidas, medias);
     COMPROBAR(vueltas > 4 && vueltas < 4000 && perdidas > 0 && medias > 0, "la prueba no vale");
 
     kv_err e;
@@ -168,7 +167,34 @@ static void probar_texto(void) {
     }
     if (todo) kv_texto_soltar(todo);
     if (limpio) kv_doc_cerrar(limpio);
-    free(b);
+}
+
+/* Falla una sola reserva y enseguida se busca otra vez, con la espera de verdad: hasta que se pueda abrir otra instancia se lee con la que se
+ * quedó a medias, y a esa ya no le falta nada, pero puede no saber descifrar. */
+static void probar_seguidas(const char *cual, const uint8_t *b, size_t n) {
+    grande = 1;
+    kv_espera_memoria = 400;
+    int k = 0, dichas = 0;
+    for (bool sigue = true; sigue && k < 20000; k += SALTO) {
+        kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+        COMPROBAR(d, "abrir");
+        if (!d) break;
+        atomic_store(&falta, false);
+        atomic_store(&solo_una, true);
+        atomic_store(&quedan, k);
+        for (int vez = 0; vez < 2; vez++) {
+            int sin = 0;
+            const int hay = buscar(d, &sin);
+            atomic_store(&quedan, INT_MAX);
+            if (hay < 0) continue;
+            COMPROBAR(hay == AGUJAS * PAGINAS || sin > 0, "fallo %d%s, búsqueda %d: %d y no dice que falten páginas", k, cual, vez + 1, hay);
+            dichas += sin > 0;
+        }
+        sigue = atomic_load(&falta);
+        kv_doc_cerrar(d);
+    }
+    printf("sin_memoria, seguidas%s: %d fallos, %d búsquedas incompletas\n", cual, k, dichas);
+    COMPROBAR(k > 4 && k < 20000 && dichas > 0, "la prueba no vale");
 }
 
 /* Muchas páginas, cada una de su ancho: las que no caben en los 2 ms de abrir las mide un hilo, que no puede rendirse por un fallo. */
@@ -246,7 +272,8 @@ static void probar_tamanos(void) {
 static void probar_enlaces(void) {
     enum { HONDO = 20 };
     static char nodos[HONDO][64];
-    const char *obj[HONDO + 3] = {"<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /P (A-) >>] >> >>"};
+    const char *obj[HONDO + 4] = {"<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /P (A-) >>] >> "
+                                  "/OCProperties << /OCGs [24 0 R] /D << /Order [24 0 R] >> >> >>"};
     size_t n;
     for (int i = 0; i < HONDO; i++) {
         snprintf(nodos[i], sizeof(nodos[i]), "<< /Type /Pages /Kids [%d 0 R] /Count 1 >>", i + 3);
@@ -254,7 +281,8 @@ static void probar_enlaces(void) {
     }
     obj[HONDO + 1] = "<< /Type /Page /Parent 21 0 R /MediaBox [0 0 100 100] /Annots [23 0 R] >>";
     obj[HONDO + 2] = "<< /Type /Annot /Subtype /Link /Rect [1 1 9 9] /Dest [22 0 R /Fit] >>";
-    uint8_t *b = pdf_de(obj, HONDO + 3, &n);
+    obj[HONDO + 3] = "<< /Type /OCG /Name (Capa) >>";
+    uint8_t *b = pdf_de(obj, HONDO + 4, &n);
     grande = 1;
     kv_espera_memoria = 1;
     int vueltas = 0;
@@ -276,7 +304,10 @@ static void probar_enlaces(void) {
             atomic_store(&quedan, vueltas / 2);
             k = kv_doc_enlaces(d, 0, &v);
             char *s = kv_doc_etiqueta(d, 0);
+            kv_capa *capas = NULL;
+            const int hay = kv_doc_capas(d, &capas);
             atomic_store(&quedan, INT_MAX);
+            kv_capas_liberar(capas, hay);
             free(s);
             if (k > 0) kv_enlaces_liberar(v, k);
             const double ya = ahora_ms() + 2;
@@ -290,6 +321,10 @@ static void probar_enlaces(void) {
         char *s = kv_doc_etiqueta(d, 0);
         COMPROBAR(s && strcmp(s, "A-") == 0, "vuelta %d: ya con memoria, etiqueta «%s»", vueltas, s ? s : "");
         free(s);
+        kv_capa *capas = NULL;
+        const int hay = kv_doc_capas(d, &capas);
+        COMPROBAR(hay == 1 && strcmp(capas[0].nombre, "Capa") == 0, "vuelta %d: ya con memoria, %d capas", vueltas, hay);
+        kv_capas_liberar(capas, hay);
         kv_doc_cerrar(d);
     }
     printf("sin_memoria, enlaces: %d vueltas\n", vueltas);
@@ -336,7 +371,139 @@ static void probar_turnos(void) {
     free(b);
 }
 
-int main(void) {
+/* Falla una sola reserva al guardar una nota, o al copiar las páginas a otro documento: si dice que lo ha hecho, no puede faltar nada. */
+static void probar_guardar(const char *cual, const uint8_t *b, size_t n) {
+    char ruta[256];
+    snprintf(ruta, sizeof(ruta), "%s/kv_sin_memoria_%d.pdf", KV_TMP, (int)getpid());
+    const kv_nota_nueva nota = {.clase = KV_NOTA_ICONO, .texto = "nueva", .caja = {20, 20, 44, 44}};
+    const kv_edicion cambios = {.nuevas = &nota, .n_nuevas = 1};
+    const kv_copiada hojas[PAGINAS] = {{0, 0}, {1, 0}, {2, 0}};
+    grande = 1;
+    kv_espera_memoria = 1;
+    kv_doc *limpio = kv_doc_abrir_memoria(b, n, NULL);
+    const kv_texto *todo = limpio ? kv_doc_texto(limpio, PAGINAS - 1) : NULL;
+    for (int copia = 0; copia < 2; copia++) {
+        int k = 0, bien = 0;
+        for (bool sigue = true; sigue && k < 20000; k += SALTO) {
+            kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+            COMPROBAR(d, "abrir");
+            if (!d) break;
+            atomic_store(&falta, false);
+            atomic_store(&solo_una, true);
+            atomic_store(&quedan, k);
+            const kv_err e = copia ? kv_doc_copiar_paginas(d, hojas, PAGINAS, ruta, -1) : kv_doc_guardar(d, &cambios, ruta, -1);
+            atomic_store(&quedan, INT_MAX);
+            sigue = atomic_load(&falta);
+            COMPROBAR(e == KV_OK || sigue, "sin que falte nada, da %d", (int)e);
+            kv_doc_cerrar(d);
+            if (e != KV_OK) continue;
+            bien++;
+            d = kv_doc_abrir(ruta, NULL);
+            const int paginas = kv_doc_paginas(d);
+            kv_nota *v = NULL;
+            const int notas = d ? kv_doc_notas(d, 0, &v) : 0;
+            const kv_texto *t = d ? kv_doc_texto(d, PAGINAS - 1) : NULL;
+            COMPROBAR(paginas == PAGINAS && notas == !copia && iguales(t, todo), "fallo %d%s: dice que ha %s, y hay %d páginas y %d notas", k, cual,
+                      copia ? "copiado" : "guardado", paginas, notas);
+            kv_texto_soltar(t);
+            kv_notas_liberar(v, notas);
+            kv_doc_cerrar(d);
+        }
+        printf("sin_memoria, %s%s: %d fallos\n", copia ? "copiar páginas" : "guardar", cual, k);
+        COMPROBAR(k > 4 && k < 20000 && bien > 0, "la prueba no vale");
+    }
+    unlink(ruta);
+    kv_texto_soltar(todo);
+    kv_doc_cerrar(limpio);
+}
+
+/* Lo mismo al sacar un adjunto. */
+static void probar_adjunto(const uint8_t *b, size_t n) {
+    char ruta[256];
+    snprintf(ruta, sizeof(ruta), "%s/kv_sin_memoria_%d.txt", KV_TMP, (int)getpid());
+    grande = 1;
+    int k = 0, bien = 0;
+    for (bool sigue = true; sigue && k < 20000; k += SALTO) {
+        kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+        kv_doc *otro = kv_doc_abrir_memoria(b, n, NULL); /* para saber cuál es sin que `d` haya leído nada */
+        kv_adjunto *v = NULL;
+        const int hay = kv_doc_adjuntos(otro, -1, &v), id = hay == 1 ? v[0].id : 0;
+        kv_adjuntos_liberar(v, hay);
+        kv_doc_cerrar(otro);
+        FILE *f = fopen(ruta, "wb");
+        COMPROBAR(d && id > 0 && f, "preparar: %d adjuntos", hay);
+        if (!d || id <= 0 || !f) abort();
+        atomic_store(&falta, false);
+        atomic_store(&solo_una, true);
+        atomic_store(&quedan, k);
+        const kv_err e = kv_doc_adjunto_guardar(d, id, fileno(f), 1 << 20, NULL);
+        atomic_store(&quedan, INT_MAX);
+        sigue = atomic_load(&falta);
+        fclose(f);
+        kv_doc_cerrar(d);
+        COMPROBAR(e == KV_OK || sigue, "sin que falte nada, da %d", (int)e);
+        if (e != KV_OK) continue;
+        bien++;
+        size_t m;
+        uint8_t *s = leer_fichero(ruta, &m);
+        COMPROBAR(m == 3000 && veces(s, m, "un renglon\n\n") == 250, "fallo %d: dice que lo ha guardado, y son %zu bytes", k, m);
+        free(s);
+    }
+    unlink(ruta);
+    printf("sin_memoria, adjunto: %d fallos\n", k);
+    COMPROBAR(k > 4 && k < 20000 && bien > 0, "la prueba no vale");
+}
+
+static void *soltar_la_primera(void *d) {
+    esperar_seguido(.002);
+    kv_dibujo_dejar(d, 0);
+    return NULL;
+}
+
+/* Falla una reserva al abrir la segunda instancia de dibujo: si se queda a medias, dibujaría mal hasta que se cerrase el documento. */
+static void probar_segunda(const char *cual, const uint8_t *b, size_t n) {
+    static uint8_t bueno[LADO * LADO * 4], px[LADO * LADO * 4];
+    const kv_pintar p = {.ancho = LADO, .alto = LADO, .w = LADO, .h = LADO, .hilos = 1};
+    grande = 1;
+    int k = 0, abiertas = 0;
+    for (bool sigue = true; sigue && k < 20000; k += SALTO) {
+        kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+        COMPROBAR(d, "abrir");
+        if (!d) break;
+        COMPROBAR(kv_doc_pintar(d, &p, bueno, LADO * 4) == 0, "con memoria");
+        pthread_t h;
+        COMPROBAR(kv_dibujo_tomar(d, false, KV_A_LA_VISTA) == 0, "la primera");
+        const bool hay = pthread_create(&h, NULL, soltar_la_primera, d) == 0;
+        if (!hay) kv_dibujo_dejar(d, 0);
+        atomic_store(&falta, false);
+        atomic_store(&solo_una, true);
+        atomic_store(&quedan, k);
+        const int i = kv_dibujo_tomar(d, false, KV_A_LA_VISTA); /* si no puede abrirla, espera a la primera */
+        atomic_store(&quedan, INT_MAX);
+        sigue = atomic_load(&falta);
+        if (hay) pthread_join(h, NULL);
+        kv_dibujo_dejar(d, i);
+        if (d->bp[1]) {
+            abiertas++;
+            COMPROBAR(kv_dibujo_tomar(d, false, KV_A_LA_VISTA) == 0, "la primera");
+            COMPROBAR(kv_doc_pintar(d, &p, px, LADO * 4) == 0 && memcmp(px, bueno, sizeof(px)) == 0, "fallo %d%s: la segunda dibuja otra cosa", k, cual);
+            kv_dibujo_dejar(d, 0);
+        }
+        kv_doc_cerrar(d);
+    }
+    printf("sin_memoria, segunda instancia%s: %d fallos\n", cual, k);
+    COMPROBAR(k > 4 && k < 20000 && abiertas > 0, "la prueba no vale");
+}
+
+static void con_letras(const char *cual, uint8_t *b, size_t n) {
+    probar_texto(cual, b, n);
+    probar_seguidas(cual, b, n);
+    probar_guardar(cual, b, n);
+    probar_segunda(cual, b, n);
+    free(b);
+}
+
+int main(int argc, char **argv) {
     size_t n;
     uint8_t *b = documento(&n);
     kv_err e;
@@ -383,7 +550,13 @@ int main(void) {
     COMPROBAR(r == KV_INCOMPLETA && px[0] == (uint8_t)(papel >> 16) && px[1] == (uint8_t)(papel >> 8) && px[2] == (uint8_t)papel, "girada: %d, %d %d %d", r, px[0], px[1], px[2]);
     kv_doc_cerrar(d);
     free(b);
-    probar_texto();
+    b = con_texto(&n);
+    con_letras("", b, n);
+    char ruta[1024]; /* el mismo texto, cifrado y sin contraseña para abrirlo */
+    snprintf(ruta, sizeof(ruta), "%s/vacia_aes_256_texto.pdf", argc > 1 ? argv[1] : "datos");
+    b = leer_fichero(ruta, &n);
+    probar_adjunto(b, n);
+    con_letras(", cifrado", b, n);
     probar_tamanos();
     probar_enlaces();
     probar_turnos();

@@ -162,6 +162,13 @@ static struct kv_textos *textos_de(kv_doc *d) {
     return d->textos;
 }
 
+/* Antes de dejar la lectura: lo leído a medias no vale, y las fuentes que se guardan pueden estar igual. */
+static void descartar(struct kv_textos *c, kv_glifos *g) {
+    g->falta = true;
+    kv_extractor_liberar(c->x);
+    c->x = NULL;
+}
+
 static const kv_texto *texto_de(kv_doc *d, int pagina, bool *falta) {
     if (!d || pagina < 0 || pagina >= kv_doc_paginas(d)) return vacio();
     pthread_mutex_lock(&d->mu_textos);
@@ -180,6 +187,7 @@ static const kv_texto *texto_de(kv_doc *d, int pagina, bool *falta) {
     t = en_cache(c, pagina);
     pthread_mutex_unlock(&d->mu_textos);
     if (!t) (void)kv_extraer(b, &c->x, pagina, NULL, NULL, &g);
+    if (g.falta || kv_lectura_falta(d)) descartar(c, &g);
     kv_lectura_dejar(d);
     if (t) return t;
 
@@ -353,6 +361,7 @@ bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *
             if (!b) break;
             version = d->v_bt;
             entera = kv_extraer(b, &c->x, pagina, cortar, k < INTENTOS ? &d->esperan : NULL, &g);
+            if (g.falta || kv_lectura_falta(d)) descartar(c, &g);
             kv_lectura_dejar(d);
         }
         if (entera) n = kv_texto_ordenar(&g, &cars);

@@ -220,6 +220,11 @@ static kv_err sacar(kv_doc *d, int id, salida *s) {
         if (n <= (q == OTROS ? ENTERO : ENTERO_EXPANDE)) entero = bp_decode_stream(l.b, &l.t, v, &n_entero);
         if (!entero) e = KV_E_FORMATO;
     }
+    if (kv_lectura_falta(d)) { /* cortado, o sin descifrar */
+        e = KV_E_MEMORIA;
+        free(entero);
+        entero = NULL;
+    }
     kv_lector_cerrar(&l);
 
     uint8_t *trozo = entero || e ? NULL : malloc(TROZO);

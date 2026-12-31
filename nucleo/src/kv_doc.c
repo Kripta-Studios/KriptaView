@@ -96,10 +96,11 @@ static void *hilo_tamanos(void *arg) {
             continue;
         }
         int hasta = i + 64 < d->n ? i + 64 : d->n;
-        const unsigned faltas = kv_faltas();
+        bool falta;
         do {
             const bool bien = medir(b, i, d->tam + 2 * (size_t)i);
-            if (kv_faltas() != faltas && sin_memoria < INTENTOS) break; /* puede estar a medias: se vuelve a mirar */
+            falta = sin_memoria < INTENTOS && kv_lectura_falta(d);
+            if (falta) break; /* puede estar a medias: se vuelve a mirar */
             malas = bien ? 0 : malas + 1;
         } while (++i < hasta && atomic_load_explicit(&d->esperan, memory_order_relaxed) == 0); /* una sola puede tardar */
         kv_lectura_dejar(d);
@@ -109,7 +110,7 @@ static void *hilo_tamanos(void *arg) {
             atomic_store_explicit(&d->n_tam, i, memory_order_release);
         }
         kv_ceder(d);
-        if (kv_faltas() != faltas && sin_memoria < INTENTOS && !kv_esperar_memoria(d, ++sin_memoria)) break;
+        if (falta && !kv_esperar_memoria(d, ++sin_memoria)) break;
     }
     return NULL;
 }
@@ -700,7 +701,7 @@ bp_doc *kv_lectura_tomar(kv_doc *d) {
     return NULL;
 }
 
-bool kv_lectura_falta(const kv_doc *d) { return kv_faltas() != d->faltas_bt; }
+bool kv_lectura_falta(const kv_doc *d) { return d->bt_a_medias || kv_faltas() != d->faltas_bt; }
 
 void kv_lectura_dejar(kv_doc *d) {
     if (kv_lectura_falta(d)) d->bt_a_medias = true;
@@ -727,7 +728,12 @@ int kv_dibujo_tomar(kv_doc *d, bool primera, kv_prisa prisa) {
     d->ocupado[i] = true;
     d->de_fondo[i] = prisa != KV_A_LA_VISTA;
     pthread_mutex_unlock(&d->mu_bp);
-    if (d->bp[i] || (d->bp[i] = abrir_motor(d))) {
+    const unsigned faltas = kv_faltas();
+    if (!d->bp[i] && (d->bp[i] = abrir_motor(d)) && kv_faltas() != faltas) { /* a medias, dibujaría mal hasta cerrar el documento */
+        cerrar_motor(d->bp[i]);
+        d->bp[i] = NULL;
+    }
+    if (d->bp[i]) {
         kv_capas_aplicar(d, d->bp[i], &d->v_bp[i]);
         return i;
     }

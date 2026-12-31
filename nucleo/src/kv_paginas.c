@@ -1164,6 +1164,7 @@ static bool escribir_copia(void *ctx, int fd) {
     if (!c->mal && !q->raro) escribir_tabla(c, info, q->cifrado, q->id);
     vaciar(c);
     for (int i = 0; i < c->n_f; i++) c->disco |= c->fs[i].l.d->fd >= 0 && !kv_archivo_quieto(c->fs[i].l.d, c->fs[i].toque);
+    for (int i = 0; i < c->n_f; i++) c->mal |= kv_lectura_falta(c->fs[i].l.d); /* se perdería lo que no se ha podido leer */
     return !c->mal && !c->disco && !q->raro;
 }
 

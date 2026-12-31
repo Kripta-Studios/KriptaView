@@ -938,6 +938,7 @@ static kv_err guardar(kv_doc *d, const kv_edicion *c, const char *ruta, int fd) 
         if (err == KV_OK && b.mal) err = KV_E_MEMORIA;
         kv_obra_liberar(&o);
     }
+    if (kv_lectura_falta(d)) err = KV_E_MEMORIA; /* se perdería lo que no se ha podido leer */
     cerrar_final(&f);
     kv_lector_cerrar(&l);
 

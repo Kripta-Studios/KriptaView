@@ -829,7 +829,6 @@ bool kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cort
         g->falta = true;
         return true;
     }
-    const unsigned faltas = kv_faltas();
     if ((*x)->bytes > MAX_FUENTES_BYTES) {
         soltar_fuentes(&(*x)->fuentes);
         (*x)->bytes = 0;
@@ -860,12 +859,7 @@ bool kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cort
         kvf_liberar(e.defecto);
         entera = !e.cortada;
     }
-    if (kv_faltas() != faltas || a.falta) {
-        g->falta = true;
-        soltar_fuentes(&(*x)->fuentes); /* alguna puede estar a medias */
-        (*x)->bytes = 0;
-        kvm_mapa_vaciar(&(*x)->sin_texto);
-    }
+    if (a.falta) g->falta = true;
     bp_arena_free(&a);
     return entera;
 }

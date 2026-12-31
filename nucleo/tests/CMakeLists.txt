@@ -49,7 +49,7 @@ kv_prueba(cambiado)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     kv_prueba(fat)
     target_link_options(kv_prueba_fat PRIVATE -Wl,--wrap=fstat,--wrap=fstatfs,--wrap=pread,--wrap=__pread_chk)
-    kv_prueba(sin_memoria)
+    kv_prueba(sin_memoria "${CMAKE_CURRENT_SOURCE_DIR}/datos")
     target_include_directories(kv_prueba_sin_memoria PRIVATE ../src) # kv_interno.h
     target_include_directories(kv_prueba_sin_memoria SYSTEM PRIVATE "${KV_MOTOR_DIR}/src")
     target_link_options(kv_prueba_sin_memoria PRIVATE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=posix_memalign,--wrap=aligned_alloc,--wrap=pthread_create)
