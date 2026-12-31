@@ -356,7 +356,7 @@ static void fijar(kv_doc *d, size_t n) {
     if (n > KV_COPIA_MAX) return;
     const size_t trozo = d->de_fiar ? n : 1 << 20;
     struct stat antes, st;
-    const bool mirar = !d->de_fiar && fstat(d->fd, &antes) == 0;
+    const bool mirar = !d->de_fiar && !d->clonado && fstat(d->fd, &antes) == 0;
     uint8_t *m = malloc(n);
     size_t k = 0;
     while (m && k < n) {
@@ -413,7 +413,7 @@ bool kv_archivo_intacto(const kv_doc *d) {
     struct stat st;
     if (atomic_load(&d->cambiado) || atomic_load(&d->con_ceros)) return false;
     if (fstat(d->fd, &st) != 0 || (uint64_t)st.st_size != d->n_archivo) return false;
-    return misma(modificado(&st), d->fecha);
+    return d->clonado || misma(modificado(&st), d->fecha);
 }
 
 struct timespec kv_archivo_toque(const kv_doc *d) {
@@ -509,14 +509,15 @@ bool kv_archivo_otro(kv_doc *d) {
 }
 
 /* `fd` pasa a ser del documento. `*a_medias`: alguien lo tocaba mientras se copiaba, reparaba o descifraba, o no se puede saber.
- * `espera`: si lo acaban de tocar, a que otro cambio no pueda llevar la misma fecha. */
-static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err, bool *a_medias, bool espera) {
+ * `espera`: si lo acaban de tocar, a que otro cambio no pueda llevar la misma fecha. `propio`: nadie más lo puede cambiar. */
+static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err, bool *a_medias, bool espera, bool propio) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) {
         close(fd);
         return fallo(NULL, err, KV_E_MEMORIA);
     }
     d->fd = fd;
+    d->clonado = propio;
     d->de_fiar = toque_de_fiar(fd);
     struct stat st;
     struct timespec antes = {-1, 0};
@@ -572,24 +573,33 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     return d;
 }
 
-static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_llave *de, kv_err *err) {
+static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_llave *de, bool propio, kv_err *err) {
     if (!ruta && fd < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
     for (int vez = 0;; vez++) {
         int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
         bool a_medias = false;
-        kv_doc *d = abrir_descriptor(mio, contrasena, de, err, &a_medias, vez > 0);
+        kv_doc *d = abrir_descriptor(mio, contrasena, de, err, &a_medias, vez > 0, propio);
         if (!a_medias || vez > 1) return d;
         kv_doc_cerrar(d);
     }
 }
 
 kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_err *err) {
-    return abrir(ruta, fd, contrasena, NULL, err);
+    return abrir(ruta, fd, contrasena, NULL, false, err);
 }
 
 kv_doc *kv_doc_abrir_como(const kv_doc *de, const char *ruta, int fd, kv_err *err) {
-    return abrir(ruta, fd, NULL, de && de->en_claro && de->llave.n ? &de->llave : NULL, err);
+    return abrir(ruta, fd, NULL, de && de->en_claro && de->llave.n ? &de->llave : NULL, false, err);
+}
+
+kv_doc *kv_abrir_foto(const kv_doc *de, int foto) {
+#ifdef _WIN32
+    const bool propia = false; /* allí no está probado que nadie más pueda abrirla: se sigue mirando la fecha */
+#else
+    const bool propia = true;
+#endif
+    return abrir(NULL, foto, NULL, de->en_claro && de->llave.n ? &de->llave : NULL, propia, NULL);
 }
 
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) { return kv_doc_abrir_clave(ruta, -1, NULL, err); }

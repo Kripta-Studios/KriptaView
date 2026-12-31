@@ -849,7 +849,7 @@ kv_err kv_de_la_foto(kv_doc *d, kv_doc **v) {
         if (foto_ahora(d) == KV_E_CAMBIADO) return KV_E_CAMBIADO;
     }
     int foto = atomic_load(&d->foto);
-    if (foto > 0) *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);
+    if (foto > 0) *v = kv_abrir_foto(d, foto - 1);
     return *v || intacto ? KV_OK : KV_E_CAMBIADO;
 }
 
@@ -857,7 +857,7 @@ kv_err kv_otra_vez(kv_doc *d, kv_doc **v) {
     kv_doc_soltar_memoria(d); /* el motor puede recordar ceros */
     int foto = atomic_load(&d->foto);
     if (foto > 0) {
-        *v = kv_doc_abrir_como(d, NULL, foto - 1, NULL);
+        *v = kv_abrir_foto(d, foto - 1);
     } else if (kv_archivo_intacto(d)) {
         struct timespec toque = kv_archivo_asentado(d);
         *v = kv_doc_abrir_como(d, NULL, d->fd, NULL);

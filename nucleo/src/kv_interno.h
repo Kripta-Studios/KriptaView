@@ -107,6 +107,9 @@ bool kv_archivo_quieto(const kv_doc *d, struct timespec desde); /* intacto, y si
 /* El documento con el que hay que guardar: NULL en `*v` si vale `d`, u otro que cierra quien llama, abierto desde la foto.
  * KV_E_CAMBIADO si han cambiado el fichero y no la hay. */
 kv_err kv_de_la_foto(kv_doc *d, kv_doc **v);
+/* La foto no tiene nombre y su descriptor es nuestro: nadie más la puede cambiar. Va como `clonado`: ni su fecha (en FAT32, macOS
+ * la mueve solo) ni su tamaño se miran mientras se guarda. En Windows, sí. */
+kv_doc *kv_abrir_foto(const kv_doc *de, int foto);
 /* Lo han tocado mientras se guardaba: otro sin nada de lo que ya se leyó, desde la foto o, si el fichero ha quedado como estaba,
  * desde él. */
 kv_err kv_otra_vez(kv_doc *d, kv_doc **v);

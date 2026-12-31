@@ -375,6 +375,65 @@ static void en_plena_copia(const char *ruta, const uint8_t *b, size_t n, bool as
     free(c);
 }
 
+typedef struct movida { int fd; atomic_bool basta; } movida;
+
+static void *mover_fecha(void *p) {
+    movida *m = p;
+    while (!atomic_load(&m->basta)) {
+        struct stat st;
+        if (fstat(m->fd, &st)) abort();
+        const struct timespec t[2] = {{st.st_mtime, 0}, {st.st_mtime + 2, 0}};
+        if (futimens(m->fd, t)) abort();
+        esperar_seguido(0.02);
+    }
+    return NULL;
+}
+
+static bool mide(int fd, size_t n) {
+    struct stat st;
+    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (size_t)st.st_size == n;
+}
+
+/* A la foto se le mueve la fecha sin que nadie la toque, como hace macOS en FAT32: es nuestra, y se guarda igual. */
+static void foto_movida(const char *ruta, const uint8_t *b, size_t n) {
+    enum { FD = 64 };
+    char junto[320];
+    snprintf(junto, sizeof(junto), "%s.junto", ruta);
+    escribir_todo(ruta, b, n);
+    kv_doc *d = kv_doc_abrir(ruta, NULL);
+    if (!d) abort();
+    bool antes[FD];
+    for (int i = 0; i < FD; i++) antes[i] = mide(i, n);
+    (void)kv_doc_asegurar(d, KV_TMP);
+    ESPERAR(kv_doc_asegurar(d, KV_TMP));
+    movida m = {-1, false};
+    for (int i = 0; i < FD; i++)
+        if (!antes[i] && mide(i, n)) m.fd = i;
+    if (m.fd >= 0) { /* si no, se lee de un clon y no hace falta */
+        if (truncate(ruta, 0)) abort(); /* solo queda la foto */
+        pthread_t h;
+        if (pthread_create(&h, NULL, mover_fecha, &m) != 0) abort();
+        const kv_copiada uno = {.pagina = 0};
+        kv_nota_nueva nueva = {.pagina = 0, .clase = KV_NOTA_ICONO, .caja = {10, 10, 30, 30}, .texto = "mía"};
+        kv_edicion x = {.nuevas = &nueva, .n_nuevas = 1};
+        for (int k = 0; k < 3; k++) {
+            kv_err e = k == 0 ? kv_doc_copiar(d, junto, -1) : k == 1 ? kv_doc_guardar(d, &x, junto, -1) : kv_doc_copiar_paginas(d, &uno, 1, junto, -1);
+            COMPROBAR(e == KV_OK && !con_hueco(junto), "foto con la fecha movida, %d: da %d", k, (int)e);
+            if (e == KV_OK && k == 0) {
+                size_t c;
+                uint8_t *q = leer_fichero(junto, &c);
+                COMPROBAR(c == n && memcmp(q, b, n) == 0, "foto con la fecha movida: la copia no es igual");
+                free(q);
+            }
+            remove(junto);
+        }
+        atomic_store(&m.basta, true);
+        pthread_join(h, NULL);
+    }
+    printf("foto con la fecha movida: %s\n", m.fd >= 0 ? "probada" : "no hace falta");
+    kv_doc_cerrar(d);
+}
+
 /* Lo mismo mientras se abre uno de los que se copian a memoria: con huecos se puede leer, pero no guardar. */
 static void a_medio_abrir(void) {
     enum { VUELTAS = 40 };
@@ -518,6 +577,7 @@ static void a_medias(void) {
     printf("a medias: %.0f ms por página, %d enteras de %d; repuesto, %d\n", tarda * 1e3, enteras, VUELTAS + 1, enteras_repuestas);
     en_plena_copia(ruta, b, n, false);
     en_plena_copia(ruta, b, n, true);
+    foto_movida(ruta, b, n);
     con_permisos(ruta, b, n);
     remove(ruta);
     free(b);
