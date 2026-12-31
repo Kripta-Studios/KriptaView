@@ -533,6 +533,7 @@ static bool empieza_en(const uint8_t *d, size_t n, size_t p, const char *que) {
 
 int64_t kv_ultimo_xref(const uint8_t *d, size_t n, bp_arena *ar) {
     size_t suelo = n > 16384 ? n - 16384 : 0, p = n;
+    bp_trozos_pedir(d + suelo, n - suelo);
     while (p > suelo && !empieza_en(d, n, p, "startxref")) p--;
     if (!empieza_en(d, n, p, "startxref")) return -1;
     p += 9;
@@ -542,8 +543,10 @@ int64_t kv_ultimo_xref(const uint8_t *d, size_t n, bp_arena *ar) {
 const bp_val *kv_trailer(const uint8_t *d, size_t n, bp_arena *ar, int64_t pos, bool *flujo) {
     size_t p = (size_t)pos;
     if (pos < 0 || (uint64_t)pos >= n) return NULL;
+    bp_trozos_pedir(d + p, 4096);
     while (p < n && d[p] <= ' ') p++;
     *flujo = !empieza_en(d, n, p, "xref");
+    bp_trozos_hasta(d + p, *flujo ? "endstream" : "startxref");
     if (!*flujo) {
         const uint8_t *t = memmem(d + p, n - p, "trailer", 7);
         if (!t) return NULL;

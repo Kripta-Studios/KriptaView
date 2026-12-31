@@ -116,7 +116,7 @@ static void *hilo_tamanos(void *arg) {
 int kv_doc_medir(kv_doc *d, int ms) {
     if (!d) return 0;
     const double limite = ahora_ms() + ms;
-    while (!d->hay_hilo_tam && ahora_ms() < limite) {
+    while (!d->hay_hilo_tam && !bp_trozos_quedan(d->datos) && ahora_ms() < limite) { /* cada página está en un sitio del fichero */
         int i = atomic_load(&d->n_tam);
         bp_doc *b = i < d->n ? kv_lectura_tomar(d) : NULL;
         if (!b) break;
@@ -336,7 +336,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     do {
         medir(d->bp[0], i, d->tam + 2 * (size_t)i);
         i++;
-    } while (i < d->n && ((i & 7) != 0 || ahora_ms() < limite));
+    } while (i < d->n && !bp_trozos_quedan(d->datos) && ((i & 7) != 0 || ahora_ms() < limite));
     d->tam0[0] = d->tam[0];
     d->tam0[1] = d->tam[1];
     if (kv_faltas() != faltas) i = 0; /* pueden estar a medias: el hilo las vuelve a mirar */

@@ -346,6 +346,7 @@ static bool reparar(reparo *r) {
 
 bool kv_reparar(const uint8_t *datos, size_t n, uint8_t **salida, size_t *n_salida) {
     reparo r = {.d = datos, .n = n};
+    bp_trozos_todo(datos);
     bool bien = reparar(&r);
     free(r.o);
     free(r.tr);
@@ -363,6 +364,7 @@ bp_doc *kv_abrir_tapado(const uint8_t *datos, size_t n, uint8_t **copia, size_t 
     bp_arena a;
     bp_arena_init(&a, 4096);
     bool flujo;
+    bp_trozos_todo(datos);
     int64_t prev = kv_ultimo_xref(datos, n, &a), m;
     const bp_val *tr = kv_trailer(datos, n, &a, prev, &flujo), *raiz = bp_dict_get(tr, "Root"), *v;
     kv_buf b = {0};
@@ -406,6 +408,7 @@ bp_doc *kv_abrir_tapado(const uint8_t *datos, size_t n, uint8_t **copia, size_t 
  * se puede confiar en ella. */
 bool kv_tabla_corrida(const bp_doc *b) {
     enum { MIRAR = 8, BUSCAR = 4096 };
+    if (bp_trozos_quedan(b->data)) return false; /* no se baja nada solo por mirarlo: al primer objeto que no esté en su sitio, el motor lo pide todo */
     for (int num = 1, vistos = 0; num < b->xref_cap && num < BUSCAR && vistos < MIRAR; num++) {
         size_t p = 0;
         if (b->xref32) p = b->xref32[num] < 0x80000000u ? b->xref32[num] : 0;

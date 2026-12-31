@@ -402,6 +402,7 @@ size_t kv_posicion(const bp_doc *b, int num) {
 int kv_generacion(const bp_doc *b, int num) {
     size_t p = kv_posicion(b, num);
     if (p == 0) return 0;
+    bp_trozos_pedir(b->data + p, 256);
     bp_arena a;
     bp_arena_init(&a, 256);
     (void)bp_parse_obj_at(NULL, &a, b->data, b->data_len, &p);

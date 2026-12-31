@@ -62,6 +62,10 @@ kv_prueba(paginas)
 kv_prueba(reciclar)
 kv_prueba(cifrado "${CMAKE_CURRENT_SOURCE_DIR}/datos")
 kv_prueba(firmas "${CMAKE_CURRENT_SOURCE_DIR}/datos/firmas")
+if(BP_TROZOS AND NOT EMSCRIPTEN) # lo que usa la web para abrir un PDF antes de bajarlo entero
+    file(GLOB enteros "${CMAKE_CURRENT_SOURCE_DIR}/datos/*.pdf" "${CMAKE_CURRENT_SOURCE_DIR}/datos/firmas/*.pdf")
+    kv_prueba(trozos ${enteros})
+endif()
 
 # El planificador, con dobles de kv_doc_*: sin motor ni PDF
 if(WIN32)
