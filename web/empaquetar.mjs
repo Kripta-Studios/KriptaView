@@ -1,24 +1,72 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Lo que se reparte: SALIDA/{web,chrome,firefox}. SALIDA no puede existir; aquí no se borra nada.
 // Uso: node web/empaquetar.mjs COMPILADO SALIDA. COMPILADO es la carpeta de emcmake, con vista.wasm dentro.
-import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto';
+// En web/, cada fichero lleva su suma en el nombre (app.0123456789.js) y va también en Brotli y gzip. Todo son rutas relativas.
+import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import { createHash } from 'node:crypto';
 const [,, compilado, salida] = process.argv, aqui = import.meta.dirname, repo = path.dirname(aqui);
 const version = /KV_VERSION "([\d.]+)"/.exec(fs.readFileSync(`${repo}/nucleo/include/kv.h`, 'utf8'))[1];
+if (!fs.readFileSync(`${aqui}/js/ajustes.js`, 'utf8').includes(`VERSION = '${version}'`)) throw new Error('js/ajustes.js no dice la versión del núcleo');
 const COMUN = {
-  ...Object.fromEntries(['index.html', 'estilo.css', 'iconos.svg', 'js', 'motor/obrero.js'].map(f => [f, `${aqui}/${f}`])),
-  'icono.svg': `${repo}/docs/icono.svg`, 'icono.png': `${repo}/docs/icono.png`, letras: `${repo}/nucleo/fuentes`,
+  ...Object.fromEntries(['index.html', 'estilo.css', 'js', 'motor/obrero.js'].map(f => [f, `${aqui}/${f}`])),
+  'icono.svg': `${repo}/docs/icono.svg`, 'icono.png': `${repo}/docs/icono.png`, letras: `${compilado}/web/motor/letras`,
   'motor/kv.mjs': `${compilado}/web/motor/kv.mjs`, 'motor/kv.wasm': `${compilado}/web/motor/kv.wasm`, 'vista.wasm': `${compilado}/vista.wasm`,
 };
 const editar = (f, hacer) => fs.writeFileSync(f, hacer(fs.readFileSync(f, 'utf8')));
+const listar = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.relative(d, path.join(e.parentPath, e.name)).replaceAll(path.sep, '/')).sort();
+
+// La licencia y los avisos de lo que va dentro, como en las demás versiones.
+const texto = f => fs.readFileSync(f, 'utf8').trim(), letras = `${compilado}/web/motor/letras`;
+const licencias = fs.readdirSync(`${repo}/motor/LICENSES`).sort().map(f => [f, `${repo}/motor/LICENSES/${f}`]).concat(fs.readdirSync(letras).filter(f => f.endsWith('.txt')).map(f => [f, `${letras}/${f}`]), fs.readdirSync(`${repo}/motor`).filter(f => f.startsWith('COPYING.')).map(f => [f, `${repo}/motor/${f}`]));
+const avisos = [texto(`${repo}/NOTICE`), texto(`${repo}/motor/NOTICE`), ...licencias.map(([n, f]) => `${n}\n\n${texto(f)}`), texto(`${repo}/LICENSE`)].join(`\n\n${'-'.repeat(72)}\n\n`);
+
 fs.mkdirSync(salida);
-for (const d of ['web', 'chrome', 'firefox']) for (const [a, de] of Object.entries(COMUN)) fs.cpSync(de, path.join(salida, d, a), { recursive: true });
+for (const d of ['web', 'chrome', 'firefox']) {
+  for (const [a, de] of Object.entries(COMUN)) fs.cpSync(de, path.join(salida, d, a), { recursive: true, filter: f => !/\.(txt|DS_Store)$/.test(f) });
+  fs.writeFileSync(`${salida}/${d}/avisos.txt`, avisos);
+}
 for (const d of ['chrome', 'firefox']) {
   fs.cpSync(`${aqui}/extension/${d}`, `${salida}/${d}`, { recursive: true });
   editar(`${salida}/${d}/manifest.json`, s => s.replace(/"version": ".*"/, `"version": "${version}"`));
   // la política va en el manifiesto; el resto de esas líneas es de la aplicación instalable
   editar(`${salida}/${d}/index.html`, s => s.replace(/^.*(Content-Security-Policy|rel="manifest").*\n/gm, ''));
 }
-fs.copyFileSync(`${aqui}/app.webmanifest`, `${salida}/web/app.webmanifest`);
-const todos = fs.readdirSync(`${salida}/web`, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.relative(`${salida}/web`, path.join(e.parentPath, e.name))).sort();
-const suma = createHash('sha256'); for (const f of todos) suma.update(f).update(fs.readFileSync(`${salida}/web/${f}`));
-fs.writeFileSync(`${salida}/web/sw.js`, fs.readFileSync(`${aqui}/sw.js`, 'utf8').replace("'desarrollo', FICHEROS = []", `'${version}-${suma.digest('hex').slice(0, 12)}', FICHEROS = ${JSON.stringify(['./', ...todos])}`));
+
+/* ---------- la web: cada nombre, con la suma de lo que lleva dentro ---------- */
+
+const web = `${salida}/web`, suma = b => createHash('sha256').update(b).digest('hex');
+const nuevos = new Map(), enCurso = new Set(), hay = new Set(listar(web));
+/** Cambia en `f` lo que nombre a otro fichero de la web: '../motor/kv.wasm' es una ruta desde la carpeta de `f`. */
+const enlazar = (f, s) => s.replace(/(["'])((?:\.{1,2}\/)*[\w-][\w./-]*\.\w+)\1/g, (todo, q, r) => {
+  const a = path.posix.join(path.posix.dirname(f), r);
+  if (!hay.has(a) || a === f) return todo;
+  const b = path.posix.relative(path.posix.dirname(f), nombrar(a));
+  return q + (r.startsWith('.') && !b.startsWith('.') ? `./${b}` : b) + q;
+});
+function nombrar(f) {
+  if (nuevos.has(f)) return nuevos.get(f);
+  if (enCurso.has(f)) throw new Error(`${f} se nombra a sí mismo a través de otros`);
+  enCurso.add(f);
+  const e = path.posix.extname(f), esTexto = ['.js', '.mjs'].includes(e), b = esTexto ? Buffer.from(enlazar(f, fs.readFileSync(`${web}/${f}`, 'utf8'))) : fs.readFileSync(`${web}/${f}`);
+  const n = `${f.slice(0, -e.length)}.${suma(b).slice(0, 10)}${e}`;
+  if (esTexto) fs.writeFileSync(`${web}/${f}`, b);
+  fs.renameSync(`${web}/${f}`, `${web}/${n}`); nuevos.set(f, n);
+  return n;
+}
+// Sin sangría ni comentarios de línea entera, salvo la licencia: los ficheros originales están en el repositorio.
+for (const f of hay) if (/^(js|motor)\/.*\.js$|\.css$/.test(f)) editar(`${web}/${f}`, s => s.split('\n').map((l, i) => i ? l.trimStart() : l).filter(l => l && !/^(\/\/(?! SPDX)|\/\*.*\*\/$)/.test(l)).join('\n').replace(/^\/\*\*?(?! SPDX)[^]*?\*\/\n/gm, ''));
+for (const f of hay) if (f !== 'index.html') nombrar(f);
+editar(`${web}/index.html`, s => enlazar('index.html', s));
+fs.writeFileSync(`${web}/app.webmanifest`, enlazar('app.webmanifest', fs.readFileSync(`${aqui}/app.webmanifest`, 'utf8')));
+const todos = listar(web), total = createHash('sha256');
+for (const f of todos) total.update(f).update(fs.readFileSync(`${web}/${f}`));
+const nombre = `${version}-${total.digest('hex').slice(0, 12)}`;
+fs.writeFileSync(`${web}/sw.js`, fs.readFileSync(`${aqui}/sw.js`, 'utf8').replace("'desarrollo', FICHEROS = []", `'${nombre}', FICHEROS = ${JSON.stringify(['./', ...todos.filter(f => f !== 'index.html')])}`));
+
+const cuenta = { interfaz: 0, motor: 0, letras: 0 };
+for (const f of listar(web)) {
+  const b = fs.readFileSync(`${web}/${f}`), br = zlib.brotliCompressSync(b, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_LGWIN]: 24, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: b.length } }), gz = zlib.gzipSync(b, { level: 9 });
+  if (!f.endsWith('.png')) { fs.writeFileSync(`${web}/${f}.br`, br); fs.writeFileSync(`${web}/${f}.gz`, gz); }
+  if (/^(js|estilo|index|sw)/.test(f)) cuenta.interfaz += br.length; else if (/^(motor|vista)/.test(f)) cuenta.motor += br.length; else if (f.startsWith('letras')) cuenta.letras += br.length;
+}
+fs.writeFileSync(`${web}/version.txt`, `${nombre}\n`);
+console.log(`${nombre} · en Brotli: interfaz ${cuenta.interfaz} B, motor ${cuenta.motor} B, letras ${cuenta.letras} B`);

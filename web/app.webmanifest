@@ -5,9 +5,32 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#d5d8e0",
-  "theme_color": "#e4e2de",
-  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml" }],
-  "file_handlers": [{ "action": "./", "accept": { "application/pdf": [".pdf"] }, "launch_type": "multiple-clients" }],
-  "launch_handler": { "client_mode": "navigate-new" }
+  "background_color": "#fbf8ff",
+  "theme_color": "#f0edf7",
+  "icons": [
+    {
+      "src": "icono.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "icono.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": {
+        "application/pdf": [
+          ".pdf"
+        ]
+      },
+      "launch_type": "multiple-clients"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "navigate-new"
+  }
 }
