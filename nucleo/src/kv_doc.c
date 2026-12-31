@@ -10,7 +10,7 @@
 #if defined(__APPLE__)
 #include <sys/clonefile.h>
 #include <sys/mount.h>
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__EMSCRIPTEN__)
 #include <sys/vfs.h>
 #endif
 

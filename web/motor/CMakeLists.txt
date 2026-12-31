@@ -5,7 +5,7 @@ target_compile_options(kv PRIVATE ${KV_AVISOS})
 target_link_libraries(kv PRIVATE kriptaview)
 # Lo que no dibuja, por tamaño: el núcleo, la estructura del PDF y los programas de letra
 target_compile_options(kriptaview PRIVATE -Os)
-foreach(fuente bp_pdf kripta_fuentes kripta_fnt_prog kripta_cifra bp_fax)
+foreach(fuente documento/bp_pdf fuentes/kripta_fuentes fuentes/kripta_fnt_prog documento/kripta_cifra imagen/bp_fax)
     set_property(SOURCE "${KV_MOTOR_DIR}/src/${fuente}.c" TARGET_DIRECTORY kret_pdf_engine PROPERTY COMPILE_OPTIONS -Os)
 endforeach()
 # Lo que obrero.js llama del núcleo sin pasar por puente.c
