@@ -16,17 +16,17 @@ find_program(GLIB_COMPILE_RESOURCES glib-compile-resources REQUIRED)
 
 set(icono "${PROJECT_SOURCE_DIR}/docs/icono.svg")
 set(recursos "${CMAKE_CURRENT_BINARY_DIR}/recursos")
-set(origen --manual-register "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos.xml")
+set(origen --manual-register "--sourcedir=${PROJECT_SOURCE_DIR}/docs" "${CMAKE_CURRENT_SOURCE_DIR}/recursos/recursos.xml")
 add_custom_command(OUTPUT "${recursos}.c" "${recursos}.h"
     COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-source "--target=${recursos}.c" ${origen}
     COMMAND "${GLIB_COMPILE_RESOURCES}" --generate-header "--target=${recursos}.h" ${origen}
-    DEPENDS recursos.xml "${icono}" VERBATIM)
-add_library(kv_linux OBJECT ventana.c tema.c iconos.c archivos.c lienzo.c entrada.c tactil.c panel.c interaccion.c buscar.c documento.c
-    formulario.c calculos.c rotulos.c accesible.c edicion.c anotar.c comentario.c posicion.c renglones.c capas.c adjuntos.c
-    extraer.c imagenes.c firma.c firmas.c confianza.c diferencias.c comparar.c orden.c organizar.c origenes.c vista_orden.c
-    trazos.c recientes.c inicio.c flotante.c hoja.c sitio.c guardado.c textos.c
+    DEPENDS recursos/recursos.xml "${icono}" VERBATIM)
+add_library(kv_linux OBJECT fuente/ventana.c fuente/tema.c fuente/iconos.c fuente/archivos.c fuente/lienzo.c fuente/entrada.c fuente/tactil.c fuente/panel.c fuente/interaccion.c fuente/buscar.c fuente/documento.c
+    fuente/formulario.c fuente/calculos.c fuente/rotulos.c fuente/accesible.c fuente/edicion.c fuente/anotar.c fuente/comentario.c fuente/posicion.c fuente/renglones.c fuente/capas.c fuente/adjuntos.c
+    fuente/extraer.c fuente/imagenes.c fuente/firma.c fuente/firmas.c fuente/confianza.c fuente/diferencias.c fuente/comparar.c fuente/orden.c fuente/organizar.c fuente/origenes.c fuente/vista_orden.c
+    fuente/trazos.c fuente/recientes.c fuente/inicio.c fuente/flotante.c fuente/hoja.c fuente/sitio.c fuente/guardado.c fuente/textos.c
     "${recursos}.c" "${recursos}.h")
-target_include_directories(kv_linux PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(kv_linux PUBLIC fuente PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
 target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK m)
 if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
@@ -35,32 +35,32 @@ if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
     target_include_directories(kv_linux SYSTEM PRIVATE ${CRYPTO_INCLUDE_DIRS})
     target_link_libraries(kv_linux PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 endif()
-add_executable(kriptaview_gtk main.c)
+add_executable(kriptaview_gtk fuente/main.c)
 set_target_properties(kriptaview_gtk PROPERTIES OUTPUT_NAME kriptaview)
 target_link_libraries(kriptaview_gtk PRIVATE kv_linux)
 
 if(KV_PRUEBAS)
-    add_executable(kv_prueba_orden orden.c prueba_orden.c)
-    target_include_directories(kv_prueba_orden PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include")
+    add_executable(kv_prueba_orden fuente/orden.c pruebas/prueba_orden.c)
+    target_include_directories(kv_prueba_orden PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/include")
     add_test(NAME orden COMMAND kv_prueba_orden)
 
-    add_executable(kv_prueba_sitio sitio.c prueba_sitio.c)
+    add_executable(kv_prueba_sitio fuente/sitio.c pruebas/prueba_sitio.c)
     target_compile_definitions(kv_prueba_sitio PRIVATE _GNU_SOURCE)
     target_link_libraries(kv_prueba_sitio PRIVATE kriptaview)
-    target_include_directories(kv_prueba_sitio PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include" "${PROJECT_SOURCE_DIR}/motor/include" "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_include_directories(kv_prueba_sitio PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/include" "${PROJECT_SOURCE_DIR}/motor/include" "${PROJECT_SOURCE_DIR}/nucleo/tests")
     add_test(NAME sitio COMMAND kv_prueba_sitio)
 
     pkg_check_modules(DIBUJO REQUIRED IMPORTED_TARGET cairo glib-2.0)
-    add_executable(kv_prueba_diferencias diferencias.c prueba_diferencias.c)
-    target_include_directories(kv_prueba_diferencias PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    add_executable(kv_prueba_diferencias fuente/diferencias.c pruebas/prueba_diferencias.c)
+    target_include_directories(kv_prueba_diferencias PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_diferencias PRIVATE kriptaview PkgConfig::DIBUJO m)
     add_test(NAME diferencias COMMAND kv_prueba_diferencias)
 
     # Probar también el caso de ejecutar el visor sin la biblioteca.
     # Los certificados de ensayo se crean en memoria, sin cambiar el equipo.
     function(prueba_confianza nombre)
-        add_executable(kv_prueba_${nombre} confianza.c prueba_confianza.c)
-        target_include_directories(kv_prueba_${nombre} PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/include")
+        add_executable(kv_prueba_${nombre} fuente/confianza.c pruebas/prueba_confianza.c)
+        target_include_directories(kv_prueba_${nombre} PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/include")
         if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
             target_compile_definitions(kv_prueba_${nombre} PRIVATE KV_CONFIANZA=1)
             target_include_directories(kv_prueba_${nombre} SYSTEM PRIVATE ${CRYPTO_INCLUDE_DIRS})
@@ -75,8 +75,8 @@ if(KV_PRUEBAS)
         target_link_libraries(kv_prueba_confianza PRIVATE PkgConfig::CRYPTO)
     endif()
 
-    add_executable(kv_prueba_gtk pruebas.c prueba_salida.c prueba_tactil.c prueba_guardado.c prueba_calculos.c
-        prueba_posicion.c prueba_imagenes.c prueba_organizar.c prueba_firmas.c prueba_colores.c)
+    add_executable(kv_prueba_gtk pruebas/pruebas.c pruebas/prueba_salida.c pruebas/prueba_tactil.c pruebas/prueba_guardado.c pruebas/prueba_calculos.c
+        pruebas/prueba_posicion.c pruebas/prueba_imagenes.c pruebas/prueba_organizar.c pruebas/prueba_firmas.c pruebas/prueba_colores.c)
     target_include_directories(kv_prueba_gtk PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_gtk PRIVATE kv_linux)
     target_link_options(kv_prueba_gtk PRIVATE "-Wl,--wrap=g_application_release")
@@ -91,7 +91,7 @@ if(KV_PRUEBAS)
     add_test(NAME gtk COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_gtk>)
     set_tests_properties(gtk PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
-    add_executable(kv_prueba_interfaz prueba_interfaz.c)
+    add_executable(kv_prueba_interfaz pruebas/prueba_interfaz.c)
     target_include_directories(kv_prueba_interfaz PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_interfaz PRIVATE kv_linux)
     target_compile_definitions(kv_prueba_interfaz PRIVATE
@@ -100,24 +100,24 @@ if(KV_PRUEBAS)
         KV_PDF_PROTEGIDO="${PROJECT_SOURCE_DIR}/nucleo/tests/datos/aes_256.pdf")
     add_test(NAME gtk_interfaz COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_interfaz>)
     set_tests_properties(gtk_interfaz PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
-    add_executable(kv_prueba_cierre prueba_cierre.c)
+    add_executable(kv_prueba_cierre pruebas/prueba_cierre.c)
     target_include_directories(kv_prueba_cierre PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_cierre PRIVATE kv_linux)
     add_test(NAME gtk_cierre COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_cierre>)
     set_tests_properties(gtk_cierre PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
-    add_executable(kv_prueba_largo prueba_largo.c)
+    add_executable(kv_prueba_largo pruebas/prueba_largo.c)
     target_include_directories(kv_prueba_largo PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_largo PRIVATE kv_linux)
     add_test(NAME gtk_largo COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_largo>)
     set_tests_properties(gtk_largo PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
-    add_executable(kv_prueba_avisos prueba_avisos.c)
+    add_executable(kv_prueba_avisos pruebas/prueba_avisos.c)
     target_include_directories(kv_prueba_avisos PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_avisos PRIVATE kv_linux)
     add_test(NAME gtk_avisos COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/pantalla.sh" $<TARGET_FILE:kv_prueba_avisos>)
     set_tests_properties(gtk_avisos PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
-    add_executable(kv_prueba_ventanas prueba_ventanas.c)
+    add_executable(kv_prueba_ventanas pruebas/prueba_ventanas.c)
     target_include_directories(kv_prueba_ventanas PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_link_libraries(kv_prueba_ventanas PRIVATE kv_linux)
     target_compile_definitions(kv_prueba_ventanas PRIVATE
@@ -127,15 +127,15 @@ if(KV_PRUEBAS)
     set_tests_properties(gtk_ventanas PROPERTIES TIMEOUT 300 ENVIRONMENT "G_DEBUG=fatal-criticals")
 
     # Ventanas del visor sobre el cuaderno de ejemplo, en una pantalla aislada.
-    add_executable(kv_capturas EXCLUDE_FROM_ALL capturas.c)
+    add_executable(kv_capturas EXCLUDE_FROM_ALL herramientas/capturas.c)
     target_compile_definitions(kv_capturas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
     target_link_libraries(kv_capturas PRIVATE kv_linux)
-    add_executable(kv_pantallas EXCLUDE_FROM_ALL pantallas.c)
+    add_executable(kv_pantallas EXCLUDE_FROM_ALL herramientas/pantallas.c)
     target_compile_definitions(kv_pantallas PRIVATE KV_CUADERNO="${PROJECT_SOURCE_DIR}/docs/muestras/mareas.pdf")
     target_link_libraries(kv_pantallas PRIVATE kv_linux)
 
     # Se compila solo si se pide el objetivo. Mide los mismos objetos y observa las piezas que recibe el lienzo.
-    add_executable(kv_medicion EXCLUDE_FROM_ALL medicion.c)
+    add_executable(kv_medicion EXCLUDE_FROM_ALL herramientas/medicion.c)
     target_link_libraries(kv_medicion PRIVATE kv_linux)
     target_link_options(kv_medicion PRIVATE "-Wl,--wrap=kv_teselas_fotograma")
 endif()
@@ -154,7 +154,7 @@ endforeach()
 install(FILES ${fuentes} DESTINATION "${CMAKE_INSTALL_DATADIR}/kriptaview/fuentes")
 
 install(TARGETS kriptaview_gtk RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(FILES com.kriptastudios.KriptaView.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+install(FILES recursos/com.kriptastudios.KriptaView.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "${icono}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
         RENAME com.kriptastudios.KriptaView.svg)
 set(doc "${CMAKE_INSTALL_DATADIR}/doc/kriptaview")
@@ -164,7 +164,7 @@ add_custom_target(kv_avisos
             "${PROJECT_SOURCE_DIR}" "${KV_MOTOR_DIR}" "${licencias}"
     VERBATIM)
 add_dependencies(kriptaview_gtk kv_avisos)
-install(FILES copyright "${PROJECT_SOURCE_DIR}/docs/ATAJOS.md" DESTINATION "${doc}")
+install(FILES recursos/copyright "${PROJECT_SOURCE_DIR}/docs/ATAJOS.md" DESTINATION "${doc}")
 install(DIRECTORY "${licencias}" DESTINATION "${doc}")
 
 if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")

@@ -7,12 +7,12 @@ Con el submódulo del motor ya descargado, usa las dependencias de [compilación
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKV_NATIVO=OFF -DKV_PRUEBAS=ON
 cmake --build build --parallel 2 --target kriptaview_gtk kv_medicion
-python3 linux/medir.py build/linux/kv_medicion --sway --salida medidas
+python3 linux/herramientas/medir.py build/linux/kv_medicion --sway --salida medidas
 ```
 
-[El lanzador](../linux/medir.py) crea un perfil temporal y un [atlas de veinte páginas](../linux/atlas.py), alterna texto, curvas e imágenes y gira el papel cada tres páginas. En la primera hay enlaces, un comentario y dos campos de formulario. Ejecuta siete procesos seguidos y conserva sus resultados en la carpeta nueva `medidas`. Muestra medianas, mínimos y máximos. Puedes añadir `--pdf ejemplo.pdf` para usar un documento propio y cambiar `--repeticiones`, `--velocidad` y `--segundos`. Usa un PDF con suficientes páginas para que el desplazamiento no llegue al final.
+[El lanzador](../linux/herramientas/medir.py) crea un perfil temporal y un [atlas de veinte páginas](../linux/herramientas/atlas.py), alterna texto, curvas e imágenes y gira el papel cada tres páginas. En la primera hay enlaces, un comentario y dos campos de formulario. Ejecuta siete procesos seguidos y conserva sus resultados en la carpeta nueva `medidas`. Muestra medianas, mínimos y máximos. Puedes añadir `--pdf ejemplo.pdf` para usar un documento propio y cambiar `--repeticiones`, `--velocidad` y `--segundos`. Usa un PDF con suficientes páginas para que el desplazamiento no llegue al final.
 
-El objetivo [kv_medicion](../linux/medicion.c) lleva los mismos objetos de la interfaz y del núcleo que el lector. Cambia la función de entrada y observa las piezas que el planificador devuelve al lienzo. Se compila solo al pedirlo y queda fuera de la instalación.
+El objetivo [kv_medicion](../linux/herramientas/medicion.c) lleva los mismos objetos de la interfaz y del núcleo que el lector. Cambia la función de entrada y observa las piezas que el planificador devuelve al lienzo. Se compila solo al pedirlo y queda fuera de la instalación.
 
 ## Qué miden los números
 
@@ -79,7 +79,7 @@ La carga de la máquina influye mucho. En otra tanda de siete procesos con los m
 En un escritorio donde la aplicación pueda cambiar el tamaño de la ventana, se puede comprobar que la aparición de la barra de desplazamiento no cambie la escala al cruzar el umbral en que cabe una página A4.
 
 ```sh
-python3 linux/atlas.py a4.pdf --a4 --paginas 1
+python3 linux/herramientas/atlas.py a4.pdf --a4 --paginas 1
 build/linux/kv_medicion a4.pdf barra
 ```
 

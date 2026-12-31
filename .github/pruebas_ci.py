@@ -26,22 +26,22 @@ class Fronteras(unittest.TestCase):
 
     def test_api_publica(self):
         for ruta, linea in [
-            ("linux/documento.c", '#include "kv_hilo.h"'),
+            ("linux/fuente/documento.c", '#include "kv_hilo.h"'),
             ("mac/visor.m", '#import <kv.h>'),
-            ("linux/prueba_orden.c", '#include "prueba.h"'),
+            ("linux/pruebas/prueba_orden.c", '#include "prueba.h"'),
             ("nucleo/src/kv.c", '#include "bp_internal.h"\nbp_renderizar();'),
-            ("linux/texto.c", '/* bp_dato */ puts("bp_texto"); // bp_otro'),
+            ("linux/fuente/texto.c", '/* bp_dato */ puts("bp_texto"); // bp_otro'),
         ]:
             with self.subTest(ruta=ruta, linea=linea):
                 self.assertFalse(self.detectar(ruta, linea))
 
     def test_cruces(self):
         for ruta, linea in [
-            ("linux/lector.h", '#include "../nucleo/src/kv_interno.h"'),
+            ("linux/fuente/lector.h", '#include "../nucleo/src/kv_interno.h"'),
             ("mac/app.m", '# import /* privado */ <kv_interno.h>'),
             ("android/puente.c", '#include "bp_internal.h"'),
             ("android/puente.c", '#include "../motor/tests/prueba.h"'),
-            ("linux/lector.c", '#include "prueba.h"'),
+            ("linux/fuente/lector.c", '#include "prueba.h"'),
             ("mac/visor.m", '#include CABECERA'),
             ("linux/CMakeLists.txt", 'include_directories(../nucleo/src)'),
             ("nucleo/include/kv.h", '#include "kv_interno.h"'),
@@ -68,7 +68,7 @@ class Fronteras(unittest.TestCase):
         for linea in ("// cppcheck-suppress memoria", "/* NOLINT */", "return 77;",
                       '#pragma clang diagnostic ignored "-Wshadow"', "g_usleep(1000);"):
             with self.subTest(linea=linea):
-                self.assertTrue(self.detectar("linux/pruebas.c", linea))
+                self.assertTrue(self.detectar("linux/pruebas/pruebas.c", linea))
         self.assertTrue(self.detectar("nucleo/tests/CMakeLists.txt", "SKIP_RETURN_CODE 77"))
 
 
