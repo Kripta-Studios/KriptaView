@@ -220,15 +220,16 @@ static void probar_tamanos(void) {
     int con_falta = 0;
     for (int k = 0, sigue = 1; sigue && k < 1000000; k = k < 30 ? k + SALTO : k * 2) {
         sigue = 0;
-        for (int modo = 0; modo < 3; modo++) { /* en el hilo, todas o solo una; al abrir, solo una */
+        for (int modo = 0; modo < 4; modo++) { /* en el hilo, todas o solo una; al abrir, solo una, o una y otra al volver a abrir */
             const bool una = modo > 0;
             atomic_store(&falta, false);
             atomic_store(&solo_una, una);
-            atomic_store(modo < 2 ? &al_crear : &quedan, k);
+            atomic_store(&otra_vez, modo == 3 ? k : -1);
+            atomic_store(modo < 2 ? &al_crear : &quedan, modo == 3 ? 0 : k);
             kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
             atomic_store(&al_crear, INT_MAX);
-            COMPROBAR(d || (modo == 2 && atomic_load(&falta)), "abrir");
-            sigue |= atomic_load(&falta);
+            COMPROBAR(d || (modo >= 2 && atomic_load(&falta)), "abrir");
+            sigue |= modo < 3 && atomic_load(&falta);
             const int paginas = kv_doc_paginas(d);
             COMPROBAR(!d || paginas == N, "fallo %d al abrir: %d páginas", k, paginas);
             if (paginas != N) {
@@ -246,9 +247,9 @@ static void probar_tamanos(void) {
                 kv_doc_tam(d, i, &w, &h);
                 mal += w != (float)(100 + i) || h != 9;
             }
-            COMPROBAR(mal == 0, "fallo %d%s: %d páginas con otro tamaño", k, modo == 2 ? " al abrir" : una ? ", solo ese" : "", mal);
+            COMPROBAR(mal == 0, "fallo %d%s: %d páginas con otro tamaño", k, modo == 3 ? " al volver a abrir" : modo == 2 ? " al abrir" : una ? ", solo ese" : "", mal);
             con_falta += atomic_load(&falta);
-            sigue |= atomic_load(&falta);
+            sigue |= modo < 3 && atomic_load(&falta);
             kv_doc_cerrar(d);
         }
     }
