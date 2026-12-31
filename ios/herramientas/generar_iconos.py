@@ -105,7 +105,10 @@ def main():
                 o = [o[0]] + [c * sx + tx if i % 2 == 0 else c * sy + ty for i, c in enumerate(o[1:])]
                 datos += [f"'{o[0]}'"] + [f"{c:.4f}f".replace("-0.0000f", "0.0000f") for c in o[1:]]
             grosor = float(e.get(A + "strokeWidth") or 0) if e.get(A + "strokeColor") else 0
-            trazos.append((grosor, e.get(A + "fillType") == "evenOdd", datos))
+            par = e.get(A + "fillType") == "evenOdd"
+            if grosor and e.get(A + "fillColor"): # relleno y con borde: dos trazos
+                trazos.append((0, par, datos))
+            trazos.append((grosor, par, datos))
         for k, (_, _, datos) in enumerate(trazos):
             r.append(f"static const float {nombre}_{k}[] = {{{', '.join(datos)}}};\n")
         r.append(f"static const KVTrazoIcono {nombre}[] = {{" + ", ".join(
