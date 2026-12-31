@@ -2,7 +2,7 @@
 
 [Español](README.md)
 
-A light PDF reader for **macOS**, **Windows**, **Android** and **Linux**, by Kripta Studios. It renders with the [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF) engine.
+A light PDF reader for **macOS**, **Windows**, **Android** and **Linux**, and for the browser, by Kripta Studios. It renders with the [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF) engine.
 
 > The current version is 2.3: [download it](https://github.com/Kripta-Studios/KriptaView/releases) or see [what is in it](docs/versiones/2.3.0.md) (in Spanish).
 
@@ -11,12 +11,12 @@ A light PDF reader for **macOS**, **Windows**, **Android** and **Linux**, by Kri
 ## Goals
 
 - Open instantly and scroll without stutter: drawing always happens in the background, and the interface never waits for the engine.
-- Stay small: one C11 core shared by the four platforms, with a thin native interface on each (AppKit, Win32, Android views, GTK 3).
+- Stay small: one C11 core shared by every platform, with a thin interface on each (AppKit, Win32, Android views, GTK 3; on the web, HTML and JavaScript without libraries).
 - Do what a good reader does, quietly: thumbnails, outline, search, selection and copy, links, page modes, light and dark appearance, and standard shortcuts and gestures.
 
 ## What works today
 
-Open it without a document and you get your recent files, each with its cover, and each one picks up on the page where you left it. It is the same application on all four platforms, in English and Spanish, with the menus and shortcuts of each system.
+Open it without a document and you get your recent files, each with its cover, and each one picks up on the page where you left it. It is the same application on every platform, in English and Spanish, with the menus and shortcuts of each system.
 
 Search with every match highlighted, ignoring accents and case · selection and copy that respect columns and paragraphs · outline, thumbnails, bookmarks, links, notes and page labels · continuous, single-page and two-page layouts · fit to width, to page, or to a column with a double tap · rotation · light or dark appearance and, separately, page colours: the original ones, sepia, grey, inverted or a background of your choice · password-protected PDFs, which stay protected when saved (on Android, those that ask for a password are read-only) · automatic reload when the file changes on disk (macOS) · printing.
 
@@ -24,9 +24,11 @@ You can highlight, underline, strike out, comment and draw by hand, with undo an
 
 **Save** writes to the same file, and replaces it only once the new one is complete: if anything fails, the original stays as it was and you are offered to save a copy. If the PDF is signed, it asks first.
 
-On Linux you can also type on the page, place images and hand-drawn signatures, move what you have added, and extract, reorder, repeat, remove or rotate pages, or add those of other PDFs, into a new copy. The original stays as it was. When a page with form fields is repeated, each field is still a single field, and signatures carry over as drawings.
+On Linux and on the web you can also type on the page, place images and hand-drawn signatures, move what you have added, and extract, reorder, repeat, remove or rotate pages, or add those of other PDFs, into a new copy. The original stays as it was. When a page with form fields is repeated, each field is still a single field, and signatures carry over as drawings.
 
-Windows and Linux also check **digital signatures**: whether the document has changed since it was signed, who signed it, and whether their certificate leads to an authority your system trusts. The version that was signed can be saved separately on Windows, and opened and compared with the current one on Linux. The check is local: it does not tell whether a certificate has been revoked.
+Windows, Linux and the web also check **digital signatures**: whether the document has changed since it was signed, who signed it and, except on the web, whether their certificate leads to an authority your system trusts. The version that was signed can be saved separately on Windows, and opened and compared with the current one on Linux and on the web. The check is local: it does not tell whether a certificate has been revoked.
+
+On the web, **PDFs never leave your computer**: the server only delivers the program, and documents are opened, edited and saved in the browser. It can be installed, works offline, and is also available as an extension for Chrome, Edge and Firefox.
 
 Forms can be filled in and saved on every platform. Amounts, percentages and dates take the format each field asks for, and totals from the usual Acrobat functions are worked out when saving (on Linux, also as each change is applied) without running any JavaScript. When a field or a text note comes without its own appearance, it is drawn with Latin, Greek or Cyrillic letters; other scripts, such as Arabic or Chinese, may be missing: a note shows an empty box for each missing letter and a field shows no value, except in the Linux and Windows windows and when printing from Linux. PDF files with a damaged cross-reference table open too. The Android app asks for no permissions, and no platform connects to the network.
 
@@ -41,6 +43,7 @@ Packages for each version are published under [Releases](https://github.com/Krip
 | Windows, without installing | `KriptaView-windows-x86_64.zip` | unzip the folder and open `KriptaView.exe` |
 | Android 10 or later, 64-bit (arm64) | `KriptaView.apk` | open it on the phone and allow installing from that app, or `adb install KriptaView.apk` |
 | Ubuntu 24.04 or later, x86-64 or 64-bit ARM | `KriptaView-linux-x86_64.deb` or `KriptaView-linux-aarch64.deb` | `sudo apt install ./KriptaView-linux-x86_64.deb`, or the `aarch64` one |
+| Your own web server | `KriptaView-web.zip` | the web application, already built, with [the scripts that put it on a server running Caddy](web/despliegue/LEEME.md) (in Spanish) |
 | Other Linux, x86-64 or 64-bit ARM, with glibc 2.38 or later and GTK 3.24 | `KriptaView-linux-x86_64.tar.gz` or `KriptaView-linux-aarch64.tar.gz` | same `usr/` tree as the `.deb`; [how to use it](linux/README.md) (in Spanish) |
 
 ## Build
@@ -55,6 +58,7 @@ cd KriptaView
 | macOS | Xcode command line tools, CMake | `cmake -B build && cmake --build build --parallel` | `build/mac/KriptaView.app` |
 | Windows | [mingw-w64](https://www.mingw-w64.org) with GCC 14 or later and zlib, CMake and Ninja | [in its guide](windows/README.md#compilar) (in Spanish) | `build/windows/KriptaView.exe` |
 | Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev`; `libssl-dev` is optional, to check who vouches for a signature | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
+| Web | [Emscripten](https://emscripten.org) 7.0.5, CMake and Node 22 or later | `web/despliegue/construir.sh`; [more in its guide](web/README.md) (in Spanish) | `dist/` |
 | Android | SDK with NDK, JDK 17 or later, CMake and Ninja; no Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
 
 Compiler warnings are errors. If a compiler newer than the ones in CI warns about something, `-DKV_ESTRICTO=OFF` lets it build.
@@ -66,6 +70,7 @@ Compiler warnings are errors. If a compiler newer than the ones in CI warns abou
 | The core and, on Windows and Linux, the application too | `ctest --test-dir build --output-on-failure` |
 | The macOS application, driven by a script | the same, configuring with `-DKV_GUION=ON` |
 | Android, without a phone: the part that does not depend on its views, with the bridge to the core | `android/compilar.sh pruebas` |
+| The web application, on Chromium, Firefox and WebKit, with [Playwright](web/README.md#pruebas) | `web/pruebas/todo.sh dist` |
 | That the core depends on no interface, and no interface on another | `python3 .github/fronteras.py` |
 
 On Linux the application tests need [a virtual display](linux/README.md#pruebas-y-capturas) (in Spanish).
@@ -75,18 +80,20 @@ On Linux the application tests need [a virtual display](linux/README.md#pruebas-
 | Folder | Contents |
 |---|---|
 | `motor/` | KriptaPDF, as a submodule pinned to one version |
-| `nucleo/` | what the four platforms share: document, text, links, forms, signatures, layout, tiles and cache. Its API is in `nucleo/include/kv.h`, the code in `src/`, the tests in `tests/`, the programs that measure and generate tables in `herramientas/`, and the substitute fonts in `fuentes/` |
+| `nucleo/` | what every platform shares: document, text, links, forms, signatures, layout, tiles and cache. Its API is in `nucleo/include/kv.h`, the code in `src/`, the tests in `tests/`, the programs that measure and generate tables in `herramientas/`, and the substitute fonts in `fuentes/` |
 | `mac/` | the AppKit application: `fuente/` (source), `recursos/` (resources) and `pruebas/` (tests) |
 | `windows/` | the Win32 application: `fuente/`, `recursos/`, `pruebas/` and `instalador/` (installer) |
 | `linux/` | the GTK 3 application: `fuente/`, `recursos/`, `pruebas/`, and `herramientas/` to measure and take screenshots |
 | `android/` | the Java application (`java/`), its bridge to the core (`jni/`), the texts and icons (`res/`, which Windows uses too) and `pruebas/` |
+| `web/` | the web application and the browser extensions, in JavaScript (`js/`), with the engine in WebAssembly (`motor/`, `vista/`), `pruebas/` and `despliegue/` (deployment) |
 | `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md), performance on [Linux](docs/RENDIMIENTO_LINUX.md) and [macOS](docs/RENDIMIENTO_MAC.md), release notes and a sample PDF (in Spanish) |
 
 [CHANGELOG.md](CHANGELOG.md) sums up what changes in each version (in Spanish).
 
 ## Known limits
 
-- Writing on the page, placing images, drawing signatures and organizing pages are only available on Linux. Digital signatures are checked on Windows and Linux.
+- Writing on the page, placing images, drawing signatures and organizing pages are only available on Linux and on the web. Digital signatures are checked on Windows, on Linux and on the web, which cannot tell whether the certificate leads to a trusted authority.
+- The web application saves to the same file only on desktop Chrome and Edge; on Firefox and Safari it downloads a copy, because they do not allow writing to disk.
 - It does not run the JavaScript in forms, only the usual Acrobat functions for formatting and adding up.
 - It does not sign documents with a certificate, or tell whether the one behind a signature has been revoked.
 - A field or note with no appearance of its own, in Arabic, Chinese or any script other than Latin, Greek or Cyrillic, may not show in full.

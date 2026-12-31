@@ -10,12 +10,12 @@ Estos guiones la ponen en `/kriptaview/` dentro de un dominio que ya sirve otras
    DOMINIO=ejemplo.org RAIZ=/home/yo/kriptaview ./desplegar.sh --ensayo --rutas ~/rutas.txt
    ```
 3. **Despliega:** lo mismo sin `--ensayo`.
-4. **Para volver** a la versión anterior, `./volver.sh --rutas ~/rutas.txt`, con el mismo `DOMINIO` y `RAIZ`. Para quitarla del todo, con `--quitar`.
+4. **Para volver** a la versión anterior, `./volver.sh --rutas ~/rutas.txt`, con el mismo `DOMINIO` y la misma `RAIZ`. Para quitarla del todo, con `--quitar`.
 
 **Sudo.** No hace falta si el Caddyfile y la carpeta son tuyos: la recarga va por la API local de Caddy. Si el ensayo dice que falta permiso, lánzalo entero con `sudo` delante de las variables; lo que cree quedará a nombre del dueño de la carpeta. Los guiones no piden contraseñas. Caddy tiene que poder entrar en la carpeta: en Ubuntu, las de `/home` están cerradas a los demás y el ensayo dice cómo abrir paso.
 
 Qué hace `desplegar.sh`, por orden: comprueba permisos, tamaño y sitio en el disco; comprueba que Caddy está usando lo que dice el Caddyfile, para no meter al recargar cambios de otros; valida la configuración nueva con `caddy validate`; mira las otras rutas; copia el Caddyfile en `copias/`; deja la versión en `versiones/`; cambia el enlace `actual` de una vez; recarga Caddy (nunca lo reinicia) y vuelve a mirar las rutas. Guarda dos versiones, de 60 MB como mucho cada una.
 
-Se puede cambiar con variables, todas al principio de `comun.sh`: entre otras, `CADDYFILE` y `BASE`, por dónde se miran las rutas.
+Se puede cambiar con variables, todas al principio de `comun.sh`: `DOMINIO` hay que ponerla siempre; las demás tienen un valor de partida, entre ellas `RAIZ` (`/home/kripta/kriptaview`), `CADDYFILE` y `BASE`, por dónde se miran las rutas.
 
 **Sin estos guiones:** sirve `dist/` en cualquier carpeta de una web con HTTPS, por ejemplo con `import` de `kriptaview.caddy` dentro del bloque del dominio. Con otro servidor hacen falta el tipo `application/wasm` y las cabeceras que lleva ese fichero.

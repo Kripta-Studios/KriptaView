@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Lo que comparten desplegar.sh y volver.sh. Todo se puede cambiar con variables de entorno.
-DOMINIO=${DOMINIO:-ejemplo.org}         # el bloque del Caddyfile en el que va el import
+DOMINIO=${DOMINIO:?falta DOMINIO=, el de las webs}  # el bloque del Caddyfile en el que va el import
 RAIZ=${RAIZ:-/home/kripta/kriptaview}               # versiones/, copias/, actual, anterior y el fragmento
 CADDYFILE=${CADDYFILE:-/etc/caddy/Caddyfile}
 FRAGMENTO=${FRAGMENTO:-$RAIZ/kriptaview.caddy}
