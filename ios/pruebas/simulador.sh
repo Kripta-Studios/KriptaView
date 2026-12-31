@@ -88,6 +88,11 @@ guion() {
 }
 
 interfaz() {
+    instalar || return
+    local docs
+    docs=$(xcrun simctl get_app_container "$U" $PAQUETE data)/Documents
+    mkdir -p "$docs"
+    cp "$RAIZ/docs/muestras/mareas.pdf" "$docs/archivos.pdf" # lo busca KVArchivos.m, y no puede estar en recientes
     local x=$S/interfaz.xcresult p=$B/iphonesimulator
     [ -n "$(ls "$AQUI"/interfaz/*.m 2>/dev/null)" ] || { decir "interfaz: aún no hay pruebas"; return; }
     local solo=() t

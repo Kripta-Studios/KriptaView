@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Abrir con el selector de Archivos, como lo haría alguien. Espera que mareas.pdf esté ya en la carpeta de la aplicación: lo
+/* Abrir con el selector de Archivos, como lo haría alguien. Espera que archivos.pdf esté ya en la carpeta de la aplicación: lo
  * deja ahí simulador.sh. El selector es de otro proceso y va en el idioma del sistema, no en el de la aplicación. */
 #import <XCTest/XCTest.h>
 
@@ -35,8 +35,8 @@
     XCTAssert([abrir waitForExistenceWithTimeout:20], @"no sale el inicio");
     [self foto:@"archivos-1-inicio"];
     [abrir tap];
-    /* dentro del selector: el mismo nombre puede estar detrás, en los recientes de la aplicación */
-    XCUIElement *doc = [self una:_app.collectionViews[@"File View"].cells de:@[@"mareas"]];
+    /* dentro del selector, y no en los recientes de la aplicación, que quedan detrás */
+    XCUIElement *doc = [self una:_app.collectionViews[@"File View"].cells de:@[@"archivos"]];
     XCUIElement *cancelar = [self una:_app.buttons de:@[@"Cancelar", @"Cancel"]];
     XCTAssert([cancelar waitForExistenceWithTimeout:20], @"no sale el selector");
     [NSThread sleepForTimeInterval:1];
@@ -51,19 +51,22 @@
     BOOL esta = [doc waitForExistenceWithTimeout:8];
     [self foto:@"archivos-3-carpeta"];
     if (!esta) NSLog(@"%@", _app.debugDescription);
-    XCTAssert(esta, @"mareas.pdf no está en el selector");
+    XCTAssert(esta, @"archivos.pdf no está en el selector");
     [doc tap];
-    XCUIElement *atras = [self una:_app.buttons de:@[@"Volver", @"Atrás", @"Cerrar"]];
-    XCTAssert([[self una:_app.staticTexts de:@[@"mareas.pdf"]] waitForExistenceWithTimeout:15], @"no se abre");
+    XCUIElement *atras = [self una:_app.buttons de:@[@"Atrás"]], *titulo = [self una:_app.staticTexts de:@[@"archivos.pdf"]];
+    BOOL abierto = [atras waitForExistenceWithTimeout:15];
     [NSThread sleepForTimeInterval:1];
     [self foto:@"archivos-4-abierto"];
+    if (!abierto) NSLog(@"%@", _app.debugDescription);
+    XCTAssert(abierto && titulo.exists, @"no se abre");
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
     [NSThread sleepForTimeInterval:2];
     [_app activate];
-    XCTAssert([[self una:_app.staticTexts de:@[@"mareas.pdf"]] waitForExistenceWithTimeout:10], @"al volver de segundo plano no está");
+    abierto = [atras waitForExistenceWithTimeout:10];
     [self foto:@"archivos-5-vuelta"];
+    XCTAssert(abierto && titulo.exists, @"al volver de segundo plano no está");
     XCTAssert([self tocar:atras espera:5], @"no hay cómo volver");
-    XCTAssert([[self una:[_app descendantsMatchingType:XCUIElementTypeAny] de:@[@"mareas"]] waitForExistenceWithTimeout:10], @"no queda en recientes");
+    XCTAssert([[self una:_app.cells de:@[@"archivos.pdf"]] waitForExistenceWithTimeout:10], @"no queda en recientes");
     [self foto:@"archivos-6-recientes"];
 }
 - (void)testArranque {
