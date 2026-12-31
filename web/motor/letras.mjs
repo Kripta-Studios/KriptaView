@@ -32,4 +32,4 @@ function sacar(de, a, matriz, fichero) {
 sacar(`${motor}/src/fuentes/kripta_cmaps.inc`, 'fuentes/kripta_cmaps.inc', /^kf_cmap_(\d+)$/, m => `cmap-${m[1]}`);
 sacar(`${motor}/src/fuentes/kripta_fnt_reserva.inc`, 'fuentes/kripta_fnt_reserva.inc', /^kf_simbolos_(\d)$/, m => `simbolos-${m[1]}`);
 const CID = ['cid_Japan1', 'cid_GB1', 'cid_CNS1', 'cid_Korea1', 'cmap_datos'];   // el orden de kv_cid.c
-sacar(`${repo}/nucleo/src/kv_cid_tablas.inc`, 'kv_cid_tablas.inc', /^(cid_\w+|cmap_datos)$/, m => `cid-${CID.indexOf(m[1])}`);
+sacar(`${repo}/nucleo/src/kv_cid_tablas.inc`, 'kv_cid_web.inc', /^(cid_\w+|cmap_datos)$/, m => `cid-${CID.indexOf(m[1])}`);

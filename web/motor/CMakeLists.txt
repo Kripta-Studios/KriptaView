@@ -26,7 +26,7 @@ target_link_options(kv PRIVATE
 # Las letras y las tablas grandes, en ficheros sueltos: letras/. En generado/, los .inc del motor y del núcleo sin ellas
 find_program(KV_NODE node REQUIRED)
 set(generado ${CMAKE_CURRENT_BINARY_DIR}/generado)
-set(sin_tablas ${generado}/fuentes/kripta_cmaps.inc ${generado}/fuentes/kripta_fnt_reserva.inc ${generado}/kv_cid_tablas.inc)
+set(sin_tablas ${generado}/fuentes/kripta_cmaps.inc ${generado}/fuentes/kripta_fnt_reserva.inc ${generado}/kv_cid_web.inc)
 file(GLOB letras CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/nucleo/fuentes/*)
 add_custom_command(OUTPUT letras/reserva.txt ${sin_tablas}
     COMMAND ${KV_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/letras.mjs ${PROJECT_SOURCE_DIR} ${KV_MOTOR_DIR} ${CMAKE_CURRENT_BINARY_DIR}/letras ${generado}
@@ -36,5 +36,5 @@ add_custom_target(kv_letras ALL DEPENDS letras/reserva.txt ${sin_tablas})
 add_dependencies(kret_pdf_engine kv_letras)
 add_dependencies(kriptaview kv_letras)
 target_include_directories(kret_pdf_engine BEFORE PRIVATE ${generado})
-set_property(SOURCE ${PROJECT_SOURCE_DIR}/nucleo/src/kv_cid.c TARGET_DIRECTORY kriptaview APPEND PROPERTY
-    COMPILE_DEFINITIONS "KV_CID_TABLAS=\"${generado}/kv_cid_tablas.inc\"")
+target_include_directories(kriptaview PRIVATE ${generado})
+set_property(SOURCE ${PROJECT_SOURCE_DIR}/nucleo/src/kv_cid.c TARGET_DIRECTORY kriptaview APPEND PROPERTY COMPILE_DEFINITIONS KV_CID_WEB)

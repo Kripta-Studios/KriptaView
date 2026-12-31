@@ -18,11 +18,11 @@ typedef struct cmap_fijo { const char *nombre; int8_t coleccion, base; uint16_t 
 
 #define N(t) ((int)(sizeof(t) / sizeof((t)[0])))
 
-#ifdef KV_CID_TABLAS
+#ifdef KV_CID_WEB
 /* En la web, 140 KB que casi ningún documento necesita. No van dentro del programa: su sitio está a cero hasta que se lee su
  * fichero, la primera vez que hacen falta. */
 #include <stdio.h>
-#include KV_CID_TABLAS
+#include "kv_cid_web.inc"
 static bool traer(int i) { /* una colección, o tras ellas los CMap */
     static uint8_t *const sitio[] = {cid_Japan1, cid_GB1, cid_CNS1, cid_Korea1, cmap_datos};
     static const size_t largo[] = {sizeof(cid_Japan1), sizeof(cid_GB1), sizeof(cid_CNS1), sizeof(cid_Korea1), sizeof(cmap_datos)};
