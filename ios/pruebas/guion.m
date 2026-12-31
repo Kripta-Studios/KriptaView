@@ -14,6 +14,7 @@
 #import "KVPagina.h"
 #import "KVAnotador.h"
 #import "KVSesion.h"
+#include <dlfcn.h>
 #include <mach/mach.h>
 #include <objc/message.h>
 #include <objc/objc-exception.h>
@@ -169,7 +170,8 @@ void KVGuionEmpezar(UIWindow *w) {
             printf("  %s = %s\n", r.UTF8String, [[v valueForKeyPath:r] description].UTF8String);
         } else if ([q isEqual:@"ajuste"]) {
             [KVAjustes setValue:@(p[1].integerValue) forKey:p[0]];
-        } else if ([q isEqual:@"olvida"]) { /* recientes, marcadores y por dónde se iba */
+        } else if ([q isEqual:@"olvida"]) { /* recientes, marcadores, por dónde se iba y cambios sin guardar */
+            dispatch_sync(KVColaSesiones(), ^{ [NSFileManager.defaultManager removeItemAtURL:KVSesiones() error:NULL]; });
             for (KVReciente *x in KVAlmacen.comun.visibles) {
                 x.marcas = [KVMarcas new];
                 [KVAlmacen.comun quitar:x];
@@ -264,6 +266,21 @@ void KVGuionEmpezar(UIWindow *w) {
             while (x && !([x respondsToSelector:s] && [x canPerformAction:s withSender:nil])) x = x.nextResponder;
             printf("  %s -> %s\n", r.UTF8String, x ? object_getClassName(x) : "nadie");
             if (x) [UIApplication.sharedApplication sendAction:s to:x from:nil forEvent:nil];
+#if TARGET_OS_MACCATALYST
+        } else if ([q isEqual:@"tecla"]) { /* tecla CÓDIGO [MODIFICADORES]: una pulsación de verdad, solo para esta aplicación; 53 es Esc */
+            id a = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"NSApplication"), NSSelectorFromString(@"sharedApplication"));
+            id w = [a valueForKey:@"keyWindow"] ?: [[a valueForKey:@"windows"] firstObject];
+            CFTypeRef (*nueva)(CFTypeRef, uint16_t, bool) = (CFTypeRef (*)(CFTypeRef, uint16_t, bool))dlsym(RTLD_DEFAULT, "CGEventCreateKeyboardEvent");
+            void (*con)(CFTypeRef, uint64_t) = (void (*)(CFTypeRef, uint64_t))dlsym(RTLD_DEFAULT, "CGEventSetFlags");
+            for (int k = 0; k < 2 && nueva && con; k++) {
+                CFTypeRef c = nueva(NULL, (uint16_t)p[0].intValue, !k);
+                con(c, p.count > 1 ? (uint64_t)p[1].longLongValue : 0);
+                id ev = ((id (*)(id, SEL, CFTypeRef))objc_msgSend)(NSClassFromString(@"NSEvent"), NSSelectorFromString(@"eventWithCGEvent:"), c);
+                ((void (*)(id, SEL, id))objc_msgSend)(w, NSSelectorFromString(@"sendEvent:"), ev);
+                CFRelease(c);
+            }
+            printf("  a %s%s\n", object_getClassName(w), [[a valueForKey:@"active"] boolValue] ? "" : ", sin estar delante");
+#endif
         } else if ([q isEqual:@"secundario"]) { /* secundario X Y: lo que ofrece ahí el otro botón del ratón */
             CGPoint x = CGPointMake(p[0].doubleValue, p[1].doubleValue);
             id n = ((id (*)(id, SEL, CGPoint, CGFloat))objc_msgSend)(v, NSSelectorFromString(@"enlaceEn:margen:"), x, 0);

@@ -501,7 +501,7 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [_app typeKey:@"p" modifierFlags:XCUIKeyModifierCommand | XCUIKeyModifierShift];
     [self pausa:1];
     [self foto:@"A5 presentación"];
-    [_app typeKey:XCUIKeyboardKeyEscape modifierFlags:0];
+    [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand]; /* como Esc */
     [self esta:@"Ajustes de lectura"];
     [[self punto:0.62 y:0.93] rightClick];
     [self pausa:0.8];
