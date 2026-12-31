@@ -58,6 +58,11 @@ const TROZO_MS = 12;     // lo que se tarda como mucho en volver a mirar si hay 
 let M, doc = 0, datos = 0, clave = null, paginas = 0, medidas = 0, busqueda = null;
 // Otras versiones del documento abierto, {doc, datos}: con otras notas, para dibujar, y como estaba en una firma ({largo}).
 let fondo = null, firmado = null;
+// Mientras el PDF se está bajando: {url, total, marca, hay}. `hay`, qué trozos de TROZO bytes están ya en `datos`.
+let partes = null;
+const TROZO = 1 << 16;
+// Lo que recorre el fichero entero, o lo copia. motor.js espera a tenerlo; esto es por si se pide antes.
+const ENTERAS = new Set(['buscar', 'adjuntos', 'adjunto', 'firmas', 'comparar', 'fondo', 'guardar', 'copiarPaginas', 'unir', 'firmado']);
 
 class Fallo extends Error {
     constructor(codigo) { super(codigo); this.codigo = codigo; }
@@ -127,6 +132,40 @@ function letrasADemanda() {
     M._web_letras();
 }
 
+// ---------- por trozos ----------
+// Lo llama el motor en mitad de una lectura, así que se pide de forma síncrona. Con n = 0 le hace falta el fichero entero: está dañado
+// o cifrado. Entonces, o si falla la red, se deja a medias y motor.js sigue con otro Worker cuando esté todo.
+function traer(desde, n) {
+    if (!partes) return;
+    if (!n) throw new Fallo('ENTERO');
+    const { hay, total } = partes, fin = Math.floor((desde + n - 1) / TROZO);
+    for (let i = Math.floor(desde / TROZO); i <= fin; i++) {
+        if (hay[i]) continue;
+        let j = i + 1;
+        while (j <= fin && !hay[j]) j++;
+        bajarTrozo(i * TROZO, Math.min(j * TROZO, total));
+        i = j;
+    }
+}
+function bajarTrozo(a, b) {
+    const x = new XMLHttpRequest();
+    x.open('GET', partes.url, false);
+    x.responseType = 'arraybuffer';
+    x.setRequestHeader('Range', `bytes=${a}-${b - 1}`);
+    try { x.send(); } catch { throw new Fallo('KV_E_RED'); }
+    const v = x.status === 206 && x.getResponseHeader('Content-Range') === `bytes ${a}-${b - 1}/${partes.total}`
+        && (x.getResponseHeader('ETag') ?? x.getResponseHeader('Last-Modified')) === partes.marca && x.response;
+    if (v?.byteLength !== b - a) throw new Fallo('KV_E_RED');
+    ponerTrozo(a, new Uint8Array(v));
+    postMessage({ aviso: 'trozo', desde: a, bytes: v }, [v]);
+}
+// Solo cuentan los trozos enteros
+function ponerTrozo(a, v) {
+    M.HEAPU8.set(v, partes.datos + a);
+    const b = a + v.length;
+    for (let i = Math.ceil(a / TROZO); i * TROZO < b && Math.min((i + 1) * TROZO, partes.total) <= b; i++) partes.hay[i] = 1;
+}
+
 const soltar = (v) => {
     if (!v) return;
     if (v.doc) M._kv_doc_cerrar(v.doc);
@@ -137,7 +176,8 @@ function cerrar() {
     soltar(fondo);
     soltar(firmado);
     soltar({ doc, datos });
-    fondo = firmado = clave = null;
+    fondo = firmado = clave = partes = null;
+    M._web_trozos(0, 0);
     doc = datos = paginas = medidas = 0;
 }
 
@@ -274,18 +314,29 @@ const operaciones = {
             },
         } : { locateFile: () => new URL('./kv.wasm', import.meta.url).href });
         letrasADemanda();
+        M.traer = traer;
         return {};
     },
 
-    async abrir({ bytes, clave: con = null, modulo }) {
+    // `bytes`, o `trozos` para empezar sin tenerlo entero: {url, total, marca, tengo: [[desde, ArrayBuffer]…]}. `marca`, su ETag o su
+    // fecha, para no mezclar dos versiones.
+    async abrir({ bytes, clave: con = null, modulo, trozos }) {
         await operaciones.preparar({ modulo });
         cerrar();
-        if (!bytes.size) throw new Fallo('KV_E_FORMATO');
-        ({ doc, datos } = abrirEn(await copiar(bytes), bytes.size, con));
+        if (trozos) {
+            const { url, total, marca, tengo } = trozos, p = pedir(total);
+            partes = { url, total, marca, datos: p, hay: new Uint8Array(Math.ceil(total / TROZO)) };
+            for (const [desde, v] of tengo) ponerTrozo(desde, new Uint8Array(v));
+            M._web_trozos(p, total);
+            ({ doc, datos } = abrirEn(p, total, con));
+        } else {
+            if (!bytes.size) throw new Fallo('KV_E_FORMATO');
+            ({ doc, datos } = abrirEn(await copiar(bytes), bytes.size, con));
+        }
         clave = con;
         paginas = M._kv_doc_paginas(doc);
         medidas = M._kv_doc_medir(doc, 0);
-        if (medidas < paginas) deFondo();
+        if (medidas < paginas && !partes) deFondo();
         // las que faltan van con el tamaño de la primera hasta que llegue su aviso
         const medida = tamanos(0, paginas);
         return { paginas, sabidos: medidas, tam: medida, rasgos: M._kv_doc_rasgos(doc),
@@ -488,6 +539,7 @@ let turno = Promise.resolve();
 onmessage = ({ data }) => {
     turno = turno.then(async () => {
         try {
+            if (partes && ENTERAS.has(data.op)) throw new Fallo('ENTERO');
             const { pasar = [], ...r } = await operaciones[data.op](data.datos ?? {});
             postMessage({ id: data.id, ...r }, pasar);
         } catch (e) {

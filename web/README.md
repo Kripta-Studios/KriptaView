@@ -31,6 +31,7 @@ node web/pruebas/uso.mjs reparto/web x.pdf capturas              # leer, en Chro
 node web/pruebas/instalada.mjs reparto/web x.pdf chromium        # sin conexión
 node web/pruebas/extension-chrome.mjs reparto/chrome x.pdf capturas
 node web/pruebas/extension-firefox.mjs reparto/firefox x.pdf capturas
+node web/pruebas/trozos.mjs reparto/web                          # abrir mientras se baja, y cortes de red
 node web/pruebas/caidas-webkit.mjs reparto/web x.pdf 60    # pestañas que se caen en WebKit
 node web/pruebas/medir.mjs chromium kv reparto/web 5 x.pdf       # o pdfjs y la carpeta de pdf.js
 ```

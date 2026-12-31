@@ -15,8 +15,115 @@ const compilar = async () => WEBKIT ? WebAssembly.compile(await (codigo ??= baja
 export const precargarMotor = () => (modulo ??= compilar());
 const moduloDeObrero = () => { const m = precargarMotor(); if (WEBKIT) modulo = null; return m; };
 
+// Lo que necesita el PDF entero. Lo demás se puede pedir mientras se baja.
+const ENTERAS = new Set(['buscar', 'adjuntos', 'adjunto', 'firmas', 'comparar', 'fondo', 'guardar', 'copiarPaginas', 'unir', 'firmado']);
+
 export class ErrorMotor extends Error {
   constructor(codigo) { super(codigo); this.codigo = codigo; }
+}
+
+const ROTOS = new Set(['CAIDO', 'ENTERO', 'KV_E_RED']);   // el Worker se ha quedado a medias: no sirve para más
+
+const TROZO = 1 << 16;            // como en obrero.js
+const POCO = 256 << 10;           // por debajo no compensa pedirlo por trozos
+const PRUEBA = 60, ESPERA = 250;  // ms: lo que se mira la velocidad, y lo que se espera al fichero entero antes de ir por trozos
+const REINTENTOS = 5;
+const dormir = ms => new Promise(si => setTimeout(si, ms));
+
+// Un PDF que se baja de una dirección. Se puede parar y seguir por donde iba, si el servidor da trozos.
+class Bajada {
+  #fin;
+  #url; #aviso; #corte; #trozos = []; #seguir; #marca = null; #desde; #sueltos = [];
+  bajado = 0; total = 0; porTrozos = false; disposicion = null;
+  /** El Blob, cuando esté entero. */
+  entero = new Promise((si, no) => { this.#fin = { si, no }; });
+  constructor(url, aviso) { this.#url = new URL(url, location.href).href; this.#aviso = aviso; this.entero.catch(() => {}); }
+  async empezar(siempre) {
+    this.#corte = new AbortController();
+    let r;
+    try { r = await fetch(this.#url, { signal: this.#corte.signal }); } catch { throw new ErrorMotor('KV_E_RED'); }
+    if (!r.ok) throw new ErrorMotor('KV_E_RED');
+    const c = r.headers;
+    this.disposicion = c.get('Content-Disposition');
+    this.total = c.has('Content-Encoding') ? 0 : +c.get('Content-Length') || 0;
+    this.#marca = c.get('ETag') ?? c.get('Last-Modified');
+    this.porTrozos = this.total > (siempre ? 0 : POCO) && c.get('Accept-Ranges') === 'bytes' && !this.#marca?.startsWith('W/');
+    this.#desde = performance.now();
+    this.#hastaElFin(r);
+  }
+  async #hastaElFin(r) {
+    const corte = this.#corte;
+    try {
+      for (; r || this.bajado < this.total; r = null) {
+        if (!r) {
+          const s = this.#sueltos.find(([a, v]) => a <= this.bajado && a + v.length > this.bajado);
+          if (s) { this.#mas(s[1].subarray(this.bajado - s[0])); continue; }
+          // hasta el siguiente que ya se tiene, si merece otra petición
+          r = await this.#pedir(this.bajado, Math.min(this.total, ...this.#sueltos.filter(([a, v]) => a > this.bajado && v.length >= TROZO).map(([a]) => a)));
+        }
+        for (const lector = r.body.getReader(); ;) {
+          const { done, value } = await lector.read();
+          if (corte.signal.aborted) return;
+          if (done) break;
+          this.#mas(value);
+        }
+        if (!this.porTrozos) break;
+      }
+      if (this.total && this.bajado !== this.total) throw 0;
+      this.#fin.si(new Blob(this.#trozos, { type: 'application/pdf' })); this.#trozos = this.#sueltos = [];
+    } catch { if (!corte.signal.aborted) this.#reintentar(); }
+  }
+  #mas(v) { this.#trozos.push(v); this.bajado += v.length; this.#aviso(this.bajado, this.total); }
+  /** Un trozo que ha pedido el Worker: ese ya no se baja otra vez. */
+  apuntar(desde, bytes) { this.#sueltos.push([desde, new Uint8Array(bytes)]); }
+  /** ¿Tardará bastante más en llegar entero que por trozos? */
+  async vaLenta() {
+    if (!this.porTrozos) return false;
+    const listo = this.entero.then(() => true, () => true);
+    if (await Promise.race([listo, dormir(PRUEBA)])) return false;
+    const falta = () => (this.total - this.bajado) * (performance.now() - this.#desde) / Math.max(1, this.bajado);
+    return falta() > ESPERA;
+  }
+  /** Deja de bajar. Lo que hay hasta ahora y el final, donde está la tabla del PDF. */
+  async parar() {
+    this.#corte.abort();
+    const cabeza = new Uint8Array(await new Blob(this.#trozos).arrayBuffer()), a = Math.max(0, Math.floor((this.total - TROZO / 2) / TROZO) * TROZO);
+    const tengo = [[0, cabeza.buffer]];
+    if (a >= this.bajado) {
+      const v = await (await this.#pedir(a, this.total)).arrayBuffer();
+      tengo.push([a, v]); this.apuntar(a, v);
+    }
+    return { url: this.#url, total: this.total, marca: this.#marca, tengo };
+  }
+  async #pedir(a, b) {
+    const r = await fetch(this.#url, { headers: { Range: `bytes=${a}-${b - 1}` }, signal: this.#corte.signal.aborted ? undefined : this.#corte.signal });
+    if (r.status !== 206 || r.headers.get('Content-Range') !== `bytes ${a}-${b - 1}/${this.total}` || (r.headers.get('ETag') ?? r.headers.get('Last-Modified')) !== this.#marca) throw this.#otro = new ErrorMotor('KV_E_RED');
+    return r;
+  }
+  // En el servidor hay ya otra versión, o ha dejado de dar trozos: entero y desde el principio.
+  async #deNuevo() {
+    this.porTrozos = false; this.#trozos = []; this.#sueltos = []; this.bajado = 0;
+    try {
+      const r = await fetch(this.#url, { signal: this.#corte.signal, cache: 'reload' });
+      if (!r.ok) throw 0;
+      this.total = r.headers.has('Content-Encoding') ? 0 : +r.headers.get('Content-Length') || 0;
+      this.#hastaElFin(r);
+    } catch { this.#reintentar(); }
+  }
+  /** Sigue con lo que falta. */
+  seguir() { if (!this.#seguir) { this.#seguir = true; this.#retomar(); } }
+  #retomar() {
+    this.#corte = new AbortController();
+    if (this.#otro) this.#deNuevo(); else this.#hastaElFin();
+  }
+  #veces = 0; #otro = null;
+  async #reintentar() {
+    if (this.#corte.signal.aborted) return;
+    if (!(this.porTrozos || this.#otro) || this.#veces === REINTENTOS) return this.#fin.no(new ErrorMotor('KV_E_RED'));
+    await dormir(500 * 2 ** this.#veces++);
+    if (!this.#corte.signal.aborted) this.#retomar();
+  }
+  cortar() { this.#corte?.abort(); this.#trozos = []; this.#fin.no(new ErrorMotor('KV_E_RED')); }
 }
 
 class Obrero {
@@ -31,7 +138,7 @@ class Obrero {
       const p = this.#espera.get(data.id);
       if (!p) return data.imagen?.close();
       this.#espera.delete(data.id); this.#vigilar();
-      if (data.error === 'CAIDO') { p.no(new ErrorMotor('CAIDO')); return this.caer(); }
+      if (ROTOS.has(data.error)) { p.no(new ErrorMotor('CAIDO')); return this.caer(); }
       if (data.error) p.no(new ErrorMotor(data.error)); else p.si(data);
     };
     this.#w.onerror = e => { e.preventDefault(); this.caer(); };
@@ -39,7 +146,7 @@ class Obrero {
   #vigilar() {
     clearTimeout(this.#plazo);
     const p = this.#espera.values().next().value;
-    if (p) this.#plazo = setTimeout(this.caer, LARGAS.has(p.op) ? LARGO : PLAZO);
+    if (p) this.#plazo = setTimeout(this.caer, this.paciente ? 5 * LARGO : LARGAS.has(p.op) ? LARGO : PLAZO);
   }
   pedir(op, datos) {
     return new Promise((si, no) => {
@@ -58,44 +165,85 @@ class Obrero {
 
 export class Motor extends EventTarget {
   #obreros = []; #bytes; #clave; #cerrado = false; #capas = new Map(); #fondo = [];
+  // Mientras se baja: {bajada, obrero}. Un Worker dibuja pidiendo los trozos que le hacen falta. Cuando está todo se abren los de
+  // siempre, y ese se tira: así, desde entonces, todo es como si se hubiera abierto entero.
+  #parcial = null; #completo = null;
   /** Cuántos están abriendo el documento todavía. */
   porAbrir = 0;
 
   /**
    * Falla con ErrorMotor: KV_E_CONTRASENA, KV_E_FORMATO, KV_E_RED…
    * @param {Blob | {url: string}} fuente
-   * @param {{obreros?: number, alProgreso?: (bajado: number, total: number) => void}} opciones  `total`, 0 si no se sabe
+   * @param {{obreros?: number, alProgreso?: (bajado: number, total: number) => void, siempre?: boolean}} opciones  `total`, 0 si no
+   *   se sabe; `siempre`, para las pruebas: por trozos aunque la red sea rápida
    */
-  static async abrir(fuente, clave, { obreros = cuantos(), alProgreso } = {}) {
-    const m = new Motor(), bytes = fuente instanceof Blob ? fuente : await m.#bajar(fuente.url, alProgreso);
-    m.#bytes = bytes; m.#clave = clave;
-    const n = bytes.size > GRANDE ? 1 : obreros;
-    // En WebKit, si varios arrancan a la vez, a alguno se le escapa el service worker: sin conexión, se cae al nacer.
-    const todos = Array.from({ length: WEBKIT ? 1 : n }, () => m.#nuevo());
-    const abiertos = todos.map(async o => o.pedir('abrir', { bytes, clave, modulo: await moduloDeObrero() }));
-    m.porAbrir = todos.length;
-    // Con el primero que abre ya se puede dibujar; los demás se van sumando.
-    todos.forEach((o, i) => abiertos[i].then(r => m.#abierto(o, r), () => { m.porAbrir--; o.matar(); }));
-    try { await Promise.any(abiertos); } catch (e) { m.cerrar(); throw e.errors[0]; }
-    for (let i = todos.length; i < n; i++) m.#sumar();
+  static async abrir(fuente, clave, { obreros = cuantos(), alProgreso, siempre = false } = {}) {
+    const m = new Motor();
+    m.#clave = clave;
+    let bytes = fuente;
+    if (!(fuente instanceof Blob)) {
+      bytes = fuente.bytes;                        // ya se bajó, y hacía falta la contraseña
+      if (!bytes) {
+        const b = new Bajada(fuente.url, (bajado, total) => { alProgreso?.(bajado, total); m.#di('progreso', { bajado, total }); });
+        await b.empezar(siempre);
+        fuente.disposicion = b.disposicion;
+        if ((siempre ? b.porTrozos : await b.vaLenta()) && await m.#porTrozos(b, obreros)) return m;
+        bytes = fuente.bytes = await b.entero;
+      }
+    }
+    try { await m.#entero(bytes, obreros); } catch (e) { m.cerrar(); throw e; }
     return m;
   }
-  async #bajar(url, alProgreso) {
+  #di(que, datos) { this.dispatchEvent(Object.assign(new Event(que), { datos })); }
+  // Abre con lo que haya, y el resto se baja cuando esté dibujada la primera página. false si este PDF hay que leerlo entero.
+  async #porTrozos(bajada, obreros) {
+    const o = this.#nuevo(), p = this.#parcial = { bajada, obrero: o };
+    o.paciente = true;
     try {
-      const r = await fetch(url), trozos = [];
-      if (!r.ok) throw 0;
-      const total = r.headers.has('Content-Encoding') ? 0 : +r.headers.get('Content-Length') || 0;
-      let bajado = 0;
-      for (const lector = r.body.getReader(); ;) {
-        const { done, value } = await lector.read();
-        if (done) return new Blob(trozos);
-        trozos.push(value); alProgreso?.(bajado += value.length, total);
-      }
-    } catch { throw new ErrorMotor('KV_E_RED'); }
+      if (bajada.bajado === bajada.total) throw 0;
+      const listo = moduloDeObrero().then(modulo => o.pedir('preparar', { modulo })), trozos = await bajada.parar();
+      await listo;
+      this.info = await o.pedir('abrir', { trozos, clave: this.#clave });
+    } catch {
+      this.#parcial = null; o.matar(); bajada.seguir();
+      return false;
+    }
+    this.#obreros.push(o);
+    this.#completo = bajada.entero.then(bytes => this.#cambiar(bytes, obreros, p));
+    this.#completo.catch(() => { if (!this.#cerrado) this.#di('cortado'); });
+    setTimeout(() => bajada.seguir(), 3000);       // si nadie dibuja
+    return true;
+  }
+  // Ya está todo: los Workers de siempre, y fuera el que iba por trozos en cuanto acabe lo que tenga entre manos.
+  async #cambiar(bytes, obreros, { obrero }) {
+    if (this.#cerrado) return;
+    await this.#entero(bytes, obreros);
+    this.#parcial = null;
+    this.#obreros = this.#obreros.filter(o => o !== obrero);
+    for (let i = 0; i < 50 && (obrero.dibujando || obrero.leyendo); i++) await dormir(20);
+    obrero.matar();
+    if (this.#cerrado) return;
+    const { info } = this;
+    this.#di('tamanos', { aviso: 'tamanos', desde: 0, tam: info.tam.slice(0, 2 * info.sabidos) });
+    this.#di('completo', { info });
+    this.dispatchEvent(new Event('libre'));
+  }
+  async #entero(bytes, obreros) {
+    this.#bytes = bytes;
+    const n = bytes.size > GRANDE ? 1 : obreros;
+    // En WebKit, si varios arrancan a la vez, a alguno se le escapa el service worker: sin conexión, se cae al nacer.
+    const todos = Array.from({ length: WEBKIT ? 1 : n }, () => this.#nuevo());
+    const abiertos = todos.map(async o => o.pedir('abrir', { bytes, clave: this.#clave, modulo: await moduloDeObrero() }));
+    this.porAbrir = todos.length;
+    // Con el primero que abre ya se puede dibujar; los demás se van sumando.
+    todos.forEach((o, i) => abiertos[i].then(r => this.#abierto(o, r), () => { this.porAbrir--; o.matar(); }));
+    try { await Promise.any(abiertos); } catch (e) { throw e.errors[0]; }
+    for (let i = todos.length; i < n; i++) this.#sumar();
   }
   #abierto(o, info) {
     this.porAbrir--;
     if (this.#cerrado) return o.matar();
+    if (this.#parcial && !this.#parcial.visto) { this.#parcial.visto = true; Object.assign(this.info, info); }
     this.info ??= info;
     // Lo que se haya cambiado mientras abría. Va por delante de todo lo que se le pida.
     for (const [id, encendida] of this.#capas) o.pedir('cambiarCapa', { id, encendida }).catch(() => {});
@@ -105,6 +253,7 @@ export class Motor extends EventTarget {
   }
   #nuevo() {
     return new Obrero(a => {
+      if (a.aviso === 'trozo') return void this.#parcial?.bajada.apuntar(a.desde, a.bytes);
       if (a.aviso === 'tamanos' && this.info) {
         this.info.tam.set(a.tam, 2 * a.desde);
         this.info.sabidos = Math.max(this.info.sabidos, a.desde + a.tam.length / 2);
@@ -121,6 +270,7 @@ export class Motor extends EventTarget {
   async #caido(o) {
     this.#obreros = this.#obreros.filter(x => x !== o);
     if (this.#cerrado || !this.info) return;       // mientras se abre, de eso se ocupa abrir
+    if (o === this.#parcial?.obrero) return void this.#parcial.bajada.seguir();   // se sigue cuando esté todo
     await this.#sumar();
     this.dispatchEvent(new Event(this.#obreros.length ? 'libre' : 'perdido'));
   }
@@ -131,19 +281,27 @@ export class Motor extends EventTarget {
 
   /** Lo pedido, en un Worker libre. @returns {Promise<ImageBitmap>} */
   async pintar(p) {
-    const o = this.#obreros.findLast(o => this.#libre(o));
+    if (this.#parcial && !this.#obreros.length) await this.#todo();
+    const o = this.#obreros.findLast(o => this.#libre(o)), parcial = o === this.#parcial?.obrero;
     if (!o) throw new ErrorMotor('CAIDO');
     o.dibujando = true;
-    try { return (await o.pedir('pintar', p)).imagen; } finally { o.dibujando = false; }
+    try { return (await o.pedir('pintar', p)).imagen; }
+    catch (e) { if (e.codigo !== 'CAIDO' || !parcial || this.#cerrado) throw e; }
+    finally { o.dibujando = false; this.#parcial?.bajada.seguir(); }
+    if (this.#parcial) await this.#todo();         // hacía falta el PDF entero
+    return this.pintar(p);
   }
   /** Todo lo que no es dibujar: texto, enlaces, indice, meta, buscar, guardar… Si el Worker cae, se prueba una vez en otro. */
   async leer(op, datos, repetir = true) {
+    if (this.#parcial && (ENTERAS.has(op) || !this.#obreros.length)) await this.#todo();
     if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
     const o = this.#obreros[0];
     try { return await o.pedir(op, datos); }
     catch (e) { if (e.codigo !== 'CAIDO' || !repetir || this.#cerrado) throw e; return this.leer(op, datos, false); }
     finally { if (this.#libre(o)) this.dispatchEvent(new Event('libre')); }
   }
+  // Lo que haya que esperar a tener el PDF entero
+  #todo() { this.#parcial.bajada.seguir(); return this.#completo; }
   // A todos los Workers. Lo que se les pida después ya sale con el cambio.
   async #aTodos(op, datos) {
     if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
@@ -164,14 +322,14 @@ export class Motor extends EventTarget {
   async fondo(notas) {
     const antes = this.#fondo;
     this.#fondo = notas;
-    try { await this.#aTodos('fondo', { notas }); } catch (e) { if (e.codigo !== 'CAIDO') this.#fondo = antes; throw e; }
+    try { if (this.#parcial) await this.#todo(); await this.#aTodos('fondo', { notas }); } catch (e) { if (e.codigo !== 'CAIDO') this.#fondo = antes; throw e; }
   }
   /** Un PDF nuevo, sin tocar lo abierto: guardar, copiarPaginas, unir, firmado. @returns {Promise<{bytes: Blob}>} */
   producir(op, datos) { return this.leer(op, datos); }
 
   /** El documento como se abrió. @returns {Promise<Blob>} */
-  async bytes() { return this.#bytes; }
+  async bytes() { return this.#bytes ?? (this.#parcial.bajada.seguir(), this.#parcial.bajada.entero); }
   /** El mismo contenido en otro Blob, para los Workers que se abran después: el File de antes puede dejar de leerse. */
   cambiarFuente(blob) { this.#bytes = blob; }
-  cerrar() { this.#cerrado = true; for (const o of this.#obreros) o.matar(); this.#obreros = []; }
+  cerrar() { this.#cerrado = true; this.#parcial?.bajada.cortar(); for (const o of this.#obreros) o.matar(); this.#obreros = []; }
 }

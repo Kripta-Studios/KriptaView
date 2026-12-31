@@ -12,6 +12,8 @@
 
 #include "kv.h"
 
+extern void bp_trozos_poner(const uint8_t *datos, size_t n, void (*traer)(size_t desde, size_t n)); /* del motor */
+
 #define EXPORTAR(tipo, nombre, ...) \
     tipo nombre(__VA_ARGS__);        \
     EMSCRIPTEN_KEEPALIVE tipo nombre(__VA_ARGS__)
@@ -110,6 +112,11 @@ static char *acabar(json *j) {
 /* ==================== Documento ==================== */
 
 EXPORTAR(void, web_letras, void) { kv_fuentes("/letras"); }
+
+/* Un documento que aún se está bajando: `datos` es el sitio de los n bytes, y el motor pide a obrero.js los que va a leer. Con NULL, ya
+ * está entero. */
+EM_JS(void, web_traer, (size_t desde, size_t n), { Module.traer(desde, n); });
+EXPORTAR(void, web_trozos, const uint8_t *datos, size_t n) { bp_trozos_poner(datos, n, datos ? web_traer : NULL); }
 
 /* `datos` tiene que vivir hasta cerrar. */
 EXPORTAR(kv_doc *, web_abrir, const uint8_t *datos, size_t n, const char *clave, int *error) {
