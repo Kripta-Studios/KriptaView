@@ -314,7 +314,7 @@ export class Visor extends EventTarget {
       const a = this.colocar(h('a', { className: c[3] - c[1] > 40 ? 'enlace' : 'enlace raya' }), e.pagina, c);
       a.href = l.uri ?? `#page=${l.destino.pagina + 1}`; a.title = l.uri ?? T('Ir a la página %d', l.destino.pagina + 1);
       a.setAttribute('aria-label', l.uri ? T('Enlace · %s', l.uri) : T('Enlace · Ir a la página %d', l.destino.pagina + 1));
-      a.onclick = x => { x.preventDefault(); if (l.uri) this.#di('enlace', { uri: l.uri }); else this.saltar(l.destino); };
+      a.onclick = x => { x.preventDefault(); if (x.detail && this.movido) return; if (l.uri) this.#di('enlace', { uri: l.uri }); else this.saltar(l.destino); };
       a.draggable = false;
       return a;
     }));
@@ -358,7 +358,7 @@ export class Visor extends EventTarget {
   }
   #gesto; #clics;
   async #pulsar(e) {
-    if (!this.vista || this.#gesto || (e.button !== 0 && e.button !== 5) || e.target.closest('a, button, .tirador')) return;
+    if (!this.vista || this.#gesto || (e.button !== 0 && e.button !== 5) || e.target.closest('button, .tirador')) return;
     this.tactil = e.pointerType === 'touch';
     const c = this.marco.getBoundingClientRect();
     if (e.clientX - c.left > this.marco.clientWidth) { this.#di('arrastre', { si: true }); addEventListener('pointerup', () => this.#di('arrastre', { si: false }), { once: true }); return; }
@@ -386,7 +386,6 @@ export class Visor extends EventTarget {
     if (e.shiftKey && this.seleccion && i >= 0) return this.elegir(this.seleccion.a, aqui, false);
     this.habia = !!this.tramo();
     this.arrastra = i >= 0 && !!this.desde;        // puede haber soltado mientras llegaba el texto
-    if (this.arrastra) this.marco.setPointerCapture(e.pointerId);
     this.elegir(i < 0 ? null : aqui, aqui, false);
   }
   async #mover(e) {
@@ -402,6 +401,8 @@ export class Visor extends EventTarget {
       this.#di('sobre', { lugar: l });
       return;
     }
+    // Al bajar no: el clic en un enlace dejaría de ser suyo.
+    if (this.movido && !this.marco.hasPointerCapture(e.pointerId)) this.marco.setPointerCapture(e.pointerId);
     this.#empujar(e.clientY);
     const i = t?.enPunto(l.x, l.y, -1) ?? -1;
     if (i >= 0 && this.seleccion) this.elegir(this.seleccion.a, { pagina: l.pagina, i }, false);
