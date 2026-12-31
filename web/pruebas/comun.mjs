@@ -53,6 +53,13 @@ export function muestra() {
   return Buffer.from(t, 'latin1');
 }
 
+/** `n` páginas iguales, para lo que solo pasa en un documento largo. */
+export function largo(n) {
+  const o = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${n}/Kids[${Array.from({ length: n }, (_, i) => `${i + 4} 0 R`).join(' ')}]>>`, '<</Length 21>>stream\n40 40 320 420 re S    \nendstream', ...Array(n).fill('<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 500]/Contents 3 0 R>>')];
+  let t = '%PDF-1.7\n'; const donde = o.map((x, i) => { const d = t.length; t += `${i + 1} 0 obj\n${x}\nendobj\n`; return d; }), x = t.length;
+  return Buffer.from(`${t}xref\n0 ${o.length + 1}\n0000000000 65535 f \n${donde.map(d => `${String(d).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1');
+}
+
 /** Una página ya preparada. `p.abrir(bytes, nombre)`, `p.listo()`, `p.v(f, x)` evalúa. */
 export async function pagina(n, u, { movil, iniciar, ...mas } = {}) {
   const { defaultBrowserType, isMobile, ...tel } = pw.devices[n === 'webkit' ? 'iPhone 15' : 'Pixel 7'], b = await navegador(n);
