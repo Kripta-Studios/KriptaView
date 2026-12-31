@@ -29,6 +29,11 @@
     [e tap];
     return YES;
 }
+- (BOOL)dedo:(XCUIElement *)e espera:(double)s {
+    if (![e waitForExistenceWithTimeout:s]) return NO;
+    [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+    return YES;
+}
 - (XCUIElement *)atras { return [self una:_app.buttons de:@[@"Atrás"]]; }
 /* Del inicio al documento, por el selector. */
 - (void)abrirArchivos {
@@ -96,15 +101,14 @@
     [NSThread sleepForTimeInterval:1.5];
     [self foto:@"copia-1-selector"];
     if (!sale) NSLog(@"%@", _app.debugDescription);
-    /* el botón del selector: el del lector, debajo, se llama igual */
-    XCUIElement *si = nil;
-    for (XCUIElement *b in [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label IN %@", @[@"Guardar", @"Save", @"Mover", @"Move"]]].allElementsBoundByIndex)
-        if (b.hittable) si = b;
-    if (!si) NSLog(@"%@", _app.debugDescription);
-    XCTAssert(si, @"el selector no deja guardar");
-    [si tap];
+    /* el botón del selector: el del lector, debajo, se llama igual. Es de otro proceso, y XCTest no siempre sabe si se puede tocar */
+    XCUIElement *si = [self una:_app.navigationBars.buttons de:@[@"Guardar", @"Save", @"Mover", @"Move"]];
+    BOOL deja = [self dedo:si espera:5];
+    XCTAssert(deja, @"el selector no deja guardar");
     /* en esa carpeta ya hay uno con ese nombre */
-    [self tocar:[self una:_app.buttons de:@[@"Conservar ambos", @"Keep Both"]] espera:4];
+    [NSThread sleepForTimeInterval:1.5];
+    [self foto:@"copia-1b-repetido"];
+    if (![self dedo:[self una:_app.buttons de:@[@"Conservar ambos", @"Mantener ambos", @"Keep Both"]] espera:3]) NSLog(@"%@", _app.debugDescription);
     for (int i = 0; i < 40 && (selector.exists || guardar.exists); i++) [NSThread sleepForTimeInterval:0.25];
     [self foto:@"copia-2-guardada"];
     BOOL bien = !selector.exists && !guardar.exists && self.atras.exists;
