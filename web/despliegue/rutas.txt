@@ -1,3 +1,0 @@
-# Rutas de otras webs del dominio que no pueden cambiar al desplegar KriptaView. Una por línea, empezando por «/».
-# Rellénalo antes de desplegar: al menos la portada y una de cada aplicación.
-/

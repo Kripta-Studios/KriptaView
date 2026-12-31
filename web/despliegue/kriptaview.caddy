@@ -1,4 +1,4 @@
-# KriptaView en /kriptaview/. Va dentro del bloque del dominio:  import /etc/caddy/kriptaview.caddy
+# KriptaView en /kriptaview/. Va dentro del bloque del dominio, con «import». desplegar.sh cambia /srv/kriptaview por su carpeta.
 # Solo ficheros. Todo lo de aquí, cabeceras incluidas, vale únicamente para /kriptaview/.
 redir /kriptaview /kriptaview/ 308
 handle_path /kriptaview/* {

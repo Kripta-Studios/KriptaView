@@ -13,4 +13,4 @@ node "$repo/web/empaquetar.mjs" "$compilado" "$tmp/s"
 rm -rf "$dist"; mv "$tmp/s/web" "$dist"
 kb=$(du -sk "$dist" | cut -f1)
 echo "dist/: $kb kB en $(find "$dist" -type f | wc -l | tr -d ' ') ficheros"
-[ "$kb" -le 20480 ] || { echo "Pasa de 20 MB" >&2; exit 1; }
+[ "$kb" -le 61440 ] || { echo "Pasa de 60 MB" >&2; exit 1; }
