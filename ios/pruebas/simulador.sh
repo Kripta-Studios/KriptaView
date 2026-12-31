@@ -90,7 +90,7 @@ guion() {
 interfaz() {
     local x=$S/interfaz.xcresult p=$B/iphonesimulator
     [ -n "$(ls "$AQUI"/interfaz/*.m 2>/dev/null)" ] || { decir "interfaz: aún no hay pruebas"; return; }
-    con_tope "${KV_TOPE:-900}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
+    con_tope "${KV_TOPE:-540}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
         -derivedDataPath "$p/derivados" -resultBundlePath "$x" -parallel-testing-enabled NO test-without-building >"$S/interfaz.txt" 2>&1 || mal "interfaz"
     decir "interfaz: $(grep -E 'Executed [0-9]+ test' "$S/interfaz.txt" | tail -1 | sed 's/^[[:space:]]*//')"
     grep -E "^Test Case .*(passed|failed)|error: " "$S/interfaz.txt" >"$S/interfaz-casos.txt"

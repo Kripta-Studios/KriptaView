@@ -52,7 +52,7 @@ jobs:
   simulador:
     if: contains(fromJSON('["todo", "simulador", "iphone", "ipad"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/simulador') || startsWith(github.ref_name, 'ci/iphone') || startsWith(github.ref_name, 'ci/ipad')
     runs-on: macos-26
-    timeout-minutes: 32
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v5
         with:
