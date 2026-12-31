@@ -32,6 +32,7 @@ UIColor *KVDeRGB(uint32_t rgb, CGFloat alfa);
 /* ---------- letra e iconos ---------- */
 
 UIFont *KVLetraDe(CGFloat puntos, BOOL medio);      /* crece con el tamaño de letra del sistema */
+UIFont *KVLetraBarra(CGFloat p, BOOL fija);         /* la de los botones de las barras, que crece solo hasta donde caben */
 UIFont *KVLetraFija(CGFloat puntos, BOOL medio);    /* con las cifras del mismo ancho */
 /* Los de Android (ic_*), de 24 puntos si no se dice otra cosa; se tiñen. */
 UIImage *_Nullable KVIconoDe(NSString *nombre);

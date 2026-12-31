@@ -67,6 +67,12 @@ static CGFloat medida(CGFloat p) {
 UIFont *KVLetraDe(CGFloat p, BOOL medio) {
     return [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:medida(p) weight:medio ? UIFontWeightMedium : UIFontWeightRegular]];
 }
+UIFont *KVLetraBarra(CGFloat p, BOOL fija) {
+    UIContentSizeCategory c = UIApplication.sharedApplication.preferredContentSizeCategory, tope = UIContentSizeCategoryExtraExtraLarge;
+    if (UIContentSizeCategoryCompareToCategory(c, tope) == NSOrderedDescending) c = tope;
+    UIFont *f = fija ? [UIFont monospacedDigitSystemFontOfSize:medida(p) weight:UIFontWeightMedium] : [UIFont systemFontOfSize:medida(p) weight:UIFontWeightMedium];
+    return [UIFontMetrics.defaultMetrics scaledFontForFont:f compatibleWithTraitCollection:[UITraitCollection traitCollectionWithPreferredContentSizeCategory:c]];
+}
 UIFont *KVLetraFija(CGFloat p, BOOL medio) {
     return [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:medida(p) weight:medio ? UIFontWeightMedium : UIFontWeightRegular]];
 }

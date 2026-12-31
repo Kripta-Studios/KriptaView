@@ -870,8 +870,11 @@ UIImage *KVCirculo(int color, CGFloat lado, BOOL puesto) {
         }];
     };
     UIImageAsset *a = [UIImageAsset new];
-    [a registerImage:de(UIUserInterfaceStyleLight) withTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleLight]];
-    [a registerImage:de(UIUserInterfaceStyleDark) withTraitCollection:[UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark]];
+    for (int i = 0; i < 2; i++) {
+        UIUserInterfaceStyle e = i ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+        UIImage *m = de(e); /* con su escala: sin ella, en una pantalla de 3x sale el triple de grande */
+        [a registerImage:m withTraitCollection:[UITraitCollection traitCollectionWithTraitsFromCollections:@[[UITraitCollection traitCollectionWithUserInterfaceStyle:e], [UITraitCollection traitCollectionWithDisplayScale:m.scale]]]];
+    }
     return [[a imageWithTraitCollection:UITraitCollection.currentTraitCollection] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 NSString *KVNombreColor(int c) {

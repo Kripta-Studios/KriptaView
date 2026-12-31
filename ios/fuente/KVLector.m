@@ -109,7 +109,7 @@ static void sombra(UIView *v) {
     KVPagina *_vista;
     KVTirador *_tirador;
     KVPildora *_burbuja, *_pildora;
-    UIButton *_volverA, *_guardar, *_marca, *_numero, *_mas;
+    UIButton *_volverA, *_guardar, *_marca, *_lupa, *_numero, *_mas;
     UIView *_barraSup, *_barraInf, *_barraBuscar;
     UILabel *_titulo, *_cuenta;
     UITextField *_campo;
@@ -125,6 +125,7 @@ static void sombra(UIView *v) {
     KVHoja *_hoja;
     KVPanelPaginas *_panel;
     UIEditMenuInteraction *_menuTexto;
+    double _escEn;
     BOOL _menuFuera;
 
     KVHallazgos *_hallazgos;
@@ -306,6 +307,11 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _guardar = KVBoton(L(@"guardar"), NO, ^(UIButton *b) { (void)b; [yo pedirGuardar]; });
     UIButtonConfiguration *cg = _guardar.configuration;
     cg.contentInsets = NSDirectionalEdgeInsetsMake(8, 12, 8, 12);
+    cg.titleTextAttributesTransformer = ^(NSDictionary<NSAttributedStringKey, id> *a) {
+        NSMutableDictionary *m = [a mutableCopy];
+        m[NSFontAttributeName] = KVLetraBarra(15, NO);
+        return m;
+    };
     _guardar.configuration = cg;
     [_guardar setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [_guardar setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -314,10 +320,11 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _mas = KVBotonIcono(@"ic_mas", L(@"mas"), nil);
     _mas.showsMenuAsPrimaryAction = YES;
     _mas.menu = [UIMenu menuWithChildren:@[[UIDeferredMenuElement elementWithUncachedProvider:^(void (^dar)(NSArray<UIMenuElement *> *)) { dar([yo opciones]); }]]];
+    _lupa = KVBotonIcono(@"ic_buscar", L(@"buscar"), ^(UIButton *b) { (void)b; [yo abrirBusqueda:nil]; });
     UIView *hueco = [UIView new];
     [hueco.widthAnchor constraintEqualToConstant:8].active = YES;
     _barraSup = [self barra:@[KVBotonIcono(@"ic_atras", L(@"atras"), ^(UIButton *b) { (void)b; [yo salir]; }), hueco, _titulo, _guardar, _marca,
-        KVBotonIcono(@"ic_buscar", L(@"buscar"), ^(UIButton *b) { (void)b; [yo abrirBusqueda:nil]; }), _mas]];
+        _lupa, _mas]];
 
     /* buscar */
     _campo = [UITextField new];
@@ -354,7 +361,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     cn.titleLineBreakMode = NSLineBreakByTruncatingTail;
     cn.titleTextAttributesTransformer = ^(NSDictionary<NSAttributedStringKey, id> *a) {
         NSMutableDictionary *m = [a mutableCopy];
-        m[NSFontAttributeName] = KVLetraFija(15, YES);
+        m[NSFontAttributeName] = KVLetraBarra(15, YES);
         return m;
     };
     _numero = [UIButton buttonWithConfiguration:cn primaryAction:[UIAction actionWithHandler:^(UIAction *a) { (void)a; [yo pedirPagina]; }]];
@@ -765,7 +772,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         self.view.backgroundColor = KVPintura(KVPlano);
         _vista.hidden = YES;
         _barraInf.hidden = YES;
-        _marca.hidden = YES;
+        _marca.hidden = _lupa.hidden = YES;
         UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, t);
     }
     l.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1749,6 +1756,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
 - (void)alUsarLapiz { [_anotador alUsarLapiz]; }
 - (void)alCambiarNotas {
     [_anotador refrescar];
+    [_vista accesibleReiniciar]; /* que VoiceOver las lea ya */
     if (self.abierto) [self alCambiarFormulario];
 }
 - (void)alEscribirNota { [self apuntarSesion]; }
@@ -2071,7 +2079,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     static dispatch_once_t una;
     dispatch_once(&una, ^{
         const UIKeyModifierFlags C = UIKeyModifierCommand, M = UIKeyModifierShift;
-        siempre = @[tecla(UIKeyInputEscape, 0, @selector(volver)), tecla(@"=", C, @selector(teclaAcercar)), tecla(UIKeyInputF3, 0, @selector(teclaSiguiente)), tecla(UIKeyInputF3, M, @selector(teclaAnterior)),
+        siempre = @[tecla(UIKeyInputEscape, 0, @selector(teclaEsc)), tecla(@".", C, @selector(teclaEsc)), tecla(@"=", C, @selector(teclaAcercar)), tecla(UIKeyInputF3, 0, @selector(teclaSiguiente)), tecla(UIKeyInputF3, M, @selector(teclaAnterior)),
             tecla(UIKeyInputF4, 0, @selector(teclaLateral)), tecla(UIKeyInputF5, 0, @selector(presentar))];
         sueltas = [siempre arrayByAddingObjectsFromArray:@[
             tecla(@" ", 0, @selector(teclaAbajo)), tecla(@" ", M, @selector(teclaArriba)), tecla(UIKeyInputPageDown, 0, @selector(teclaAbajo)), tecla(UIKeyInputPageUp, 0, @selector(teclaArriba)),
@@ -2085,6 +2093,21 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
             tecla(@"z", C, @selector(undo:)), tecla(@"z", C | M, @selector(redo:))]];
     });
     return _campo.isFirstResponder || _editor.campo ? siempre : sueltas;
+}
+/* Esc, o ⌘. en los teclados que no lo tienen. En el iPad, Esc puede no llegar como atajo y sí como tecla; si llega de las dos
+ * formas, cuenta una vez. */
+- (void)teclaEsc {
+    double t = CACurrentMediaTime();
+    if (t - _escEn < 0.2) return;
+    _escEn = t;
+    [self volver];
+}
+- (void)pressesBegan:(NSSet<UIPress *> *)v withEvent:(UIPressesEvent *)e {
+    for (UIPress *x in v) if (x.key.keyCode == UIKeyboardHIDUsageKeyboardEscape && self.abierto && !self.presentedViewController) {
+        [self teclaEsc];
+        return;
+    }
+    [super pressesBegan:v withEvent:e];
 }
 static UIKeyCommand *tecla(NSString *k, UIKeyModifierFlags m, SEL s) {
     UIKeyCommand *c = [UIKeyCommand keyCommandWithInput:k modifierFlags:m action:s];
