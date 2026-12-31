@@ -2,7 +2,7 @@
 
 La misma aplicación que en Android, con su interfaz, sus opciones y sus textos, escrita en UIKit y sin dependencias. Funciona con iOS y iPadOS 16 o posterior.
 
-@ESTADO@
+**Estado:** compila con Xcode 26 para iPhone y iPad, sin firmar, y pasa sus pruebas en los simuladores de iPhone y de iPad con iOS 26. **No se ha probado en un iPhone ni en un iPad de verdad**, porque para instalarla hay que firmarla con una cuenta de Apple; tampoco con ficheros en iCloud, que piden una sesión iniciada.
 
 ## Compilar
 
@@ -18,7 +18,7 @@ ios/compilar.sh abrir [PDF]    # la aplicación en este Mac
 **Con Xcode 26 o posterior:**
 
 ```sh
-ios/compilar.sh dispositivo    # para iPhone y iPad: KriptaView.app y KriptaView-sin-firmar.ipa
+ios/compilar.sh dispositivo    # para iPhone y iPad: KriptaView.app y KriptaView-ios.ipa
 KV_GUION=ON ios/compilar.sh simulador && ios/compilar.sh pruebas-sim   # para el simulador, con sus pruebas
 ios/pruebas/simulador.sh iphone SALIDA nucleo guion interfaz           # las pasa; también con ipad
 ios/compilar.sh xcode          # el proyecto, para firmar, instalar y archivar
@@ -49,7 +49,7 @@ iOS solo instala aplicaciones firmadas, y firmar exige una cuenta de Apple. Hace
 **Con el `.ipa` ya hecho**, sin compilar en ese Mac, hacen falta un certificado de desarrollo y un perfil para ese identificador y ese iPhone. Los crea Xcode al instalar cualquier proyecto con el mismo identificador:
 
 ```sh
-unzip KriptaView-sin-firmar.ipa
+unzip KriptaView-ios.ipa
 cp perfil.mobileprovision Payload/KriptaView.app/embedded.mobileprovision
 security cms -D -i perfil.mobileprovision | plutil -extract Entitlements xml1 -o permisos.plist -
 codesign -f -s "Apple Development: …" --entitlements permisos.plist Payload/KriptaView.app

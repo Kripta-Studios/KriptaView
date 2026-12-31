@@ -42,6 +42,7 @@ Los paquetes de cada versión se publican en [Releases](https://github.com/Kript
 | Windows 10 u 11 de 64 bits (x86-64) | `KriptaView-windows-x86_64-instalador.exe` | se instala solo para tu cuenta, sin permisos de administrador. No lleva firma de editor: la primera vez Windows avisa, y hay que pulsar [Más información y Ejecutar de todas formas](windows/README.md#abrirlo-la-primera-vez) |
 | Windows, sin instalar | `KriptaView-windows-x86_64.zip` | descomprime la carpeta y abre `KriptaView.exe` |
 | Android 10 o posterior, 64 bits (arm64) | `KriptaView.apk` | ábrelo en el teléfono y permite instalar desde esa aplicación, o `adb install KriptaView.apk` |
+| iPhone y iPad, iOS 16 o posterior | `KriptaView-ios.ipa` | va sin firmar y así no se instala: hay que [firmarla con una cuenta de Apple](docs/IOS.md#instalarla-en-tu-iphone). Probada en simuladores, no en un iPhone de verdad |
 | Ubuntu 24.04 o posterior, x86-64 o ARM de 64 bits | `KriptaView-linux-x86_64.deb` o `KriptaView-linux-aarch64.deb` | `sudo apt install ./KriptaView-linux-x86_64.deb`, o el de `aarch64` |
 | Servidor web propio | `KriptaView-web.zip` | la web ya construida, con [los guiones para ponerla en un servidor con Caddy](web/despliegue/LEEME.md) |
 | Otros Linux, x86-64 o ARM de 64 bits, con glibc 2.38 o posterior y GTK 3.24 | `KriptaView-linux-x86_64.tar.gz` o `KriptaView-linux-aarch64.tar.gz` | lleva el mismo árbol `usr/` que el `.deb`; [cómo usarlo](linux/README.md) |
@@ -60,6 +61,7 @@ cd KriptaView
 | Linux | CMake, `libgtk-3-dev`, `pkg-config`, `libglib2.0-dev-bin`, `zlib1g-dev`; `libssl-dev` es opcional, para comprobar la autoridad de las firmas | `cmake -B build && cmake --build build --parallel` | `build/linux/kriptaview` |
 | Web | [Emscripten](https://emscripten.org) 7.0.5, CMake y Node 22 o posterior | `web/despliegue/construir.sh`; [más en su guía](web/README.md) | `dist/` |
 | Android | SDK con NDK, JDK 17 o posterior, CMake y Ninja; sin Gradle | `ANDROID_HOME=… JAVA_HOME=… android/compilar.sh` | `android/build/KriptaView.apk` |
+| iPhone y iPad | Xcode 26 o posterior, CMake, Ninja y Python 3 | `ios/compilar.sh dispositivo`; [más en su guía](docs/IOS.md) | `ios/build/iphoneos/ipa/KriptaView-ios.ipa` |
 
 Los avisos del compilador son errores. Si uno más nuevo que los de la CI avisa de algo, `-DKV_ESTRICTO=OFF` deja compilar.
 
@@ -71,6 +73,7 @@ Los avisos del compilador son errores. Si uno más nuevo que los de la CI avisa 
 | La aplicación de macOS, con un guion que la maneja | lo mismo, configurando con `-DKV_GUION=ON` |
 | Android, sin teléfono: la parte que no depende de sus vistas, con el puente al núcleo | `android/compilar.sh pruebas` |
 | La web, en Chromium, Firefox y WebKit, con [Playwright](web/README.md#pruebas) | `web/pruebas/todo.sh dist` |
+| iPhone y iPad: núcleo y lógica en un Mac, sin Xcode; con él, también [en el simulador](docs/IOS.md#cómo-se-prueba) | `ios/compilar.sh pruebas` |
 | Que el núcleo no dependa de ninguna interfaz, ni una interfaz de otra | `python3 .github/fronteras.py` |
 
 En Linux, las de la aplicación necesitan [una pantalla virtual](linux/README.md#pruebas-y-capturas). [Arquitectura](docs/ARQUITECTURA.md#comprobaciones) explica además cómo buscar errores de memoria, carreras y fallos con PDF estropeados.
@@ -84,6 +87,7 @@ En Linux, las de la aplicación necesitan [una pantalla virtual](linux/README.md
 | `mac/` | la aplicación en AppKit: `fuente/`, `recursos/` y `pruebas/` ([guía](mac/README.md)) |
 | `windows/` | la aplicación en Win32: `fuente/`, `recursos/`, `pruebas/` e `instalador/` ([guía](windows/README.md)) |
 | `linux/` | la aplicación en GTK 3: `fuente/`, `recursos/`, `pruebas/` y `herramientas/` para medir y hacer capturas ([guía](linux/README.md)) |
+| `ios/` | la aplicación de iPhone y iPad en Objective-C (`fuente/`), sus textos propios e iconos (`recursos/`), `herramientas/` y `pruebas/`; los demás textos e iconos salen de `android/res/` |
 | `android/` | la aplicación en Java (`java/`), su puente con el núcleo (`jni/`), los textos e iconos (`res/`, de donde salen también los de Windows) y `pruebas/` |
 | `web/` | la aplicación web y las extensiones de navegador, en JavaScript (`js/`), con el motor en WebAssembly (`motor/`, `vista/`), `pruebas/` y `despliegue/` ([guía](web/README.md)) |
 | `docs/` | [arquitectura](docs/ARQUITECTURA.md), [atajos](docs/ATAJOS.md), rendimiento en [Linux](docs/RENDIMIENTO_LINUX.md) y [macOS](docs/RENDIMIENTO_MAC.md), las notas de cada versión y un PDF de muestra |
