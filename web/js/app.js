@@ -389,6 +389,7 @@ function menuZoom() {
   const m = menu($('b-zoom'), [h('div', { className: 'entrada-zoom' }, e), aj('Ajustar al ancho', Ajuste.ANCHO), aj('Ajustar a la página', Ajuste.PAGINA), aj('Automático', Ajuste.AUTO), null, ...[50, 75, 100, 125, 150, 200].map(x => ({ t: porciento(x), tipo: 'opcion', si: !v.ajuste && Math.round(v.escala * 100) === x, al: z(x / 100) }))], { titulo: T('Escala de la página'), clase: 'corto' });
   e.onkeydown = x => {
     if (x.key !== 'Enter') return;
+    x.preventDefault();                            // al cerrarse, el foco vuelve al botón: en WebKitGTK ese Intro lo pulsaba otra vez
     const n = parseFloat(e.value.replace(',', '.'));
     if (n >= 5 && n <= 6400) { m.hidePopover(); z(n / 100)(); } else { aviso(T('Indica un valor entre 5 y 6400 %.')); e.select(); }
   };
