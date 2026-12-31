@@ -5,6 +5,7 @@
 #ifdef KV_GUION
 #import "KVGuion.h"
 #endif
+#import "KVLetras.h"
 #import "KVMenus.h"
 #import "KVOrdenes.h"
 #import "KVVentana.h"
@@ -118,6 +119,7 @@ void KVPrimerFotogramaListo(void) {
 int main(void) {
     @autoreleasepool {
         KVMarca("main");
+        KVLetrasDelSistema();
         static KVAplicacion *delegado;
         delegado = [KVAplicacion new];
         NSApplication *a = KVApp.sharedApplication;

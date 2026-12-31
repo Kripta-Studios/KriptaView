@@ -38,6 +38,7 @@ set(FUENTES
     fuente/KVIndicador.m
     fuente/KVInicio.m
     fuente/KVLateral.m
+    fuente/KVLetras.c
     fuente/KVLienzo.m
     fuente/KVMenus.m
     fuente/KVNotas.m
