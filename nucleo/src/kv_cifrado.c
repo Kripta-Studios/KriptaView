@@ -406,6 +406,7 @@ kv_err kv_descifrar(bp_doc *d, const char *contrasena, const kv_llave *de, uint8
     bp_arena a;
     bp_arena_init(&a, 8192);
     kv_err motivo;
+    const unsigned faltas = kv_faltas();
     const bp_val *enc = abrir(d, &a, contrasena, de, llave, &motivo), *tr = trailer(d, &a), *er = bp_dict_get(tr, "Encrypt");
     if (!enc) {
         bp_arena_free(&a);
@@ -465,6 +466,7 @@ kv_err kv_descifrar(bp_doc *d, const char *contrasena, const kv_llave *de, uint8
         for (int i = 0; i < 7; i++) x[1 + i] = (uint8_t)(alto >> (8 * (6 - i)));
         for (int i = 0; i < 3; i++) x[8 + i] = (uint8_t)(bajo >> (8 * (2 - i)));
     }
+    s.mal |= kv_faltas() != faltas; /* algún objeto puede ir a medias, y de aquí sale todo lo demás */
     if (!s.mal) {
         size_t ini = s.n;
         uint8_t *x = xr + (size_t)cap * 11;

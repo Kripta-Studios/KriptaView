@@ -326,6 +326,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     d->tam0[0] = d->tam[0];
     d->tam0[1] = d->tam[1];
     if (kv_faltas() != faltas) i = 0; /* pueden estar a medias: el hilo las vuelve a mirar */
+    if (kv_faltas() != d->faltas_bt) d->a_su_manera = true; /* que nada a medias acabe encima del bueno */
     atomic_store(&d->n_tam, i);
     if (i < d->n) d->hay_hilo_tam = kv_hilo(&d->hilo_tam, hilo_tamanos, d);
     if (err) *err = KV_OK;
@@ -527,6 +528,18 @@ bool kv_archivo_otro(kv_doc *d) {
     return true;
 }
 
+/* Si ha faltado memoria al abrir, `d` puede no llevarlo todo, o parecer dañado sin estarlo. true: otra vez, y ya está cerrado. A la segunda se
+ * queda como esté, que con los tamaños falsos de uno dañado puede pasar siempre. */
+static bool falto(kv_doc *d, kv_err *err, unsigned faltas, int *veces) {
+    if (kv_faltas() == faltas) return false;
+    if ((*veces)++ == 0) {
+        kv_doc_cerrar(d);
+        return true;
+    }
+    if (!d && err) *err = KV_E_MEMORIA;
+    return false;
+}
+
 /* `fd` pasa a ser del documento. `*a_medias`: alguien lo tocaba mientras se copiaba, reparaba o descifraba, o no se puede saber.
  * `espera`: si lo acaban de tocar, a que otro cambio no pueda llevar la misma fecha. `propio`: nadie más lo puede cambiar. */
 static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *de, kv_err *err, bool *a_medias, bool espera, bool propio) {
@@ -535,6 +548,7 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
         close(fd);
         return fallo(NULL, err, KV_E_MEMORIA);
     }
+    d->faltas_bt = kv_faltas();
     d->fd = fd;
     d->clonado = propio;
     d->de_fiar = toque_de_fiar(fd);
@@ -600,11 +614,16 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
 
 static kv_doc *abrir(const char *ruta, int fd, const char *contrasena, const kv_llave *de, bool propio, kv_err *err) {
     if (!ruta && fd < 0) return fallo(NULL, err, KV_E_ARGUMENTO);
-    for (int vez = 0;; vez++) {
+    for (int vez = 0, sin_memoria = 0;; vez++) {
         int mio = ruta ? open(ruta, O_RDONLY | O_CLOEXEC) : fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if (mio < 0) return fallo(NULL, err, KV_E_FICHERO);
         bool a_medias = false;
+        const unsigned faltas = kv_faltas();
         kv_doc *d = abrir_descriptor(mio, contrasena, de, err, &a_medias, vez > 0, propio);
+        if (falto(d, err, faltas, &sin_memoria)) {
+            vez--;
+            continue;
+        }
         if (!a_medias || vez > 1) return d;
         kv_doc_cerrar(d);
     }
@@ -630,10 +649,10 @@ kv_doc *kv_abrir_foto(const kv_doc *de, int foto) {
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err) { return kv_doc_abrir_clave(ruta, -1, NULL, err); }
 kv_doc *kv_doc_abrir_fd(int fd, kv_err *err) { return kv_doc_abrir_clave(NULL, fd, NULL, err); }
 
-kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
-    if (!datos || n == 0) return fallo(NULL, err, KV_E_ARGUMENTO);
+static kv_doc *abrir_datos(const uint8_t *datos, size_t n, kv_err *err) {
     kv_doc *d = calloc(1, sizeof(*d));
     if (!d) return fallo(NULL, err, KV_E_MEMORIA);
+    d->faltas_bt = kv_faltas();
     d->fd = -1;
     d->datos = datos;
     d->n_datos = d->n_archivo = n;
@@ -641,6 +660,15 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
     reparar_si_falta(d);
     if (!d->bp[0]) return fallo(d, err, KV_E_FORMATO);
     return preparar(d, NULL, NULL, err);
+}
+
+kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
+    if (!datos || n == 0) return fallo(NULL, err, KV_E_ARGUMENTO);
+    for (int veces = 0;;) {
+        const unsigned faltas = kv_faltas();
+        kv_doc *d = abrir_datos(datos, n, err);
+        if (!falto(d, err, faltas, &veces)) return d;
+    }
 }
 
 void kv_doc_cerrar(kv_doc *d) {

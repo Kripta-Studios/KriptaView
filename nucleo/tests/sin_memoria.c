@@ -16,6 +16,7 @@ enum { LADO = 200, AGUJAS = 60, PAGINAS = 3 };
 
 static atomic_int quedan = INT_MAX; /* reservas grandes que aún salen bien */
 static atomic_int al_crear = INT_MAX; /* lo que quedará en cuanto se cree un hilo */
+static atomic_int otra_vez = -1;    /* tras la que falla, las que salen bien antes de que falle otra */
 static atomic_bool falta, sin_hilos, solo_una;
 static size_t grande = 4096;
 
@@ -23,6 +24,8 @@ static bool cabe(size_t n) {
     if (n < grande || atomic_load(&quedan) == INT_MAX) return true;
     const int q = atomic_fetch_sub(&quedan, 1);
     if (q > 0 || (q < 0 && atomic_load(&solo_una))) return true;
+    const int v = atomic_exchange(&otra_vez, -1);
+    if (v >= 0) atomic_store(&quedan, v);
     atomic_store(&falta, true);
     errno = ENOMEM;
     return false;
@@ -495,6 +498,68 @@ static void probar_segunda(const char *cual, const uint8_t *b, size_t n) {
     COMPROBAR(k > 4 && k < 20000 && abiertas > 0, "la prueba no vale");
 }
 
+/* La primera página y la última, como se ven. */
+static bool ver(kv_doc *d, uint8_t *px) {
+    bool bien = d != NULL;
+    for (int i = 0; i < 2 && bien; i++) {
+        const kv_pintar p = {.pagina = i ? kv_doc_paginas(d) - 1 : 0, .ancho = LADO, .alto = LADO, .w = LADO, .h = LADO, .hilos = 1};
+        bien = kv_doc_pintar(d, &p, px + (size_t)i * LADO * LADO * 4, LADO * 4) == 0;
+    }
+    return bien;
+}
+
+/* Falla al abrir, y después hay memoria: si se abre, tiene que verse y copiarse como siempre; si no, por falta de memoria, y no por dañado
+ * ni por la contraseña. */
+static void probar_abrir(const char *cual, const char *ruta, const char *clave) {
+    static uint8_t bueno[LADO * LADO * 8], px[LADO * LADO * 8];
+    char sale[256];
+    snprintf(sale, sizeof(sale), "%s/kv_sin_memoria_%d.pdf", KV_TMP, (int)getpid());
+    grande = 1;
+    kv_espera_memoria = 1;
+    kv_doc *d = kv_doc_abrir_clave(ruta, -1, clave, NULL);
+    const kv_texto *todo = d ? kv_doc_texto(d, 0) : NULL;
+    const int paginas = kv_doc_paginas(d);
+    COMPROBAR(ver(d, bueno) && todo && kv_texto_n(todo) > 0, "%s: con memoria", cual);
+    kv_doc_cerrar(d);
+    static const char *const modos[] = {"", ", y sigue faltando", ", y otra al volver a abrir"};
+    for (int modo = 0; modo < 3; modo++) {
+        int k = 0, no_abre = 0, de_leer = 0;
+        for (bool sigue = true; sigue && k < 20000; k += k < 30 ? 1 : SALTO) {
+            kv_err e = KV_OK;
+            atomic_store(&falta, false);
+            atomic_store(&solo_una, modo != 1);
+            atomic_store(&otra_vez, modo == 2 ? k : -1);
+            atomic_store(&quedan, modo == 2 ? 0 : k);
+            d = kv_doc_abrir_clave(ruta, -1, clave, &e);
+            sigue = modo == 2 ? atomic_load(&quedan) < 0 : atomic_load(&falta);
+            atomic_store(&quedan, INT_MAX);
+            no_abre += !d;
+            COMPROBAR(d || (e == KV_E_MEMORIA && sigue), "%s, fallo %d: no se abre, y da %d", cual, k, (int)e);
+            const bool editable = d && kv_doc_guardable(d) == KV_OK;
+            COMPROBAR(!d || editable || modo, "%s, fallo %d: se queda solo para leer", cual, k);
+            if (!editable) { /* si vuelve a faltar puede quedar a medias, pero sin poder editarse */
+                de_leer += d != NULL;
+                kv_doc_cerrar(d);
+                continue;
+            }
+            COMPROBAR(ver(d, px) && memcmp(px, bueno, sizeof(px)) == 0, "%s, fallo %d: se ve distinto", cual, k);
+            kv_copiada hojas[PAGINAS];
+            for (int i = 0; i < paginas && i < PAGINAS; i++) hojas[i] = (kv_copiada){i, 0};
+            e = kv_doc_copiar_paginas(d, hojas, paginas < PAGINAS ? paginas : PAGINAS, sale, -1);
+            kv_doc_cerrar(d);
+            d = e == KV_OK ? kv_doc_abrir_clave(sale, -1, clave, NULL) : NULL;
+            const kv_texto *t = d ? kv_doc_texto(d, 0) : NULL;
+            COMPROBAR(iguales(t, todo) && ver(d, px) && memcmp(px, bueno, sizeof(px)) == 0, "%s, fallo %d: la copia es distinta (%d)", cual, k, (int)e);
+            kv_texto_soltar(t);
+            kv_doc_cerrar(d);
+        }
+        printf("sin_memoria, abrir %s%s: %d fallos, %d sin abrir, %d solo para leer\n", cual, modos[modo], k, no_abre, de_leer);
+        COMPROBAR(k > 4 && k < 20000 && (no_abre + de_leer > 0) == (modo > 0), "la prueba no vale");
+    }
+    unlink(sale);
+    kv_texto_soltar(todo);
+}
+
 static void con_letras(const char *cual, uint8_t *b, size_t n) {
     probar_texto(cual, b, n);
     probar_seguidas(cual, b, n);
@@ -551,9 +616,19 @@ int main(int argc, char **argv) {
     kv_doc_cerrar(d);
     free(b);
     b = con_texto(&n);
+    char claro[256]; /* sin cifrar */
+    snprintf(claro, sizeof(claro), "%s/kv_sin_memoria_claro_%d.pdf", KV_TMP, (int)getpid());
+    FILE *g = fopen(claro, "wb");
+    COMPROBAR(g && fwrite(b, 1, n, g) == n && fclose(g) == 0, "%s", claro);
+    probar_abrir("sin cifrar", claro, NULL);
+    unlink(claro);
     con_letras("", b, n);
     char ruta[1024]; /* el mismo texto, cifrado y sin contraseña para abrirlo */
     snprintf(ruta, sizeof(ruta), "%s/vacia_aes_256_texto.pdf", argc > 1 ? argv[1] : "datos");
+    probar_abrir("cifrado", ruta, NULL);
+    char otra[1024];
+    snprintf(otra, sizeof(otra), "%s/sin_memoria/aes_256_clave.pdf", argc > 1 ? argv[1] : "datos");
+    probar_abrir("con contraseña", otra, "hola");
     b = leer_fichero(ruta, &n);
     probar_adjunto(b, n);
     con_letras(", cifrado", b, n);
