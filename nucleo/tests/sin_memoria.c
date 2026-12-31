@@ -569,6 +569,55 @@ static void con_letras(const char *cual, uint8_t *b, size_t n) {
     free(b);
 }
 
+/* Las firmas: o no se sabe cuáles hay, o están todas y ninguna cambia de buena a mala ni al revés. */
+static void probar_firmas(const char *datos) {
+    static const struct { const char *f, *clave; } CASOS[] = {{"rsa", NULL}, {"dos", NULL}, {"sellada", NULL}, {"x509_sha1", NULL}, {"pkcs7_sha1", NULL}, {"trozos", NULL}, {"ber", NULL}, {"sin_angulos", NULL}, {"mal_contenido", NULL}, {"mal_firma", NULL}, {"mal_final", NULL}, {"cifrada", "clavé"}};
+    grande = 1;
+    kv_espera_memoria = 1;
+    int puntos = 0, sin_saber = 0, sin_lista = 0;
+    for (size_t c = 0; c < sizeof(CASOS) / sizeof(*CASOS); c++) {
+        const char *f = CASOS[c].f;
+        char ruta[1024];
+        snprintf(ruta, sizeof(ruta), "%s/firmas/%s.pdf", datos, f);
+        kv_firma *bien, *v;
+        kv_doc *d = kv_doc_abrir_clave(ruta, -1, CASOS[c].clave, NULL);
+        const int n = d ? kv_doc_firmas(d, &bien) : 0;
+        COMPROBAR(n > 0, "%s: con memoria, %d firmas", f, n);
+        if (n <= 0) abort();
+        kv_doc_cerrar(d);
+        for (int dura = 0; dura < 2; dura++) {
+            int k = 0;
+            for (bool sigue = true; sigue && k < 20000; k += k < 30 ? 1 : SALTO, puntos++) {
+                d = kv_doc_abrir_clave(ruta, -1, CASOS[c].clave, NULL);
+                COMPROBAR(d, "%s: no se abre", f);
+                if (!d) abort();
+                atomic_store(&falta, false);
+                atomic_store(&solo_una, !dura);
+                atomic_store(&quedan, k);
+                int m = kv_doc_firmas(d, &v);
+                atomic_store(&quedan, INT_MAX);
+                sigue = atomic_load(&falta);
+                COMPROBAR(m == n || (m == -1 && sigue), "%s, fallo %d: %d firmas de %d", f, k, m, n);
+                sin_lista += m < 0;
+                for (int i = 0; m == n && i < n; i++) {
+                    COMPROBAR(v[i].estado == bien[i].estado || (sigue && v[i].estado == KV_FIRMA_SIN_COMPROBAR), "%s, fallo %d: la firma %d pasa de %d a %d", f, k, i, (int)bien[i].estado, (int)v[i].estado);
+                    sin_saber += v[i].estado != bien[i].estado;
+                }
+                if (m > 0) kv_firmas_liberar(v, m);
+                ESPERAR((m = kv_doc_firmas(d, &v)) >= 0); /* ya con memoria, sin cerrar el documento */
+                COMPROBAR(m == n, "%s, tras el fallo %d: %d firmas de %d", f, k, m, n);
+                for (int i = 0; m == n && i < n; i++) COMPROBAR(v[i].estado == bien[i].estado, "%s, tras el fallo %d: la firma %d sale %d", f, k, i, (int)v[i].estado);
+                if (m > 0) kv_firmas_liberar(v, m);
+                kv_doc_cerrar(d);
+            }
+            COMPROBAR(k > 4 && k < 20000, "%s: la prueba no vale", f);
+        }
+        kv_firmas_liberar(bien, n);
+    }
+    printf("sin_memoria, firmas: %d fallos, %d sin lista, %d sin comprobar\n", puntos, sin_lista, sin_saber);
+    COMPROBAR(sin_lista > 0 && sin_saber > 0, "la prueba no vale");
+}
+
 int main(int argc, char **argv) {
     size_t n;
     uint8_t *b = documento(&n);
@@ -633,6 +682,7 @@ int main(int argc, char **argv) {
     b = leer_fichero(ruta, &n);
     probar_adjunto(b, n);
     con_letras(", cifrado", b, n);
+    probar_firmas(argc > 1 ? argv[1] : "datos");
     probar_tamanos();
     probar_enlaces();
     probar_turnos();

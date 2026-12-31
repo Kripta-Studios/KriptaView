@@ -61,6 +61,7 @@ PROPIOS = {
     "firma_debil": ("Usa un cifrado que hoy se considera débil", "It uses cryptography now considered weak"),
     "firma_fecha": ("El certificado no valía en esa fecha", "The certificate wasn’t valid on that date"),
     "firma_sin_firmas": ("Este documento no tiene firmas", "This document has no signatures"),
+    "firma_ilegibles": ("No se ha podido comprobar si el documento está firmado", "Couldn’t check whether the document is signed"),
     "firma_motivo": ("Motivo: %s", "Reason: %s"), "firma_emisor": ("Certificado de %s", "Certificate issued by %s"),
     "firma_sellado": ("Sello de tiempo de %s", "Time stamp by %s"), "firma_ver": ("Guardar el documento tal como se firmó", "Save the document as it was signed"),
     "t_atras": ("Volver al sitio de antes", "Back to the previous place"), "t_adelante": ("Ir otra vez", "Forward again"),

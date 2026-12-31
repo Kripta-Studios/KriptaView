@@ -26,6 +26,7 @@ static const struct { const char *fichero; int marcas; kv_firma_estado estado; c
     {"autofirmada", E | A, KV_FIRMA_CUADRA, "Hecho en casa"},
     {"x509_sha1", E | D, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"pkcs7_sha1", E | D, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
+    {"trozos", E | D, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"ski", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"ber", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
     {"sin_atributos", E, KV_FIRMA_CUADRA, "Ana Núñez Ibáñez"},
@@ -36,6 +37,7 @@ static const struct { const char *fichero; int marcas; kv_firma_estado estado; c
     {"mal_firma", E, KV_FIRMA_NO_CUADRA, "Ana Núñez Ibáñez"},
     {"mal_dentro", E, KV_FIRMA_NO_CUADRA, "Ana Núñez Ibáñez"},   /* firma otra cosa, que lleva dentro */
     {"mal_impostor", 0, KV_FIRMA_NO_CUADRA, "Ana Núñez Ibáñez"}, /* un diccionario añadido que usa la firma de otro */
+    {"mal_final", 0, KV_FIRMA_NO_CUADRA, "Nombre que dice el PDF"}, /* no deja nada detrás del hueco */
     {"vacia", E, KV_FIRMA_NO_CUADRA, NULL},
 };
 

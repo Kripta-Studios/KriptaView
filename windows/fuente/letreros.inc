@@ -242,6 +242,7 @@ T(firma_despues, L"Después de firmar se añadió algo al documento", L"Somethin
 T(firma_debil, L"Usa un cifrado que hoy se considera débil", L"It uses cryptography now considered weak")
 T(firma_fecha, L"El certificado no valía en esa fecha", L"The certificate wasn’t valid on that date")
 T(firma_sin_firmas, L"Este documento no tiene firmas", L"This document has no signatures")
+T(firma_ilegibles, L"No se ha podido comprobar si el documento está firmado", L"Couldn’t check whether the document is signed")
 T(firma_motivo, L"Motivo: %ls", L"Reason: %ls")
 T(firma_emisor, L"Certificado de %ls", L"Certificate issued by %ls")
 T(firma_sellado, L"Sello de tiempo de %ls", L"Time stamp by %ls")

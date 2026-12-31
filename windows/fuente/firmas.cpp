@@ -8,7 +8,7 @@
 enum { CONFIA, NO_CONFIA, SIN_SABER };
 struct Firma { Txt nombre, lineas; int estado; int64_t largo; bool entero; int confianza; };
 static Vec<Firma> lista;
-static bool leyendo;
+static bool leyendo, ilegibles;
 
 static bool momento(const char *iso, FILETIME *f) {
     SYSTEMTIME s = {};
@@ -78,7 +78,7 @@ static float montar(float x, float y0, float w) {
     q.rol = R_TITULO;
     y += 40;
     if (leyendo || !lista.n) {
-        p_texto(caja(x + 24, y, a, 40), t(leyendo ? T_cargando : T_firma_sin_firmas), 15, C_SUAVE);
+        p_texto(caja(x + 24, y, a, 40), t(leyendo ? T_cargando : ilegibles ? T_firma_ilegibles : T_firma_sin_firmas), 15, C_SUAVE);
         return y - y0 + 56;
     }
     for (int i = 0; i < lista.n; i++) {
@@ -129,6 +129,7 @@ void hoja_firmas() {
         doc_dejar(d);
     }, [d, r] {
         leyendo = false;
+        ilegibles = r->n < 0;
         for (int i = 0; i < r->n && d == lec.doc; i++) {
             const kv_firma &f = r->v[i];
             Firma &x = lista.mas();

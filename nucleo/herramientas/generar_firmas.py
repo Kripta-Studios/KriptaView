@@ -69,7 +69,7 @@ def amano(sub,hace,extra=b'',g=0): # g=1: también se firman los ángulos de /Co
 der=lambda c:c.public_bytes(serialization.Encoding.DER)
 oct_=lambda b:cms.OctetString(b).dump()
 guarda('x509_sha1',amano(b'adbe.x509.rsa_sha1',lambda m:oct_(k1.sign(m,padding.PKCS1v15(),hashes.SHA1())),b'/Cert<'+der(c1).hex().encode()+b'>'))
-def sd(m,sha1=False,ski=False,ber=False,atributos=True):
+def sd(m,sha1=False,ski=False,ber=False,atributos=True,trozos=False):
     con=hashlib.sha1(m).digest() if sha1 else m; c=A(c1)
     at=cms.CMSAttributes([cms.CMSAttribute({'type':'content_type','values':['data']}),cms.CMSAttribute({'type':'message_digest','values':[hashlib.sha256(con).digest()]})])
     f=k1.sign(at.dump() if atributos else con,padding.PKCS1v15(),hashes.SHA256())
@@ -79,11 +79,16 @@ def sd(m,sha1=False,ski=False,ber=False,atributos=True):
     ci={'content_type':'data'}
     if sha1: ci['content']=con
     d=cms.ContentInfo({'content_type':'signed_data','content':cms.SignedData({'version':'v1','digest_algorithms':[{'algorithm':'sha256'}],'encap_content_info':ci,'certificates':[c],'signer_infos':[si]})}).dump()
-    if ber: # los tres niveles de fuera, sin largo
-        x=cms.ContentInfo.load(d); x['content'].native; s=x['content'].contents; s=s if s[:1]==b'\x02' else cms.SignedData.load(s).contents; d=b'\x30\x80'+x['content_type'].dump()+b'\xa0\x80\x30\x80'+s+b'\0\0'*3
+    if ber or trozos: # los tres niveles de fuera, sin largo
+        x=cms.ContentInfo.load(d); x['content'].native; s=x['content'].contents; s=s if s[:1]==b'\x02' else cms.SignedData.load(s).contents
+        if trozos: # y lo firmado, en dos partes
+            o=cms.ContentType('data').dump(); v=b'\x30'+bytes([len(o)+24])+o+b'\xa0\x16\x04\x14'+con; assert s.count(v)==1; s=s.replace(v,b'\x30\x80'+o+b'\xa0\x80\x24\x80\x04\x0a'+con[:10]+b'\x04\x0a'+con[10:]+b'\0\0'*3)
+        d=b'\x30\x80'+x['content_type'].dump()+b'\xa0\x80\x30\x80'+s+b'\0\0'*3
     return d
-guarda('pkcs7_sha1',amano(b'adbe.pkcs7.sha1',lambda m:sd(m,True))); guarda('ski',amano(b'adbe.pkcs7.detached',lambda m:sd(m,ski=True))); guarda('ber',amano(b'adbe.pkcs7.detached',lambda m:sd(m,ber=True))); guarda('sin_atributos',amano(b'adbe.pkcs7.detached',lambda m:sd(m,atributos=False)))
+guarda('pkcs7_sha1',amano(b'adbe.pkcs7.sha1',lambda m:sd(m,True))); guarda('trozos',amano(b'adbe.pkcs7.sha1',lambda m:sd(m,True,trozos=True))); guarda('ski',amano(b'adbe.pkcs7.detached',lambda m:sd(m,ski=True))); guarda('ber',amano(b'adbe.pkcs7.detached',lambda m:sd(m,ber=True))); guarda('sin_atributos',amano(b'adbe.pkcs7.detached',lambda m:sd(m,atributos=False)))
 guarda('sin_angulos',amano(b'adbe.pkcs7.detached',lambda m:sd(m),g=1))
+# dice que el hueco llega hasta el final del fichero
+i=f1.index(b'/ByteRange')+11; j=f1.index(b']',i); r=f1[i:j].strip(b' [').split(); guarda('mal_final',f1[:i]+(b'[0 '+r[1]+b' %d 0'%len(f1)).ljust(j-i)+f1[j:])
 guarda('mal_dentro',amano(b'adbe.pkcs7.detached',lambda m:sd(b'otra cosa',True)))
 guarda('vacia',amano(b'adbe.pkcs7.detached',lambda m:b''))
 # cifrado y firmado

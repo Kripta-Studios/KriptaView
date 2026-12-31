@@ -37,7 +37,7 @@ static bool leer_archivo(const kv_doc *d, int64_t de, uint8_t *b, size_t n) {
 }
 
 /* Lo que se firma: dos trozos del fichero, o unos bytes sueltos. */
-typedef struct mensaje { const kv_doc *d; int64_t r[4]; kv_bytes m; int64_t *queda; } mensaje;
+typedef struct mensaje { const kv_doc *d; int64_t r[4]; kv_bytes m; int64_t *queda; bool *falta; } mensaje; /* `falta`: no se ha podido leer entero */
 
 static size_t resumir(const mensaje *m, kv_resumen r, uint8_t h[KV_RESUMEN_MAX]) {
     kv_hash c;
@@ -56,6 +56,7 @@ static size_t resumir(const mensaje *m, kv_resumen r, uint8_t h[KV_RESUMEN_MAX])
             p += (int64_t)n;
         }
     free(b);
+    if (!bien) *m->falta = true;
     return bien ? kv_hash_fin(&c, h) : 0;
 }
 
@@ -340,6 +341,7 @@ static void comprobar(kv_bytes cms, const mensaje *fuera, hallado *r, int hondo)
         bool bien = v.t == 0x04 || juntar(&v, &b, 0);
         r->contenido = v.t == 0x04 ? v.v : (kv_bytes){(uint8_t *)b.s, b.n};
         r->propio = (uint8_t *)b.s;
+        if (b.mal && fuera->falta) *fuera->falta = true;
         if (!bien) return;
     }
     if (toma(&sd.v, 0xa0, &v)) r->certs = v.v;
@@ -420,7 +422,7 @@ typedef struct puesta {
     kv_buf certs;                           /* /Cert, los de adbe.x509.rsa_sha1 */
 } puesta;
 
-typedef struct recorrido { kv_lector *l; puesta *v; int n, cap, visitas; } recorrido;
+typedef struct recorrido { kv_lector *l; puesta *v; int n, cap, visitas; bool falta; } recorrido;
 
 static int en_pagina(kv_lector *l, const bp_val *w, int num) {
     double r[4];
@@ -442,7 +444,10 @@ static void apuntar(recorrido *x, const bp_val *campo, int num, const char *nomb
     const bp_val *v = bp_dict_get(campo, "V"), *s = kv_dic(kv_res(l, a, v));
     if (!s || x->n >= TOPE_FIRMAS) return;
     puesta *w = kv_crecer(x->v, x->n, &x->cap, sizeof(*w));
-    if (!w) return;
+    if (!w) {
+        x->falta = true;
+        return;
+    }
     x->v = w;
     w += x->n++;
     memset(w, 0, sizeof(*w));
@@ -513,17 +518,22 @@ static void recorrer(recorrido *x, const bp_val *ref, const bp_val *tipo, const 
 
 /* /Contents tal como está en el fichero, en el hueco de lo firmado: es lo único que no se firma. Los ángulos que lo encierran
  * suelen quedar en el hueco, pero algunos programas los firman. */
-static uint8_t *hueco(const kv_doc *d, const puesta *w, size_t *n) {
+static uint8_t *hueco(const kv_doc *d, const puesta *w, size_t *n, bool *falta) {
     const int64_t *r = w->r;
     int64_t total = (int64_t)d->n_archivo, largo = r[2] - r[1];
     if (!w->rango || r[0] != 0 || r[1] <= 0 || largo < 2 || largo > TOPE_CONTENIDO || r[2] > total || r[3] > total - r[2]) return NULL;
     uint8_t *b = malloc((size_t)largo);
-    if (!b) return NULL;
+    if (!b) {
+        *falta = true;
+        return NULL;
+    }
     size_t k = 0;
     int medio = -1;
     bool bien = leer_archivo(d, r[1], b, (size_t)largo), dentro = bien && b[0] == '<' && b[largo - 1] == '>';
-    uint8_t antes, luego;
-    bien = dentro || (bien && leer_archivo(d, r[1] - 1, &antes, 1) && leer_archivo(d, r[2], &luego, 1) && antes == '<' && luego == '>');
+    uint8_t antes = 0, luego = 0;
+    if (bien && !dentro) bien = leer_archivo(d, r[1] - 1, &antes, 1) && leer_archivo(d, r[2], &luego, 1);
+    if (!bien && r[2] < total) *falta = true; /* si no hay nada detrás, es que está mal hecha */
+    bien = dentro || (bien && antes == '<' && luego == '>');
     for (int64_t i = dentro; bien && i < largo - dentro; i++) {
         uint8_t c = b[i];
         int x = kv_hexa(c);
@@ -577,10 +587,11 @@ static int guardar_certificados(kv_certificado **sale, kv_bytes todos, kv_bytes 
 
 static void mirar(const kv_doc *d, puesta *w, int64_t *queda) {
     kv_firma *f = &w->f;
-    mensaje m = {.d = d, .queda = queda};
+    bool falta = w->certs.mal;
+    mensaje m = {.d = d, .queda = queda, .falta = &falta};
     memcpy(m.r, w->r, sizeof(m.r));
     size_t n = 0;
-    uint8_t *cms = hueco(d, w, &n), h[KV_RESUMEN_MAX];
+    uint8_t *cms = hueco(d, w, &n, &falta), h[KV_RESUMEN_MAX];
     hallado r = {.estado = KV_FIRMA_NO_CUADRA};
     if (cms) {
         f->largo = w->r[2] + w->r[3];
@@ -616,6 +627,7 @@ static void mirar(const kv_doc *d, puesta *w, int64_t *queda) {
             r.estado = KV_FIRMA_NO_CUADRA; /* lo firmado tiene que ser el fichero, no lo que traiga dentro */
         }
     }
+    if (falta) r.estado = KV_FIRMA_SIN_COMPROBAR;
     if (w->lejos) r.estado = KV_FIRMA_NO_CUADRA;
     f->estado = r.estado;
     if (r.c.todo.n > 0) {
@@ -658,10 +670,11 @@ int kv_doc_firmas(kv_doc *d, kv_firma **lista) {
     recorrido x = {.l = &l};
     const bp_val *f = kv_de(&l, &l.a, kv_de(&l, &l.a, l.catalogo, "AcroForm"), "Fields");
     for (int i = 0; kv_es(f, BP_VAL_ARRAY) && i < f->u.arr.len; i++) recorrer(&x, f->u.arr.items[i], NULL, NULL, 0);
+    const bool falta = x.falta || kv_lectura_falta(d); /* puede haber otras */
     kv_lector_cerrar(&l);
 
     /* Los bytes del fichero viven hasta que se cierre el documento: resumirlos no necesita el cerrojo. */
-    kv_firma *v = x.n > 0 ? calloc((size_t)x.n, sizeof(*v)) : NULL;
+    kv_firma *v = x.n > 0 && !falta ? calloc((size_t)x.n, sizeof(*v)) : NULL;
     int64_t queda = TOPE_LEIDO;
     for (int i = 0; i < x.n; i++) {
         if (v) {
@@ -673,7 +686,7 @@ int kv_doc_firmas(kv_doc *d, kv_firma **lista) {
         free(x.v[i].certs.s);
     }
     free(x.v);
-    if (!v) return x.n > 0 ? -1 : 0;
+    if (!v) return x.n > 0 || falta ? -1 : 0;
     if (d->fd >= 0 && !en_memoria(d) && !kv_archivo_intacto(d))
         for (int i = 0; i < x.n; i++) v[i].estado = KV_FIRMA_SIN_COMPROBAR;
     qsort(v, (size_t)x.n, sizeof(*v), por_largo);
