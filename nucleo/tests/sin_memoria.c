@@ -509,7 +509,16 @@ static void probar_adjunto(const uint8_t *b, size_t n) {
     COMPROBAR(k > 4 && k < 20000 && bien > 0, "la prueba no vale");
 }
 
+static bool segunda_intentada(kv_doc *d) {
+    pthread_mutex_lock(&d->mu_bp);
+    const bool si = d->ocupado[1] || d->bp1_fallo;
+    pthread_mutex_unlock(&d->mu_bp);
+    return si;
+}
+
+/* Si la soltara antes de que se intente abrir la segunda, le darían esta y no se probaría nada. */
 static void *soltar_la_primera(void *d) {
+    ESPERAR(segunda_intentada(d));
     esperar_seguido(.002);
     kv_dibujo_dejar(d, 0);
     return NULL;
