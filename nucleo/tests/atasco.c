@@ -22,7 +22,8 @@ void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version);
 void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version) {
     if (se_para) {
         atomic_fetch_add(&paradas, 1);
-        ESPERAR(atomic_load(&abierto));
+        /* sin plazo: el suyo contaría todo lo que se hace mientras. Si algo se atasca, lo dice la espera de quien mira */
+        while (!atomic_load(&abierto)) nanosleep(&(struct timespec){0, RATO}, NULL);
     }
     __real_kv_capas_aplicar(d, motor, version);
 }
