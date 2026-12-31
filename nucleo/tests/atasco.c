@@ -14,8 +14,17 @@
 enum { LADO = 32 };
 static kv_doc *doc;
 static atomic_bool abierto;
+static pthread_mutex_t puerta = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t se_abre = PTHREAD_COND_INITIALIZER;
 static atomic_int paradas;
 static _Thread_local bool se_para;
+
+static void abrir(void) {
+    pthread_mutex_lock(&puerta);
+    atomic_store(&abierto, true);
+    pthread_cond_broadcast(&se_abre);
+    pthread_mutex_unlock(&puerta);
+}
 
 void __real_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version);
 void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version);
@@ -23,7 +32,9 @@ void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version) {
     if (se_para) {
         atomic_fetch_add(&paradas, 1);
         /* sin plazo: el suyo contaría todo lo que se hace mientras. Si algo se atasca, lo dice la espera de quien mira */
-        while (!atomic_load(&abierto)) nanosleep(&(struct timespec){0, RATO}, NULL);
+        pthread_mutex_lock(&puerta);
+        while (!atomic_load(&abierto)) pthread_cond_wait(&se_abre, &puerta);
+        pthread_mutex_unlock(&puerta);
     }
     __real_kv_capas_aplicar(d, motor, version);
 }
@@ -83,7 +94,7 @@ static void probar(const char *que, kv_prisa primero) {
         pthread_join(v.h, NULL);
     }
     COMPROBAR(atomic_load(&paradas) == 1, "%s: otro de fondo se ha puesto a dibujar", que);
-    atomic_store(&abierto, true);
+    abrir();
     pthread_join(a.h, NULL);
     pthread_join(b.h, NULL);
     if (dos) pthread_join(c.h, NULL);
@@ -153,7 +164,7 @@ static void miniaturas(void) {
     ESPERAR(hay(t, 1) & hay(t, 2) & hay(t, 3)); /* & y no &&: que se pidan todas */
     COMPROBAR(!hay(t, 0) && atomic_load(&paradas) == 1, "la parada no tenía que acabar");
     mirar_pagina();
-    atomic_store(&abierto, true);
+    abrir();
     ESPERAR(hay(t, 0));
     /* ya se sabe que la 0 tarda: aunque sea la última pedida, no la coge quien hace las demás */
     kv_teselas_tope(t, 0);
@@ -163,7 +174,7 @@ static void miniaturas(void) {
     ESPERAR(atomic_load(&paradas) == 1);
     ESPERAR(hay(t, 2) & hay(t, 3) & !hay(t, 0));
     COMPROBAR(!(atomic_load(&empezadas) & 1u << 0), "la que tarda no se ha dejado para el final");
-    atomic_store(&abierto, true);
+    abrir();
     ESPERAR(hay(t, 0) & hay(t, 1));
     /* dos paradas: la tercera espera, y la página no */
     kv_teselas_tope(t, 0);
@@ -178,7 +189,7 @@ static void miniaturas(void) {
     COMPROBAR(!hay(t, 2), "tres miniaturas a la vez");
     mirar_pagina();
     COMPROBAR(!hay(t, 2) && !(atomic_load(&empezadas) & 1u << 2), "tres miniaturas a la vez, después");
-    atomic_store(&abierto, true);
+    abrir();
     ESPERAR(hay(t, 0) & hay(t, 1) & hay(t, 2) & hay(t, 3));
     kv_teselas_liberar(t);
     uno v; /* solo empieza si no ha quedado nada ocupado */
@@ -221,7 +232,7 @@ static void encima(const char *ruta, const uint8_t *viejo, size_t nv, const uint
     if (fd < 0) abort();
     for (size_t i = 0; i < nn; ) {
         if (momento < 3 && (int)(2 * i / nn) == momento && !atomic_load(&abierto)) {
-            atomic_store(&abierto, true);
+            abrir();
             pthread_join(a.h, NULL);
         }
         ssize_t k = write(fd, nuevo + i, nn - i < 1 << 20 ? nn - i : 1 << 20);
@@ -230,7 +241,7 @@ static void encima(const char *ruta, const uint8_t *viejo, size_t nv, const uint
     }
     if (close(fd)) abort();
     if (momento == 2) {
-        atomic_store(&abierto, true);
+        abrir();
         pthread_join(a.h, NULL);
     }
     atomic_store(&basta, true);
