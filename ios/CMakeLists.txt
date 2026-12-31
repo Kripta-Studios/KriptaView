@@ -78,6 +78,7 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
     fuente/KVAccesible.m
     fuente/KVDibujo.m
     fuente/KVComun.m
+    "${PROJECT_SOURCE_DIR}/mac/fuente/KVLetras.c" # las letras de Asia, como en macOS
     $<$<BOOL:${KV_GUION}>:pruebas/guion.m>
     ${LOGICA} "${ENCUADRE}" "${G}/iconos.inc" ${TEXTOS} ${LETRAS} ${AVISOS} ${SUELTOS})
 set_source_files_properties(${SUELTOS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
@@ -121,7 +122,7 @@ set_target_properties(KriptaViewApp PROPERTIES
     XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT YES
     XCODE_GENERATE_SCHEME TRUE
 )
-target_include_directories(KriptaViewApp PRIVATE fuente "${G}" "${PROJECT_SOURCE_DIR}/android/jni")
+target_include_directories(KriptaViewApp PRIVATE fuente "${G}" "${PROJECT_SOURCE_DIR}/android/jni" "${PROJECT_SOURCE_DIR}/mac/fuente")
 target_compile_definitions(KriptaViewApp PRIVATE NS_BLOCK_ASSERTIONS _DARWIN_C_SOURCE $<$<BOOL:${KV_GUION}>:KV_GUION>)
 target_compile_options(KriptaViewApp PRIVATE ${OPCIONES} ${APOYO} $<$<NOT:$<CONFIG:Debug>>:-Os>)
 target_link_libraries(KriptaViewApp PRIVATE kriptaview ${MARCOS})

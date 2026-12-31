@@ -2,6 +2,7 @@
 /* El arranque, las ventanas (una en el iPhone; las que se quieran en el iPad) y los menús del teclado. */
 #import "KVInicio.h"
 #import "KVLector.h"
+#import "KVLetras.h"
 #import "KVPaneles.h"
 #import "KVSesion.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -398,6 +399,7 @@ int main(int n, char **v) {
         return 1;
     }
 #endif
+    KVLetrasDelSistema(); /* las de los PDF chinos, japoneses y coreanos que no llevan las suyas */
     @autoreleasepool {
         return UIApplicationMain(n, v, nil, NSStringFromClass(KVAplicacion.class));
     }
