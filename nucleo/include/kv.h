@@ -46,6 +46,24 @@ typedef enum kv_err {
  * donde el sistema no tiene unas equivalentes ese texto no se ve. Una vez, antes de abrir nada. En macOS no hace falta. */
 void kv_fuentes(const char *carpeta);
 
+/* De dónde sacar una letra china, japonesa o coreana que el PDF no lleva dentro y que el motor no encuentra en las rutas que conoce.
+ * Es para todo el programa, y se pone antes de abrir nada: la función se llama desde los hilos que dibujan, de una en una por
+ * documento, y no puede llamar al núcleo. Deja en `l` una fuente OpenType que tenga el carácter, por su ruta o por sus bytes, que
+ * han de durar hasta la siguiente llamada del mismo hilo, y devuelve 1; o 0 si no la hay, y ya no se le pregunta más por ella en
+ * ese documento. Sin función, como si dijera siempre que no. */
+enum { KV_LETRA_JAPONESA = 0, KV_LETRA_CHINA_SIMPLIFICADA = 1, KV_LETRA_CHINA_TRADICIONAL = 2, KV_LETRA_COREANA = 3 };
+enum { KV_LETRA_NEGRITA = 1, KV_LETRA_CON_SERIFA = 4 };
+typedef struct kv_letra {
+    char ruta[1024];           /* en UTF-8; vacía, si va en `datos` */
+    const uint8_t *datos;
+    size_t n;
+    int cara;                  /* dentro de una colección */
+} kv_letra;
+typedef int (*kv_dar_letra)(int escritura, int estilo, uint32_t unicode, kv_letra *l);
+void kv_fuentes_pedir(kv_dar_letra f);
+/* De qué escrituras (1 << KV_LETRA_…) se ha quedado alguna letra sin dibujar, en lo dibujado hasta ahora, porque no hay de dónde sacarla. */
+unsigned kv_doc_sin_letra(const kv_doc *d);
+
 kv_doc *kv_doc_abrir(const char *ruta, kv_err *err);                          /* bloquea */
 /* Desde un descriptor (Android). Se queda con un duplicado: quien llama cierra el suyo. */
 kv_doc *kv_doc_abrir_fd(int fd, kv_err *err);                                 /* bloquea */

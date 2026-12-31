@@ -56,6 +56,7 @@ struct kv_doc {
     bool bp1_fallo;
     pthread_mutex_t mu_bp;
     pthread_cond_t cv_bp;      /* ha quedado uno libre */
+    atomic_uint sin_letra;     /* kv_doc_sin_letra */
     struct kv_ajeno *ajeno;    /* otro motor que dibuja en lugar de `bp`; casi siempre NULL. De quien ocupa bp[0] */
     bp_doc *bt;                /* se abre la primera vez que hace falta */
     _Atomic double texto_sin_esperar; /* hasta entonces, kv_doc_texto no espera a que haya memoria; en ms */

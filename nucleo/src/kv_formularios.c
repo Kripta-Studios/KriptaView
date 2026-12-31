@@ -517,11 +517,28 @@ static void marcar_widget(kv_obra *o, const campo *c, void *ctx) {
 
 typedef struct escrito { const char *texto; int elegida; bool rojo; } escrito;
 
+/* ¿Lleva letras chinas, japonesas o coreanas de las que el motor escribe en un campo sin aspecto? (bp_campo_oriental) */
+static bool oriental(const char *s) {
+    const uint8_t *p = (const uint8_t *)s, *fin = p + strlen(s);
+    while (p < fin) {
+        const uint32_t u = kv_utf8_leer(&p, fin);
+        if ((u >= 0x1100 && u < 0x1200) || (u >= 0x2E80 && u < 0xA000 && u != 0x3000) || (u >= 0xAC00 && u < 0xD7A4) || (u >= 0xF900 && u < 0xFB00) ||
+            (u >= 0xFE30 && u < 0xFE50) || (u >= 0xFF01 && u < 0xFFE7))
+            return true;
+    }
+    return false;
+}
+
 static void escribir_widget(kv_obra *o, const campo *c, void *ctx) {
     const escrito *x = ctx;
     kv_lector *l = o->l;
     kv_estilo e;
     if (!leer_estilo(l, c, o->acro, &e)) return; /* sin caja no hay nada que ver */
+    if (c->tipo != KV_CAMPO_LISTA && oriental(x->texto)) { /* con Helvetica saldrían «?»: que lo dibuje quien lo abra, con sus letras */
+        kv_obra_cambiar(o, c->num[0], "AP", NULL, true);
+        o->faltan++;
+        return;
+    }
     if (x->rojo) {
         e.n_color = 3;
         e.color[0] = 1.0;
