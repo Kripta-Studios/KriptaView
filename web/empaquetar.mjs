@@ -16,7 +16,7 @@ const listar = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).
 
 // La licencia y los avisos de lo que va dentro, como en las demás versiones.
 const texto = f => fs.readFileSync(f, 'utf8').trim(), letras = `${compilado}/web/motor/letras`;
-const licencias = fs.readdirSync(`${repo}/motor/LICENSES`).sort().map(f => [f, `${repo}/motor/LICENSES/${f}`]).concat(fs.readdirSync(letras).filter(f => f.endsWith('.txt')).map(f => [f, `${letras}/${f}`]), fs.readdirSync(`${repo}/motor`).filter(f => f.startsWith('COPYING.')).map(f => [f, `${repo}/motor/${f}`]));
+const licencias = fs.readdirSync(`${repo}/motor/LICENSES`).sort().map(f => [f, `${repo}/motor/LICENSES/${f}`]).concat(listar(letras).filter(f => f.endsWith('.txt')).map(f => [f, `${letras}/${f}`]), fs.readdirSync(`${repo}/motor`).filter(f => f.startsWith('COPYING.')).map(f => [f, `${repo}/motor/${f}`]));
 const avisos = [texto(`${repo}/NOTICE`), texto(`${repo}/motor/NOTICE`), ...licencias.map(([n, f]) => `${n}\n\n${texto(f)}`), texto(`${repo}/LICENSE`)].join(`\n\n${'-'.repeat(72)}\n\n`);
 
 fs.mkdirSync(salida);
@@ -34,6 +34,8 @@ for (const d of ['chrome', 'firefox']) {
 /* ---------- la web: cada nombre, con la suma de lo que lleva dentro ---------- */
 
 const web = `${salida}/web`, suma = b => createHash('sha256').update(b).digest('hex');
+// letras/asia/SUMA/: los trozos de letras ya van comprimidos y con la suma en la carpeta. Se dejan como están.
+const TROZO = /^letras\/asia\/[0-9a-f]{10}\//;
 const nuevos = new Map(), enCurso = new Set(), hay = new Set(listar(web));
 /** Cambia en `f` lo que nombre a otro fichero de la web: '../motor/kv.wasm' es una ruta desde la carpeta de `f`. */
 const enlazar = (f, s) => s.replace(/(["'])((?:\.{1,2}\/)*[\w-][\w./-]*\.\w+)\1/g, (todo, q, r) => {
@@ -54,19 +56,21 @@ function nombrar(f) {
 }
 // Sin sangría ni comentarios de línea entera, salvo la licencia: los ficheros originales están en el repositorio.
 for (const f of hay) if (/^(js|motor)\/.*\.js$|\.css$/.test(f)) editar(`${web}/${f}`, s => s.split('\n').map((l, i) => i ? l.trimStart() : l).filter(l => l && !/^(\/\/(?! SPDX)|\/\*.*\*\/$)/.test(l)).join('\n').replace(/^\/\*\*?(?! SPDX)[^]*?\*\/\n/gm, ''));
-for (const f of hay) if (f !== 'index.html') nombrar(f);
+for (const f of hay) if (f !== 'index.html' && !TROZO.test(f)) nombrar(f);
 editar(`${web}/index.html`, s => enlazar('index.html', s));
 fs.writeFileSync(`${web}/app.webmanifest`, enlazar('app.webmanifest', fs.readFileSync(`${aqui}/app.webmanifest`, 'utf8')));
 const todos = listar(web), total = createHash('sha256');
 for (const f of todos) total.update(f).update(fs.readFileSync(`${web}/${f}`));
 const nombre = `${version}-${total.digest('hex').slice(0, 12)}`;
-fs.writeFileSync(`${web}/sw.js`, fs.readFileSync(`${aqui}/sw.js`, 'utf8').replace("'desarrollo', FICHEROS = []", `'${nombre}', FICHEROS = ${JSON.stringify(['./', ...todos.filter(f => f !== 'index.html')])}`));
+fs.writeFileSync(`${web}/sw.js`, fs.readFileSync(`${aqui}/sw.js`, 'utf8').replace("'desarrollo'", `'${nombre}'`)
+  .replace('FICHEROS = []', `FICHEROS = ${JSON.stringify(['./', ...todos.filter(f => f !== 'index.html' && !f.startsWith('letras/asia/'))])}`).replace('AL_PEDIR = []', `AL_PEDIR = ${JSON.stringify(todos.filter(f => f.startsWith('letras/asia/')))}`));
 
-const cuenta = { interfaz: 0, motor: 0, letras: 0 };
+const cuenta = { interfaz: 0, motor: 0, letras: 0, trozos: 0 };
 for (const f of listar(web)) {
+  if (TROZO.test(f)) { cuenta.trozos += fs.statSync(`${web}/${f}`).size; continue; }
   const b = fs.readFileSync(`${web}/${f}`), br = zlib.brotliCompressSync(b, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_LGWIN]: 24, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: b.length } }), gz = zlib.gzipSync(b, { level: 9 });
   if (!f.endsWith('.png')) { fs.writeFileSync(`${web}/${f}.br`, br); fs.writeFileSync(`${web}/${f}.gz`, gz); }
   if (/^(js|estilo|index|sw)/.test(f)) cuenta.interfaz += br.length; else if (/^(motor|vista)/.test(f)) cuenta.motor += br.length; else if (f.startsWith('letras')) cuenta.letras += br.length;
 }
 fs.writeFileSync(`${web}/version.txt`, `${nombre}\n`);
-console.log(`${nombre} · en Brotli: interfaz ${cuenta.interfaz} B, motor ${cuenta.motor} B, letras ${cuenta.letras} B`);
+console.log(`${nombre} · en Brotli: interfaz ${cuenta.interfaz} B, motor ${cuenta.motor} B, letras ${cuenta.letras} B, trozos de letras al pedirlos ${cuenta.trozos} B`);

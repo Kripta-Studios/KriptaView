@@ -16,7 +16,7 @@ export async function servir(sitio) {
     const c = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(sitio, c.replace('/kriptaview/', '/').replace(/\/$/, '/index.html'));
     if (process.env.KV_CADDY || !c.startsWith('/kriptaview/')) { if (c !== '/favicon.ico') ajenas.push(q.url); r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><title>otra web</title>'); }
     if (!f.startsWith(sitio + path.sep) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-    r.writeHead(200, { 'content-type': TIPOS[path.extname(f)] ?? 'application/octet-stream', 'cache-control': /\.[0-9a-f]{10}\.\w+$/.test(f) ? 'public, max-age=31536000, immutable' : 'no-cache', 'content-security-policy': CSP, 'cross-origin-opener-policy': 'same-origin' }); fs.createReadStream(f).pipe(r);
+    r.writeHead(200, { 'content-type': TIPOS[path.extname(f)] ?? 'application/octet-stream', 'cache-control': /\.[0-9a-f]{10}\.\w+$|\/asia\/[0-9a-f]{10}\//.test(f) ? 'public, max-age=31536000, immutable' : 'no-cache', 'content-security-policy': CSP, 'cross-origin-opener-policy': 'same-origin' }); fs.createReadStream(f).pipe(r);
   });
   await new Promise(si => s.listen(0, '127.0.0.1', si));
   const nodo = s.address().port;

@@ -47,6 +47,8 @@ export class Visor extends EventTarget {
     this.motor = motor; this.vista = vista; this.fallidas = new Map();
     motor.addEventListener('tamanos', e => { if (this.motor !== motor) return; vista.tamanos(e.datos.desde, e.datos.tam, e.datos.desde + e.datos.tam.length / 2); this.#recolocar(); });
     motor.addEventListener('libre', () => this.motor === motor && this.pedir());
+    // Han llegado letras que el PDF no lleva dentro: lo dibujado sigue a la vista hasta que sale lo nuevo.
+    motor.addEventListener('letras', () => this.motor === motor && this.renovar());
     if (motor.info.sabidos > sabidos) vista.tamanos(0, tam, motor.info.sabidos);   // los que han llegado entre tanto
     Object.assign(this.disposicion, estado.disposicion);
     this.tema = estado.tema ?? this.tema; this.version = 0;

@@ -33,7 +33,7 @@ export async function imprimir() {
       // El tamaño de cada una puede no saberse aún: se espera a que el Worker lo mida.
       while (motor.info.sabidos <= p) await new Promise(si => motor.addEventListener('tamanos', si, { once: true }));
       const w = motor.info.tam[2 * p], a = motor.info.tam[2 * p + 1], z = Math.min(PUNTOS / 72, Math.sqrt(PIXELES / (w * a))), ancho = Math.max(1, Math.round(w * z)), alto = Math.max(1, Math.round(a * z));
-      const m = await motor.pintar({ pagina: p, ancho, alto, x: 0, y: 0, w: ancho, h: alto, giro: visor.vista.giro, tema: 0 }).catch(() => { throw 'No se pudo dibujar una página para imprimir.'; });
+      const m = await motor.pintar({ pagina: p, ancho, alto, x: 0, y: 0, w: ancho, h: alto, giro: visor.vista.giro, tema: 0, esperar: true }).catch(() => { throw 'No se pudo dibujar una página para imprimir.'; });
       const c = h('canvas', { width: m.width, height: m.height }); c.getContext('bitmaprenderer').transferFromImageBitmap(m);
       direcciones.push(URL.createObjectURL(await new Promise(si => c.toBlob(si))));
       const e = h('img', { src: direcciones.at(-1), alt: '' }); papel.append(e); await e.decode();

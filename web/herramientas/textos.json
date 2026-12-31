@@ -3,6 +3,8 @@
   "No se ha podido cargar esta parte. Comprueba la conexión.": "Couldn’t load this part. Check the connection.",
   "Abriendo…": "Opening…",
   "Abrir con el visor del navegador": "Open with the browser’s viewer",
+  "Este PDF usa letras chinas, japonesas o coreanas que no lleva dentro, y no se han podido bajar. Comprueba la conexión.": "This PDF uses Chinese, Japanese or Korean letters it does not include, and they couldn’t be downloaded. Check the connection.",
+  "Reintentar": "Try again",
   "Descargando… %s MB": "Downloading… %s MB",
   "Se cortó la descarga. Comprueba la conexión y vuelve a intentarlo.": "The download was interrupted. Check the connection and try again.",
   "Todas": "All",

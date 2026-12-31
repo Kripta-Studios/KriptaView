@@ -153,6 +153,7 @@ async function abrir(o) {
   await visor.abrir(motor, { ...estado, disposicion: undefined, tema: ajustes.papel });
   ed.empezar(motor); disponer(); pintarPapel(); barras(true);
   motor.addEventListener('perdido', () => aviso(T('No hay memoria suficiente para abrirlo.')));
+  motor.addEventListener('sinLetras', () => visor.motor === motor && aviso(T('Este PDF usa letras chinas, japonesas o coreanas que no lleva dentro, y no se han podido bajar. Comprueba la conexión.'), 0, [T('Reintentar'), () => visor.renovar()]));
   $('titulo').textContent = o.nombre; pintarEstado(); pintarCambios();
   $('b-firmas').hidden = !app.doc.firmado; $('b-lapiz').hidden = !app.doc.guardable;
   piezas.elPanel?.empezar(); app.indice.de = null; armarAtras();

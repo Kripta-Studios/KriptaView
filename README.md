@@ -28,7 +28,7 @@ En Linux y en la web, además, se escribe sobre la página, se colocan imágenes
 
 Windows, Linux y la web comprueban además las **firmas digitales**: si el documento ha cambiado desde que se firmó, quién lo firmó y, salvo en la web, si su certificado depende de una autoridad en la que confía el equipo. La versión que se firmó se puede guardar aparte en Windows, y en Linux y en la web abrirla y compararla con la actual. La comprobación es local: no dice si el certificado está revocado.
 
-En la web, **los PDF no salen del equipo**: el servidor solo entrega el programa, y el documento se abre, se cambia y se guarda en el navegador. Se puede instalar, funciona sin conexión y va también como extensión de Chrome, Edge y Firefox.
+En la web, **los PDF no salen del equipo**: el servidor solo entrega el programa, y el documento se abre, se cambia y se guarda en el navegador. Se puede instalar, funciona sin conexión. Desde el código se compila también como [extensión de Chrome, Edge y Firefox](web/README.md); no está en sus tiendas.
 
 Los formularios se rellenan y se guardan en todas las plataformas. Los importes, porcentajes y fechas toman el formato que pide cada campo, y los totales se calculan al guardar (en Linux, también al aplicar cada cambio) con las funciones habituales de Acrobat, sin ejecutar JavaScript. Si un campo o una nota de texto no trae su propio dibujo, se escribe con letras latinas, griegas o cirílicas; las de otras escrituras, como el árabe o el chino, pueden faltar: en una nota sale un recuadro en su sitio y en un campo no sale el valor, salvo en la ventana de Linux y de Windows y al imprimir desde Linux. Abre también PDF con la tabla de referencias dañada. No pide permisos en Android ni se conecta a la red en ninguna plataforma.
 
