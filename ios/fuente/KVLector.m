@@ -1458,6 +1458,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         [self avisar:L(@"presentacion_ayuda")];
         return;
     }
+    KVAviso(self.view, nil);
     [self aplicarModo];
     [_vista restaurar:p y:p == _paginaAntes ? _yAntes : 0 zoom:_zoomAntes];
     [self barras:YES animar:YES];

@@ -48,7 +48,7 @@ UIView *KVApartado(NSString *texto);
 @end
 
 /* Aviso corto que se va solo; VoiceOver lo lee. */
-void KVAviso(UIView *en, NSString *texto);
+void KVAviso(UIView *en, NSString *_Nullable texto); /* con nil, quita el que haya */
 /* Lo que, si hay que quitarlo de en medio, se da por hecho en vez de perderse. */
 @protocol KVAcabable <NSObject>
 - (void)acabarYa;

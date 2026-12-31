@@ -329,6 +329,7 @@ void KVAviso(UIView *en, NSString *s) {
     if (!en) return;
     static const NSInteger AVISO = 0x4b56;
     [[en viewWithTag:AVISO] removeFromSuperview];
+    if (!s.length) return;
     KVEtiqueta *t = [KVEtiqueta new];
     t.tag = AVISO;
     t.font = KVLetraDe(14, NO);
