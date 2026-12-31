@@ -102,6 +102,7 @@ interfaz() {
     decir "interfaz: $(grep -E 'Executed [0-9]+ test' "$S/interfaz.txt" | tail -1 | sed 's/^[[:space:]]*//')"
     decir "pruebas de interfaz: $(grep -cE "^Test Case .* passed" "$S/interfaz.txt") bien, $(grep -cE "^Test Case .* failed" "$S/interfaz.txt") mal"
     grep -E "^Test Case .*(passed|failed)|error: " "$S/interfaz.txt" >"$S/interfaz-casos.txt"
+    xcrun simctl spawn "$U" log show --last 20m --style compact --predicate 'process == "KriptaView" AND eventMessage BEGINSWITH "kv: "' >"$S/aplicacion.txt" 2>/dev/null
     [ ! -d "$x" ] || xcrun xcresulttool export attachments --path "$x" --output-path "$S/interfaz-capturas" >/dev/null 2>&1
 }
 

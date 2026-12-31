@@ -65,11 +65,11 @@ jobs:
           date +%s >salida/.desde
           case $QUE in *ipad*) N='iPad Pro 11-inch (M5)' ;; *) N='iPhone 17' ;; esac
           xcrun simctl boot "$N" & # va arrancando mientras se compila
-          (ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1 && touch salida/.p) &
+          ([ -n "${KV_SOLO:-}" ] || ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1 && touch salida/.p) &
           r=0
           KV_GUION=ON ios/compilar.sh simulador 2>&1 | tee salida/simulador.txt || r=1
           wait
-          cat salida/pruebas-sim.txt
+          cat salida/pruebas-sim.txt 2>/dev/null || true
           [ $r = 0 ] && [ -f salida/.p ]
       - name: iPhone
         if: "!contains(env.QUE, 'ipad')"

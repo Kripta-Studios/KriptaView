@@ -28,8 +28,9 @@ static const char SUYO;
     p.delegate = y;
     p.shouldShowFileExtensions = YES;
     objc_setAssociatedObject(p, &SUYO, y, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    /* no se mira aquí si ha salido: es de otro proceso y puede tardar. Si no sale nunca, dealloc avisa */
     [v presentViewController:p animated:YES completion:nil];
-    if (!p.presentingViewController) dispatch_async(dispatch_get_main_queue(), ^{ [y dar:nil]; }); /* no ha podido salir */
+    KVTraza(@"selector: sale %d", p.presentingViewController != nil);
 }
 + (instancetype)de:(UIViewController *)p { return objc_getAssociatedObject(p, &SUYO); }
 - (void)dealloc {
@@ -41,8 +42,16 @@ static const char SUYO;
     _al = nil;
     if (b) b(u);
 }
-- (void)documentPicker:(UIDocumentPickerViewController *)p didPickDocumentsAtURLs:(NSArray<NSURL *> *)v { (void)p; [self dar:v.firstObject]; }
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)p { (void)p; [self dar:nil]; }
+- (void)documentPicker:(UIDocumentPickerViewController *)p didPickDocumentsAtURLs:(NSArray<NSURL *> *)v {
+    (void)p;
+    KVTraza(@"selector: %@, se espera %d, cerrándose %d", v, _al != nil, p.isBeingDismissed);
+    [self dar:v.firstObject];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)p {
+    (void)p;
+    KVTraza(@"selector: cancelado");
+    [self dar:nil];
+}
 @end
 
 void KVElegir(UIViewController *desde, void (^al)(NSURL *)) {

@@ -251,8 +251,12 @@ static NSURL *deBuzon(NSURL *u) {
     l.alAbrirOtro = ^(NSURL *u) { [yo abrir:u]; };
     l.alReabrir = ^(NSURL *u) { [yo poner:[[KVLector alloc] initCon:u] animar:NO]; };
     [_nav setViewControllers:@[_nav.viewControllers.firstObject, l] animated:si && !UIAccessibilityIsReduceMotionEnabled()];
+    KVTraza(@"lector puesto: %@, %@", l, _nav.viewControllers);
 }
-- (void)volver { [_nav popToRootViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled()]; }
+- (void)volver {
+    KVTraza(@"volver");
+    [_nav popToRootViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled()];
+}
 
 /* El gesto desde el borde; con la barra de navegación escondida hay que decir cuándo vale. */
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
