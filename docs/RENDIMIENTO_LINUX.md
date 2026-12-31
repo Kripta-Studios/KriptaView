@@ -26,7 +26,7 @@ El objetivo [kv_medicion](../linux/herramientas/medicion.c) lleva los mismos obj
 
 ## Resultado con The Fellowship of the Ring
 
-La 2.0.0, la 2.1 y la 2.1.1 llevan otro motor y otra interfaz, y todavía no se han medido en Linux. Las cifras que siguen son de versiones anteriores.
+Desde la 2.0.0 son otros el motor y la interfaz, y estas medidas no se han repetido. Las cifras que siguen son de versiones anteriores. La memoria al cerrar documentos sí se midió en la [2.2](versiones/2.2.0.md#memoria).
 
 KriptaView `9bfa2b6` con KriptaPDF `The_Fellowship_of_the_Ring` (`8a7b71b`). Se usó Ubuntu 24.04.4 en WSL2 x86-64, Linux 6.6.87.2, un AMD Ryzen 9 9955HX con 32 procesadores lógicos, GCC 13.3, GTK 3.24.41, Cairo 1.18 y Sway 1.9. El lienzo midió 1280 × 847 píxeles a escala 1. El ejecutable de escritorio ocupó 5.467.096 bytes y quedó en 5.339.608 tras quitar los símbolos. Las bibliotecas compartidas del sistema se cuentan aparte.
 

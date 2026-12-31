@@ -17,6 +17,17 @@ prueba-kriptaview/usr/bin/kriptaview "mi documento.pdf"
 
 Para integrarlo en el escritorio, abre `KriptaView-linux-x86_64.deb` con el instalador de aplicaciones. Comprueba qué dependencias propone antes de instalar. Si la distribución usa otros nombres o versiones de las bibliotecas, puedes compilar el lector en tu equipo.
 
+## Qué hay en esta carpeta
+
+| Carpeta o fichero | Contenido |
+|---|---|
+| `fuente/` | la aplicación |
+| `recursos/` | el lanzador, los recursos de GTK y el aviso de licencia del paquete |
+| `pruebas/` | las pruebas de la ventana |
+| `herramientas/` | la medida de rendimiento y los programas que hacen las capturas |
+| `pantalla.sh` | abre un programa en una pantalla virtual con carpetas propias |
+| `empaquetar.sh` | hace el `.deb` y el `.tar.gz` |
+
 ## Compilar e instalar para tu usuario
 
 En Ubuntu necesitas un compilador C11, CMake 3.22 o posterior, `pkg-config`, `libgtk-3-dev`, `libglib2.0-dev-bin` y `zlib1g-dev`. Ejecuta estas órdenes desde la raíz del [repositorio con su submódulo](../README.md).

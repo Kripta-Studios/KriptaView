@@ -59,19 +59,46 @@ cd KriptaView
 
 Compiler warnings are errors. If a compiler newer than the ones in CI warns about something, `-DKV_ESTRICTO=OFF` lets it build.
 
-Core tests: `ctest --test-dir build`. Android tests, without a phone: `android/compilar.sh pruebas`.
+## Tests
+
+| What it tests | Command |
+|---|---|
+| The core and, on Windows and Linux, the application too | `ctest --test-dir build --output-on-failure` |
+| The macOS application, driven by a script | the same, configuring with `-DKV_GUION=ON` |
+| Android, without a phone: the part that does not depend on its views, with the bridge to the core | `android/compilar.sh pruebas` |
+| That the core depends on no interface, and no interface on another | `python3 .github/fronteras.py` |
+
+On Linux the application tests need [a virtual display](linux/README.md#pruebas-y-capturas) (in Spanish).
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `motor/` | KriptaPDF, as a submodule pinned to a tag |
-| `nucleo/` | the core: document, text, links, layout, tiles and cache (`include/kv.h`) |
-| `mac/`, `windows/`, `android/`, `linux/` | the interface for each platform |
-| `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md) and performance on [Linux](docs/RENDIMIENTO_LINUX.md) and [macOS](docs/RENDIMIENTO_MAC.md) (in Spanish) |
+| `motor/` | KriptaPDF, as a submodule pinned to one version |
+| `nucleo/` | what the four platforms share: document, text, links, forms, signatures, layout, tiles and cache. Its API is in `nucleo/include/kv.h`, the code in `src/`, the tests in `tests/`, the programs that measure and generate tables in `herramientas/`, and the substitute fonts in `fuentes/` |
+| `mac/` | the AppKit application: `fuente/` (source), `recursos/` (resources) and `pruebas/` (tests) |
+| `windows/` | the Win32 application: `fuente/`, `recursos/`, `pruebas/` and `instalador/` (installer) |
+| `linux/` | the GTK 3 application: `fuente/`, `recursos/`, `pruebas/`, and `herramientas/` to measure and take screenshots |
+| `android/` | the Java application (`java/`), its bridge to the core (`jni/`), the texts and icons (`res/`, which Windows uses too) and `pruebas/` |
+| `docs/` | [architecture](docs/ARQUITECTURA.md), [shortcuts](docs/ATAJOS.md), performance on [Linux](docs/RENDIMIENTO_LINUX.md) and [macOS](docs/RENDIMIENTO_MAC.md), release notes and a sample PDF (in Spanish) |
+
+[CHANGELOG.md](CHANGELOG.md) sums up what changes in each version (in Spanish).
+
+## Known limits
+
+- Writing on the page, placing images, drawing signatures and organizing pages are only available on Linux. Digital signatures are checked on Windows and Linux.
+- It does not run the JavaScript in forms, only the usual Acrobat functions for formatting and adding up.
+- It does not sign documents with a certificate, or tell whether the one behind a signature has been revoked.
+- A field or note with no appearance of its own, in Arabic, Chinese or any script other than Latin, Greek or Cyrillic, may not show in full.
+- On Android, PDFs that ask for a password are read-only.
+- The macOS application is not notarized and the Windows one has no publisher signature, so the system warns you the first time.
+
+The [notes for each version](docs/versiones/) list what still fails and what has not been tested (in Spanish).
 
 ## License
 
-**AGPL-3.0-only** ([LICENSE](LICENSE)). KriptaPDF, derived from [kret-pdf-engine](https://github.com/no0bie/kret-pdf-engine) by no0bie, is AGPL-3.0-only and KriptaView links it into the same program, so the whole is a derivative work under the same license. Credits are in [NOTICE](NOTICE).
+**AGPL-3.0-only** ([LICENSE](LICENSE)). KriptaPDF, derived from [kret-pdf-engine](https://github.com/no0bie/kret-pdf-engine) by no0bie, is AGPL-3.0-only and KriptaView links it into the same program, so the whole is a derivative work under the same license.
+
+**Thanks.** To no0bie for kret-pdf-engine, which the engine comes from, and to the authors of Arimo, Tinos and Cousine, fontTools, zlib, and the Unicode and Adobe data in the program. Credits and licences are in [NOTICE](NOTICE), and those of the engine in [its own NOTICE](https://github.com/Kripta-Studios/KriptaPDF/blob/main/NOTICE).
 
 **Names and logos.** The code is free under the AGPL-3.0: you may use, modify and redistribute it under that licence. The licence grants no rights in the names “Kripta Studios”, “KriptaPDF” and “KriptaView”, or in their logos and icons (AGPL-3.0, section 7(e)). Modified versions must use a different name and must not be presented as official. You may, and are welcome to, state that a project derives from or is compatible with KriptaPDF, and authorship notices must be kept. Third-party names and code belong to their authors.

@@ -2,7 +2,7 @@
 
 Comparación con PDFKit, el motor de Vista Previa, en el mismo proceso y sin ventana: abrir un PDF y dibujar sus páginas a 1600 píxeles de ancho.
 
-La 2.0.0, la 2.1 y la 2.1.1 llevan otro motor, una vista rápida para las páginas pesadas y una interfaz nueva, y todavía no se han medido aquí. Las cifras que siguen son de versiones anteriores a la 1.0.0: cada apartado dice cuál.
+Desde la 2.0.0 el motor es otro, las páginas pesadas tienen una vista rápida y la interfaz es nueva, y estas medidas no se han repetido. Las cifras que siguen son de versiones anteriores a la 1.0.0: cada apartado dice cuál. Las notas de la [2.2](versiones/2.2.0.md) comparan su procesador y su memoria con los de la 2.1.1.
 
 ## Resultado
 

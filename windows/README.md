@@ -35,6 +35,17 @@ Mientras un PDF está abierto, otros programas pueden leerlo, moverlo o borrarlo
 
 La cadena de certificados de una firma se comprueba con las autoridades que ya tiene Windows. No se conecta a la red ni mira si el certificado está revocado.
 
+## Qué hay en esta carpeta
+
+| Carpeta o fichero | Contenido |
+|---|---|
+| `fuente/` | la aplicación |
+| `recursos/` | el icono, el manifiesto y los datos de versión |
+| `instalador/` | el instalador y el programa que lo monta |
+| `pruebas/` | los guiones de la ventana, el programa que los sigue y la prueba del instalador |
+| `textos.py` | genera `letreros.inc` e `iconos.inc` desde `android/res`; con `--mirar` solo comprueba que están al día |
+| `avisos.cmake` | reúne las licencias que van en el programa |
+
 ## Compilar
 
 Hace falta GCC de [mingw-w64](https://www.mingw-w64.org) (con UCRT y `posix-seh`) y su zlib estática, CMake 3.22 y Ninja. No sirve el compilador de Visual Studio: el motor usa extensiones de GCC.
