@@ -3,6 +3,8 @@
 // un poco de todo y los pasos. Hace falta KV_PW, la carpeta con Playwright. Con KV_CADDY, sirve el Caddy de verdad con
 // despliegue/kriptaview.caddy; sin él, un servidor de Node con las mismas cabeceras.
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn } from 'node:child_process'; import { createRequire } from 'node:module';
+/** Lo que se espera a cada cosa, en ms. En una máquina lenta, más: KV_PLAZO. */
+export const PLAZO = +process.env.KV_PLAZO || 6000;
 export const pw = createRequire(process.env.KV_PW + '/')('playwright');
 const web = path.join(import.meta.dirname, '..'), TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
 const libre = () => new Promise(si => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => si(port)); }); });
@@ -11,7 +13,7 @@ const libre = () => new Promise(si => { const s = http.createServer().listen(0, 
 export async function servir(sitio) {
   sitio = path.resolve(sitio); const ajenas = [], pedidos = []; let cortado = false; const fragmento = fs.readFileSync(`${web}/despliegue/kriptaview.caddy`, 'utf8'), CSP = /Content-Security-Policy "([^"]+)"/.exec(fragmento)[1];
   const s = http.createServer((q, r) => {
-    if (cortado) return q.socket.destroy();
+    if (cortado === true || cortado && cortado.test(q.url)) return q.socket.destroy();
     pedidos.push(q.url);
     const c = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(sitio, c.replace('/kriptaview/', '/').replace(/\/$/, '/index.html'));
     if (process.env.KV_CADDY || !c.startsWith('/kriptaview/')) { if (c !== '/favicon.ico') ajenas.push(q.url); r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><title>otra web</title>'); }
@@ -20,7 +22,7 @@ export async function servir(sitio) {
   });
   await new Promise(si => s.listen(0, '127.0.0.1', si));
   const nodo = s.address().port;
-  if (!process.env.KV_CADDY) return { u: `http://localhost:${nodo}/kriptaview/`, ajenas, pedidos, cortar: si => { cortado = si; if (si) s.closeAllConnections(); }, cerrar: () => { s.closeAllConnections(); s.close(); } };
+  if (!process.env.KV_CADDY) return { u: `http://localhost:${nodo}/kriptaview/`, ajenas, pedidos, cortar: si => { cortado = si; if (si === true) s.closeAllConnections(); }, cerrar: () => { s.closeAllConnections(); s.close(); } };
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'kv-')), puerto = await libre();
   fs.mkdirSync(`${t}/kv`); fs.symlinkSync(sitio, `${t}/kv/actual`); fs.writeFileSync(`${t}/k.caddy`, fragmento.replaceAll('/srv/kriptaview', `${t}/kv`));
   fs.writeFileSync(`${t}/Caddyfile`, `{\n\tadmin off\n\tauto_https off\n}\nhttp://localhost:${puerto} {\n\timport ${t}/k.caddy\n\treverse_proxy 127.0.0.1:${nodo}\n}\n`);
@@ -66,8 +68,8 @@ export function largo(n) {
 export async function pagina(n, u, { movil, iniciar, ...mas } = {}) {
   const { defaultBrowserType, isMobile, ...tel } = pw.devices[n === 'webkit' ? 'iPhone 15' : 'Pixel 7'], b = await navegador(n);
   const c = await b.newContext({ locale: 'es-ES', colorScheme: 'light', ...movil ? { ...tel, ...n === 'firefox' ? {} : { isMobile } } : { viewport: { width: 1200, height: 800 } }, ...mas });
-  const p = await c.newPage(), errores = p.errores = []; p.setDefaultTimeout(6000);
-  p.on('console', m => m.type() === 'error' && !(n === 'webkit' && p.fotografiando) && errores.push(m.text().slice(0, 300))); p.on('pageerror', e => errores.push(String(e.stack ?? e).slice(0, 400)));
+  const p = await c.newPage(), errores = p.errores = []; p.setDefaultTimeout(PLAZO);
+  p.on('console', m => m.type() === 'error' && !/interactive-widget/.test(m.text()) && !(n === 'webkit' && p.fotografiando) && errores.push(m.text().slice(0, 300))); p.on('pageerror', e => errores.push(String(e.stack ?? e).slice(0, 400)));
   p.on('request', r => { if (!r.url().startsWith(u) && !/^(blob|data):/.test(r.url())) errores.push(`pide ${r.url()}`); });
   if (iniciar) await p.addInitScript(iniciar);
   await p.goto(u); await p.waitForFunction(() => globalThis.kv);

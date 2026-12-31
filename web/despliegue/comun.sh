@@ -34,7 +34,7 @@ caddy() {
   if [ -n "$root" ] && [ -n "$USUARIO_CADDY" ] && [ "$USUARIO_CADDY" != root ]; then
     runuser -u "$USUARIO_CADDY" -- env HOME="$(getent passwd "$USUARIO_CADDY" | cut -d: -f6)" "$CADDY" "$@"
   # Y como otro usuario, sus carpetas de datos son de usar y tirar: aquí solo se comprueba y se avisa a la API.
-  else XDG_DATA_HOME="$tmp/datos" XDG_CONFIG_HOME="$tmp/config" "$CADDY" "$@"; fi
+  else XDG_DATA_HOME="$tmp/datos" XDG_CONFIG_HOME="$tmp/config" command "$CADDY" "$@"; fi   # command: si no, se llamaría a sí misma
 }
 # ¿Puede el usuario de Caddy pasar por esta carpeta?
 pasa() {

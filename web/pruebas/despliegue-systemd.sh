@@ -28,7 +28,7 @@ localhost {
 	import apps/*.caddy
 	reverse_proxy 127.0.0.1:18081
 }
-http://127.0.0.1:18081 {
+http://:18081 {
 	respond "panel {uri}"
 }
 C
@@ -49,7 +49,7 @@ chmod 750 "$HOME"
 
 # ---------- con sudo ----------
 # Con registro en un fichero, que solo Caddy puede abrir
-sed -i 's|^\timport seguridad|&\n\tlog {\n\t\toutput file /var/log/caddy/acceso.log\n\t}|' /etc/caddy/Caddyfile
+sed 's|^\timport seguridad|&\n\tlog {\n\t\toutput file /var/log/caddy/acceso.log\n\t}|' "$t/original" > "$t/conlog"; cat "$t/conlog" > /etc/caddy/Caddyfile
 sudo systemctl reload caddy; curl -sk https://localhost/ >/dev/null; cp /etc/caddy/Caddyfile "$t/original"; l0=$(sudo stat -c '%U:%G %a' /var/log/caddy/acceso.log)
 export RAIZ=$srv; con=(sudo "RAIZ=$srv" "DOMINIO=$DOMINIO")
 "$D/desplegar.sh" --ensayo --rutas "$t/rutas" > "$t/s" 2>&1; r=$?; ver "en /srv y sin sudo, el ensayo lo pide" "[ $r = 1 ] && grep -q 'con sudo' $t/s && [ ! -e $srv ]"
@@ -57,7 +57,7 @@ export RAIZ=$srv; con=(sudo "RAIZ=$srv" "DOMINIO=$DOMINIO")
 "${con[@]}" "$D/desplegar.sh" --rutas "$t/rutas" > "$t/s" 2>&1; r=$?; ver "desplegar con sudo" "[ $r = 0 ] && [ \"\$(v)\" = \"\$(cat $dist/version.txt)\" ] && [ '$antes' = \"\$(otras)\" ]"; cat "$t/s"
 ver "el Caddyfile conserva dueño y permisos" "[ '$d0' = \"\$(duenos)\" ]"
 ver "Caddy puede leer todos los ficheros" "caddy_lee $srv"
-ver "su registro sigue siendo suyo" "[ '$l0' = \"\$(sudo stat -c '%U:%G %a' /var/log/caddy/acceso.log)\" ]"
+ver "su registro sigue siendo suyo" "[ -n '$l0' ] && [ '$l0' = \"\$(sudo stat -c '%U:%G %a' /var/log/caddy/acceso.log)\" ]"
 cp -R "$dist" "$t/b"; echo 9.9.9-bbbbbbbbbbbb > "$t/b/version.txt"; chmod -R go= "$t/b"
 "${con[@]}" "$D/desplegar.sh" --rutas "$t/rutas" "$t/b" > "$t/s" 2>&1; r=$?; ver "segunda versión, aunque venga con permisos cerrados" "[ $r = 0 ] && [ \"\$(v)\" = 9.9.9-bbbbbbbbbbbb ] && caddy_lee $srv"
 cp -R "$dist" "$t/c"; echo 9.9.9-cccccccccccc > "$t/c/version.txt"; rm "$t/c/index.html"

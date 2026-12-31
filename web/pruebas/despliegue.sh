@@ -5,6 +5,7 @@
 set -uo pipefail
 dist=$(cd "$1" && pwd); caddy=$2; web=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d); P=${PUERTO:-18443}; fallos=0
 export XDG_DATA_HOME="$t/datos" XDG_CONFIG_HOME="$t/config" HOME="$t"
+mkdir "$t/bin"; ln -s "$(cd "$(dirname "$caddy")" && pwd)/$(basename "$caddy")" "$t/bin/caddy"; PATH=$t/bin:$PATH   # como en un servidor: «caddy», sin ruta
 mkdir -p "$t/etc/apps" "$t/etc/comunes" "$t/srv" "$t/otra"; echo 'web estática de otra aplicación' > "$t/otra/index.html"
 cat > "$t/atras.mjs" <<'J'
 import http from 'node:http'; import fs from 'node:fs'; let n = 0;
@@ -51,7 +52,7 @@ cp "$t/etc/Caddyfile" "$t/original"
 trap 'kill $pid $atras 2>/dev/null; wait 2>/dev/null; rm -rf "$t"' EXIT
 for _ in $(seq 50); do curl -s "http://localhost:$P/" >/dev/null && break; sleep .1; done
 printf '# las de otras webs\n/\n/otra/\n/vieja\n/api/datos\n/directo\n/nada\n/kriptaviewer\n/una/x\n/ruta/x\n/caida/x\n' > "$t/lista de rutas"
-export RAIZ="$t/srv/kv" CADDYFILE="$t/etc/Caddyfile" FRAGMENTO="$t/srv/kv/kriptaview.caddy" DOMINIO=localhost BASE="http://localhost:$P" CADDY="$caddy" ESPERA=.3 USUARIO_CADDY; USUARIO_CADDY=$(id -un)
+export RAIZ="$t/srv/kv" CADDYFILE="$t/etc/Caddyfile" FRAGMENTO="$t/srv/kv/kriptaview.caddy" DOMINIO=localhost BASE="http://localhost:$P" ESPERA=.3 USUARIO_CADDY; USUARIO_CADDY=$(id -un)
 ver() { if eval "$2"; then echo "bien  $1"; else echo "MAL   $1"; fallos=$((fallos + 1)); fi; }
 cab() { curl -s -o /dev/null -D - "$@" | tr -d '\r'; }
 estado() { (cd "$t" && find etc srv \( -type f -exec cksum {} + \) -o \( -type l -exec readlink {} \; \) | sort | cksum); }
