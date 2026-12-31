@@ -521,9 +521,15 @@ static kv_doc *abrir_descriptor(int fd, const char *contrasena, const kv_llave *
     d->de_fiar = toque_de_fiar(fd);
     struct stat st;
     struct timespec antes = {-1, 0};
-    if (espera && fstat(fd, &st) == 0) {
-        antes = tocado(d, &st);
-        esperar(falta(d, antes));
+    /* De uno grande solo se miran la fecha y el tamaño: recién tocado se espera siempre, hasta que lo dejen quieto. Son centésimas;
+     * en HFS+ y FAT32, que no guardan fracciones de segundo, serían uno o dos segundos, y solo se hace si lo piden. */
+    for (int i = 0; i < 5 && fstat(fd, &st) == 0; i++) {
+        const struct timespec t = tocado(d, &st);
+        const int64_t n = falta(d, t);
+        const bool corta = !d->clonado && (uint64_t)st.st_size > KV_COPIA_MAX && t.tv_nsec;
+        if (n <= 0 || misma(t, antes) || !(corta || (espera && i == 0))) break;
+        antes = t;
+        esperar(n);
     }
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return fallo(d, err, KV_E_FICHERO);
     if (st.st_size <= 0) return fallo(d, err, KV_E_FORMATO);
