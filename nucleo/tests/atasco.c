@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Un dibujo de fondo que no acaba no deja sin dibujar la página que se mira. Solo en Linux: con el motor ya ocupado, y antes de
+/* Un dibujo de fondo que no acaba no deja sin dibujar la página que se mira. En Linux y en Windows: con el motor ya ocupado, y antes de
  * dibujar, se pasa por aquí (--wrap), y a quien se le ha dicho se queda parado hasta que se le abre.
  * Una miniatura que no acaba tampoco deja sin las demás; ni ella y una página, sin las otras páginas.
- * Y mientras tanto se puede escribir encima del fichero, como hace Android al guardar: ni se cae, ni daña lo escrito. */
-#include <fcntl.h>
+ * Y mientras tanto se puede escribir encima del fichero, como hace Android al guardar: ni se cae, ni daña lo escrito. En Windows no se deja. */
 #include <pthread.h>
 #include <stdatomic.h>
+#ifndef _WIN32
+#include <fcntl.h>
 #include <unistd.h>
+#endif
 
 #include "esperar.h"
 #include "prueba.h"
@@ -103,32 +105,6 @@ static void probar(const char *que, kv_prisa primero) {
     pthread_join(b.h, NULL);
     if (dos) pthread_join(c.h, NULL);
     COMPROBAR(atomic_load(&a.hecho) && atomic_load(&b.hecho) && (!dos || atomic_load(&c.hecho)), "%s: los de fondo no acaban", que);
-}
-
-/* Cuatro páginas con mucho que dibujar detrás de 17 MB, para que se lea proyectado, sin copiarlo a memoria. */
-static uint8_t *grande(char letra, size_t *n) {
-    enum { RELLENO = 17 << 20, RAYAS = 20000 };
-    char *r = malloc(RELLENO + 100), *c = malloc(RAYAS * 40 + 100);
-    if (!r || !c) abort();
-    size_t kr = (size_t)snprintf(r, 100, "<< /Length %d >>\nstream\n", (int)RELLENO), kc = 0;
-    memset(r + kr, letra, RELLENO);
-    memcpy(r + kr + RELLENO, "\nendstream", 10);
-    char *rayas = malloc(RAYAS * 40);
-    if (!rayas) abort();
-    for (int i = 0; i < RAYAS; i++) kc += (size_t)snprintf(rayas + kc, 40, "%d %d %d 1 re f\n", i % 90, i % 97, 1 + i % 7);
-    size_t cab = (size_t)snprintf(c, 100, "<< /Length %zu >>\nstream\n", kc);
-    memcpy(c + cab, rayas, kc);
-    memcpy(c + cab + kc, "\nendstream", 10);
-    free(rayas);
-    const char *const o[] = {"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 4/Kids[5 0 R 6 0 R 7 0 R 8 0 R]>>",
-                             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R>>"};
-#define T(s) {(const uint8_t *)(s), strlen(s)}
-    const trozo t[] = {T(o[0]), T(o[1]), {(uint8_t *)r, kr + RELLENO + 10}, {(uint8_t *)c, cab + kc + 10}, T(o[2]), T(o[2]), T(o[2]), T(o[2])};
-#undef T
-    uint8_t *b = pdf_trozos(t, 8, "", n);
-    free(r);
-    free(c);
-    return b;
 }
 
 static void *dar(void *ctx, int w, int h, uint8_t **px, size_t *paso) {
@@ -290,6 +266,33 @@ static void escribir(const char *ruta, const uint8_t *b, size_t n) {
     if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
 }
 
+#ifndef _WIN32
+/* Cuatro páginas con mucho que dibujar detrás de 17 MB, para que se lea proyectado, sin copiarlo a memoria. */
+static uint8_t *grande(char letra, size_t *n) {
+    enum { RELLENO = 17 << 20, RAYAS = 20000 };
+    char *r = malloc(RELLENO + 100), *c = malloc(RAYAS * 40 + 100);
+    if (!r || !c) abort();
+    size_t kr = (size_t)snprintf(r, 100, "<< /Length %d >>\nstream\n", (int)RELLENO), kc = 0;
+    memset(r + kr, letra, RELLENO);
+    memcpy(r + kr + RELLENO, "\nendstream", 10);
+    char *rayas = malloc(RAYAS * 40);
+    if (!rayas) abort();
+    for (int i = 0; i < RAYAS; i++) kc += (size_t)snprintf(rayas + kc, 40, "%d %d %d 1 re f\n", i % 90, i % 97, 1 + i % 7);
+    size_t cab = (size_t)snprintf(c, 100, "<< /Length %zu >>\nstream\n", kc);
+    memcpy(c + cab, rayas, kc);
+    memcpy(c + cab + kc, "\nendstream", 10);
+    free(rayas);
+    const char *const o[] = {"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 4/Kids[5 0 R 6 0 R 7 0 R 8 0 R]>>",
+                             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R>>"};
+#define T(s) {(const uint8_t *)(s), strlen(s)}
+    const trozo t[] = {T(o[0]), T(o[1]), {(uint8_t *)r, kr + RELLENO + 10}, {(uint8_t *)c, cab + kc + 10}, T(o[2]), T(o[2]), T(o[2]), T(o[2])};
+#undef T
+    uint8_t *b = pdf_trozos(t, 8, "", n);
+    free(r);
+    free(c);
+    return b;
+}
+
 static atomic_bool basta;
 
 static void *sin_parar(void *arg) {
@@ -344,6 +347,8 @@ static void encima(const char *ruta, const uint8_t *viejo, size_t nv, const uint
     kv_doc_cerrar(doc);
 }
 
+#endif
+
 int main(void) {
     const char *const obj[] = {"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>",
                                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>"};
@@ -367,11 +372,13 @@ int main(void) {
     miniaturas();
     las_dos();
     kv_doc_cerrar(doc);
+#ifndef _WIN32
     size_t nv, nn;
     uint8_t *viejo = grande(' ', &nv), *nuevo = grande('x', &nn);
     for (int i = 0; i < 12; i++) encima(ruta, viejo, nv, nuevo, nn, i % 4);
     free(viejo);
     free(nuevo);
+#endif
     remove(ruta);
     return fallos != 0;
 }

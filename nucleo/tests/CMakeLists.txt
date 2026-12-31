@@ -53,6 +53,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_include_directories(kv_prueba_sin_memoria PRIVATE ../src) # kv_interno.h
     target_include_directories(kv_prueba_sin_memoria SYSTEM PRIVATE "${KV_MOTOR_DIR}/src")
     target_link_options(kv_prueba_sin_memoria PRIVATE -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=posix_memalign,--wrap=aligned_alloc,--wrap=pthread_create)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
     kv_prueba(atasco)
     target_link_options(kv_prueba_atasco PRIVATE -Wl,--wrap=kv_capas_aplicar,--wrap=kv_doc_pintar)
 endif()
