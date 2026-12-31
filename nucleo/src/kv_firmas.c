@@ -719,6 +719,7 @@ int kv_doc_comparar(kv_doc *a, int pa, kv_doc *b, int pb, kv_rect *caja) {
     kv_pintar qa = {.pagina = pa, .ancho = pw, .alto = ph, .w = pw, .h = ph}, qb = qa;
     qb.pagina = pb;
     int x0 = pw, y0 = ph, x1 = -1, y1 = -1;
+    /* KV_SIMPLE no vale: con menos detalle en una sola de las dos, saldrían cambios que no hay */
     bool bien = x && y && kv_doc_pintar(a, &qa, x, fila) == 0 && kv_doc_pintar(b, &qb, y, fila) == 0;
     for (int j = 0; bien && j < ph; j++) {
         const uint8_t *p = x + fila * (size_t)j, *q = y + fila * (size_t)j;

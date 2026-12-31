@@ -109,7 +109,8 @@ typedef struct kv_pintar {
 } kv_pintar;
 /* Pinta el recorte en `px` (h filas de `paso` bytes). Bloquea; no se puede interrumpir. 0 si va bien. Si ha faltado memoria queda
  * lo que se haya podido pintar, y más tarde puede salir mejor: KV_INCOMPLETA, falta algo; KV_SIMPLE, está todo, pero algo puede
- * haberse pintado con menos detalle. Con un error es negativo y `px` queda en blanco (o sin tocar, si no valen los argumentos). */
+ * haberse pintado con menos detalle o sin su color. Con un error es negativo y `px` queda en blanco (o sin tocar, si no valen
+ * los argumentos). */
 enum { KV_INCOMPLETA = 1, KV_SIMPLE = 2 };
 int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 
