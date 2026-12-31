@@ -28,6 +28,8 @@ PROPIOS = {
                              "Another program has changed this file since you opened it. Save a copy so that neither version is lost."),
     "no_guardado_perdido": ("Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden guardar. Siguen a la vista por si quieres copiarlos.",
                             "Another program has changed this file and there is no copy left of what you opened, so your changes can’t be saved. They are still on screen in case you want to copy them."),
+    "no_guardado_memoria": ("Falta memoria para guardar. Tus cambios siguen aquí: cierra otros programas y vuelve a intentarlo.",
+                            "There isn’t enough memory to save. Your changes are still here: close other programs and try again."),
     "plegar": ("Plegar", "Collapse"), "desplegar": ("Desplegar", "Expand"),
     "p_carpeta": ("Carpeta", "Folder"), "t_continuo": ("Continua o por páginas", "Continuous or single page"),
     "t_doble": ("Una o dos páginas", "One or two pages"), "presentacion": ("Presentación", "Presentation"),
