@@ -590,6 +590,7 @@ GtkApplication *nueva_aplicacion(void) {
     if (!g_getenv("MALLOC_ARENA_MAX")) (void)mallopt(M_ARENA_MAX, 4);
 #endif
     fuentes_del_lector();
+    letras_del_sistema();
     metricas = g_strcmp0(g_getenv("KV_METRICAS"), "1") == 0;
     g_set_prgname(KV_ID);
     g_set_application_name("KriptaView");

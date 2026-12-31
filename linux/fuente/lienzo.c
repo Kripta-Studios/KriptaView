@@ -100,7 +100,10 @@ bool cubre_vista(const kv_fotograma *f, const kv_pieza *p, int n) {
 static gboolean decir_falta(gpointer datos) {
     ventana *v = datos;
     v->falta_id = 0;
-    aviso(v, T("A esta página le falta contenido: no hay memoria suficiente."));
+    if (v->doc && v->doc->letras_dichas && !v->falta_memoria)
+        aviso(v, T("Este documento no lleva dentro sus letras chinas, japonesas o coreanas, y en este equipo no hay ninguna fuente que las tenga. Instala una, como Noto Sans CJK."));
+    else aviso(v, T("A esta página le falta contenido: no hay memoria suficiente."));
+    v->falta_memoria = false;
     return G_SOURCE_REMOVE;
 }
 
@@ -118,7 +121,10 @@ static gboolean pintar(GtkWidget *w, cairo_t *cr, ventana *v) {
         .velocidad = v->vy, .en_gesto = v->en_gesto };
     int cantidad = d->relevo ? piezas_relevo(v, &f, piezas, G_N_ELEMENTS(piezas)) : -1;
     if (cantidad < 0) cantidad = kv_teselas_fotograma(d->teselas, &f, piezas, G_N_ELEMENTS(piezas));
-    if (kv_teselas_avisar(d->teselas) && !v->falta_id) v->falta_id = g_idle_add(decir_falta, v); /* no se cambia la ventana a medio pintar */
+    bool memoria = kv_teselas_avisar(d->teselas), letras = !d->letras_dichas && kv_doc_sin_letra(d->pdf);
+    if (memoria) v->falta_memoria = true;
+    if (letras) d->letras_dichas = true;
+    if ((memoria || letras) && !v->falta_id) v->falta_id = g_idle_add(decir_falta, v); /* no se cambia la ventana a medio pintar */
     cairo_save(cr);
     cairo_scale(cr, 1./v->escala, 1./v->escala);
     GdkRGBA fondo;

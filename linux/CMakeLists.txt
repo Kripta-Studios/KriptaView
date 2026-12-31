@@ -7,6 +7,7 @@ add_compile_options(${KV_AVISOS})
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0>=3.24)
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig) # la usa GTK: no es una dependencia más
 find_package(Threads REQUIRED)
 option(KV_CONFIANZA_LOCAL "Comprobar el emisor de firmas con el almacén local" ON)
 if(KV_CONFIANZA_LOCAL)
@@ -24,11 +25,11 @@ add_custom_command(OUTPUT "${recursos}.c" "${recursos}.h"
 add_library(kv_linux OBJECT fuente/ventana.c fuente/tema.c fuente/iconos.c fuente/archivos.c fuente/lienzo.c fuente/entrada.c fuente/tactil.c fuente/panel.c fuente/interaccion.c fuente/buscar.c fuente/documento.c
     fuente/formulario.c fuente/calculos.c fuente/rotulos.c fuente/accesible.c fuente/edicion.c fuente/anotar.c fuente/comentario.c fuente/posicion.c fuente/renglones.c fuente/capas.c fuente/adjuntos.c
     fuente/extraer.c fuente/imagenes.c fuente/firma.c fuente/firmas.c fuente/confianza.c fuente/diferencias.c fuente/comparar.c fuente/orden.c fuente/organizar.c fuente/origenes.c fuente/vista_orden.c
-    fuente/trazos.c fuente/recientes.c fuente/inicio.c fuente/flotante.c fuente/hoja.c fuente/sitio.c fuente/guardado.c fuente/textos.c
+    fuente/trazos.c fuente/recientes.c fuente/inicio.c fuente/flotante.c fuente/hoja.c fuente/sitio.c fuente/guardado.c fuente/letras.c fuente/textos.c
     "${recursos}.c" "${recursos}.h")
 target_include_directories(kv_linux PUBLIC fuente PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(kv_linux PUBLIC _GNU_SOURCE)
-target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK m)
+target_link_libraries(kv_linux PUBLIC kriptaview PkgConfig::GTK PkgConfig::FONTCONFIG m)
 if(KV_CONFIANZA_LOCAL AND CRYPTO_FOUND)
     # Solo se necesitan sus cabeceras. Se carga al consultar una firma.
     target_compile_definitions(kv_linux PRIVATE KV_CONFIANZA=1)
@@ -49,6 +50,13 @@ if(KV_PRUEBAS)
     target_link_libraries(kv_prueba_sitio PRIVATE kriptaview)
     target_include_directories(kv_prueba_sitio PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/include" "${PROJECT_SOURCE_DIR}/motor/include" "${PROJECT_SOURCE_DIR}/nucleo/tests")
     add_test(NAME sitio COMMAND kv_prueba_sitio)
+
+    # Con una carpeta de fuentes propia: la letra de prueba, y ninguna
+    add_executable(kv_prueba_letras_linux fuente/letras.c pruebas/prueba_letras.c)
+    target_include_directories(kv_prueba_letras_linux PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/tests")
+    target_link_libraries(kv_prueba_letras_linux PRIVATE kriptaview PkgConfig::GTK PkgConfig::FONTCONFIG m)
+    add_test(NAME letras_del_sistema COMMAND kv_prueba_letras_linux)
+    add_test(NAME letras_ninguna COMMAND kv_prueba_letras_linux ninguna)
 
     pkg_check_modules(DIBUJO REQUIRED IMPORTED_TARGET cairo glib-2.0)
     add_executable(kv_prueba_diferencias fuente/diferencias.c pruebas/prueba_diferencias.c)

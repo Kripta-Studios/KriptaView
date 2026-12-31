@@ -156,6 +156,7 @@ struct documento {
     gint64 abierto_en;
     bool apuntable, protegido, escribible, doble; /* doble: dos páginas elegidas, no por ser ancha la ventana */
     bool con_portada;    /* ya se ha pedido la de esta apertura */
+    bool letras_dichas;  /* ya se ha avisado de que faltan letras de Asia */
     bool cambio_dicho;   /* ya se ha avisado de que otro programa lo ha cambiado */
     char **etiquetas;    /* una por página, o NULL si son sus números */
 };
@@ -175,7 +176,7 @@ struct ventana {
     guint id_lectura;
     kv_hallazgo actual;
     int origen_busqueda, total_resultados, resultado_elegido, pasos_pendientes;
-    bool mostrar_resultado, buscando;
+    bool mostrar_resultado, buscando, falta_memoria;
     guint espera_busqueda;
     cursor ancla, extremo;
     tactil dedo;
@@ -234,6 +235,7 @@ void tarea_previa(ventana *v, documento *d, gpointer datos, trabajo_fn ejecutar,
 void retirar_teselas(documento *d, gpointer datos, trabajo_fn ejecutar);
 void dejar_ventana(ventana *v);
 GtkApplication *nueva_aplicacion(void);
+void letras_del_sistema(void); /* antes de abrir nada */
 ventana *crear_ventana(GtkApplication *app, const char *ruta);
 typedef enum modo_interfaz { INTERFAZ_SISTEMA, INTERFAZ_CLARA, INTERFAZ_OSCURA } modo_interfaz;
 void iniciar_colores(GtkApplication *app);
