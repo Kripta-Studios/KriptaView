@@ -69,8 +69,9 @@ section.hoja { position: absolute; left: 0; top: 0; background: var(--papel, #ff
 
 /* lo que flota */
 #pastilla, #anotar, #busqueda, #seleccion, #aviso, #volver, .ficha-pagina { position: absolute; background: var(--alta); box-shadow: var(--sombra); z-index: 3; }
-#pastilla { left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 28px; transition: opacity .16s, translate .16s, visibility .16s; }
-.sin-barras #pastilla { opacity: 0; visibility: hidden; translate: -50% 16px; }
+#pastilla { left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); translate: -50%; display: flex; align-items: center; gap: 2px; padding: 6px; border-radius: 28px; transition: opacity .16s, translate .16s; }
+/* Al volver, visibles desde el primer momento: si no, el teclado no puede entrar en ellas. */
+.sin-barras #pastilla { opacity: 0; visibility: hidden; translate: -50% 16px; transition: opacity .16s, translate .16s, visibility 0s .16s; }
 #ir { display: flex; align-items: center; padding: 0 6px; } #total { white-space: nowrap; color: var(--suave); padding-left: 6px; }
 #pagina { width: 3.6em; height: 32px; text-align: center; border: 1px solid var(--raya); border-radius: 8px; background: var(--base); }
 .raya.zoom { width: 1px; height: 24px; margin: 0 4px; background: var(--raya); } #b-zoom { min-width: 4.6em; font-variant-numeric: tabular-nums; } #pastilla .texto { color: inherit; font-weight: 500; padding: 8px 10px; }
@@ -153,8 +154,8 @@ dialog.campos { width: min(540px, calc(100vw - 32px)); } .firma .linea { flex-wr
 
 /* teléfono */
 .movil .redondo { width: 48px; height: 48px; padding: 12px; border-radius: 24px; }
-.movil.con-doc #cabecera { position: absolute; inset: 0 0 auto; transition: opacity .16s, translate .16s, visibility .16s; } .movil #cabecera { min-height: calc(56px + env(safe-area-inset-top)); padding-top: calc(4px + env(safe-area-inset-top)); }
-.movil.sin-barras #cabecera { opacity: 0; visibility: hidden; translate: 0 -100%; } .movil:not(.con-doc) #cabecera { background: var(--base); } .movil:not(.con-doc) #titulo { font-size: 32px; font-weight: 700; } .movil:not(.con-doc) #titulo { padding: 16px 12px; }
+.movil.con-doc #cabecera { position: absolute; inset: 0 0 auto; transition: opacity .16s, translate .16s; } .movil #cabecera { min-height: calc(56px + env(safe-area-inset-top)); padding-top: calc(4px + env(safe-area-inset-top)); }
+.movil.sin-barras #cabecera { opacity: 0; visibility: hidden; translate: 0 -100%; transition: opacity .16s, translate .16s, visibility 0s .16s; } .movil:not(.con-doc) #cabecera { background: var(--base); } .movil:not(.con-doc) #titulo { font-size: 32px; font-weight: 700; } .movil:not(.con-doc) #titulo { padding: 16px 12px; }
 .movil #inicio { padding: 8px 16px 96px; } .movil #busqueda { inset: 0 0 auto; border-radius: 0; box-shadow: none; padding: calc(4px + env(safe-area-inset-top)) 4px 4px; min-height: calc(56px + env(safe-area-inset-top)); z-index: 5; } .movil #busqueda input { flex: 1; width: 0; font-size: 16px; } .movil #busqueda output { min-width: 0; padding: 0 4px; } .movil #busqueda:focus-within { outline: 0; } .movil.buscando #cabecera { visibility: hidden; }
 .movil dialog :is(input, textarea, select) { font-size: 16px; }
 

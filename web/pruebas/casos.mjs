@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Lo que no pasa todos los días, en los tres navegadores a la vez. Uso: node casos.mjs SITIO PDF CIFRADO CLAVE CAPTURAS
-import { spawn } from 'node:child_process'; import fs from 'node:fs'; import { createRequire } from 'node:module';
-const pw = createRequire(process.env.KV_PW + '/')('playwright'), [,, sitio, pdf, cifrado, clave, capturas] = process.argv;
-const s = spawn('node', [new URL('../servir.mjs', import.meta.url).pathname, sitio, 0]), puerto = /:(\d+)/.exec(await new Promise(r => s.stdout.once('data', r)))[1];
-const leer = f => [...fs.readFileSync(f)], u = `http://localhost:${puerto}/`, HOJAS = 20000;
+// Lo que no pasa todos los días: Workers que se caen, pantallas densas, 20.000 hojas, zoom, ventanas estrechas, colores forzados. Uso: node casos.mjs SITIO PDF [navegadores]
+import fs from 'node:fs'; import { probar, muestra } from './comun.mjs';
+const [,, sitio, pdf, ...cuales] = process.argv, mareas = fs.readFileSync(pdf), HOJAS = 20000;
 /** 20.000 hojas A4 que comparten el mismo contenido. */
 function enorme() {
   const o = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${HOJAS}/Kids[${Array.from({ length: HOJAS }, (_, i) => `${i + 5} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', '<</Length 44>>stream\nBT /F 60 Tf 90 400 Td (KriptaView hoja) Tj ET\nendstream'];
@@ -11,35 +9,41 @@ function enorme() {
   let t = '%PDF-1.4\n'; const donde = o.map((x, i) => { const n = t.length; t += `${i + 1} 0 obj${x}endobj\n`; return n; }), x = t.length;
   return t + `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${donde.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
 }
-let mal = 0;
-await Promise.all(['chromium', 'firefox', 'webkit'].map(async n => {
-  const b = await pw[n].launch(), errores = []; let bien = 0;
-  const nueva = async (mas = {}) => { const p = await (await b.newContext({ viewport: { width: 1200, height: 850 }, locale: 'es-ES', serviceWorkers: 'block', ...mas })).newPage(); p.setDefaultTimeout(9000); p.on('pageerror', e => errores.push(String(e).slice(0, 200)));
-    await p.addInitScript(() => { const W = Worker; globalThis.obreros = []; globalThis.Worker = class extends W { constructor(...a) { super(...a); obreros.push(this); } postMessage(m, ...r) { if (m.modulo) (globalThis.modulos ??= []).push(m.modulo); super.postMessage(m, ...r); } }; globalThis.hojasImpresas = null; globalThis.print = () => { hojasImpresas = [...document.querySelectorAll('#papel img')].map(i => [i.naturalWidth, i.naturalHeight]); setTimeout(() => dispatchEvent(new Event('afterprint'))); }; });
-    await p.goto(u); await p.waitForFunction(() => globalThis.kv); return p; };
-  const abrir = (p, bytes) => p.evaluate(d => { kv.abrir({ bytes: new Blob([typeof d === 'string' ? d : new Uint8Array(d)]), nombre: 'x.pdf' }); }, bytes), nitida = p => p.waitForFunction(() => kv.visor.completo && kv.visor.vista);
-  const paso = async (que, f) => { const t = Date.now(); try { const r = await f(); if (r === false) throw new Error('no se cumple'); bien++; if (typeof r === 'string') console.log(n, 'bien ', que, r); } catch (e) { mal++; console.log(n, 'FALLA', que, `(${Date.now() - t} ms)`, e.message.split('\n')[0].slice(0, 220)); } };
-  await Promise.all([
-    paso('contraseña: una mala y la buena', async () => { const p = await nueva(); await abrir(p, leer(cifrado)); await p.waitForSelector('#clave[open]'); await p.fill('#clave-valor', 'mala'); await p.press('#clave-valor', 'Enter'); await p.waitForFunction(() => document.getElementById('clave').open && document.getElementById('clave-mal').textContent); await p.fill('#clave-valor', clave); await p.press('#clave-valor', 'Enter'); await nitida(p); }),
-    paso('no es un PDF, y después uno bueno', async () => { const p = await nueva(); await abrir(p, 'esto no es un PDF'.repeat(50)); await p.waitForFunction(() => /No es un PDF/.test(document.getElementById('aviso').textContent)); if (!await p.isVisible('#inicio')) return false; await abrir(p, leer(pdf)); await nitida(p); }),
-    paso('arrastrar', async () => { const p = await nueva(); await p.evaluate(d => { const t = new DataTransfer(); t.items.add(new File([new Uint8Array(d)], 'soltado.pdf', { type: 'application/pdf' })); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: t, bubbles: true, cancelable: true })); }, leer(pdf)); await nitida(p); return await p.title() === 'soltado.pdf'; }),
-    paso('imprimir', async () => { const p = await nueva(); await abrir(p, leer(pdf)); await nitida(p); const t = Date.now(); await p.keyboard.press('Control+p'); await p.waitForFunction(() => hojasImpresas); const h = await p.evaluate(() => hojasImpresas); await p.waitForFunction(() => !document.querySelector('#papel img')); if (h.length !== 8 || h.some(x => x[0] < 1600)) throw new Error(JSON.stringify(h)); return `${h.length} hojas de ${h[0].join('×')} en ${Date.now() - t} ms`; }),
-    paso('módulo compartido, salvo en WebKit', async () => { const p = await nueva(); await abrir(p, leer(pdf)); await nitida(p); return await p.evaluate(() => new Set(modulos).size) === (n === 'webkit' ? await p.evaluate(() => modulos.length) : 1); }),
-    paso('«completo» es entero y nítido', async () => { const p = await nueva(); await abrir(p, leer(pdf)); await p.waitForFunction(() => kv.visor.vista); const r = await p.evaluate(async () => { const malos = [], m = kv.visor.marco.getBoundingClientRect();
-      for (const [que, f] of [['abrir'], ['zoom', (v, x, y) => v.zoom(2, x, y)], ['alejar', (v, x, y) => v.zoom(.2, x, y)], ['fin', v => v.irAPagina(v.paginas - 1)]]) { if (f) { kv.visor.completo = false; kv.visor.cambiar(f); } while (!kv.visor.completo) await new Promise(requestAnimationFrame);
-        for (const h of document.querySelectorAll('.hoja')) { const r = h.getBoundingClientRect(), cs = [...h.querySelectorAll('.lienzos canvas')].filter(c => Math.abs(c.width / c.getBoundingClientRect().width - devicePixelRatio) < .02).map(c => c.getBoundingClientRect());
-          for (let y = Math.max(r.top, m.top) + 1.5; y < Math.min(r.bottom, m.bottom) - 1; y += 9) for (let x = Math.max(r.left, m.left) + 1.5; x < Math.min(r.right, m.right) - 1; x += 9) if (!cs.some(q => x >= q.left && x < q.right && y >= q.top && y < q.bottom)) { malos.push(que); y = 1e9; break; } } } return malos; }); if (r.length) throw new Error(r.join()); }),
-    paso('un Worker que se cae', async () => { const p = await nueva(); await abrir(p, leer(pdf)); await nitida(p); await p.evaluate(() => { for (const w of obreros.slice(0, 3)) w.onerror(new Event('error', { cancelable: true })); }); await p.keyboard.press('End'); await p.waitForTimeout(100); await nitida(p); await p.waitForTimeout(300); const t = await p.evaluate(async () => (await kv.visor.texto(7)).texto().length); return t > 0; }),
-    paso('un Worker atascado al leer', async () => { const p = await nueva(); await p.clock.install(); await abrir(p, leer(pdf)); await nitida(p); await p.evaluate(() => { const w = obreros[0]; w.postMessage = () => {}; globalThis.quinta = kv.visor.texto(5); }); await p.clock.runFor(16000); await p.waitForTimeout(400); return await p.evaluate(async () => (await quinta).texto().length) > 0; }),
-    paso('pantalla densa', async () => { const p = await nueva({ deviceScaleFactor: 2 }); await abrir(p, leer(pdf)); await nitida(p); return await p.evaluate(() => { const c = document.querySelector('.lienzos canvas'); return Math.abs(c.width / c.getBoundingClientRect().width - 2) < .01; }); }),
-    paso('móvil', async () => { const p = await nueva({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true }); await abrir(p, leer(pdf)); await nitida(p); await p.screenshot({ path: `${capturas}/${n}-movil.png` }); const a = await p.evaluate(() => [document.documentElement.scrollWidth, ...[...document.querySelectorAll('header button, header input')].filter(x => x.offsetWidth).map(x => Math.round(x.getBoundingClientRect().right))]); if (Math.max(...a) > 360) throw new Error('se sale: ' + a); }),
-    paso('pellizcar', async () => { if (n !== 'chromium') return; const p = await nueva({ viewport: { width: 360, height: 740 }, hasTouch: true }); await abrir(p, leer(pdf)); await nitida(p); const antes = await p.evaluate(() => kv.visor.vista.escala), c = await p.context().newCDPSession(p), t = (type, d) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 180 - d, y: 300 }, { x: 180 + d, y: 300 }] });
-      await t('touchStart', 40); for (let d = 45; d <= 100; d += 5) await t('touchMove', d); await t('touchEnd'); await p.waitForTimeout(200); await nitida(p); const r = await p.evaluate(() => kv.visor.vista.escala) / antes; if (Math.abs(r - 2.5) > .25) throw new Error('escala ×' + r); }),
-    paso(`${HOJAS} hojas`, async () => { const p = await nueva(); let t = Date.now(); await abrir(p, enorme()); await nitida(p); const uno = Date.now() - t; const pag = () => p.evaluate(() => kv.visor.vista.pagina);
-      t = Date.now(); await p.keyboard.press('End'); await p.waitForTimeout(50); await nitida(p); if (await pag() !== HOJAS - 1) throw new Error('fin: ' + await pag()); await p.fill('#pagina', '10000'); await p.press('#pagina', 'Enter'); await p.waitForTimeout(50); await nitida(p); if (await pag() !== 9999) throw new Error('10000: ' + await pag());
-      await p.mouse.move(600, 500); for (let i = 0; i < 10; i++) { await p.mouse.wheel(0, 1200); await p.waitForTimeout(60); } await p.waitForTimeout(400); await nitida(p); const f = await pag(), alto = await p.evaluate(() => kv.visor.vista.fotograma(0, false, 0).hojas[0].h / kv.visor.dpr); if (Math.abs(f - 9999 - 12000 / alto) > 2) throw new Error(`rueda: ${f}, hoja de ${alto}`); return `abre en ${uno} ms`; }),
-    paso('en inglés', async () => { const p = await nueva({ locale: 'en-US' }); return /Choose file/.test(await p.textContent('#elegir')); }),
-  ]);
-  console.log(n, bien, 'de 13 bien;', errores.length ? [...new Set(errores)].join(' || ') : 'sin errores'); await b.close();
-}));
-s.kill(); process.exitCode = mal ? 1 : 0;
+const espia = () => { const W = Worker; globalThis.obreros = []; globalThis.Worker = class extends W { constructor(...a) { super(...a); obreros.push(this); } postMessage(m, ...r) { const x = m?.datos?.modulo ?? m?.modulo; if (x) (globalThis.modulos ??= []).push(x); super.postMessage(m, ...r); } }; };
+const pag = p => p.v(() => kv.visor.vista.pagina);
+/** Dónde falta dibujo nítido en lo que se ve, tras cada cambio. */
+const huecos = p => p.v(async () => {
+  const malos = [], m = kv.visor.marco.getBoundingClientRect();
+  for (const [que, f] of [['abrir'], ['zoom', (v, x, y) => v.zoom(2, x, y)], ['alejar', (v, x, y) => v.zoom(.2, x, y)], ['fin', v => v.irAPagina(v.paginas - 1)]]) {
+    if (f) { kv.visor.completo = false; kv.visor.cambiar(f); } while (!kv.visor.completo) await new Promise(requestAnimationFrame);
+    for (const h of document.querySelectorAll('section.hoja')) {
+      const r = h.getBoundingClientRect(), cs = [...h.querySelectorAll('.lienzos canvas')].filter(c => Math.abs(c.width / c.getBoundingClientRect().width - devicePixelRatio) < .02).map(c => c.getBoundingClientRect());
+      for (let y = Math.max(r.top, m.top) + 1.5; y < Math.min(r.bottom, m.bottom) - 1; y += 9) for (let x = Math.max(r.left, m.left) + 1.5; x < Math.min(r.right, m.right) - 1; x += 9) if (!cs.some(q => x >= q.left && x < q.right && y >= q.top && y < q.bottom)) { malos.push(que); y = 1e9; break; }
+    }
+  } return malos.join();
+});
+probar('casos', sitio, cuales, {
+  async motor(paso, n, nueva) {
+    const p = await nueva({ iniciar: espia }); await p.abrir(mareas);
+    await paso('módulo compartido, salvo en WebKit', async () => await p.v(() => new Set(modulos).size) === (n === 'webkit' ? await p.v(() => modulos.length) : 1));
+    await paso('lo que se ve, entero y nítido', async () => { const r = await huecos(p); if (r) throw new Error(r); });
+    await paso('tres Workers que se caen a la vez', async () => { await p.v(() => { for (const w of obreros.slice(0, 3)) w.onerror(new Event('error', { cancelable: true })); }); await p.keyboard.press('Home'); await p.waitForTimeout(150); await p.listo(); return p.v(async () => (await kv.visor.texto(7)).texto().length > 0); });
+    await paso('y con cambios sin guardar, los cambios siguen', async () => { await p.v(() => { kv.ed.anadir({ pagina: 0, clase: 4, color: 1, texto: 'sigo aquí', caja: [10, 10, 34, 34] }); for (const w of [...obreros]) w.onerror(new Event('error', { cancelable: true })); }); await p.waitForTimeout(700); const t = await p.v(async () => { const b = await kv.app.conLosCambios(); return b.size; }); await p.v(() => { kv.ed.guardada = kv.ed.ahora; }); return t > mareas.length; });
+    const q = await nueva({ iniciar: espia }); await q.clock.install(); await q.abrir(mareas);
+    await paso('un Worker atascado al leer', async () => { await q.v(() => { for (const w of obreros.slice(0, 1)) w.postMessage = () => {}; globalThis.quinta = kv.visor.texto(5); }); await q.clock.runFor(16000); await q.waitForTimeout(400); return q.v(async () => (await quinta).texto().length > 0); });
+  },
+  async pantallas(paso, n, nueva) {
+    const p = await nueva({ deviceScaleFactor: 2 }); await p.abrir(mareas);
+    await paso('pantalla densa', async () => p.v(() => { const c = document.querySelector('.lienzos canvas'); return Math.abs(c.width / c.getBoundingClientRect().width - 2) < .01; }));
+    const q = await nueva({ viewport: { width: 320, height: 256 } }); await q.abrir(muestra());
+    await paso('320×256, como con el zoom del navegador al 400 %: todo se alcanza', async () => { for (const [o, s] of [['ajustes', 'dialog'], ['atajos', 'dialog'], ['organizar', '.orden-fila']]) { await q.v(o => { kv.app.ordenes[o](); }, o); await q.waitForSelector(s); await q.waitForTimeout(400); const r = await q.v(() => { const d = [...document.querySelectorAll('dialog')].at(-1), c = d.getBoundingClientRect(), v = [...d.querySelectorAll('button, input')].filter(e => e.checkVisibility()); let mal = c.top < -1 || c.bottom > innerHeight + 1 ? 'el diálogo se sale' : ''; for (const e of v) { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = e.getBoundingClientRect(); if (r.bottom < 1 || r.top > innerHeight - 1 || r.right < 1 || r.left > innerWidth - 1) mal ||= `no se llega a «${e.ariaLabel || e.textContent}»`; } return mal; }); await q.keyboard.press('Escape'); await q.waitForFunction(() => !document.querySelector('dialog')); if (r) throw new Error(`${o}: ${r}`); } });
+    const f = await nueva({ forcedColors: 'active', reducedMotion: 'reduce' }); await f.abrir(muestra());
+    await paso('colores forzados y sin animaciones', async () => { await f.v(() => { kv.app.ordenes.ajustes(); }); await f.waitForSelector('dialog'); return n === 'webkit' || f.v(() => matchMedia('(forced-colors: active)').matches && getComputedStyle(document.querySelector('dialog')).borderStyle === 'solid'); });
+  },
+  async enorme(paso, n, nueva) {
+    const p = await nueva(); await paso(`${HOJAS} hojas: abrir`, async () => { await p.abrir(Buffer.from(enorme(), 'latin1')); });
+    await paso('ir al final y a la 10.000', async () => { await p.keyboard.press('End'); await p.waitForFunction(h => kv.visor.vista.pagina === h, HOJAS - 1); await p.listo(); await p.fill('#pagina', '10000'); await p.press('#pagina', 'Enter'); await p.waitForFunction(() => kv.visor.vista.pagina === 9999); await p.listo(); });
+    await paso('la rueda avanza lo que toca', async () => { await p.mouse.move(600, 500); for (let i = 0; i < 10; i++) { await p.mouse.wheel(0, 1200); await p.waitForTimeout(60); } await p.waitForTimeout(400); await p.listo(); const f = await pag(p), alto = await p.v(() => kv.visor.vista.fotograma(0, false, 0).hojas[0].h / kv.visor.dpr); if (Math.abs(f - 9999 - 12000 / alto) > 2) throw new Error(`${f}, hoja de ${alto}`); });
+    await paso('pocas hojas en el DOM, también en las miniaturas', async () => { await p.keyboard.press('F4'); await p.waitForSelector('.mini canvas'); return p.v(() => kv.visor.hojas.size < 12 && document.querySelectorAll('.mini').length < 60); });
+  },
+});
