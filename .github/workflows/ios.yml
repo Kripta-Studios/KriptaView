@@ -52,7 +52,7 @@ jobs:
   simulador:
     if: contains(fromJSON('["todo", "simulador", "iphone", "ipad"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/simulador') || startsWith(github.ref_name, 'ci/iphone') || startsWith(github.ref_name, 'ci/ipad')
     runs-on: macos-26
-    timeout-minutes: 38
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
@@ -73,11 +73,11 @@ jobs:
           [ $r = 0 ] && [ -f salida/.p ]
       - name: iPhone
         if: "!contains(env.QUE, 'ipad')"
-        timeout-minutes: 12
+        timeout-minutes: 14
         run: ios/pruebas/simulador.sh iphone salida/iphone nucleo guion interfaz
       - name: iPad
         if: "!cancelled() && steps.compilar.outcome == 'success' && !contains(env.QUE, 'iphone')"
-        timeout-minutes: 12
+        timeout-minutes: 14
         run: ios/pruebas/simulador.sh ipad salida/ipad guion interfaz
       - name: Registros
         if: always()

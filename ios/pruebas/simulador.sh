@@ -4,7 +4,7 @@
 #   simulador.sh iphone|ipad SALIDA nucleo|guion|interfaz...
 # Antes: ios/compilar.sh pruebas-sim (para `nucleo`) y KV_GUION=ON ios/compilar.sh simulador (para lo demás).
 # En SALIDA deja registros, capturas y RESUMEN.txt. Variables: KV_IPHONE y KV_IPAD (nombre del aparato), KV_BUILD, KV_TOPE (segundos
-# para las pruebas de interfaz).
+# para las pruebas de interfaz), KV_SOLO (solo esas pruebas de interfaz y nada más: "KVArchivos KVPantallas/testInicio").
 set -uo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
 RAIZ=$(cd "$AQUI/../.." && pwd)
@@ -22,8 +22,8 @@ R=0
 PAQUETE=com.kriptastudios.kriptaview
 decir() { echo "$(date +%T) $CUAL: $*" | tee -a "$S/RESUMEN.txt"; }
 mal() { decir "FALLO: $*"; R=1; }
-# macOS no trae timeout
-con_tope() { perl -e '$t = shift; $p = fork; if (!$p) { setpgrp; exec @ARGV or exit 127 } $SIG{ALRM} = sub { kill "KILL", -$p; waitpid $p, 0; exit 124 }; alarm $t; waitpid $p, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"; }
+# macOS no trae timeout. Primero INT, para que xcodebuild cierre su informe con las capturas; KILL si a los 60 segundos sigue
+con_tope() { perl -e '$t = shift; $p = fork; if (!$p) { setpgrp; exec @ARGV or exit 127 } $SIG{ALRM} = sub { kill "INT", -$p; for (1 .. 60) { exit 124 if waitpid($p, 1) == $p; sleep 1 } kill "KILL", -$p; waitpid $p, 0; exit 124 }; alarm $t; waitpid $p, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"; }
 
 U=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -83,20 +83,24 @@ guion() {
     xcrun simctl spawn "$U" notifyutil -p UISimulatedMemoryWarningNotification >>"$S/guion.txt" 2>&1
     sleep 1
     xcrun simctl io "$U" screenshot "$S/capturas/99-tras-aviso-del-sistema.png" >/dev/null 2>&1
-    xcrun simctl spawn "$U" launchctl list 2>/dev/null | grep -q "$PAQUETE" && decir "sigue en marcha tras el aviso de memoria" || mal "se ha cerrado con el aviso de memoria"
+    grep -q "$PAQUETE" <<<"$(xcrun simctl spawn "$U" launchctl list 2>/dev/null)" && decir "sigue en marcha tras el aviso de memoria" || mal "se ha cerrado con el aviso de memoria"
     xcrun simctl terminate "$U" $PAQUETE 2>/dev/null
 }
 
 interfaz() {
     local x=$S/interfaz.xcresult p=$B/iphonesimulator
     [ -n "$(ls "$AQUI"/interfaz/*.m 2>/dev/null)" ] || { decir "interfaz: aún no hay pruebas"; return; }
-    con_tope "${KV_TOPE:-540}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
-        -derivedDataPath "$p/derivados" -resultBundlePath "$x" -parallel-testing-enabled NO test-without-building >"$S/interfaz.txt" 2>&1 || mal "interfaz"
+    local solo=() t
+    for t in ${KV_SOLO:-}; do solo+=("-only-testing:KriptaViewPruebas/$t"); done
+    con_tope "${KV_TOPE:-600}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
+        -derivedDataPath "$p/derivados" -resultBundlePath "$x" -parallel-testing-enabled NO ${solo[@]+"${solo[@]}"} test-without-building >"$S/interfaz.txt" 2>&1 || mal "interfaz"
     decir "interfaz: $(grep -E 'Executed [0-9]+ test' "$S/interfaz.txt" | tail -1 | sed 's/^[[:space:]]*//')"
+    decir "pruebas de interfaz: $(grep -cE "^Test Case .* passed" "$S/interfaz.txt") bien, $(grep -cE "^Test Case .* failed" "$S/interfaz.txt") mal"
     grep -E "^Test Case .*(passed|failed)|error: " "$S/interfaz.txt" >"$S/interfaz-casos.txt"
     [ ! -d "$x" ] || xcrun xcresulttool export attachments --path "$x" --output-path "$S/interfaz-capturas" >/dev/null 2>&1
 }
 
+[ -z "${KV_SOLO:-}" ] || set -- interfaz
 for q in "$@"; do
     case $q in nucleo | guion | interfaz) $q ;; *) mal "no conozco «$q»" ;; esac
 done
