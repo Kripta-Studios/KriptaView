@@ -69,12 +69,15 @@ export class Motor extends EventTarget {
   static async abrir(fuente, clave, { obreros = cuantos(), alProgreso } = {}) {
     const m = new Motor(), bytes = fuente instanceof Blob ? fuente : await m.#bajar(fuente.url, alProgreso);
     m.#bytes = bytes; m.#clave = clave;
-    const todos = Array.from({ length: bytes.size > GRANDE ? 1 : obreros }, () => m.#nuevo());
+    const n = bytes.size > GRANDE ? 1 : obreros;
+    // En WebKit, si varios arrancan a la vez, a alguno se le escapa el service worker: sin conexión, se cae al nacer.
+    const todos = Array.from({ length: WEBKIT ? 1 : n }, () => m.#nuevo());
     const abiertos = todos.map(async o => o.pedir('abrir', { bytes, clave, modulo: await moduloDeObrero() }));
     m.porAbrir = todos.length;
     // Con el primero que abre ya se puede dibujar; los demás se van sumando.
     todos.forEach((o, i) => abiertos[i].then(r => m.#abierto(o, r), () => { m.porAbrir--; o.matar(); }));
     try { await Promise.any(abiertos); } catch (e) { m.cerrar(); throw e.errors[0]; }
+    for (let i = todos.length; i < n; i++) m.#sumar();
     return m;
   }
   async #bajar(url, alProgreso) {
