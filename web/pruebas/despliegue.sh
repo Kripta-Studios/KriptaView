@@ -47,14 +47,11 @@ printf '(seguridad) {\n\theader X-Dominio comun\n}\n(final) {\n\t%s\n}\n' "$fina
 printf 'handle /una/* {\n\trespond "una"\n}\nroute /ruta/* {\n\trespond "ruta"\n}\n' > "$t/etc/apps/una"
 printf 'handle_path /caida/* {\n\treverse_proxy 127.0.0.1:%s\n}\n' $((P + 3)) > "$t/etc/apps/caida"
 cp "$t/etc/Caddyfile" "$t/original"
-# Con sudo, Caddy va con otro usuario, como en un servidor
-USUARIO_CADDY=$(id -un); como=()
-if [ "$(id -u)" = 0 ]; then USUARIO_CADDY=nobody; como=(runuser -u nobody --); mkdir -p "$t/datos" "$t/config"; chown nobody "$t/datos" "$t/config"; chmod 755 "$t"; fi
-${como[@]+"${como[@]}"} "$caddy" run --config "$t/etc/Caddyfile" --adapter caddyfile > "$t/caddy.log" 2>&1 & pid=$!
+"$caddy" run --config "$t/etc/Caddyfile" --adapter caddyfile > "$t/caddy.log" 2>&1 & pid=$!
 trap 'kill $pid $atras 2>/dev/null; wait 2>/dev/null; rm -rf "$t"' EXIT
 for _ in $(seq 50); do curl -s "http://localhost:$P/" >/dev/null && break; sleep .1; done
 printf '# las de otras webs\n/\n/otra/\n/vieja\n/api/datos\n/directo\n/nada\n/kriptaviewer\n/una/x\n/ruta/x\n/caida/x\n' > "$t/lista de rutas"
-export RAIZ="$t/srv/kv" CADDYFILE="$t/etc/Caddyfile" FRAGMENTO="$t/srv/kv/kriptaview.caddy" DOMINIO=localhost BASE="http://localhost:$P" CADDY="$caddy" ESPERA=.3 USUARIO_CADDY
+export RAIZ="$t/srv/kv" CADDYFILE="$t/etc/Caddyfile" FRAGMENTO="$t/srv/kv/kriptaview.caddy" DOMINIO=localhost BASE="http://localhost:$P" CADDY="$caddy" ESPERA=.3 USUARIO_CADDY; USUARIO_CADDY=$(id -un)
 ver() { if eval "$2"; then echo "bien  $1"; else echo "MAL   $1"; fallos=$((fallos + 1)); fi; }
 cab() { curl -s -o /dev/null -D - "$@" | tr -d '\r'; }
 estado() { (cd "$t" && find etc srv \( -type f -exec cksum {} + \) -o \( -type l -exec readlink {} \; \) | sort | cksum); }
@@ -64,10 +61,8 @@ D=${DESPLIEGUE:-$web/despliegue}; antes=$(otras); e0=$(estado)
 no() { local n=$1 q=$2; shift 2; "$@" > "$t/s" 2>&1; r=$?; ver "$n" "[ $r = 1 ] && grep -q '$q' '$t/s' && [ '$e0' = '$(estado)' ]"; }
 no "sin la lista de rutas no empieza" "hacen falta las rutas" "$D/desplegar.sh" "$dist"
 export RUTAS="$t/lista de rutas"
-if [ "$(id -u)" != 0 ]; then
 chmod 444 "$CADDYFILE"; no "si el Caddyfile no es suyo, pide sudo en el ensayo" "entero con sudo" "$D/desplegar.sh" --ensayo "$dist"; chmod 644 "$CADDYFILE"
 chmod 555 "$t/srv"; no "y si la carpeta no lo es, también" "elige otra carpeta" "$D/desplegar.sh" --ensayo "$dist"; chmod 755 "$t/srv"
-fi
 chmod 700 "$t/srv"; no "si Caddy no puede entrar en la carpeta, lo dice" "no puede entrar en" env USUARIO_CADDY=nobody "$D/desplegar.sh" --ensayo "$dist"; chmod 755 "$t/srv"
 no "sin sitio en el disco no empieza" "de disco" env LIBRE=99999999999 "$D/desplegar.sh" "$dist"
 no "ni con una versión demasiado grande" "el tope son" env TOPE=1000 "$D/desplegar.sh" "$dist"
