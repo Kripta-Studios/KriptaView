@@ -342,7 +342,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     if (kv_faltas() != faltas) i = 0; /* pueden estar a medias: el hilo las vuelve a mirar */
     if (kv_faltas() != d->faltas_bt) d->a_su_manera = true; /* que nada a medias acabe encima del bueno */
     atomic_store(&d->n_tam, i);
-    if (i < d->n) d->hay_hilo_tam = kv_hilo(&d->hilo_tam, hilo_tamanos, d);
+    if (i < d->n && !bp_trozos_quedan(d->datos)) d->hay_hilo_tam = kv_hilo(&d->hilo_tam, hilo_tamanos, d);
     if (err) *err = KV_OK;
     return d;
 }

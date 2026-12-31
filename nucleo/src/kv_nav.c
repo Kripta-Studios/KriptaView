@@ -38,6 +38,7 @@ struct kv_nav {
     /* páginas: qué objeto es cada una y al revés */
     bool paginas_hechas, del_motor; /* del_motor: el árbol ya lo tiene el motor en tree_idx */
     double preguntas_ms;            /* lo que ha tardado en decirlas */
+    bool supuestas, leer_hojas;     /* hay páginas repartidas sin leerlas (hojas_sin_leer); ya no se puede suponer */
     bool torcido;                   /* las cuentas del árbol no cuadran: cada página, como diga el motor */
     int n_paginas;
     int *obj, *her;                 /* por página; `her`, posición en herencias */
@@ -312,6 +313,15 @@ fin:
     return pos;
 }
 
+/* De un PDF que aún se está bajando: si un nodo tiene tantas páginas como hijos, se supone que cada hijo es una. Leerlos, cada uno en un
+ * sitio del fichero, sería bajarlo entero para saber a qué página va un enlace. Si no lo eran, repartir_leyendo. */
+static bool hojas_sin_leer(const kv_lector *l, const bp_val *hijos, int paginas) {
+    if (!bp_trozos_quedan(l->b->data) || l->nav->leer_hojas || hijos->u.arr.len != paginas) return false;
+    for (int i = 0; i < paginas; i++)
+        if (!kv_es(hijos->u.arr.items[i], BP_VAL_REF)) return false;
+    return true;
+}
+
 /* Reparte las páginas por los /Count: cada rama ocupa las que dice el suyo, tenga las que tenga. Devuelve si cuadraban. */
 static bool recorrer_paginas(kv_lector *l) {
     typedef struct nodo { int obj, base, tope, her, prof; } nodo;
@@ -366,6 +376,11 @@ static bool recorrer_paginas(kv_lector *l) {
             continue;
         }
         int pos = n.base, i = 0;
+        if (hojas_sin_leer(l, hijos, n.tope - n.base)) {
+            for (; i < hijos->u.arr.len; i++) poner_pagina(v, pos++, hijos->u.arr.items[i]->u.ref.num, n.her);
+            v->supuestas = true;
+            continue;
+        }
         for (; i < hijos->u.arr.len && pos < n.tope && !l->agotado; i++) {
             const bp_val *ref = hijos->u.arr.items[i];
             if (!kv_es(ref, BP_VAL_REF)) {
@@ -458,9 +473,29 @@ static void preparar_paginas(kv_lector *l) {
     }
 }
 
+/* Lo supuesto no era así: se reparten otra vez, leyéndolas. */
+static bool repartir_leyendo(kv_lector *l) {
+    struct kv_nav *v = l->nav;
+    if (!v->supuestas) return false;
+    free(v->obj);
+    free(v->her);
+    free(v->pagina_de);
+    free(v->herencias);
+    v->obj = v->her = v->pagina_de = NULL;
+    v->herencias = NULL;
+    v->n_paginas = v->n_her = v->cap_her = 0;
+    v->paginas_hechas = v->supuestas = false;
+    v->leer_hojas = true;
+    preparar_paginas(l);
+    return true;
+}
+
 int kv_pagina_de(kv_lector *l, int num) {
     preparar_paginas(l);
-    return num > 0 && num < l->nav->n_obj && l->nav->pagina_de ? l->nav->pagina_de[num] - 1 : -1;
+    const struct kv_nav *v = l->nav;
+    if (num <= 0 || num >= v->n_obj || !v->pagina_de) return -1;
+    if (v->pagina_de[num] == 0 && !repartir_leyendo(l)) return -1;
+    return v->pagina_de ? v->pagina_de[num] - 1 : -1;
 }
 
 bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
@@ -472,6 +507,7 @@ bool kv_pagina(kv_lector *l, bp_arena *ar, int i, bp_page_resolved *p) {
     if (v->obj[i] == 0) return false;
     bp_val *dic = kv_objeto(l, ar, v->obj[i]);
     if (!kv_es(dic, BP_VAL_DICT)) return false;
+    if (v->supuestas && es_rama(dic) && repartir_leyendo(l)) return kv_pagina(l, ar, i, p);
     const herencia *h = &v->herencias[v->her[i]];
     p->page_obj_num = v->obj[i];
     p->page_dict = dic;
@@ -907,9 +943,8 @@ int kv_destino_crudo(kv_lector *l, bp_arena *ar, const bp_val *v, kv_buf *b) {
 static const kv_destino SIN_DESTINO = {-1, NAN, NAN, 0.0f};
 
 static bool situar(kv_lector *l, bp_arena *ar, const crudo *c, kv_destino *r) {
-    struct kv_nav *v = l->nav;
     preparar_paginas(l);
-    int pagina = c->obj == 0 ? c->num : c->obj > 0 && c->obj < v->n_obj && v->pagina_de ? v->pagina_de[c->obj] - 1 : -1;
+    int pagina = c->obj == 0 ? c->num : kv_pagina_de(l, c->obj);
     if (pagina < 0 || pagina >= l->b->page_count) return false;
     *r = (kv_destino){pagina, NAN, NAN, 0.0f};
     double x = NAN, y = NAN;
