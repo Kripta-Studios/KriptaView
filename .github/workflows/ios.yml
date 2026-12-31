@@ -1,0 +1,91 @@
+# KriptaView para iPhone y iPad. No sale con cada cambio: los minutos de macOS son caros. A mano, o subiendo una rama
+#   ci/todo/…  ci/dispositivo/…  ci/simulador/… (iPhone y iPad)  ci/iphone/…  ci/ipad/…
+name: ios
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+    inputs:
+      que:
+        description: Qué se prueba
+        type: choice
+        options: [todo, dispositivo, simulador, iphone, ipad]
+        default: todo
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  QUE: ${{ inputs.que || github.ref_name }}
+jobs:
+  dispositivo:
+    if: contains(fromJSON('["todo", "dispositivo"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/dispositivo')
+    runs-on: macos-26
+    timeout-minutes: 12
+    permissions:
+      contents: write # solo para la rama de resultados
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - name: Compilar para iPhone y iPad, sin firmar
+        timeout-minutes: 9
+        run: |
+          mkdir -p salida
+          { date +%s >salida/.desde; xcodebuild -version; ios/compilar.sh dispositivo; } 2>&1 | tee salida/dispositivo.txt
+          ios/pruebas/mirar_ipa.sh ios/build/iphoneos/ipa/KriptaView-sin-firmar.ipa 2>&1 | tee salida/ipa.txt
+          cp ios/build/iphoneos/ipa/KriptaView-sin-firmar.ipa salida/
+          (cd "$(dirname "$(find ios/build/iphoneos -name 'KriptaView.app.dSYM' | head -1)")" && zip -qr - KriptaView.app.dSYM) >salida/KriptaView.dSYM.zip
+      - name: Registros
+        if: always()
+        run: cp ios/build/iphoneos/*.log salida/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: dispositivo, path: salida, retention-days: 14, compression-level: 1}
+      - name: Resultados a su rama
+        if: always() && github.repository == 'Kripta-Studios/kriptaview-ios-ci'
+        run: ios/pruebas/resultados.sh dispositivo salida
+        env: {ESTADO: '${{ job.status }}'}
+  simulador:
+    if: contains(fromJSON('["todo", "simulador", "iphone", "ipad"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/simulador') || startsWith(github.ref_name, 'ci/iphone') || startsWith(github.ref_name, 'ci/ipad')
+    runs-on: macos-26
+    timeout-minutes: 32
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - name: Compilar para el simulador
+        id: compilar
+        timeout-minutes: 10
+        run: |
+          mkdir -p salida
+          date +%s >salida/.desde
+          case $QUE in *ipad*) N='iPad Pro 11-inch (M5)' ;; *) N='iPhone 17' ;; esac
+          xcrun simctl boot "$N" & # va arrancando mientras se compila
+          (ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1; echo $? >salida/.p) &
+          KV_GUION=ON ios/compilar.sh simulador 2>&1 | tee salida/simulador.txt
+          R=${PIPESTATUS[0]}
+          wait
+          cat salida/pruebas-sim.txt
+          [ "$R$(cat salida/.p)" = 00 ]
+      - name: iPhone
+        if: "!contains(env.QUE, 'ipad')"
+        timeout-minutes: 12
+        run: ios/pruebas/simulador.sh iphone salida/iphone nucleo guion interfaz
+      - name: iPad
+        if: "!cancelled() && steps.compilar.outcome == 'success' && !contains(env.QUE, 'iphone')"
+        timeout-minutes: 12
+        run: ios/pruebas/simulador.sh ipad salida/ipad guion interfaz
+      - name: Registros
+        if: always()
+        run: cp ios/build/iphonesimulator/*.log salida/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: simulador, path: salida, retention-days: 14}
+      - name: Resultados a su rama
+        if: always() && github.repository == 'Kripta-Studios/kriptaview-ios-ci'
+        run: ios/pruebas/resultados.sh simulador salida
+        env: {ESTADO: '${{ job.status }}'}

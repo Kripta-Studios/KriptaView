@@ -3,6 +3,7 @@
 # Los tres casos, en compilar.sh.
 enable_language(OBJC)
 include(fuentes.cmake)
+option(KV_INTERFAZ "Las pruebas de interfaz (pruebas/interfaz), con Xcode" OFF)
 option(KV_GUION "Prueba sin interacción, con guion y capturas (pruebas/guion.m); nunca en lo que se distribuye" OFF)
 set(KV_EQUIPO "" CACHE STRING "Equipo de desarrollo de Apple con el que firma Xcode")
 set(G "${CMAKE_CURRENT_BINARY_DIR}/generado")
@@ -111,19 +112,49 @@ set_target_properties(KriptaViewApp PROPERTIES
     XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${KV_EQUIPO}"
     XCODE_ATTRIBUTE_ENABLE_BITCODE NO
     XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT "dwarf-with-dsym"
+    XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING YES # los símbolos, en el .dSYM y no en la aplicación
+    XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT YES
+    XCODE_GENERATE_SCHEME TRUE
 )
 target_include_directories(KriptaViewApp PRIVATE fuente "${G}" "${PROJECT_SOURCE_DIR}/android/jni")
 target_compile_definitions(KriptaViewApp PRIVATE NS_BLOCK_ASSERTIONS _DARWIN_C_SOURCE $<$<BOOL:${KV_GUION}>:KV_GUION>)
 target_compile_options(KriptaViewApp PRIVATE ${OPCIONES} ${APOYO} $<$<NOT:$<CONFIG:Debug>>:-Os>)
 target_link_libraries(KriptaViewApp PRIVATE kriptaview ${MARCOS})
-target_link_options(KriptaViewApp PRIVATE ${APOYO_ENLACE} -Wl,-dead_strip $<$<NOT:$<CONFIG:Debug>>:-Wl,-x>)
+target_link_options(KriptaViewApp PRIVATE ${APOYO_ENLACE} -Wl,-dead_strip $<$<AND:$<BOOL:${CATALYST}>,$<NOT:$<CONFIG:Debug>>>:-Wl,-x>)
 if(CATALYST)
     add_custom_command(TARGET KriptaViewApp POST_BUILD
         COMMAND codesign --force -s - "$<TARGET_BUNDLE_DIR:KriptaViewApp>" COMMENT "Firma ad hoc" VERBATIM)
 endif()
 
 # ---------- pruebas ----------
-if(KV_PRUEBAS AND CATALYST)
+# De interfaz, con la aplicación en marcha en el simulador; solo desde Xcode, que las deja en el esquema de la aplicación
+file(GLOB INTERFAZ CONFIGURE_DEPENDS pruebas/interfaz/*.m)
+if(KV_INTERFAZ AND CMAKE_GENERATOR STREQUAL "Xcode" AND INTERFAZ)
+    add_library(KriptaViewPruebas MODULE ${INTERFAZ})
+    set_target_properties(KriptaViewPruebas PROPERTIES
+        BUNDLE TRUE
+        XCTEST TRUE
+        XCTEST_TESTEE KriptaViewApp
+        XCODE_PRODUCT_TYPE com.apple.product-type.bundle.ui-testing
+        XCODE_ATTRIBUTE_TEST_TARGET_NAME KriptaViewApp
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${KV_PAQUETE}.pruebas"
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
+        XCODE_ATTRIBUTE_GENERATE_INFOPLIST_FILE YES
+        XCODE_ATTRIBUTE_CLANG_ENABLE_MODULES YES
+        XCODE_ATTRIBUTE_ENABLE_TESTING_SEARCH_PATHS YES
+    )
+    target_compile_options(KriptaViewPruebas PRIVATE -fobjc-arc ${KV_AVISOS} -Wno-unused-parameter)
+    target_link_libraries(KriptaViewPruebas PRIVATE "-framework Foundation" "-framework XCTest")
+    add_dependencies(KriptaViewPruebas KriptaViewApp)
+endif()
+if(KV_PRUEBAS)
+    # Lo que dibuja el motor, página a página: herramientas/huellas.c
+    add_executable(kv_ios_huellas herramientas/huellas.c)
+    target_include_directories(kv_ios_huellas PRIVATE "${PROJECT_SOURCE_DIR}/nucleo/src")
+    target_include_directories(kv_ios_huellas SYSTEM PRIVATE "${KV_MOTOR_DIR}/src" "${KV_MOTOR_DIR}/third_party")
+    target_compile_definitions(kv_ios_huellas PRIVATE _DARWIN_C_SOURCE)
+    target_compile_options(kv_ios_huellas PRIVATE ${KV_AVISOS})
+    target_link_libraries(kv_ios_huellas PRIVATE kriptaview)
     add_executable(kv_ios_logica pruebas/logica.m ${LOGICA})
     target_include_directories(kv_ios_logica PRIVATE fuente "${PROJECT_SOURCE_DIR}/nucleo/tests")
     target_compile_definitions(kv_ios_logica PRIVATE _DARWIN_C_SOURCE)

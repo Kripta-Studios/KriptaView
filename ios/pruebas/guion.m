@@ -3,6 +3,7 @@
  *   abrir RUTA | espera SEGUNDOS | tam ANCHO ALTO | captura FICHERO.png | lector MENSAJE | pagina MENSAJE | anotador MENSAJE
  *   ir PÁGINA | buscar TEXTO | mira CLAVE (de la página) | toca X Y | pulsa TEXTO DE ACCESIBILIDAD | desplaza PUNTOS FOTOGRAMAS | movil | hoja FICHERO.png
  *   rellena N TEXTO | marca N | campos | notas | ficha N QUÉ | pon X Y | resalta TIPO COLOR | letra CATEGORÍA | opciones [CUÁL] | voz | primero RUTA | salto PÁGINA | acerca | dialogo | escribe TEXTO | responde BOTÓN | sesion | recupera
+ *   zoom FACTOR (hasta que está nítido) | amplia FACTOR FOTOGRAMAS (como un pellizco, fotograma a fotograma)
  *   menus | manda MENSAJE (como un atajo) | copiado | adjuntos [N] | papel FICHERO.pdf | provisionales | ajuste CLAVE VALOR | tema N | aspecto N | arbol | inicio | memoria | salir
  *   lee CLAVE (del lector) | encima (qué hay) | arriba MENSAJE | comenta TEXTO (en el comentario abierto) | anade FICHERO (un byte)
  *   panel PESTAÑA | fila N | desfila N | marcador N (como si lo cambiara otra ventana) | sinpaneles (uno de mentira al elegir ficheros) | elige RUTA | suelta RUTA [datos]
@@ -55,7 +56,7 @@ __attribute__((ns_returns_retained)) static id deMentira(__attribute__((ns_consu
     NSMutableArray<NSString *> *_o;
     CADisplayLink *_reloj;
     int _quedan, _hechos, _huecos;
-    CGFloat _paso;
+    CGFloat _paso, _aumento;
     NSDictionary *_sesion;
     double _peor, _suma, _antes;
 }
@@ -268,6 +269,13 @@ void KVGuionEmpezar(UIWindow *w) {
             [v irPagina:r.intValue - 1];
             [self hasta:^BOOL { return v.llena; } desde:t0 que:"salto" y:^{ [self hasta:^BOOL { return v.nitida; } desde:t0 que:"nítido" y:nil]; }];
             return;
+        } else if ([q isEqual:@"zoom"]) { /* el movimiento entero, y lo que tarda después en verse nítido */
+            double t0 = ya();
+            [v zoomSuave:r.doubleValue];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 320 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ /* lo que dura la animación, y algo */
+                [self hasta:^BOOL { return v.llena; } desde:t0 que:"zoom" y:^{ [self hasta:^BOOL { return v.nitida; } desde:t0 que:"nítido" y:nil]; }];
+            });
+            return;
         } else if ([q isEqual:@"voz"]) { /* lo que lee VoiceOver, en orden */
             [self voz:self.arriba.view nivel:0];
         } else if ([q isEqual:@"letra"]) {
@@ -401,9 +409,10 @@ void KVGuionEmpezar(UIWindow *w) {
             mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
             task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&i, &n);
             printf("  huella %.1f MB, cpu %.3f s\n", (double)i.phys_footprint / 1e6, cpu());
-        } else if ([q isEqual:@"desplaza"]) {
+        } else if ([q isEqual:@"desplaza"] || [q isEqual:@"amplia"]) {
             _paso = p[0].doubleValue;
             _quedan = p.count > 1 ? p[1].intValue : 120;
+            _aumento = q.length == 6 ? pow(_paso, 1.0 / MAX(1, _quedan)) : 0; /* amplia */
             _hechos = _huecos = 0;
             _peor = _suma = 0;
             _antes = cpu();
@@ -459,8 +468,13 @@ void KVGuionEmpezar(UIWindow *w) {
 - (void)cuadro:(CADisplayLink *)c {
     KVPagina *v = (KVPagina *)[self.lector pagina];
     double a = ya(), p, t;
-    [v recorrido:&p total:&t];
-    [v ponerRecorrido:p + _paso * _w.traitCollection.displayScale];
+    if (_aumento > 0) {
+        ((void (*)(id, SEL, double, CGPoint))objc_msgSend)(v, NSSelectorFromString(@"zoomPor:en:"), _aumento, CGPointMake(v.bounds.size.width / 2, v.bounds.size.height / 2));
+        [self manda:@"movida" a:v];
+    } else {
+        [v recorrido:&p total:&t];
+        [v ponerRecorrido:p + _paso * _w.traitCollection.displayScale];
+    }
     [v layoutIfNeeded];
     [CATransaction flush];
     double d = ya() - a;

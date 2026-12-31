@@ -1,0 +1,57 @@
+# Lo que pasa simulador.sh en cada aparato. @SALIDA y @DOCUMENTOS se cambian por sus carpetas.
+espera 1
+captura @SALIDA/01-inicio.png
+primero @DOCUMENTOS/mareas.pdf
+espera 0.8
+captura @SALIDA/02-lector.png
+memoria
+salto 8
+salto 1
+zoom 2.5
+captura @SALIDA/03-zoom.png
+zoom 0.4
+amplia 3 90
+amplia 0.3333 90
+desplaza 24 180
+espera 0.5
+memoria
+# aviso de memoria: suelta lo que puede y se sigue viendo
+lector didReceiveMemoryWarning
+espera 1
+memoria
+captura @SALIDA/04-tras-aviso.png
+# lo más caro que hay: funciones de PostScript, que aquí van sin código en marcha
+primero @DOCUMENTOS/funciones.pdf
+espera 0.5
+captura @SALIDA/05-funciones.png
+salto 7
+espera 0.5
+captura @SALIDA/06-orbita.png
+primero @DOCUMENTOS/pesado.pdf
+memoria
+salto 2
+desplaza 40 180
+memoria
+lector didReceiveMemoryWarning
+espera 1
+memoria
+# anotar, guardar en el propio fichero y volver a abrirlo
+primero @DOCUMENTOS/letras.pdf
+espera 1
+resalta 1 ffdc38
+espera 0.3
+captura @SALIDA/07-resaltado.png
+lector pedirGuardar
+espera 2
+notas
+inicio
+espera 0.8
+captura @SALIDA/08-recientes.png
+primero @DOCUMENTOS/letras.pdf
+espera 1
+notas
+# a segundo plano y vuelta
+fondo
+espera 0.5
+memoria
+salir
