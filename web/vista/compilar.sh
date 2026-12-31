@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 exporta=(kv_vista_{nueva,liberar,ventana,modo,giro,ajustar,zoom,zoom_paso,encuadrar,mostrar,poner,ir_pagina,ir,atras,adelante,pagina,zoom_actual,ajuste_actual,giro_actual,posicion,tramo,a_pagina,a_pantalla}
-         kv_teselas_{entregar,completo,miniatura_tema,liberar} kv_texto_{en_punto,car_en_punto,palabra,linea,bloque,utf8,soltar})
+         kv_teselas_{entregar,completo,miniatura_tema,liberar} kv_texto_{en_punto,car_en_punto,palabra,linea,bloque,utf8,soltar}
+         kv_tema_{color,es_oscuro})
 lista=$(printf ',_%s' "${exporta[@]}")
 emcc -std=c11 -Os -flto -fvisibility=hidden -D_GNU_SOURCE -Wall -Wextra -Werror \
   -Inucleo/include -Inucleo/src -Iweb/vista -isystem motor/include -isystem motor/src -isystem motor/third_party \
