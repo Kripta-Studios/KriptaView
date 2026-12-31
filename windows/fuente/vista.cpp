@@ -66,7 +66,6 @@ void vista_quieta() {
     lec.zoom_meta = 0;
 }
 
-/* El zoom con que la página ocupa el ancho */
 static float zoom_ancho() {
     float z = kv_vista_zoom_actual(lec.vista);
     kv_ajuste a = kv_vista_ajuste_actual(lec.vista);

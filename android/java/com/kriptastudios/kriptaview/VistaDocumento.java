@@ -83,7 +83,6 @@ final class VistaDocumento extends View {
     private boolean conVentana;
     private final int colorSeleccion, colorHallazgo, colorActual;
 
-    /* movimiento */
     private int anima = NADA;
     private final OverScroller inercia;
     private int inerciaX, inerciaY;
@@ -98,7 +97,6 @@ final class VistaDocumento extends View {
     private final EdgeEffect arriba, abajo, izquierda, derecha;
     private float frecuencia = Float.NaN;
 
-    /* dedos */
     private final GestureDetector gestos;
     private final Pinza pinza;
     private boolean arrastrando, zoomRapido;
@@ -109,7 +107,6 @@ final class VistaDocumento extends View {
     private final int holgura, velMinima, velMaxima;
     private Magnifier lupa;
 
-    /* selección y búsqueda */
     final Seleccion seleccion = new Seleccion();
     Hallazgos hallazgos;
     private final Rect cajaSeleccion = new Rect();
@@ -177,7 +174,6 @@ final class VistaDocumento extends View {
         return doc != null && conVentana;
     }
 
-    /** Los colores de la página. */
     void setTema(int t) {
         tema = t;
         papel.setColor(Nucleo.color(t, 0xffffff));

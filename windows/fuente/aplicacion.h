@@ -196,7 +196,6 @@ void vista_ir(const kv_destino &d);
 void vista_mostrar(int pagina, kv_rect caja);
 void vista_zoom(double factor, bool suave = true);
 void vista_ajustar(kv_ajuste a);
-void vista_ajuste_base();
 void vista_quieta();
 void vista_apuntar(Reciente &r);
 void vista_recordar(const Reciente &r);

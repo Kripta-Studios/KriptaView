@@ -128,7 +128,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private PanelPaginas panel;
     private ActionMode menuTexto;
 
-    /* búsqueda */
     private EditText campo;
     private TextView cuenta;
     private final Hallazgos hallazgos = new Hallazgos();
