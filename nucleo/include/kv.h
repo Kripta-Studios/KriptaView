@@ -56,6 +56,11 @@ kv_doc *kv_doc_abrir_clave(const char *ruta, int fd, const char *contrasena, kv_
 kv_doc *kv_doc_abrir_como(const kv_doc *de, const char *ruta, int fd, kv_err *err); /* bloquea */
 kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err);    /* bloquea; `datos` debe vivir hasta cerrar */
 kv_doc *kv_doc_abrir_memoria_clave(const uint8_t *datos, size_t n, const char *contrasena, kv_err *err);
+#ifdef BP_TROZOS /* solo la web */
+/* Antes de abrir de memoria un PDF que aún se está bajando: `datos` es el sitio de los n bytes, y se llama a `traer` antes de leer los que
+ * aún no se hayan pedido; con n = 0, hace falta el fichero entero. Con datos NULL, ya no falta nada. Uno a la vez. */
+void kv_trozos(const uint8_t *datos, size_t n, void (*traer)(size_t desde, size_t n));
+#endif
 void kv_doc_cerrar(kv_doc *d);     /* sin nadie usando `d` */
 /* Otro programa ha cambiado el fichero mientras se leía de él: hay que volver a abrirlo. Las páginas que ya no están enteras
  * salen en blanco. Solo pasa con los grandes que no se han podido copiar al abrirlos. Se sabe al leer una página; aquí no se

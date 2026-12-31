@@ -113,6 +113,10 @@ static void *hilo_tamanos(void *arg) {
     return NULL;
 }
 
+#ifdef BP_TROZOS
+void kv_trozos(const uint8_t *datos, size_t n, void (*traer)(size_t desde, size_t n)) { bp_trozos_poner(datos, n, traer); }
+#endif
+
 int kv_doc_medir(kv_doc *d, int ms) {
     if (!d) return 0;
     const double limite = ahora_ms() + ms;

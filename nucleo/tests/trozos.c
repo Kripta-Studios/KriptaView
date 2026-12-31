@@ -10,8 +10,6 @@
 #define ASAN_UNPOISON_MEMORY_REGION(p, n) ((void)(p), (void)(n))
 #endif
 
-extern void bp_trozos_poner(const uint8_t *datos, size_t n, void (*traer)(size_t desde, size_t n));
-
 enum { COLA = 16000, ANCHO = 300, PAGINAS = 10, RELLENO = 100000, TROZO = 1 << 16 /* lo que baja la web de una vez */ };
 static uint8_t *datos, *pedido; /* pedido: un 1 por cada byte que se ha pedido */
 static size_t largo;
@@ -51,9 +49,9 @@ static int probar(const char *que, int desde, int paginas) {
     if (!pedido) abort();
     const uint64_t entero = huella(desde, paginas);
     ASAN_POISON_MEMORY_REGION(datos, largo);
-    bp_trozos_poner(datos, largo, traer);
+    kv_trozos(datos, largo, traer);
     const uint64_t trozos = huella(desde, paginas);
-    bp_trozos_poner(NULL, 0, NULL);
+    kv_trozos(NULL, 0, NULL);
     ASAN_UNPOISON_MEMORY_REGION(datos, largo);
     COMPROBAR(entero == trozos, "%s", que);
     for (size_t i = 0; i < largo; i += TROZO) n += memchr(pedido + i, 1, largo - i < TROZO ? largo - i : TROZO) != NULL;
