@@ -35,16 +35,23 @@
     XCTAssert([abrir waitForExistenceWithTimeout:20], @"no sale el inicio");
     [self foto:@"archivos-1-inicio"];
     [abrir tap];
-    XCUIElement *doc = [self una:_app.cells de:@[@"mareas"]];
-    if (![doc waitForExistenceWithTimeout:12]) { /* no ha caído en la carpeta: hasta ella */
-        [self foto:@"archivos-2-selector"];
-        [self tocar:[self una:_app.buttons de:@[@"Browse", @"Explorar"]] espera:3];
-        [self tocar:[self una:_app.cells de:@[@"On My i", @"En mi i", @"DOC.sidebar.item.On My"]] espera:4];
-        [self tocar:[self una:_app.cells de:@[@"KriptaView"]] espera:6];
+    /* dentro del selector: el mismo nombre puede estar detrás, en los recientes de la aplicación */
+    XCUIElement *doc = [self una:_app.collectionViews[@"File View"].cells de:@[@"mareas"]];
+    XCUIElement *cancelar = [self una:_app.buttons de:@[@"Cancelar", @"Cancel"]];
+    XCTAssert([cancelar waitForExistenceWithTimeout:20], @"no sale el selector");
+    [NSThread sleepForTimeInterval:1];
+    [self foto:@"archivos-2-selector"];
+    if (!doc.exists) { /* no ha caído en la carpeta: hasta ella */
+        [self tocar:[self una:_app.buttons de:@[@"Explorar", @"Browse"]] espera:3];
+        if (![doc waitForExistenceWithTimeout:3]) {
+            [self tocar:[self una:_app.cells de:@[@"En mi i", @"On My i", @"DOC.sidebar.item.On My", @"DOC.sidebar.item.En mi"]] espera:5];
+            [self tocar:[self una:_app.collectionViews[@"File View"].cells de:@[@"KriptaView"]] espera:6];
+        }
     }
+    BOOL esta = [doc waitForExistenceWithTimeout:8];
     [self foto:@"archivos-3-carpeta"];
-    if (!doc.exists) NSLog(@"%@", _app.debugDescription);
-    XCTAssert([doc waitForExistenceWithTimeout:8], @"mareas.pdf no está en el selector");
+    if (!esta) NSLog(@"%@", _app.debugDescription);
+    XCTAssert(esta, @"mareas.pdf no está en el selector");
     [doc tap];
     XCUIElement *atras = [self una:_app.buttons de:@[@"Volver", @"Atrás", @"Cerrar"]];
     XCTAssert([[self una:_app.staticTexts de:@[@"mareas.pdf"]] waitForExistenceWithTimeout:15], @"no se abre");
