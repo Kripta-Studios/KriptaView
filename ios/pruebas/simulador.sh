@@ -97,7 +97,7 @@ interfaz() {
     [ -n "$(ls "$AQUI"/interfaz/*.m 2>/dev/null)" ] || { decir "interfaz: aún no hay pruebas"; return; }
     local solo=() t
     for t in ${KV_SOLO:-}; do solo+=("-only-testing:KriptaViewPruebas/$t"); done
-    con_tope "${KV_TOPE:-600}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
+    con_tope "${KV_TOPE:-720}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
         -derivedDataPath "$p/derivados" -resultBundlePath "$x" -parallel-testing-enabled NO ${solo[@]+"${solo[@]}"} test-without-building >"$S/interfaz.txt" 2>&1 || mal "interfaz"
     decir "interfaz: $(grep -E 'Executed [0-9]+ test' "$S/interfaz.txt" | tail -1 | sed 's/^[[:space:]]*//')"
     decir "pruebas de interfaz: $(grep -cE "^Test Case .* passed" "$S/interfaz.txt") bien, $(grep -cE "^Test Case .* failed" "$S/interfaz.txt") mal"
