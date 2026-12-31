@@ -75,3 +75,38 @@ f_sin_red | The Internet was not consulted to see whether the certificate was re
 f_campo | Field | Campo
 f_ir | Go to its page | Ir a su página
 soltar_no | That PDF couldn’t be opened | No se ha podido abrir ese PDF
+# Lo del iPad que viene de macOS
+zoom | Zoom | Zoom
+tam_real | Actual Size | Tamaño real
+ajustar_pagina | Fit Page | Ajustar a la página
+adelante | Forward | Adelante
+girar_izquierda | Rotate Left | Girar a la izquierda
+girar_derecha | Rotate Right | Girar a la derecha
+lateral | Show or Hide Sidebar | Mostrar u ocultar la barra lateral
+presentacion | Presentation | Presentación
+presentacion_salir | Exit Presentation | Salir de la presentación
+presentacion_ayuda | Tap to go on, or on the left to go back. Touch and hold, or press Esc, to exit. | Toca para avanzar o, a la izquierda, para retroceder. Mantén pulsado o pulsa Esc para salir.
+usar_seleccion | Use Selection for Find | Usar selección para buscar
+abrir_recientes | Open Recent | Abrir recientes
+vaciar_recientes | Clear Recent | Vaciar recientes
+revertir | Revert to Saved | Volver a lo guardado
+revertir_titulo | Revert to the saved version? | ¿Volver a lo guardado?
+revertir_texto | Your unsaved changes to “%@” will be lost. | Se perderán los cambios sin guardar de «%@».
+menu_archivo | File | Archivo
+menu_inicio | Home | Inicio
+menu_ver | View | Visualización
+menu_ir | Go | Ir
+menu_ayuda | Help | Ayuda
+menu_colores | Page Colors | Colores de la página
+atajos | Keyboard Shortcuts | Atajos de teclado
+a_desplazar | Scroll a little | Desplazar un poco
+a_pantalla | One screen down or up | Una pantalla abajo o arriba
+a_pagina | Previous or next page | Página anterior o siguiente
+a_extremos | First or last page | Primera o última página
+a_historial | Back or forward | Atrás o adelante
+a_zoom | Zoom in or out | Acercar o alejar
+a_ajustes | Fit width or page | Ajustar al ancho o a la página
+a_modos | Continuous, single or two pages | Continua, por páginas o doble
+a_guardar | Save, or save a copy | Guardar o guardar una copia
+a_resultados | Next or previous result | Resultado siguiente o anterior
+a_deshacer | Undo or redo | Deshacer o rehacer

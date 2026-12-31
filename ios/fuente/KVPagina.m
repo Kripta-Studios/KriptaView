@@ -741,7 +741,8 @@ static void colocar(CALayer *c, double x, double y, double w, double h) {
     if (cerca) *cerca = g;
     return si ? g : -1;
 }
-- (double)zoom { return kv_vista_zoom_actual(_e->v) / _escala; } /* puntos de pantalla por punto de página */
+- (double)zoom { return _e ? kv_vista_zoom_actual(_e->v) / _escala : 1; } /* puntos de pantalla por punto de página */
+- (kv_ajuste)ajuste { return _e ? kv_vista_ajuste_actual(_e->v) : KV_LIBRE; }
 
 /* ==================== Animación ==================== */
 
@@ -917,12 +918,14 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
 }
 - (void)irPagina:(int)p {
     if (!self.listo) return;
+    _haySitio = NO; /* si acaba de cambiar de tamaño, ya no hay que volver */
     [self parar];
     kva_ir_pagina(_e, MAX(0, MIN(p, _doc.paginas - 1)));
     [self movida];
 }
 - (void)ir:(kv_destino)d {
     if (!self.listo || d.pagina < 0) return;
+    _haySitio = NO; /* si acaba de cambiar de tamaño, ya no hay que volver */
     [self parar];
     int de = kv_vista_pagina(_e->v);
     if (d.zoom > 0) d.zoom = 0; /* un zoom fijo se pensó para un monitor: aquí se conserva el que haya */
@@ -936,6 +939,13 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     if (!self.listo) return NO;
     [self parar];
     BOOL si = kv_vista_atras(_e->v);
+    [self movida];
+    return si;
+}
+- (BOOL)adelante {
+    if (!self.listo) return NO;
+    [self parar];
+    BOOL si = kv_vista_adelante(_e->v);
     [self movida];
     return si;
 }
@@ -978,10 +988,11 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     if (_modo == KV_PAGINA && ![self cabeMas:s]) [self pasarPagina:s];
     else [self desplazarSuave:s * (self.bounds.size.height - _borde) * 0.88];
 }
-- (void)aUnLado:(int)s {
+- (void)aUnLado:(int)s { [self aUnLado:s pasando:YES]; }
+- (void)aUnLado:(int)s pasando:(BOOL)si {
     if (!self.listo) return;
     if (!self.hayRecorridoX) {
-        [self pasarPagina:s];
+        if (si) [self pasarPagina:s];
         return;
     }
     double rx, ry;
@@ -1001,8 +1012,11 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     if (_anima == ZOOM) k *= _zoomFinal / kv_vista_zoom_actual(_e->v); /* varias pulsaciones seguidas se suman */
     [self animarZoom:[self zoomEntre:kv_vista_zoom_actual(_e->v) * k] x:_tam.width / 2 y:_tam.height / 2 ajuste:KV_LIBRE];
 }
-- (void)ajustarSuave {
-    if (self.listo) [self animarZoom:kva_zoom_ajuste(_e, self.ajusteBase) x:_tam.width / 2 y:_tam.height / 3 ajuste:self.ajusteBase];
+- (void)ajustarA:(kv_ajuste)a {
+    if (self.listo) [self animarZoom:kva_zoom_ajuste(_e, a) x:_tam.width / 2 y:_tam.height / 3 ajuste:a];
+}
+- (void)zoomA:(double)z {
+    if (self.listo) [self animarZoom:[self zoomEntre:z * _escala] x:_tam.width / 2 y:_tam.height / 2 ajuste:KV_LIBRE];
 }
 /* La columna de texto que hay debajo, a lo ancho; si ya está ampliado, vuelve al ajuste. */
 - (void)dobleToque:(CGPoint)p {
@@ -1083,7 +1097,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     CGPoint p = [t locationInView:self];
     if (g == _tirador) return _mano == KVLeer && t.type != UITouchTypeIndirectPointer && [self tiradorEn:p] >= 0;
     if (_mano == KVLeer && t.type != UITouchTypeIndirectPointer && [self tiradorEn:p] >= 0) return NO;
-    BOOL raton = _mano == KVLeer && t.type == UITouchTypeIndirectPointer && [self ratonSelecciona:p];
+    BOOL raton = _mano == KVLeer && !_presentacion && t.type == UITouchTypeIndirectPointer && [self ratonSelecciona:p];
     if (g == _raton) {
         _clics = (int)MAX(1u, t.tapCount);
         return raton;
@@ -1094,6 +1108,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     if (!self.listo) return NO;
     if (g == _pan) return !_zoomRapido && _doble.state != UIGestureRecognizerStateBegan && _doble.state != UIGestureRecognizerStateChanged && _manejo == M_NADA;
     if (g == _pellizco) return !_zoomRapido && _manejo == M_NADA;
+    if (g == _doble && _presentacion) return NO;
     if (g == _largo) return _mano == KVLeer && !_arrastrando && _pellizco.numberOfTouches < 2;
     return YES;
 }
@@ -1279,7 +1294,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     }
     /* lo demás espera, por si es el primero de dos: así se puede ampliar sobre un resaltado */
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(tocaDeVerdad) object:nil];
-    if (_mano == KVPonerNota || _seleccion.hay) [self tocaDeVerdad];
+    if (_mano == KVPonerNota || _seleccion.hay || _presentacion) [self tocaDeVerdad];
     else [self performSelector:@selector(tocaDeVerdad) withObject:nil afterDelay:0.27];
 }
 - (void)tocaDeVerdad {
@@ -1292,6 +1307,10 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
         return;
     }
     if (_mano != KVLeer) return;
+    if (_presentacion) {
+        [self pasarPagina:p.x < self.bounds.size.width / 3 ? -1 : 1];
+        return;
+    }
     if (_seleccion.hay) {
         [self quitarSeleccion];
         return;
@@ -1341,6 +1360,10 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
 
 - (void)mantiene:(UILongPressGestureRecognizer *)g {
     CGPoint p = [g locationInView:self];
+    if (_presentacion) {
+        if (g.state == UIGestureRecognizerStateBegan) [_oyente alDejarPresentacion];
+        return;
+    }
     if (g.state == UIGestureRecognizerStateBegan) {
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(tocaDeVerdad) object:nil];
         _manejoEn = p;
@@ -1562,11 +1585,18 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     }
 }
 - (void)secundario:(UITapGestureRecognizer *)g {
-    if (_mano != KVLeer) return;
+    if (_mano != KVLeer || !self.listo) return;
     CGPoint p = [g locationInView:self];
-    if (!_seleccion.hay) [self seleccionarEn:p];
+    if (_presentacion) {
+        [self pasarPagina:-1];
+        return;
+    }
+    [self becomeFirstResponder];
+    KVEnlace *e = _seleccion.hay ? nil : [self enlaceEn:p margen:0];
+    if (!e && !_seleccion.hay && [self ratonSelecciona:p]) [self seleccionarEn:p];
     _manejo = M_NADA;
     if (_seleccion.hay) [_oyente alSeleccionar:YES];
+    else [_oyente alSecundario:p enlace:e];
 }
 - (UIPointerRegion *)pointerInteraction:(UIPointerInteraction *)i regionForRequest:(UIPointerRegionRequest *)r defaultRegion:(UIPointerRegion *)z {
     (void)i;
@@ -1718,6 +1748,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
 }
 - (void)restaurar:(int)p y:(float)y zoom:(float)z {
     if (!self.listo) return;
+    _haySitio = NO; /* si acaba de cambiar de tamaño, ya no hay que volver */
     [self parar];
     kv_vista_ajustar(_e->v, self.ajusteBase);
     p = MAX(0, MIN(p, _doc.paginas - 1));
@@ -1728,6 +1759,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
 }
 - (void)mostrar:(int)p caja:(kv_rect)c {
     if (!self.listo) return;
+    _haySitio = NO; /* si acaba de cambiar de tamaño, ya no hay que volver */
     [self parar];
     kva_mostrar(_e, p, c);
     [self movida];

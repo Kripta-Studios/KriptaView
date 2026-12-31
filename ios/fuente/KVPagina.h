@@ -33,6 +33,8 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 - (void)alCambiarCajaSeleccion;
 - (void)alCambiarTamano;                        /* ya mide lo nuevo */
 - (void)alFaltar;                               /* a una página que se ve le falta contenido: no hay memoria */
+- (void)alSecundario:(CGPoint)p enlace:(nullable KVEnlace *)e;      /* clic con el otro botón, sin texto debajo */
+- (void)alDejarPresentacion;                    /* en una presentación, se ha mantenido el dedo */
 - (void)alUsarLapiz;                            /* por primera vez, o ha cambiado entre dibujar y borrar */
 @end
 
@@ -58,14 +60,21 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 - (void)irPagina:(int)p;
 - (void)ir:(kv_destino)d;                       /* apuntando de dónde se viene */
 - (BOOL)volverDelSalto;
+- (BOOL)adelante;                               /* deshace un «volver» */
 - (BOOL)pasarPagina:(int)pasos;
 - (void)avanzar:(int)sentido;                   /* una pantalla menos un poco, para no perder el hilo */
 - (void)desplazarSuave:(CGFloat)puntos;
-- (void)aUnLado:(int)sentido;
+- (void)aUnLado:(int)sentido;                   /* si cabe a lo ancho, pasa de página */
+- (void)aUnLado:(int)sentido pasando:(BOOL)si;
 - (void)alPrincipio;
 - (void)alFinal;
 - (void)zoomSuave:(double)k;
-- (void)ajustarSuave;
+- (void)ajustarA:(kv_ajuste)a;                  /* a lo ancho o la página entera, y así sigue al cambiar de tamaño */
+@property (nonatomic, readonly) kv_ajuste ajuste;
+@property (nonatomic, readonly) double zoom;    /* 1: un punto de la página, un punto de la pantalla */
+- (void)zoomA:(double)z;
+/* Una presentación: un toque pasa de página, y en el primer tercio vuelve; no se selecciona ni se amplía. */
+@property (nonatomic) BOOL presentacion;
 - (void)mostrar:(int)pagina caja:(kv_rect)c;
 - (void)recorrido:(double *)pos total:(double *)total;              /* píxeles; en modo página, páginas */
 - (void)ponerRecorrido:(double)pos;

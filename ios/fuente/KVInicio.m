@@ -119,6 +119,7 @@ NSString *const KVActividadDocumento = @"com.kriptastudios.kriptaview.documento"
     _rejilla.dataSource = self;
     _rejilla.delegate = self;
     _rejilla.alwaysBounceVertical = YES;
+    _rejilla.allowsFocus = _rejilla.remembersLastFocusedIndexPath = YES;
     [_rejilla registerClass:KVCeldaReciente.class forCellWithReuseIdentifier:@"r"];
 
     UIImageView *dibujo = [[UIImageView alloc] initWithImage:KVIconoGrande(@"icono_mono", 160)];
@@ -179,6 +180,18 @@ NSString *const KVActividadDocumento = @"com.kriptastudios.kriptaview.documento"
     [self becomeFirstResponder];
 }
 - (BOOL)canBecomeFirstResponder { return YES; }
+/* Con teclado, las flechas eligen un reciente e Intro lo abre; Supr lo quita de la lista. */
+- (NSArray<UIKeyCommand *> *)keyCommands {
+    return self.presentedViewController || !self.elegido ? @[] : @[[UIKeyCommand keyCommandWithInput:UIKeyInputDelete modifierFlags:0 action:@selector(quitarElegido)], [UIKeyCommand keyCommandWithInput:@"\b" modifierFlags:0 action:@selector(quitarElegido)]];
+}
+- (KVReciente *)elegido {
+    id f = [UIFocusSystem focusSystemForEnvironment:self].focusedItem;
+    return [f isKindOfClass:KVCeldaReciente.class] ? ((KVCeldaReciente *)f).x : nil;
+}
+- (void)quitarElegido {
+    KVReciente *x = self.elegido;
+    if (x) [self quitar:x];
+}
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
     [_miniaturas removeAllObjects];

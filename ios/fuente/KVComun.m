@@ -385,11 +385,21 @@ static NSInteger entre(NSInteger x, NSInteger a, NSInteger b) { return x < a || 
 + (void)setColorPropio:(uint32_t)c { [D setInteger:c forKey:@"color"]; }
 + (NSInteger)modo { return entre([D integerForKey:@"modo"], 0, 2); }
 + (void)setModo:(NSInteger)m { [D setInteger:m forKey:@"modo"]; }
-+ (BOOL)dobleGirar { return ![D objectForKey:@"doble_girar"] || [D boolForKey:@"doble_girar"]; }
+/* Un iPad está casi siempre apaisado: ahí, como en macOS, solo si se pide. */
++ (BOOL)dobleGirar { return [D objectForKey:@"doble_girar"] ? [D boolForKey:@"doble_girar"] : UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone; }
 + (void)setDobleGirar:(BOOL)s { [D setBool:s forKey:@"doble_girar"]; }
 + (BOOL)portada { return ![D objectForKey:@"portada"] || [D boolForKey:@"portada"]; }
 + (void)setPortada:(BOOL)s { [D setBool:s forKey:@"portada"]; }
 + (NSInteger)pestana { return entre([D integerForKey:@"panel"], 0, 2); }
 + (void)setPestana:(NSInteger)p { [D setInteger:p forKey:@"panel"]; }
++ (BOOL)lateral { return [D boolForKey:@"lateral"]; }
++ (void)setLateral:(BOOL)s { [D setBool:s forKey:@"lateral"]; }
++ (NSInteger)pestanaLateral { return entre([D integerForKey:@"lateral_pestana"], 0, 4); }
++ (void)setPestanaLateral:(NSInteger)p { [D setInteger:p forKey:@"lateral_pestana"]; }
++ (CGFloat)anchoLateral {
+    double w = [D doubleForKey:@"lateral_ancho"];
+    return w < 200 || w > 480 ? 264 : w;
+}
++ (void)setAnchoLateral:(CGFloat)w { [D setDouble:w forKey:@"lateral_ancho"]; }
 #undef D
 @end

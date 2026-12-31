@@ -199,6 +199,7 @@
     UILabel *_sinIndice, *_sinMarcas;
     UIActivityIndicatorView *_espera;
     BOOL _colocada;
+    KVSelector *_pestanas;
     NSArray<NSNumber *> *_filas;        /* lo que enseña _lista: los marcadores pueden cambiar en otra ventana */
     BOOL _quitando;
 }
@@ -214,6 +215,7 @@
     __weak KVPanelPaginas *yo = self;
     KVSelector *s = [[KVSelector alloc] initCon:@[L(@"paginas"), L(@"indice"), L(@"marcadores")] iconos:nil elegido:cual al:^(NSInteger k) { [yo ensenar:k]; }];
     s.translatesAutoresizingMaskIntoConstraints = NO;
+    _pestanas = s;
     [self addSubview:s];
 
     CGFloat alto = 128 + 16 + ceil(KVLetraDe(12, NO).lineHeight) + 2;
@@ -291,10 +293,41 @@ static UIView *centrado(UILabel *t) {
     return v;
 }
 - (void)ensenar:(NSInteger)i {
+    BOOL otra = i != _pestana;
     _pestana = i;
     _rejilla.hidden = i != 0;
     _indice.hidden = i != 1;
     _lista.hidden = i != 2;
+    if (!otra || !_colocada) return;
+    if (i == 0) {
+        [self asomarPagina:NO];
+        [self repintar];
+    } else if (i == 1) [self aLaVista];
+}
+- (void)sinPestanas {
+    [_pestanas removeFromSuperview];
+    _pestanas = nil;
+    for (UIView *v in @[_rejilla, _indice, _lista]) [v.topAnchor constraintEqualToAnchor:self.topAnchor].active = YES;
+}
+- (void)actual:(int)p {
+    if (p == _actual) return;
+    int antes = _actual;
+    _actual = p;
+    for (KVCeldaPagina *c in _rejilla.visibleCells) {
+        int k = (int)[_rejilla indexPathForCell:c].item;
+        if (k == antes || k == p) [c poner:k de:_doc etiqueta:[self etiqueta:k] actual:k == p];
+    }
+    if (_colocada && !_rejilla.hidden && !_rejilla.isDragging && !_rejilla.isDecelerating) [self asomarPagina:YES];
+    if (_entradas) [self apartadoActual];
+    if (_filas.count) [_lista reloadData];
+}
+/* La página actual, a la vista; si ya lo está entera, nada se mueve. */
+- (void)asomarPagina:(BOOL)animar {
+    NSIndexPath *i = [NSIndexPath indexPathForItem:_actual inSection:0];
+    CGRect r = [_rejilla layoutAttributesForItemAtIndexPath:i].frame, v = _rejilla.bounds;
+    if (r.size.height > 0 && r.origin.y >= v.origin.y && CGRectGetMaxY(r) <= CGRectGetMaxY(v)) return;
+    BOOL cerca = fabs(CGRectGetMidY(r) - CGRectGetMidY(v)) < 2 * v.size.height;
+    [_rejilla scrollToItemAtIndexPath:i atScrollPosition:UICollectionViewScrollPositionCenteredVertically animated:animar && cerca && !UIAccessibilityIsReduceMotionEnabled()];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -320,15 +353,26 @@ static UIView *centrado(UILabel *t) {
     [_espera stopAnimating];
     _indice.backgroundView = v.count ? nil : centrado(_sinIndice);
     [self desplegar];
-    _cual = -1;
-    for (NSUInteger i = 0; i < _visibles.count; i++) {
-        int p = v[_visibles[i].unsignedIntegerValue].destino.pagina;
-        if (p >= 0 && p <= _actual) _cual = (NSInteger)i;
-    }
-    if (_cual >= 0) _cual = _visibles[(NSUInteger)_cual].integerValue;
+    _cual = self.filaActual;
     [_indice reloadData];
     [_lista reloadData]; /* ya se puede decir en qué apartado está cada uno */
     [self aLaVista];
+}
+/* La última entrada a la vista que no pasa de la página. */
+- (NSInteger)filaActual {
+    NSInteger r = -1;
+    for (NSNumber *i in _visibles) {
+        int p = _entradas[i.unsignedIntegerValue].destino.pagina;
+        if (p >= 0 && p <= _actual) r = i.integerValue;
+    }
+    return r;
+}
+- (void)apartadoActual {
+    NSInteger k = self.filaActual;
+    if (k == _cual) return;
+    _cual = k;
+    [_indice reloadData];
+    if (!_indice.hidden && !_indice.isDragging && !_indice.isDecelerating) [self aLaVista];
 }
 - (void)aLaVista {
     NSUInteger i = [_visibles indexOfObject:@(_cual)];
@@ -821,4 +865,128 @@ NSString *KVNombreColor(int c) {
     if (c == KV_CLAROS[3]) return L(@"rosa");
     if (c == KV_VIVOS[1]) return L(@"rojo");
     return c == KV_VIVOS[3] ? L(@"negro") : L(@"azul");
+}
+
+/* ==================== El panel lateral del iPad ==================== */
+
+@implementation KVLateral {
+    UISegmentedControl *_elige;
+    NSArray<NSNumber *> *_cuales;       /* la pestaña de cada botón */
+    UIView *_dentro, *_asa;
+    NSLayoutConstraint *_y, *_x;
+    CGFloat _de;
+}
+- (instancetype)initWithFrame:(CGRect)r {
+    if (!(self = [super initWithFrame:r])) return nil;
+    self.backgroundColor = KVPintura(KVPlano);
+    self.accessibilityLabel = L(@"paginas_indice");
+    self.shouldGroupAccessibilityChildren = YES;
+    _cuales = @[];
+    _elige = [UISegmentedControl new];
+    [_elige addTarget:self action:@selector(elegida) forControlEvents:UIControlEventValueChanged];
+    _elige.translatesAutoresizingMaskIntoConstraints = NO;
+    UIView *raya = [UIView new];
+    raya.backgroundColor = KVPintura(KVContorno);
+    raya.translatesAutoresizingMaskIntoConstraints = NO;
+    _asa = [UIView new];
+    _asa.translatesAutoresizingMaskIntoConstraints = NO;
+    for (UIView *v in @[_elige, raya, _asa]) [self addSubview:v];
+    [_asa addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(tira:)]];
+    [_asa addInteraction:[[UIPointerInteraction alloc] initWithDelegate:(id<UIPointerInteractionDelegate>)self]];
+    _y = [_elige.topAnchor constraintEqualToAnchor:self.topAnchor];
+    _x = [_elige.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16];
+    [NSLayoutConstraint activateConstraints:@[_y, _x, [_elige.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16], [_elige.heightAnchor constraintEqualToConstant:36],
+        [raya.trailingAnchor constraintEqualToAnchor:self.trailingAnchor], [raya.widthAnchor constraintEqualToConstant:0.5], [raya.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [raya.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [_asa.trailingAnchor constraintEqualToAnchor:self.trailingAnchor], [_asa.widthAnchor constraintEqualToConstant:14], [_asa.topAnchor constraintEqualToAnchor:_elige.bottomAnchor],
+        [_asa.bottomAnchor constraintEqualToAnchor:self.bottomAnchor]]];
+    return self;
+}
+- (void)arriba:(CGFloat)y izquierda:(CGFloat)x {
+    _y.constant = y;
+    _x.constant = x + 16;
+}
+- (BOOL)hay:(NSInteger)i { return [_cuales containsObject:@(i)]; }
+- (void)poner:(KVPanelPaginas *)p capas:(BOOL)capas adjuntos:(BOOL)adjuntos {
+    [_dentro removeFromSuperview];
+    _dentro = nil;
+    _paginas = p;
+    [p sinPestanas];
+    NSMutableArray *v = [@[@0, @1, @2] mutableCopy];
+    if (capas) [v addObject:@3];
+    if (adjuntos) [v addObject:@4];
+    _cuales = v;
+    [_elige removeAllSegments];
+    NSArray *t = @[@"paginas", @"indice", @"marcadores", @"capas", @"adjuntos"];
+    UIImageSymbolConfiguration *c = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular];
+    NSArray *im = @[KVIconoGrande(@"ic_paginas", 20), KVIconoGrande(@"ic_indice", 20), KVIconoGrande(@"ic_marcador", 20),
+        [UIImage systemImageNamed:@"square.3.layers.3d" withConfiguration:c] ?: [UIImage new], [UIImage systemImageNamed:@"paperclip" withConfiguration:c] ?: [UIImage new]];
+    for (NSNumber *i in v) {
+        UIImage *x = im[i.unsignedIntegerValue];
+        x.accessibilityLabel = L(t[i.unsignedIntegerValue]);
+        [_elige insertSegmentWithImage:x atIndex:_elige.numberOfSegments animated:NO];
+    }
+    [self ensenar:[self hay:_pestana] ? _pestana : 0];
+}
+- (void)elegida {
+    if (_elige.selectedSegmentIndex < 0) return;
+    [self ensenar:_cuales[(NSUInteger)_elige.selectedSegmentIndex].integerValue];
+    if (_alPestana) _alPestana(_pestana);
+}
+- (void)ensenar:(NSInteger)i {
+    NSUInteger k = [_cuales indexOfObject:@(i)];
+    if (k == NSNotFound) return;
+    _pestana = i;
+    _elige.selectedSegmentIndex = (NSInteger)k;
+    if (i < 3) [_paginas ensenar:i];
+    UIView *v = _paginas;
+    if (i >= 3) {
+        UIView *d = _contenido ? _contenido(i) : nil;
+        UIScrollView *s = [UIScrollView new];
+        if (d) {
+            KVPegar(d, s, UIEdgeInsetsZero);
+            [d.widthAnchor constraintEqualToAnchor:s.widthAnchor].active = YES;
+        }
+        v = s;
+    }
+    if (!v || v == _dentro) return;
+    [_dentro removeFromSuperview];
+    _dentro = v;
+    v.translatesAutoresizingMaskIntoConstraints = NO;
+    [self insertSubview:v atIndex:0];
+    [NSLayoutConstraint activateConstraints:@[[v.topAnchor constraintEqualToAnchor:_elige.bottomAnchor constant:12], [v.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [v.leadingAnchor constraintEqualToAnchor:_elige.leadingAnchor constant:-16], [v.trailingAnchor constraintEqualToAnchor:self.trailingAnchor]]];
+}
+- (void)tira:(UIPanGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateBegan) _de = self.bounds.size.width - _x.constant + 16;
+    if (_alAncho) _alAncho(_de + [g translationInView:self.superview].x, g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled);
+}
+- (UIPointerStyle *)pointerInteraction:(UIPointerInteraction *)i styleForRegion:(UIPointerRegion *)r {
+    return [UIPointerStyle styleWithShape:[UIPointerShape shapeWithRoundedRect:CGRectMake(-2, -12, 4, 24) cornerRadius:2] constrainedAxes:UIAxisHorizontal];
+}
+@end
+
+/* ==================== Atajos ==================== */
+
+UIView *KVPanelAtajos(NSArray<NSArray<NSString *> *> *v) {
+    UIStackView *l = KVColumna(@[]);
+    l.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 24, 16, 24);
+    for (NSArray<NSString *> *g in v) {
+        [l addArrangedSubview:KVApartado(g[0])];
+        for (NSUInteger i = 1; i + 1 < g.count; i += 2) {
+            UILabel *a = KVRotulo(15, KVTexto, NO), *t = KVRotulo(15, KVTextoSuave, YES);
+            a.text = g[i + 1];
+            a.numberOfLines = 0;
+            t.text = g[i];
+            t.textAlignment = NSTextAlignmentRight;
+            [t setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+            UIStackView *f = KVFila(@[a, t]);
+            f.spacing = 12;
+            f.isAccessibilityElement = YES;
+            f.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", a.text, t.text];
+            [f.heightAnchor constraintGreaterThanOrEqualToConstant:34].active = YES;
+            [l addArrangedSubview:f];
+        }
+    }
+    return l;
 }

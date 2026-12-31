@@ -66,6 +66,10 @@ UIAlertAction *KVAccion(NSString *texto, UIAlertActionStyle estilo, void (^_Null
 @property (class, nonatomic) NSInteger modo;        /* 0 continua, 1 por páginas, 2 doble */
 @property (class, nonatomic) BOOL dobleGirar, portada;
 @property (class, nonatomic) NSInteger pestana;
+/* El panel lateral del iPad: si está abierto, su pestaña y lo ancho que es. */
+@property (class, nonatomic) BOOL lateral;
+@property (class, nonatomic) NSInteger pestanaLateral;
+@property (class, nonatomic) CGFloat anchoLateral;
 + (void)aplicarAspecto:(UIWindow *)w;
 @end
 

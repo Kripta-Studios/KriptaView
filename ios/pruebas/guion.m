@@ -259,6 +259,12 @@ void KVGuionEmpezar(UIWindow *w) {
             while (x && !([x respondsToSelector:s] && [x canPerformAction:s withSender:nil])) x = x.nextResponder;
             printf("  %s -> %s\n", r.UTF8String, x ? object_getClassName(x) : "nadie");
             if (x) [UIApplication.sharedApplication sendAction:s to:x from:nil forEvent:nil];
+        } else if ([q isEqual:@"secundario"]) { /* secundario X Y: lo que ofrece ahí el otro botón del ratón */
+            CGPoint x = CGPointMake(p[0].doubleValue, p[1].doubleValue);
+            id n = ((id (*)(id, SEL, CGPoint, CGFloat))objc_msgSend)(v, NSSelectorFromString(@"enlaceEn:margen:"), x, 0);
+            [(id<KVPaginaOyente>)self.lector alSecundario:x enlace:n];
+            UIMenu *m = [self.lector performSelector:NSSelectorFromString(@"menuSecundario")];
+            printf("  %s: %s\n", n ? "enlace" : "página", [[m.children valueForKey:@"title"] componentsJoinedByString:@" | "].UTF8String);
         } else if ([q isEqual:@"primero"]) { /* desde que se pide abrir hasta que la primera página está nítida */
             double t0 = ya();
             [(id)_w.windowScene.delegate performSelector:NSSelectorFromString(@"abrir:") withObject:[NSURL fileURLWithPath:r]];
@@ -298,6 +304,11 @@ void KVGuionEmpezar(UIWindow *w) {
         } else if ([q isEqual:@"panel"]) {
             KVAjustes.pestana = r.intValue;
             [self.lector performSelector:NSSelectorFromString(@"abrirPanel:") withObject:v];
+        } else if ([q isEqual:@"lateral"]) { /* lateral 0 | 1 [pestaña]: el panel del iPad, sin tocar los ajustes de otras pasadas */
+            [self.lector setValue:@(p[0].boolValue) forKey:@"_lateralAbierto"];
+            [self.lector.view setNeedsLayout];
+            [self.lector.view layoutIfNeeded];
+            if (p.count > 1) ((void (*)(id, SEL, NSInteger))objc_msgSend)([self.lector valueForKey:@"_lateral"], NSSelectorFromString(@"ensenar:"), p[1].integerValue);
         } else if ([q isEqual:@"fila"] || [q isEqual:@"desfila"]) {
             id panel = [self.lector valueForKey:@"_panel"];
             UITableView *t = [panel valueForKey:@"_lista"];
