@@ -182,6 +182,7 @@ static NSURL *deBuzon(NSURL *u) {
     __weak KVEscena *yo = self;
     l.alSalir = ^{ [yo volver]; };
     l.alAbrirOtro = ^(NSURL *u) { [yo abrir:u]; };
+    l.alReabrir = ^(NSURL *u) { [yo poner:[[KVLector alloc] initCon:u] animar:NO]; };
     [_nav setViewControllers:@[_nav.viewControllers.firstObject, l] animated:si && !UIAccessibilityIsReduceMotionEnabled()];
 }
 - (void)volver { [_nav popToRootViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled()]; }

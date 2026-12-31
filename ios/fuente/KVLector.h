@@ -12,6 +12,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL fallido;              /* no se ha podido abrir */
 @property (nonatomic, copy) void (^alSalir)(void);
 @property (nonatomic, copy) void (^alAbrirOtro)(NSURL *u);
+@property (nonatomic, copy) void (^alReabrir)(NSURL *u);    /* el mismo, que ha cambiado: otra vez desde el principio */
 - (BOOL)puedeSalir;                 /* NO: hay cambios, y ya ha empezado a preguntar */
 - (BOOL)dejaVolver;                 /* con el gesto desde el borde */
 - (void)aSegundoPlano;

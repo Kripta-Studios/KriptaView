@@ -32,6 +32,7 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 - (void)alSeleccionar:(BOOL)hay;
 - (void)alCambiarCajaSeleccion;
 - (void)alCambiarTamano;                        /* ya mide lo nuevo */
+- (void)alFaltar;                               /* a una página que se ve le falta contenido: no hay memoria */
 - (void)alUsarLapiz;                            /* por primera vez, o ha cambiado entre dibujar y borrar */
 @end
 

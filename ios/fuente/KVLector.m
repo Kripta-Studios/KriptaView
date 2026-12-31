@@ -130,7 +130,7 @@ static void sombra(UIView *v) {
     NSString *_suelta;                  /* esa misma, si no se ha podido abrir */
     NSString *_propia;                  /* los de esta misma ventana antes de cerrarse, hasta abrir el documento */
     NSDictionary *_sesion;              /* de la que se viene, hasta dar con el fichero */
-    BOOL _soltado, _delante, _preguntado, _apuntada;
+    BOOL _soltado, _delante, _preguntado, _apuntada, _cambioDicho;
 }
 
 - (instancetype)initCon:(NSURL *)u {
@@ -519,7 +519,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         if (_propia) [enUso() removeObject:_propia]; /* si se abre de otra manera, sus cambios son para esa */
         _suelta = _propia;
         _propia = nil;
-        [self aviso:L(e == KV_E_FORMATO ? @"err_formato" : e == KV_E_MEMORIA ? @"err_memoria" : @"err_fichero")];
+        [self aviso:L(e == KV_E_FORMATO ? @"err_formato" : e == KV_E_MEMORIA ? @"err_memoria" : e == KV_E_PROTECCION ? @"err_proteccion" : @"err_fichero")];
     }
 }
 /* Recién abierto: a donde estaba. */
@@ -892,7 +892,31 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
 - (void)repintar {
     [_vista repintar];
     [_panel repintar];
+    if (_cambioDicho || !_ap.doc.cambiado) return;
+    _cambioDicho = YES;
+    __weak KVLector *yo = self;
+    [self cuandoSePueda:^{ [yo avisarCambio]; }];
 }
+/* Otro programa ha cambiado el fichero: lo que falte sale en blanco hasta volver a abrirlo. */
+- (void)avisarCambio {
+    if (!self.abierto) return;
+    BOOL pierde = _guardado.hay || _guardado.enMarcha; /* al volver a abrirlo */
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"cambiado_titulo") message:L(pierde ? @"cambiado_con_cambios" : @"cambiado_texto") preferredStyle:UIAlertControllerStyleAlert];
+    __weak KVLector *yo = self;
+    [a addAction:KVAccion(L(pierde ? @"cerrar" : @"cancelar"), UIAlertActionStyleCancel, nil)];
+    if (!pierde) {
+        UIAlertAction *si = KVAccion(L(@"reabrir"), UIAlertActionStyleDefault, ^{ [yo reabrir]; });
+        [a addAction:si];
+        a.preferredAction = si;
+    }
+    [self ensenar:a];
+}
+- (void)reabrir {
+    if (!self.abierto || _guardado.hay || _guardado.enMarcha) return;
+    [self guardarPosicion:YES];
+    if (_alReabrir) _alReabrir(_ap.url);
+}
+- (void)alFaltar { [self avisar:L(@"falta_contenido")]; }
 - (void)llegaTexto:(int)p {
     [_vista hayTexto:p];
     if (_mostrarPendiente && _hallazgos.actual.pagina == p) [self mostrarActual];
@@ -1064,18 +1088,20 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     if ([_hallazgos leer]) [self mostrarActual];
     BOOL fin = _hallazgos.fin;
     [self escribirCuenta];
-    if (fin) UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _cuenta.text);
+    if (fin) UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, _cuenta.accessibilityLabel ?: _cuenta.text);
     [_vista repintar];
 }
 - (void)escribirCuenta {
     KVHallazgos *h = _hallazgos;
-    if (!h.total) _cuenta.text = h.fin ? L(@"sin_resultados") : LF(@"cuenta_buscando", 0);
-    else if (h.numero >= 0) _cuenta.text = [LF(@"cuenta", h.numero + 1, h.total) stringByAppendingString:h.fin ? @"" : @"…"];
+    if (!h.total) _cuenta.text = h.fin ? L(h.incompleta ? @"busqueda_incompleta" : @"sin_resultados") : LF(@"cuenta_buscando", 0);
+    else if (h.numero >= 0) _cuenta.text = [LF(@"cuenta", h.numero + 1, h.total) stringByAppendingString:!h.fin ? @"…" : h.incompleta ? @"+" : @""];
     else _cuenta.text = LN(@"n_resultados", h.total);
+    _cuenta.accessibilityLabel = h.total && h.fin && h.incompleta ? [NSString stringWithFormat:@"%@. %@", _cuenta.text, L(@"busqueda_incompleta")] : nil;
 }
 - (void)irHallazgo:(int)paso {
     if (!self.abierto) return;
-    if (!_hallazgos.buscando) {
+    /* sin nada y sin haber podido mirar todo: puede que ahora sí haya memoria */
+    if (!_hallazgos.buscando || (_hallazgos.fin && !_hallazgos.total && _hallazgos.incompleta)) {
         [self empezarBusqueda];
         return;
     }
@@ -1446,7 +1472,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         kv_err e = fd < 0 ? KV_E_FICHERO : kv_doc_adjunto_guardar(d.d, a.num, fd, KV_TOPE_ADJUNTO, &n);
         if (fd >= 0 && close(fd) != 0 && !e) e = KV_E_FICHERO;
         if (e) KVTirar(u);
-        NSString *mal = !e ? nil : n >= KV_TOPE_ADJUNTO ? @"adjunto_enorme" : e == KV_E_FORMATO ? @"adjunto_mal" : @"adjunto_no";
+        NSString *mal = !e ? nil : n >= KV_TOPE_ADJUNTO ? @"adjunto_enorme" : e == KV_E_CAMBIADO ? @"cambiado_texto" : e == KV_E_FORMATO ? @"adjunto_mal" : @"adjunto_no";
         dispatch_async(dispatch_get_main_queue(), ^{
             KVLector *y = yo;
             if (mal || !y) {
@@ -1515,6 +1541,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _guardar.configuration = c;
     _guardar.hidden = !hay;
     _guardar.enabled = !_guardado.enMarcha;
+    if (hay) [_ap.doc asegurar];
     [self apuntarSesion];
     if (hay && !estaba && !_conBarras && !_anotador.activo) [self barras:YES animar:YES];
     [_vista camposCambiados];
@@ -1751,7 +1778,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
         [self apuntarYa];
         if (que != KVGuardarCortado) KVSesionNoSeGuarda(_ficheroSesion); /* si se ha quedado a medias se acabará al arrancar */
         NSString *m = que == KVGuardarCambiado ? @"cambiado_fuera" : que == KVGuardarSinSitio ? @"no_guardado_sitio" : que == KVGuardarCortado ? @"guardar_cortado" : e == KV_E_CONTRASENA ? @"no_rellenable"
-            : e == KV_E_LETRA ? @"no_guardado_letra" : @"no_guardado_campos";
+            : e == KV_E_LETRA ? @"no_guardado_letra" : e == KV_E_CAMBIADO ? @"no_guardado_perdido" : e == KV_E_MEMORIA ? @"no_guardado_memoria" : @"no_guardado_campos";
         UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"no_guardado") message:que == KVGuardarCortado ? LF(m, _ap.nombre) : L(m) preferredStyle:UIAlertControllerStyleAlert];
         UIAlertAction *copia = KVAccion(L(@"guardar_copia"), UIAlertActionStyleDefault, ^{ [yo copiaY:espera ?: seguir]; });
         [a addAction:copia];

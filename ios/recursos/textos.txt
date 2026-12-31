@@ -5,7 +5,6 @@ doble_girar_ipad | Two pages in landscape | Doble en horizontal
 plegar | Collapse | Plegar
 desplegar | Expand | Desplegar
 otra_ventana | Open in New Window | Abrir en otra ventana
-guardar_igual | Save Anyway | Guardar de todas formas
 cambiado_fuera | Another app has changed this file since you opened it. Saving here would discard those changes; a copy keeps both. | Otra aplicación ha cambiado este fichero desde que lo abriste. Guardar aquí perdería esos cambios; con una copia se conservan los dos.
 err_fichero | The file no longer exists, or the app that stores it does not allow reading it. If it is in the cloud, check your connection. | El fichero ya no existe, o la aplicación que lo guarda no deja leerlo. Si está en la nube, comprueba la conexión.
 no_guardado_sitio | The file could not be written: there may be no space left, or the app that stores it does not allow it. The original is unchanged and your changes are still here: you can save a copy somewhere else. | No se ha podido escribir el fichero: puede que no quede sitio o que la aplicación que lo guarda no lo permita. El original sigue como estaba y tus cambios, aquí: puedes guardar una copia en otro sitio.
@@ -24,8 +23,6 @@ quedan_cambios | There are unsaved changes in “%@”. Open it to recover them.
 firmas | Digital signatures | Firmas digitales
 firmas_mirando | Checking the signatures… | Comprobando las firmas…
 firmas_no | Couldn’t read the signatures | No se pudieron leer las firmas
-firmado_titulo | This document is signed | Este documento está firmado
-firmado_texto | Existing signatures only cover the original document. If you save your changes to it, other apps will warn that it was modified after signing. | Las firmas existentes solo cubren el documento original. Si guardas los cambios en él, otros programas avisarán de que se ha modificado después de firmarlo.
 f_firma | Digital signature | Firma digital
 f_sello | Timestamp | Sello de tiempo
 f_certificacion | Certification | Certificación

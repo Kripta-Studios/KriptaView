@@ -526,6 +526,7 @@ static void colocar(CALayer *c, double x, double y, double w, double h) {
     [self gotas];
     [CATransaction commit];
 
+    if (_doc.leFaltaContenido) dispatch_async(dispatch_get_main_queue(), ^{ [self->_oyente alFaltar]; });
     if (_reloj.isPaused) _velocidad = 0;
     if (_siguiente) {
         BOOL ya = [self calentar];
