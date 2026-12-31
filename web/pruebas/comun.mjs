@@ -9,22 +9,24 @@ const libre = () => new Promise(si => { const s = http.createServer().listen(0, 
 
 /** { u, ajenas, cerrar }: `ajenas`, lo pedido fuera de /kriptaview/, que tiene que quedar vacío. */
 export async function servir(sitio) {
-  sitio = path.resolve(sitio); const ajenas = [], fragmento = fs.readFileSync(`${web}/despliegue/kriptaview.caddy`, 'utf8'), CSP = /Content-Security-Policy "([^"]+)"/.exec(fragmento)[1];
+  sitio = path.resolve(sitio); const ajenas = [], pedidos = []; let cortado = false; const fragmento = fs.readFileSync(`${web}/despliegue/kriptaview.caddy`, 'utf8'), CSP = /Content-Security-Policy "([^"]+)"/.exec(fragmento)[1];
   const s = http.createServer((q, r) => {
+    if (cortado) return q.socket.destroy();
+    pedidos.push(q.url);
     const c = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(sitio, c.replace('/kriptaview/', '/').replace(/\/$/, '/index.html'));
     if (process.env.KV_CADDY || !c.startsWith('/kriptaview/')) { if (c !== '/favicon.ico') ajenas.push(q.url); r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><title>otra web</title>'); }
     if (!f.startsWith(sitio + path.sep) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-    r.writeHead(200, { 'content-type': TIPOS[path.extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-cache', 'content-security-policy': CSP, 'cross-origin-opener-policy': 'same-origin' }); fs.createReadStream(f).pipe(r);
+    r.writeHead(200, { 'content-type': TIPOS[path.extname(f)] ?? 'application/octet-stream', 'cache-control': /\.[0-9a-f]{10}\.\w+$/.test(f) ? 'public, max-age=31536000, immutable' : 'no-cache', 'content-security-policy': CSP, 'cross-origin-opener-policy': 'same-origin' }); fs.createReadStream(f).pipe(r);
   });
   await new Promise(si => s.listen(0, '127.0.0.1', si));
   const nodo = s.address().port;
-  if (!process.env.KV_CADDY) return { u: `http://localhost:${nodo}/kriptaview/`, ajenas, cerrar: () => { s.closeAllConnections(); s.close(); } };
+  if (!process.env.KV_CADDY) return { u: `http://localhost:${nodo}/kriptaview/`, ajenas, pedidos, cortar: si => { cortado = si; if (si) s.closeAllConnections(); }, cerrar: () => { s.closeAllConnections(); s.close(); } };
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'kv-')), puerto = await libre();
   fs.mkdirSync(`${t}/kv`); fs.symlinkSync(sitio, `${t}/kv/actual`); fs.writeFileSync(`${t}/k.caddy`, fragmento.replaceAll('/srv/kriptaview', `${t}/kv`));
   fs.writeFileSync(`${t}/Caddyfile`, `{\n\tadmin off\n\tauto_https off\n}\nhttp://localhost:${puerto} {\n\timport ${t}/k.caddy\n\treverse_proxy 127.0.0.1:${nodo}\n}\n`);
   const c = spawn(process.env.KV_CADDY, ['run', '--config', `${t}/Caddyfile`, '--adapter', 'caddyfile'], { stdio: 'ignore', env: { ...process.env, HOME: t, XDG_DATA_HOME: t, XDG_CONFIG_HOME: t } });
   for (let i = 0; i < 100; i++) { try { await fetch(`http://localhost:${puerto}/kriptaview/`); break; } catch { await new Promise(si => setTimeout(si, 50)); } }
-  return { u: `http://localhost:${puerto}/kriptaview/`, ajenas, cerrar: () => { c.kill(); s.closeAllConnections(); s.close(); fs.rmSync(t, { recursive: true }); } };
+  return { u: `http://localhost:${puerto}/kriptaview/`, ajenas, pedidos, cerrar: () => { c.kill(); s.closeAllConnections(); s.close(); fs.rmSync(t, { recursive: true }); } };
 }
 
 /** Tres páginas: texto, enlace, nota, dos capas, adjuntos, y un formulario con una suma y un hueco para firmar. */
