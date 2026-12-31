@@ -169,6 +169,11 @@ void KVGuionEmpezar(UIWindow *w) {
             printf("  %s = %s\n", r.UTF8String, [[v valueForKeyPath:r] description].UTF8String);
         } else if ([q isEqual:@"ajuste"]) {
             [KVAjustes setValue:@(p[1].integerValue) forKey:p[0]];
+        } else if ([q isEqual:@"olvida"]) { /* recientes, marcadores y por dónde se iba */
+            for (KVReciente *x in KVAlmacen.comun.visibles) {
+                x.marcas = [KVMarcas new];
+                [KVAlmacen.comun quitar:x];
+            }
         } else if ([q isEqual:@"aspecto"]) { /* 1 claro, 2 oscuro; tampoco se guarda */
             _w.overrideUserInterfaceStyle = (UIUserInterfaceStyle)r.integerValue;
         } else if ([q isEqual:@"tema"]) { /* solo aquí: los ajustes los comparten todas las pasadas */

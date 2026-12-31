@@ -38,8 +38,8 @@ typedef NSString *T;
 }
 - (void)arrancar:(T)ordenes con:(NSArray<T> *)mas {
     T g = [_carpeta stringByAppendingPathComponent:@"guion.txt"];
-    /* los ajustes se guardan entre pruebas: que ninguna dependa de la anterior */
-    T s = [@"ajuste modo 0\najuste tema 0\najuste aspecto 1\najuste pestana 0\najuste pestanaLateral 0\najuste lateral 0\n" stringByAppendingString:ordenes ?: @""];
+    /* lo que se guarda entre pruebas, como al principio: que ninguna dependa de la anterior */
+    T s = [@"olvida\najuste modo 0\najuste tema 0\najuste aspecto 1\najuste pestana 0\najuste pestanaLateral 0\najuste lateral 0\n" stringByAppendingString:ordenes ?: @""];
     [s writeToFile:g atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     _app = [XCUIApplication new];
     NSArray *v = [mas containsObject:@"-AppleLanguages"] ? @[] : @[@"-AppleLanguages", @"(es)", @"-AppleLocale", @"es_ES"];
@@ -68,11 +68,19 @@ typedef NSString *T;
 - (XCUIElement *)campo:(T)s {
     return [[_app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@ AND elementType != %d", s, (int)XCUIElementTypeStaticText]].firstMatch;
 }
+/* Lo que se ve y lo que hay, para saber por qué. */
+- (void)falta:(T)s {
+    [self foto:[@"FALTA " stringByAppendingString:s]];
+    XCTAttachment *a = [XCTAttachment attachmentWithString:_app.debugDescription];
+    a.name = [@"HAY sin " stringByAppendingString:s];
+    a.lifetime = XCTAttachmentLifetimeKeepAlways;
+    [self addAttachment:a];
+}
 - (BOOL)esta:(T)s {
     XCUIElement *e = [self una:s];
-    BOOL si = [e waitForExistenceWithTimeout:6];
+    BOOL si = [e waitForExistenceWithTimeout:5];
     if (!si) {
-        [self foto:[@"FALTA " stringByAppendingString:s]];
+        [self falta:s];
         XCTFail(@"no está «%@»", s);
     }
     return si;
@@ -82,12 +90,12 @@ typedef NSString *T;
     XCTAssertFalse([self una:s].exists, @"sigue «%@»", s);
 }
 - (BOOL)tocar:(XCUIElement *)e nombre:(T)s {
-    if ([e waitForExistenceWithTimeout:6]) {
+    if ([e waitForExistenceWithTimeout:5]) {
         if (e.hittable) [e tap];
         else [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
         return YES;
     }
-    [self foto:[@"FALTA " stringByAppendingString:s]];
+    [self falta:s];
     XCTFail(@"no hay «%@»", s);
     return NO;
 }
@@ -100,12 +108,30 @@ typedef NSString *T;
 }
 - (XCUICoordinate *)punto:(double)x y:(double)y { return [_app coordinateWithNormalizedOffset:CGVectorMake(x, y)]; }
 - (void)arrastra:(double)x y:(double)y a:(double)x2 y:(double)y2 { [[self punto:x y:y] pressForDuration:0.05 thenDragToCoordinate:[self punto:x2 y:y2]]; }
-/* Una hoja o un globo: tocando fuera. */
-- (void)cierraHoja {
-    XCUIElement *e = [self una:@"Cerrar el panel"];
-    if (e.exists) [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.05)] tap];
-    else [[self punto:0.5 y:0.09] tap];
-    [self pausa:0.6];
+/* Una hoja, arrastrándola hacia abajo desde algo suyo; un globo del iPad, tocando fuera. */
+- (void)cierra:(T)suyo {
+    XCUIElement *fuera = _app.otherElements[@"PopoverDismissRegion"], *e = [self una:suyo];
+    if (_iPad && fuera.exists) [[self punto:0.04 y:0.55] tap];
+    else if (e.exists) {
+        [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] pressForDuration:0.05 thenDragToCoordinate:[self punto:0.5 y:0.97] withVelocity:XCUIGestureVelocityFast thenHoldForDuration:0];
+    }
+    [self noEsta:suyo];
+}
+static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
+    CGRect r = e.frame;
+    if (fabs(CGRectGetMidY(r) - CGRectGetMidY(con)) < 8 && r.size.width > 0 && r.size.width < 160 && r.size.height < 80 && CGRectGetMaxX(r) > CGRectGetMaxX(*ultimo)) *ultimo = r;
+    for (id<XCUIElementSnapshot> h in e.children) enFila(h, con, ultimo);
+}
+/* Del menú que sale al seleccionar: lo que no cabe se pide con el último botón, que lleva el nombre que quiera el sistema. */
+- (void)delMenu:(T)s {
+    if (!([self una:s].exists && [self una:s].hittable) && [self una:@"Copiar"].exists) {
+        CGRect con = [self una:@"Copiar"].frame, u = con;
+        enFila([_app snapshotWithError:NULL], con, &u);
+        [[[self punto:0 y:0] coordinateWithOffset:CGVectorMake(CGRectGetMidX(u) - _app.frame.origin.x, CGRectGetMidY(u) - _app.frame.origin.y)] tap];
+        [self pausa:0.7];
+        [self foto:@"41 selección, más"];
+    }
+    [self elige:s];
 }
 - (void)irA:(T)n {
     XCUIElement *e = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Página ' AND label CONTAINS ' de 24'"]].firstMatch;
@@ -141,7 +167,7 @@ typedef NSString *T;
     [self pulsa:@"Acerca de"];
     [self esta:@"Versión"];
     [self foto:@"04 acerca de"];
-    [self pulsa:@"Licencia y avisos"];
+    [self pulsa:@"KriptaPDF"]; /* de la lista de avisos */
     [self foto:@"05 avisos"];
     [self pulsa:@"Atrás"];
     [self pulsa:@"Atrás"];
@@ -156,12 +182,13 @@ typedef NSString *T;
     [self abrir];
     [self foto:@"10 lector"];
     [self mas:nil];
-    for (T s in @[@"Dibujar", @"Añadir una nota", @"Compartir", @"Imprimir", @"Capas", @"Adjuntos", @"Propiedades", @"Pantalla completa", @"Abrir otro documento"]) [self esta:s];
+    [self esta:@"Dibujar"];
+    for (T s in @[@"Dibujar", @"Añadir una nota", @"Compartir", @"Imprimir", @"Capas", @"Adjuntos", @"Propiedades", @"Pantalla completa", @"Abrir otro documento"]) XCTAssert([self una:s].exists, @"en «Más» falta «%@»", s);
     [self foto:@"11 menú más"];
     [self pulsa:@"Propiedades"];
     [self esta:@"Tamaño de página"];
     [self foto:@"12 propiedades"];
-    [self cierraHoja];
+    [self cierra:@"Título"];
     [self pulsa:@"Ajustes de lectura"];
     [self esta:@"Colores de la página"];
     [self foto:@"13 ajustes de lectura"];
@@ -172,7 +199,7 @@ typedef NSString *T;
     [self foto:@"15 color propio"];
     [self pulsa:@"Original"];
     [self pulsa:@"Continua"];
-    [self cierraHoja];
+    [self cierra:@"Colores de la página"];
     [self pulsa:@"Añadir marcador"];
     [self esta:@"Quitar marcador"];
     [self irA:@"8"]; /* la etiqueta 8 es la página 10 */
@@ -212,18 +239,18 @@ typedef NSString *T;
         [self pulsa:@"Páginas, índice y marcadores"];
         return;
     }
-    [self cierraHoja];
+    [self cierra:@"Marcadores"];
     [self irA:@"2"];
     [self mas:@"Capas"];
     [self esta:@"Cotas"];
     [self foto:@"23 capas"];
     [self elige:@"Cotas"];
-    [self cierraHoja];
+    [self cierra:@"Cotas"];
     [self foto:@"23b sin cotas"];
     [self mas:@"Adjuntos"];
     [self esta:@"mareas.csv"];
     [self foto:@"24 adjuntos"];
-    [self cierraHoja];
+    [self cierra:@"mareas.csv"];
 }
 
 - (void)testBuscar {
@@ -258,10 +285,7 @@ typedef NSString *T;
     [[p coordinateWithNormalizedOffset:CGVectorMake(0.2, 0.5)] pressForDuration:0.8];
     [self esta:@"Copiar"];
     [self foto:@"40 selección"];
-    XCUIElement *mas = [self una:@"Show more items"].exists ? [self una:@"Show more items"] : [self una:@"Mostrar más"];
-    for (int i = 0; i < 6 && ![self una:@"Subrayar"].hittable && mas.exists; i++) [mas tap];
-    [self foto:@"41 selección, más"];
-    [self elige:@"Subrayar"];
+    [self delMenu:@"Subrayar"];
     [self esta:@"Guardar"];
     [self foto:@"42 subrayado"];
     [self elige:@"Subrayado"];
@@ -342,7 +366,8 @@ typedef NSString *T;
     [self foto:@"71 compartir"];
     XCUIElement *x = _app.buttons[@"Close"].exists ? _app.buttons[@"Close"] : _app.buttons[@"Cerrar"];
     if (x.exists) [x tap];
-    else [self cierraHoja];
+    else [[self punto:0.5 y:0.09] tap];
+    [self pausa:0.6];
     [self mas:@"Imprimir"];
     [self pausa:4];
     [self foto:@"72 imprimir"];
@@ -376,7 +401,7 @@ typedef NSString *T;
     [self foto:@"90 apaisado"];
     [self pulsa:@"Ajustes de lectura"];
     [self foto:@"91 apaisado, ajustes"];
-    [self cierraHoja];
+    [self cierra:@"Colores de la página"];
     [self pulsa:@"Atrás"];
     [self foto:@"92 apaisado, inicio"];
 }
@@ -386,10 +411,10 @@ typedef NSString *T;
     [self foto:@"93 letra grande, lector"];
     [self pulsa:@"Ajustes de lectura"];
     [self foto:@"94 letra grande, ajustes"];
-    [self cierraHoja];
+    [self cierra:@"Colores de la página"];
     [self mas:@"Propiedades"];
     [self foto:@"95 letra grande, propiedades"];
-    [self cierraHoja];
+    [self cierra:@"Título"];
     [self pulsa:@"Atrás"];
     [self foto:@"96 letra grande, inicio"];
 }
@@ -433,7 +458,7 @@ typedef NSString *T;
     [self pulsa:@"Ajustes de lectura"];
     [self pausa:0.8];
     mira(@"ajustes");
-    [self cierraHoja];
+    [self cierra:@"Colores de la página"];
     [self pulsa:@"Atrás"];
     [self pausa:0.8];
     mira(@"inicio");
@@ -472,6 +497,7 @@ typedef NSString *T;
     [self pausa:1.2];
     [self foto:@"A4 buscar con teclado"];
     [_app typeKey:XCUIKeyboardKeyEscape modifierFlags:0];
+    [self esta:@"Atrás"]; /* la barra de siempre */
     [_app typeKey:@"p" modifierFlags:XCUIKeyModifierCommand | XCUIKeyModifierShift];
     [self pausa:1];
     [self foto:@"A5 presentación"];

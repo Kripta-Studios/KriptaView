@@ -122,6 +122,8 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
     _nav.alAbrir = ^(NSURL *u) { [yo abrir:u]; };
     _nav.navigationBarHidden = YES;
     _nav.interactivePopGestureRecognizer.delegate = self;
+    /* solo desde el borde: por el medio, el dedo mueve la página */
+    if (@available(iOS 26.0, *)) _nav.interactiveContentPopGestureRecognizer.enabled = NO;
     _window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)s];
     _window.tintColor = KVPintura(KVAcento);
     _window.rootViewController = _nav;
