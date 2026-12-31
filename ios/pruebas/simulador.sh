@@ -44,8 +44,9 @@ nucleo() {
     (ctest --test-dir "$p" -j 3 --timeout 200 --output-on-failure >"$S/nucleo.txt" 2>&1; echo $? >"$S/.ctest") &
     v=$(mktemp -d)
     hdiutil create -quiet -size 3m -fs HFS+ -volname kvlogica "$v/v.dmg" && mkdir "$v/vol" && hdiutil attach -quiet -nobrowse -mountpoint "$v/vol" "$v/v.dmg"
-    con_tope 200 "$AQUI/en_simulador.sh" "$p/ios/kv_ios_logica" "$RAIZ/nucleo/tests/datos/aes_128.pdf" "$v/vol" >"$S/logica.txt" 2>&1 || mal "lógica"
+    SIMCTL_CHILD_KV_ASIA=$S/asia.png con_tope 200 "$AQUI/en_simulador.sh" "$p/ios/kv_ios_logica" "$RAIZ/nucleo/tests/datos/aes_128.pdf" "$v/vol" >"$S/logica.txt" 2>&1 || mal "lógica"
     hdiutil detach -quiet "$v/vol" && rm -f "$v/v.dmg"
+    grep '^asia' "$S/logica.txt"
     decir "lógica: $(tail -1 "$S/logica.txt")"
     python3 "$RAIZ/ios/herramientas/generar_muestras.py" "$B/muestras"
     con_tope 120 "$AQUI/en_simulador.sh" "$p/ios/kv_ios_huellas" "$p/nucleo/tests/fuentes" "$B/muestras/funciones.pdf" "$B/muestras/letras.pdf" "$B/muestras/mezclas.pdf" \

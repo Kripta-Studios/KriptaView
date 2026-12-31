@@ -6,6 +6,7 @@
 #import "KVFirmas.h"
 #import "KVSesion.h"
 #include "KVFisica.h"
+#include "KVLetras.h"
 #include "prueba.h"
 
 #include <fcntl.h>
@@ -16,6 +17,7 @@
 #include <sys/mount.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#import <ImageIO/ImageIO.h>
 
 extern char **environ;
 static kv_punto en_punto(float x, float y) { return (kv_punto){x, y}; }
@@ -1091,6 +1093,72 @@ static void callado(KVAlmacen *a) {
     COMPROBAR(guardar(g, ap, a, NO).que == KVGuardadoBien, "y cuando ya contesta, se guarda");
 }
 
+/* Un PDF chino, japonés o coreano que no lleva su letra: en iOS el motor no conoce ninguna, y la da CoreText. Una línea por escritura
+ * y estilo, y debajo una japonesa en vertical. */
+static void asia(void) {
+    static const struct { const char *cuales, *cmap, *orden, *texto; } L[] = {
+        {"HeiseiKakuGo-W5", "UniJIS-UTF16-H", "Japan1", "65E5672C8A9E3042"}, {"HeiseiMin-W3,Bold", "UniJIS-UTF16-H", "Japan1", "65E5672C8A9E3042"},
+        {"STSong-Light", "UniGB-UTF16-H", "GB1", "4E2D658795E88BED"}, {"STHeiti-Regular,Bold", "UniGB-UTF16-H", "GB1", "4E2D658795E88BED"},
+        {"MSung-Light", "UniCNS-UTF16-H", "CNS1", "7E419AD49580865F"}, {"MHei-Medium,Bold", "UniCNS-UTF16-H", "CNS1", "7E419AD49580865F"},
+        {"HYSMyeongJo-Medium", "UniKS-UTF16-H", "Korea1", "D55CAE00C5B4B9D0"}, {"HYGoThic-Medium,Bold", "UniKS-UTF16-H", "Korea1", "D55CAE00C5B4B9D0"},
+        {"HeiseiKakuGo-W5", "UniJIS-UTF16-V", "Japan1", "65E5672C30FC3001"},
+    };
+    enum { N = 9, LADO = 400 };
+    NSMutableArray<NSString *> *o = [@[@"<< /Type /Catalog /Pages 2 0 R >>", @"<< /Type /Pages /Kids [3 0 R] /Count 1 >>"] mutableCopy];
+    NSMutableString *f = [NSMutableString new], *t = [NSMutableString new];
+    for (int i = 0; i < N; i++) {
+        int n = 5 + 2 * i;
+        [f appendFormat:@"/F%d %d 0 R ", i, n];
+        if (i < N - 1) [t appendFormat:@"BT /F%d 30 Tf 10 %d Td <%s> Tj ET\n", i, 360 - 40 * i, L[i].texto];
+        else [t appendFormat:@"BT /F%d 30 Tf 300 380 Td <%s> Tj ET\n", i, L[i].texto];
+    }
+    [o addObject:[NSString stringWithFormat:@"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources << /Font << %@>> >> >>", f]];
+    [o addObject:[NSString stringWithFormat:@"<< /Length %d >>\nstream\n%@\nendstream", (int)t.length, t]];
+    for (int i = 0; i < N; i++) {
+        [o addObject:[NSString stringWithFormat:@"<< /Type /Font /Subtype /Type0 /BaseFont /%s /Encoding /%s /DescendantFonts [%d 0 R] >>", L[i].cuales, L[i].cmap, 6 + 2 * i]];
+        [o addObject:[NSString stringWithFormat:@"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /%s /CIDSystemInfo << /Registry (Adobe) /Ordering (%s) /Supplement 2 >> /DW 1000 >>", L[i].cuales, L[i].orden]];
+    }
+    NSUInteger n = o.count;
+    trozo v[4 + 2 * N];
+    for (NSUInteger i = 0; i < n; i++) v[i] = (trozo){(const uint8_t *)o[i].UTF8String, strlen(o[i].UTF8String)};
+    size_t largo;
+    uint8_t *b = pdf_trozos(v, (int)n, "/Root 1 0 R", &largo);
+    NSData *x = [NSData dataWithBytesNoCopy:b length:largo];
+    for (int con = 0; con < 2; con++) {
+        if (con) KVLetrasDelSistema();
+        NSURL *u = en(@"asia.pdf");
+        [x writeToURL:u atomically:YES];
+        KVDoc *d = abrirDoc(u);
+        if (!d) return;
+        NSMutableData *px = [NSMutableData dataWithLength:LADO * LADO * 4];
+        kv_pintar r = {.ancho = LADO, .alto = LADO, .w = LADO, .h = LADO, .hilos = 2};
+        COMPROBAR(kv_doc_pintar(d.d, &r, px.mutableBytes, LADO * 4) == 0, "pintar");
+        const uint8_t *p = px.bytes;
+        int tinta[N] = {0};
+        for (int y = 0; y < LADO; y++) for (int k = 0; k < LADO; k++) if (p[4 * (y * LADO + k)] < 128) {
+            if (k >= 260) tinta[N - 1]++;
+            else if (y >= 10 && y < 10 + 40 * (N - 1)) tinta[(y - 10) / 40]++;
+        }
+        printf("asia, %s CoreText:", con ? "con" : "sin");
+        for (int i = 0; i < N; i++) printf(" %d", tinta[i]);
+        printf("; faltan %u\n", kv_doc_sin_letra(d.d));
+        if (!con) continue;
+        COMPROBAR(kv_doc_sin_letra(d.d) == 0, "faltan letras: %u", kv_doc_sin_letra(d.d));
+        for (int i = 0; i < N; i++) COMPROBAR(tinta[i] > 300 && tinta[i] < 3000, "%s %s: %d puntos", L[i].orden, L[i].cuales, tinta[i]);
+        for (int i = 0; i < 4; i++) COMPROBAR(tinta[2 * i + 1] > tinta[2 * i], "%s, la negrita: %d y %d", L[2 * i].orden, tinta[2 * i], tinta[2 * i + 1]);
+        NSString *a = NSProcessInfo.processInfo.environment[@"KV_ASIA"]; /* para verlo */
+        if (a) {
+            CGColorSpaceRef c = CGColorSpaceCreateDeviceRGB();
+            CGContextRef g = CGBitmapContextCreate(px.mutableBytes, LADO, LADO, 8, LADO * 4, c, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+            CGImageRef m = CGBitmapContextCreateImage(g);
+            CGImageDestinationRef w = CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:a], CFSTR("public.png"), 1, NULL);
+            CGImageDestinationAddImage(w, m, NULL);
+            COMPROBAR(CGImageDestinationFinalize(w), "%s", a.UTF8String);
+            CFRelease(w), CGImageRelease(m), CGContextRelease(g), CGColorSpaceRelease(c);
+        }
+    }
+}
+
 int main(int c, char **v) {
     @autoreleasepool {
         if (c == 6 && strcmp(v[1], "corte") == 0) {
@@ -1135,6 +1203,7 @@ int main(int c, char **v) {
         cortes(v[0]);
         acentos(v[0], a);
         callado(a);
+        asia();
         dispatch_barrier_sync(KVCierre(), ^{});
         [NSFileManager.defaultManager removeItemAtURL:carpeta error:NULL];
     }
