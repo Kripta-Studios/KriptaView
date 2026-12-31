@@ -101,14 +101,14 @@ TestFlight también distribuye la aplicación a otras personas, así que la duda
 
 | En Android | En iPhone y iPad |
 |---|---|
-| Paneles que suben desde abajo | Igual en el iPhone; en el iPad, globos junto al botón |
+| Paneles que suben desde abajo | Igual en el iPhone; en el iPad, globos junto al botón y, si la ventana es ancha, un panel lateral como en macOS |
 | Botón o gesto de atrás | Gesto desde el borde izquierdo, botón de la barra y Esc |
 | Tiradores de selección de Android | Los de iOS, con lupa a partir de iOS 17 |
 | El menú de selección ofrece las aplicaciones instaladas | «Consultar», el diccionario del sistema |
 | — | Tocar la barra de estado lleva al principio |
 | — | Apple Pencil: dibuja al apoyarlo; el doble toque cambia a la goma |
 | — | Soltar un PDF en la ventana lo abre |
-| — | Varias ventanas en el iPad, y menús con los atajos de `ATAJOS.md` |
+| — | En el iPad, varias ventanas, presentación, y menús con los atajos de `ATAJOS.md` |
 | Si falla a mitad un guardado sobre un fichero de otra aplicación, avisa | Lo termina al volver a abrirse; si otro ha cambiado el fichero mientras, no lo toca y deja aparte lo que se guardaba |
 | No enseña las firmas digitales | «Firmas digitales», en Más opciones, si el documento las tiene |
 | Guarda en un documento firmado sin decir nada | Pregunta antes, una vez, y propone una copia |
@@ -130,7 +130,7 @@ Nada de esto tiene botón:
 
 - Abrir la versión que se firmó y compararla con la actual, como en Linux.
 - Traducir la selección.
-- La presentación a pantalla completa, los atajos de una sola letra y ⌘8, que están en macOS.
+- Organizar páginas, insertar imágenes y la firma manuscrita, que por ahora solo están en Linux.
 - Una extensión propia para el menú de compartir. Desde otra aplicación se usa «Abrir en KriptaView».
 
 ## Cómo se prueba
