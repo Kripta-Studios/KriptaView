@@ -41,7 +41,7 @@ con_xcode() {
 }
 # iOS no deja generar código en marcha: el motor tiene que llevar el cambio que lo evita
 motor_para_ios() {
-    grep -q 'TARGET_OS_IPHONE\|__ENVIRONMENT_IPHONE_OS' "$MOTOR/src/bp_ps.c" || falta "este motor genera código en marcha y en un iPhone se cerraría: hace falta la rama ios/sin-codigo-en-marcha"
+    grep -q 'TARGET_OS_IPHONE\|__ENVIRONMENT_IPHONE_OS' "$MOTOR/src/funciones/bp_ps.c" || falta "este motor genera código en marcha y en un iPhone se cerraría: hace falta la rama ios/sin-codigo-en-marcha"
 }
 para_ios() { # sdk
     con_xcode "$1"
