@@ -40,7 +40,7 @@ def dependencia(ruta, nombre, cabeceras):
         if ruta.parts[:2] != ("nucleo", "src"):
             return "solo nucleo/src puede incluir el motor"
     elif modulo in APPS:
-        if origen == "nucleo" and destino.name == "prueba.h" and ruta.name.startswith("prueba"):
+        if origen == "nucleo" and destino.name in {"prueba.h", "letra.h"} and ruta.name.startswith("prueba"):
             return
         if origen and origen not in {modulo, "publica"}:
             return "los clientes solo comparten la API de nucleo/include"

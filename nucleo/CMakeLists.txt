@@ -18,6 +18,7 @@ add_library(kriptaview STATIC
     src/kv_formularios.c
     src/kv_hueco.c
     src/kv_imagen.c
+    src/kv_letras.c
     src/kv_nav.c
     src/kv_paginas.c
     src/kv_reparar.c

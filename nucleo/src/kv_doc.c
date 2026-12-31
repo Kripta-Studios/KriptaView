@@ -198,25 +198,6 @@ void kv_fuentes(const char *carpeta) {
     if (!atomic_compare_exchange_strong(&la_carpeta, &ninguna, nueva)) free(nueva);
 }
 
-static int dar_letra(void *f, int escritura, int estilo, uint32_t u, bp_font_source *s) {
-    _Static_assert(BP_SCRIPT_KOREAN == (int)KV_LETRA_COREANA && BP_FONT_SERIF == (int)KV_LETRA_CON_SERIFA, "los mismos números");
-    _Static_assert(sizeof(kv_letra) == sizeof(bp_font_source), "lo mismo");
-    kv_letra l;
-    memset(&l, 0, sizeof(l));
-    const int r = (*(const kv_dar_letra *)f)(escritura, estilo, u, &l);
-    memcpy(s->path, l.ruta, sizeof(s->path));
-    s->data = l.datos;
-    s->len = l.n;
-    s->face = l.cara;
-    return r > 0;
-}
-
-void kv_fuentes_pedir(kv_dar_letra f) {
-    static kv_dar_letra la_funcion; /* ISO C no deja pasar una función como void * */
-    la_funcion = f;
-    bp_set_font_source(f ? dar_letra : NULL, &la_funcion);
-}
-
 unsigned kv_doc_sin_letra(const kv_doc *d) { return d ? atomic_load(&d->sin_letra) : 0; }
 
 /* Las letras sirven para dibujar y para medir el texto, que tienen que coincidir. En macOS no se ponen: el motor buscaría

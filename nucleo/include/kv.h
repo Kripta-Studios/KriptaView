@@ -47,20 +47,31 @@ typedef enum kv_err {
 void kv_fuentes(const char *carpeta);
 
 /* De dónde sacar una letra china, japonesa o coreana que el PDF no lleva dentro y que el motor no encuentra en las rutas que conoce.
- * Es para todo el programa, y se pone antes de abrir nada: la función se llama desde los hilos que dibujan, de una en una por
- * documento, y no puede llamar al núcleo. Deja en `l` una fuente OpenType que tenga el carácter, por su ruta o por sus bytes, que
- * han de durar hasta la siguiente llamada del mismo hilo, y devuelve 1; o 0 si no la hay, y ya no se le pregunta más por ella en
- * ese documento. Sin función, como si dijera siempre que no. */
+ * Es para todo el programa, y se pone antes de abrir nada. A la función se la llama desde los hilos que dibujan, desde varios a la vez, y
+ * no puede llamar al núcleo. Devuelve 1 y deja en `l` una fuente que tenga el carácter, de una de estas tres maneras; o 0 si no la hay, y ya
+ * no se le pregunta más por ella en ese documento. Sin función, como si dijera siempre que no.
+ *   ruta          un fichero TrueType u OpenType. Puede ser de una variable con CFF2: se le saca el peso que pide el estilo
+ *   datos y n     lo mismo, en memoria; para siempre
+ *   trazar        quien no puede dar un fichero dibuja las letras que tenga desde una hasta antes de otra, con kv_pluma_*. `ruta` es entonces
+ *                 el nombre de la fuente, para no hacerlas dos veces */
 enum { KV_LETRA_JAPONESA = 0, KV_LETRA_CHINA_SIMPLIFICADA = 1, KV_LETRA_CHINA_TRADICIONAL = 2, KV_LETRA_COREANA = 3 };
 enum { KV_LETRA_NEGRITA = 1, KV_LETRA_CON_SERIFA = 4 };
+typedef struct kv_pluma kv_pluma;
 typedef struct kv_letra {
-    char ruta[1024];           /* en UTF-8; vacía, si va en `datos` */
+    char ruta[1024];           /* en UTF-8 */
+    int cara;                  /* dentro de una colección */
     const uint8_t *datos;
     size_t n;
-    int cara;                  /* dentro de una colección */
+    void (*trazar)(kv_pluma *p, const struct kv_letra *l, uint32_t desde, uint32_t hasta);
 } kv_letra;
 typedef int (*kv_dar_letra)(int escritura, int estilo, uint32_t unicode, kv_letra *l);
 void kv_fuentes_pedir(kv_dar_letra f);
+/* Empieza la letra `unicode`, o, con `vertical`, su forma para escribir en vertical, que va justo detrás. A 1000 por eme, con el origen en
+ * la línea de base y la y hacia arriba. Cada contorno empieza con kv_pluma_mover y se cierra solo. */
+void kv_pluma_letra(kv_pluma *p, uint32_t unicode, double avance, bool vertical);
+void kv_pluma_mover(kv_pluma *p, double x, double y);
+void kv_pluma_linea(kv_pluma *p, double x, double y);
+void kv_pluma_curva(kv_pluma *p, double x1, double y1, double x2, double y2, double x, double y);
 /* De qué escrituras (1 << KV_LETRA_…) se ha quedado alguna letra sin dibujar, en lo dibujado hasta ahora, porque no hay de dónde sacarla. */
 unsigned kv_doc_sin_letra(const kv_doc *d);
 
