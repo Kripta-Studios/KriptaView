@@ -9,8 +9,10 @@
 #include "KVLetras.h"
 #include "prueba.h"
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <objc/runtime.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -1093,8 +1095,26 @@ static void callado(KVAlmacen *a) {
     COMPROBAR(guardar(g, ap, a, NO).que == KVGuardadoBien, "y cuando ya contesta, se guarda");
 }
 
+/* En un iPhone no están las fuentes de macOS en su sitio, pero el simulador ve las del Mac. Con esto el motor y el núcleo, que van dentro
+ * de este programa, no las encuentran; CoreText, que está fuera, no se entera. */
+static _Atomic bool sinFuentes;
+static _Atomic int negadas;
+int open(const char *ruta, int modo, ...) {
+    static int (*suya)(const char *, int, ...);
+    if (!suya) suya = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
+    if (sinFuentes && strncmp(ruta, "/System/Library/Fonts/", 22) == 0) {
+        negadas++;
+        errno = ENOENT;
+        return -1;
+    }
+    va_list v;
+    va_start(v, modo);
+    int permisos = modo & O_CREAT ? va_arg(v, int) : 0;
+    va_end(v);
+    return suya(ruta, modo, permisos);
+}
 /* Un PDF chino, japonés o coreano que no lleva su letra: en iOS el motor no conoce ninguna, y la da CoreText. Una línea por escritura
- * y estilo, y debajo una japonesa en vertical. */
+ * y estilo, y a la derecha una japonesa en vertical. */
 static void asia(void) {
     static const struct { const char *cuales, *cmap, *orden, *texto; } L[] = {
         {"HeiseiKakuGo-W5", "UniJIS-UTF16-H", "Japan1", "65E5672C8A9E3042"}, {"HeiseiMin-W3,Bold", "UniJIS-UTF16-H", "Japan1", "65E5672C8A9E3042"},
@@ -1124,6 +1144,7 @@ static void asia(void) {
     size_t largo;
     uint8_t *b = pdf_trozos(v, (int)n, "/Root 1 0 R", &largo);
     NSData *x = [NSData dataWithBytesNoCopy:b length:largo];
+    sinFuentes = true;
     for (int con = 0; con < 2; con++) {
         if (con) KVLetrasDelSistema();
         NSURL *u = en(@"asia.pdf");
@@ -1142,7 +1163,10 @@ static void asia(void) {
         printf("asia, %s CoreText:", con ? "con" : "sin");
         for (int i = 0; i < N; i++) printf(" %d", tinta[i]);
         printf("; faltan %u\n", kv_doc_sin_letra(d.d));
-        if (!con) continue;
+        if (!con) {
+            COMPROBAR(negadas && kv_doc_sin_letra(d.d) && !tinta[0] && !tinta[2] && !tinta[4] && !tinta[6], "sin las de macOS y sin CoreText no puede haberlas");
+            continue;
+        }
         COMPROBAR(kv_doc_sin_letra(d.d) == 0, "faltan letras: %u", kv_doc_sin_letra(d.d));
         for (int i = 0; i < N; i++) COMPROBAR(tinta[i] > 300 && tinta[i] < 3000, "%s %s: %d puntos", L[i].orden, L[i].cuales, tinta[i]);
         for (int i = 0; i < 4; i++) COMPROBAR(tinta[2 * i + 1] > tinta[2 * i], "%s, la negrita: %d y %d", L[2 * i].orden, tinta[2 * i], tinta[2 * i + 1]);
@@ -1157,6 +1181,7 @@ static void asia(void) {
             CFRelease(w), CGImageRelease(m), CGContextRelease(g), CGColorSpaceRelease(c);
         }
     }
+    sinFuentes = false;
 }
 
 int main(int c, char **v) {
