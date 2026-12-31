@@ -8,6 +8,9 @@ NS_ASSUME_NONNULL_BEGIN
 /* ---------- textos ---------- */
 
 NSString *L(NSString *clave);
+/* `inputView` de lo que recibe teclas pero no texto. Desde iOS 26, al abrir un menú sale el teclado de quien las
+ * recibe. nil si no las recibe él: un campo de texto que tenga dentro conserva el suyo. */
+UIView *_Nullable KVSinTeclado(UIResponder *r);
 NSString *LF(NSString *clave, ...);                 /* con formato */
 NSString *LN(NSString *clave, int n);               /* «1 página», «3 páginas» */
 NSString *KVTamano(int64_t bytes);

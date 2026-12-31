@@ -69,6 +69,14 @@
     XCTAssert([[self una:_app.cells de:@[@"archivos.pdf"]] waitForExistenceWithTimeout:10], @"no queda en recientes");
     [self foto:@"archivos-6-recientes"];
 }
+/* Un menú no saca el teclado: pasaba desde iOS 26. */
+- (void)testMenuSinTeclado {
+    [_app launch];
+    XCTAssert([self tocar:[self una:_app.buttons de:@[@"Aspecto"]] espera:20], @"no está Aspecto");
+    [NSThread sleepForTimeInterval:1.5];
+    [self foto:@"menu-sin-teclado"];
+    XCTAssertFalse(_app.keyboards.firstMatch.exists, @"sale el teclado");
+}
 - (void)testArranque {
     [self measureWithMetrics:@[[XCTApplicationLaunchMetric new]] block:^{ [[XCUIApplication new] launch]; }];
 }

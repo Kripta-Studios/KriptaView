@@ -179,7 +179,8 @@ NSString *const KVActividadDocumento = @"com.kriptastudios.kriptaview.documento"
     [super viewDidAppear:a];
     [self becomeFirstResponder];
 }
-- (BOOL)canBecomeFirstResponder { return YES; }
+- (BOOL)canBecomeFirstResponder { return YES; } /* para las teclas */
+- (UIView *)inputView { return KVSinTeclado(self); }
 /* Con teclado, las flechas eligen un reciente e Intro lo abre; Supr lo quita de la lista. */
 - (NSArray<UIKeyCommand *> *)keyCommands {
     return self.presentedViewController || !self.elegido ? @[] : @[[UIKeyCommand keyCommandWithInput:UIKeyInputDelete modifierFlags:0 action:@selector(quitarElegido)], [UIKeyCommand keyCommandWithInput:@"\b" modifierFlags:0 action:@selector(quitarElegido)]];
@@ -369,7 +370,8 @@ static UILabel *parrafo(CGFloat p, KVColor c, NSString *s) {
     [super viewDidAppear:a];
     [self becomeFirstResponder];
 }
-- (BOOL)canBecomeFirstResponder { return YES; }
+- (BOOL)canBecomeFirstResponder { return YES; } /* para las teclas */
+- (UIView *)inputView { return KVSinTeclado(self); }
 - (void)volver { [self.navigationController popViewControllerAnimated:YES]; }
 - (BOOL)accessibilityPerformEscape {
     [self volver];

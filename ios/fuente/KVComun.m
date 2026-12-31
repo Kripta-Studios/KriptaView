@@ -1,8 +1,16 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 #import "KVComun.h"
+#import <objc/runtime.h>
 
 /* ==================== Textos ==================== */
 
+UIView *KVSinTeclado(UIResponder *r) {
+    if (!r.isFirstResponder) return nil;
+    static char marca;
+    UIView *v = objc_getAssociatedObject(r, &marca); /* una para cada uno: puede haber varias ventanas */
+    if (!v) objc_setAssociatedObject(r, &marca, v = [[UIView alloc] initWithFrame:CGRectZero], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return v;
+}
 NSString *L(NSString *k) { return [NSBundle.mainBundle localizedStringForKey:k value:nil table:nil]; }
 /* generar_textos.py comprueba que los dos idiomas piden lo mismo */
 #pragma clang diagnostic push

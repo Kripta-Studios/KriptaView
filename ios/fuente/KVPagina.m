@@ -272,7 +272,8 @@ typedef NS_ENUM(int, Manejo) { M_NADA = 0, M_TIRADOR, M_PALABRAS, M_RATON };
     [self alPrincipio];
     return NO;
 }
-- (BOOL)canBecomeFirstResponder { return YES; }
+- (BOOL)canBecomeFirstResponder { return YES; } /* para las teclas */
+- (UIView *)inputView { return KVSinTeclado(self); }
 
 /* ==================== Documento ==================== */
 
