@@ -73,7 +73,7 @@ otra bbbbbbbbbbbb bbbbbbbbbb; ver "tercera: quedan dos" "[ $? = 0 ] && [ \$(ls $
 ver "un fichero de la anterior se sigue sirviendo" "[ \"\$(curl -s $BASE/kriptaview/js/solo.aaaaaaaaaa.js)\" = //aaaaaaaaaaaa ]"
 "$D/volver.sh" > "$t/s" 2>&1; ver "volver a la anterior" "[ $? = 0 ] && [ \$(curl -s $BASE/kriptaview/version.txt) = 2.3.0-aaaaaaaaaaaa ]"
 
-e1=$(estado | cut -c1-20); a1=$(readlink "$RAIZ/actual")
+a1=$(readlink "$RAIZ/actual")
 R=$RECARGAR; RECARGAR="$t/rompe.sh"; printf '#!/bin/bash\n%s || exit 1\nif [ -e %s ]; then rm %s; else touch %s; fi\n' "$R" "$t/romper" "$t/romper" "$t/romper" > "$t/rompe.sh"; chmod +x "$t/rompe.sh"
 echo '# distinto' >> "$FRAGMENTO"; cp "$FRAGMENTO" "$t/frag"
 otra cccccccccccc cccccccccc; ver "si otra ruta cambia, falla y lo deshace" "[ $? = 1 ] && [ \$(readlink $RAIZ/actual) = $a1 ] && [ ! -d $RAIZ/versiones/2.3.0-cccccccccccc ] && cmp -s $t/frag $FRAGMENTO && grep -q 'Todo está como estaba' $t/s"
