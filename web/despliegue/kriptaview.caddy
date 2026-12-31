@@ -1,0 +1,45 @@
+# KriptaView en /kriptaview/. Va dentro del bloque del dominio:  import /etc/caddy/kriptaview.caddy
+# Solo ficheros. Todo lo de aquí, cabeceras incluidas, vale únicamente para /kriptaview/.
+redir /kriptaview /kriptaview/ 308
+handle_path /kriptaview/* {
+	# route: en este orden. Sin él, Caddy las recoloca y ganan las generales.
+	route {
+		root * /srv/kriptaview/actual
+		# Una pestaña abierta antes de desplegar puede pedir todavía un fichero de la versión anterior.
+		@anterior {
+			not file {path} {path}/index.html
+			file {
+				root /srv/kriptaview/anterior
+			}
+		}
+		# «vars», porque de dos «root» seguidos Caddy solo mira el primero
+		vars @anterior root /srv/kriptaview/anterior
+
+		header {
+			Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; worker-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			Cross-Origin-Opener-Policy same-origin
+			Cross-Origin-Resource-Policy same-origin
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+			Cache-Control no-cache
+		}
+		# Con la suma en el nombre, nunca cambian.
+		@fijo {
+			path_regexp \.[0-9a-f]{10}\.\w+$
+			file
+		}
+		header @fijo Cache-Control "public, max-age=31536000, immutable"
+		@wasm path *.wasm
+		header @wasm Content-Type application/wasm
+		@modulo path *.js *.mjs
+		header @modulo Content-Type "text/javascript; charset=utf-8"
+		@manifiesto path *.webmanifest
+		header @manifiesto Content-Type application/manifest+json
+
+		file_server {
+			precompressed br gzip
+			hide *.br *.gz
+		}
+	}
+}
