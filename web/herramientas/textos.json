@@ -1,0 +1,16 @@
+{
+  "Tus documentos no salen de este equipo.": "Your documents never leave this device.",
+  "No se ha podido cargar esta parte. Comprueba la conexión.": "Couldn’t load this part. Check the connection.",
+  "Abriendo…": "Opening…",
+  "Abrir con el visor del navegador": "Open with the browser’s viewer",
+  "Descargando… %s MB": "Downloading… %s MB",
+  "Se cortó la descarga. Comprueba la conexión y vuelve a intentarlo.": "The download was interrupted. Check the connection and try again.",
+  "Todas": "All",
+  "Página actual": "Current page",
+  "Preparando la impresión…": "Preparing to print…",
+  "Preparando la impresión… %d de %d": "Preparing to print… %d of %d",
+  "Elige otra vez «%s»: este navegador no puede volver a abrirlo por su cuenta. Seguirás por la misma página.": "Choose “%s” again: this browser can’t reopen it by itself. You’ll continue on the same page.",
+  "Toca las páginas para elegir varias.": "Tap the pages to select several.",
+  "%d página": "%d page",
+  "%d páginas": "%d pages"
+}
