@@ -2,6 +2,14 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.2.1](docs/versiones/2.2.1.md)
+
+- Arreglado: si faltaba memoria justo al guardar, podía perderse una nota, el valor de un campo o el contenido de una página sin aviso. Ahora lo dice y no guarda.
+- Arreglado: si faltaba memoria al abrir un PDF, podía abrirse con contenido de menos, y al organizar sus páginas la copia salía igual. Ahora lo abre otra vez y, si sigue faltando, no deja editarlo.
+- Arreglado: si faltaba memoria al buscar, podía decir «Sin resultados» aunque los hubiera. Ahora dice «Búsqueda incompleta» y se puede repetir.
+- Arreglado: un PDF grande que otro programa cambiaba nada más abrirlo podía pasar por no cambiado.
+- Arreglado: con una miniatura atascada, las que tardan un poco también salen.
+
 ## [2.2](docs/versiones/2.2.0.md)
 
 - Arreglado: en algunos PDF había páginas en blanco, o con trozos sin fotos y con otra letra.

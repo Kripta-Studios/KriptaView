@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define KV_VERSION "2.2.0"
+#define KV_VERSION "2.2.1"
 
 typedef struct kv_rect { float x0, y0, x1, y1; } kv_rect;
 /* Cuadrilátero (el texto puede ir girado): inicio-arriba, fin-arriba, fin-abajo, inicio-abajo. */
