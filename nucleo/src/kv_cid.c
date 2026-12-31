@@ -16,9 +16,30 @@ typedef struct coleccion {
 
 typedef struct cmap_fijo { const char *nombre; int8_t coleccion, base; uint16_t pos; } cmap_fijo;
 
-#include "kv_cid_tablas.inc"
-
 #define N(t) ((int)(sizeof(t) / sizeof((t)[0])))
+
+#ifdef KV_CID_TABLAS
+/* En la web, 140 KB que casi ningún documento necesita. No van dentro del programa: su sitio está a cero hasta que se lee su
+ * fichero, la primera vez que hacen falta. */
+#include <stdio.h>
+#include KV_CID_TABLAS
+static bool traer(int i) { /* una colección, o tras ellas los CMap */
+    static uint8_t *const sitio[] = {cid_Japan1, cid_GB1, cid_CNS1, cid_Korea1, cmap_datos};
+    static const size_t largo[] = {sizeof(cid_Japan1), sizeof(cid_GB1), sizeof(cid_CNS1), sizeof(cid_Korea1), sizeof(cmap_datos)};
+    static bool esta[N(sitio)];
+    char ruta[32];
+    if (esta[i]) return true;
+    snprintf(ruta, sizeof(ruta), "/letras/cid-%d.bin", i);
+    FILE *f = fopen(ruta, "rb");
+    if (!f) return false;
+    esta[i] = fread(sitio[i], 1, largo[i], f) == largo[i];
+    fclose(f);
+    return esta[i];
+}
+#else
+#include "kv_cid_tablas.inc"
+#define traer(i) true
+#endif
 
 int kv_cid_coleccion(const char *orden, size_t n) {
     for (int i = 0; i < N(colecciones); i++)
@@ -45,7 +66,7 @@ static int simbolo(const coleccion *c, uint32_t *pos) {
 }
 
 int kv_cid_unicode(int col, uint32_t cid, uint32_t u[KV_CID_VARIOS]) {
-    if (col < 0 || col >= N(colecciones) || cid >= colecciones[col].n) return 0;
+    if (col < 0 || col >= N(colecciones) || cid >= colecciones[col].n || !traer(col)) return 0;
     const coleccion *c = &colecciones[col];
     uint32_t pos = (uint32_t)c->indice[cid / BLOQUE] * 8, v[2] = {0, 0x20000};
     int plano = 0;
@@ -86,7 +107,7 @@ int kv_cmap_de(const char *nombre) {
     else if (nombre[n - 2] != '-') return -1;
     else n -= 2;
     for (int i = 0; i < N(cmaps); i++)
-        if (strlen(cmaps[i].nombre) == n && memcmp(cmaps[i].nombre, nombre, n) == 0) return i;
+        if (strlen(cmaps[i].nombre) == n && memcmp(cmaps[i].nombre, nombre, n) == 0) return traer(N(colecciones)) ? i : -1;
     return -1;
 }
 
