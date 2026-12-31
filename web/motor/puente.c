@@ -10,6 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "kret_pdf_engine.h"
 #include "kv.h"
 
 #define EXPORTAR(tipo, nombre, ...) \
@@ -109,7 +110,18 @@ static char *acabar(json *j) {
 
 /* ==================== Documento ==================== */
 
-EXPORTAR(void, web_letras, void) { kv_fuentes("/letras"); }
+/* La letra china, japonesa o coreana que el PDF no lleva dentro: Module.letra, en obrero.js, dice en qué fichero de los que ha traído
+ * está. 1, o 0 si no la hay, o -1 si aún no ha llegado. */
+EM_JS(int, letra_js, (int escritura, int estilo, uint32_t u, char *ruta, int cabe), { return Module.letra(escritura, estilo, u, ruta, cabe); });
+static int letra(void *ctx, int escritura, int estilo, uint32_t u, bp_font_source *s) {
+    (void)ctx;
+    return letra_js(escritura, estilo, u, s->path, (int)sizeof(s->path));
+}
+
+EXPORTAR(void, web_letras, void) {
+    kv_fuentes("/letras");
+    bp_set_font_source(letra, NULL);
+}
 
 /* Un documento que aún se está bajando: `datos` es el sitio de los n bytes, y el motor pide a obrero.js los que va a leer. Con NULL, ya
  * está entero. */

@@ -90,6 +90,32 @@ const salida = () => {
 };
 const borrarSalida = () => { if (M.FS.analyzePath(SALIDA).exists) M.FS.unlink(SALIDA); };
 
+// ---------- letras chinas, japonesas y coreanas ----------
+// Las que un PDF no lleva dentro. El motor pregunta por cada una al dibujar. Si está en un trozo que aún no ha llegado, se apunta en
+// `faltan`, que va en la respuesta: motor.js lo trae y lo pone con la operación `letras`.
+const ESTILOS = { 0: 's', 1: 'sn', 4: 'm', 5: 'mn' };   // de palo seco o con serifa, y negrita: BP_FONT_… del motor
+const EN_MAPA = [0, 2, 3, 1];                           // el sitio en el mapa de cada BP_SCRIPT_…
+const faltan = new Set(), puestas = new Set();
+let mapa = null, corrientes = 0;    // mapa: por carácter y escritura, el trozo en que está; 0, en ninguno
+function letra(escritura, estilo, u, ruta, cabe) {
+    if (!mapa) { faltan.add('mapa'); return -1; }
+    const suyo = mapa.subarray(4 * u, 4 * u + 4), t = suyo[EN_MAPA[escritura]] || suyo[2] || suyo[3] || suyo[0] || suyo[1];
+    if (!t) return 0;
+    const nombre = ESTILOS[t > corrientes ? estilo & 4 : estilo] + t;
+    if (!puestas.has(nombre)) { faltan.add(nombre); return -1; }
+    M.stringToUTF8(`/asia/${nombre}.otf`, ruta, cabe);
+    return 1;
+}
+function abrirMapa(b) {
+    mapa = new Uint8Array(4 * 0x32000);
+    for (let i = 0, u = 0; i < b.length; i += 4) {
+        let d = b[i++];
+        if (d === 255) { d = b[i] << 16 | b[i + 1] << 8 | b[i + 2]; i += 3; }
+        u += d;
+        mapa.set(b.subarray(i, i + 4), 4 * u);
+    }
+}
+
 // Lo que se le pasa al núcleo y hay que soltar al acabar.
 class Sueltos {
     #v = [];
@@ -315,6 +341,8 @@ const operaciones = {
         } : { locateFile: () => new URL('./kv.wasm', import.meta.url).href });
         letrasADemanda();
         M.traer = traer;
+        M.FS.mkdir('/asia');
+        M.letra = letra;
         return {};
     },
 
@@ -525,6 +553,12 @@ const operaciones = {
         return { bytes: escribir((_, ruta) => M._web_firmado(doc, largo, ruta)) };
     },
 
+    // Un trozo que faltaba. Lo que esté guardado a medio dibujar se suelta.
+    letras({ nombre, bytes, corrientes: n }) {
+        if (nombre === 'mapa') { abrirMapa(bytes); corrientes = n; } else { M.FS.writeFile(`/asia/${nombre}.otf`, bytes); puestas.add(nombre); }
+        for (const d of [doc, fondo?.doc, firmado?.doc]) if (d) M._kv_doc_soltar_memoria(d);
+        return {};
+    },
     soltarMemoria() {
         soltar(firmado);
         firmado = null;
@@ -540,7 +574,9 @@ onmessage = ({ data }) => {
     turno = turno.then(async () => {
         try {
             if (partes && ENTERAS.has(data.op)) throw new Fallo('ENTERO');
+            faltan.clear();
             const { pasar = [], ...r } = await operaciones[data.op](data.datos ?? {});
+            if (faltan.size) r.faltan = [...faltan];
             postMessage({ id: data.id, ...r }, pasar);
         } catch (e) {
             // un fallo de WASM deja el motor en un estado desconocido: motor.js lo relanza

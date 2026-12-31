@@ -38,3 +38,10 @@ add_dependencies(kriptaview kv_letras)
 target_include_directories(kret_pdf_engine BEFORE PRIVATE ${generado})
 target_include_directories(kriptaview PRIVATE ${generado})
 set_property(SOURCE ${PROJECT_SOURCE_DIR}/nucleo/src/kv_cid.c TARGET_DIRECTORY kriptaview APPEND PROPERTY COMPILE_DEFINITIONS KV_CID_WEB)
+# Las letras chinas, japonesas y coreanas de los PDF que no las llevan: Noto CJK en trozos, en letras/asia. La primera vez baja las cuatro
+# colecciones (93 MB); quien ya las tenga puede decir dónde con KV_NOTO_CJK.
+set(KV_NOTO_CJK "${CMAKE_BINARY_DIR}/noto-cjk" CACHE PATH "Carpeta con las colecciones de Noto CJK, o donde dejarlas")
+add_custom_command(OUTPUT letras/asia/carpeta.js
+    COMMAND ${KV_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/asia/generar.mjs ${KV_NOTO_CJK} ${CMAKE_CURRENT_BINARY_DIR}/letras/asia
+    DEPENDS asia/generar.mjs asia/cff.mjs asia/orden.txt asia/OFL.txt trozo.js VERBATIM)
+add_custom_target(kv_asia ALL DEPENDS letras/asia/carpeta.js)

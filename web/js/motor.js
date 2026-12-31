@@ -128,7 +128,7 @@ class Bajada {
 
 class Obrero {
   #w; #n = 0; #espera = new Map(); #plazo;
-  get leyendo() { return this.#espera.size > 0; }
+  get leyendo() { for (const p of this.#espera.values()) if (p.op !== 'letras') return true; return false; }
   constructor(alAviso, alCaer) {
     this.dibujando = false;
     this.caer = () => { if (this.#w) { this.matar(); alCaer(this); } };
@@ -168,6 +168,7 @@ export class Motor extends EventTarget {
   // Mientras se baja: {bajada, obrero}. Un Worker dibuja pidiendo los trozos que le hacen falta. Cuando está todo se abren los de
   // siempre, y ese se tira: así, desde entonces, todo es como si se hubiera abierto entero.
   #parcial = null; #completo = null;
+  #letras = new Map(); #avisar = 0; #sinLetras = 0;   // las que se han traído para este documento (js/letras.js)
   /** Cuántos están abriendo el documento todavía. */
   porAbrir = 0;
 
@@ -248,6 +249,7 @@ export class Motor extends EventTarget {
     // Lo que se haya cambiado mientras abría. Va por delante de todo lo que se le pida.
     for (const [id, encendida] of this.#capas) o.pedir('cambiarCapa', { id, encendida }).catch(() => {});
     if (this.#fondo.length) o.pedir('fondo', { notas: this.#fondo }).catch(() => {});
+    for (const l of this.#letras.values()) o.pedir('letras', l).catch(() => {});
     this.#obreros.push(o);
     this.dispatchEvent(new Event('libre'));
   }
@@ -279,25 +281,71 @@ export class Motor extends EventTarget {
   get libres() { return this.#obreros.reduce((n, o) => n + this.#libre(o), 0); }
   #libre(o) { return !o.dibujando && !o.leyendo; }
 
-  /** Lo pedido, en un Worker libre. @returns {Promise<ImageBitmap>} */
+  /** Trae letras que el PDF no lleva dentro y las pone en todos los Workers. false si ya estaban o no se han podido bajar. */
+  async #ponerLetras(nombres) {
+    const nuevas = nombres.filter(n => !this.#letras.has(n));
+    if (!nuevas.length) return false;
+    try {
+      const { letras } = await import('./letras.js');
+      await Promise.all(nuevas.map(async n => {
+        const l = await letras(n);
+        if (this.#cerrado) throw new ErrorMotor('CAIDO');
+        if (this.#letras.has(n)) return;
+        this.#letras.set(n, l);
+        // no hay que esperar: lo que se les pida después ya va con ellas
+        for (const o of this.#obreros) o.pedir('letras', l).catch(() => {});
+        this.#avisar ||= setTimeout(() => { this.#avisar = 0; this.dispatchEvent(new Event('letras')); }, 100);
+      }));
+      this.#sinLetras = 0;
+      return true;
+    } catch {
+      if (!this.#cerrado && !this.#sinLetras) {
+        this.#sinLetras = 1; this.dispatchEvent(new Event('sinLetras'));
+        addEventListener('online', () => this.reintentarLetras(), { once: true });
+      }
+      return false;
+    }
+  }
+  /** Tras `sinLetras`: hace que se vuelva a pintar, y con eso se vuelven a pedir. Al volver la conexión se hace solo. */
+  reintentarLetras() { if (!this.#cerrado && this.#sinLetras) { this.#sinLetras = 0; this.dispatchEvent(new Event('letras')); } }
+
+  /**
+   * Lo pedido, en un Worker libre. Si faltan letras, da lo que hay, con `incompleta` a true, y las trae: al llegar avisa con el suceso `letras`,
+   * y hay que volver a pintar. Con `esperar` (imprimir, copiar) no vuelve hasta que están. Si no se pueden bajar, suceso `sinLetras`.
+   * @returns {Promise<ImageBitmap>}
+   */
   async pintar(p) {
     if (this.#parcial && !this.#obreros.length) await this.#todo();
     const o = this.#obreros.findLast(o => this.#libre(o)), parcial = o === this.#parcial?.obrero;
     if (!o) throw new ErrorMotor('CAIDO');
     o.dibujando = true;
-    try { return (await o.pedir('pintar', p)).imagen; }
+    let r;
+    try { r = await o.pedir('pintar', p); }
     catch (e) { if (e.codigo !== 'CAIDO' || !parcial || this.#cerrado) throw e; }
     finally { o.dibujando = false; this.#parcial?.bajada.seguir(); }
-    if (this.#parcial) await this.#todo();         // hacía falta el PDF entero
-    return this.pintar(p);
+    if (!r) {
+      if (this.#parcial) await this.#todo();       // hacía falta el PDF entero
+      return this.pintar(p);
+    }
+    if (!r.faltan) return r.imagen;
+    const puestas = this.#ponerLetras(r.faltan);
+    if (p.esperar && await puestas) {
+      r.imagen.close();
+      while (!this.libres && this.#obreros.length) await new Promise(si => setTimeout(si, 20));   // mientras llegaban, puede haberse puesto con otra cosa
+      return this.pintar(p);
+    }
+    r.imagen.incompleta = true;
+    return r.imagen;
   }
   /** Todo lo que no es dibujar: texto, enlaces, indice, meta, buscar, guardar… Si el Worker cae, se prueba una vez en otro. */
   async leer(op, datos, repetir = true) {
     if (this.#parcial && (ENTERAS.has(op) || !this.#obreros.length)) await this.#todo();
     if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
     const o = this.#obreros[0];
-    try { return await o.pedir(op, datos); }
-    catch (e) { if (e.codigo !== 'CAIDO' || !repetir || this.#cerrado) throw e; return this.leer(op, datos, false); }
+    try {
+      const r = await o.pedir(op, datos);
+      return r.faltan && await this.#ponerLetras(r.faltan) ? this.leer(op, datos, repetir) : r;
+    } catch (e) { if (e.codigo !== 'CAIDO' || !repetir || this.#cerrado) throw e; return this.leer(op, datos, false); }
     finally { if (this.#libre(o)) this.dispatchEvent(new Event('libre')); }
   }
   // Lo que haya que esperar a tener el PDF entero

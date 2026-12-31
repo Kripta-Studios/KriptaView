@@ -95,3 +95,13 @@ kept. Third-party names and code belong to their authors.
    - El motor lleva sus propias funciones matemáticas, porque las de Windows redondean de otra forma: ver
      motor/NOTICE, punto 10.
    - Los iconos de la interfaz salen de los de la aplicación de Android (android/res), de este mismo proyecto.
+
+7. Letras chinas, japonesas y coreanas de la web (web/motor/asia, en el paquete de la web: letras/asia)
+   - Salen de Noto Sans CJK 2.004, (c) 2014-2021 Adobe, y Noto Serif CJK 2.003, (c) 2017-2024 Adobe
+     (http://www.adobe.com/), con la SIL Open Font License 1.1 (web/motor/asia/OFL.txt, que va en el paquete junto a
+     ellas): https://github.com/notofonts/noto-cjk
+   - Son sus contornos, partidos en trozos y en otro formato, sin instrucciones de ajuste ni tablas de composición. Unos
+     pocos signos que no traen se han compuesto con otros suyos.
+   - El repertorio y el orden de los caracteres (web/motor/asia/orden.txt) salen de cmap-resources, (c) 1990-2023 Adobe,
+     con la licencia BSD de tres cláusulas (https://github.com/adobe-type-tools/cmap-resources), y de nam-files, de Google,
+     con la Apache License 2.0 (https://github.com/googlefonts/nam-files).
