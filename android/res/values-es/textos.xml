@@ -197,6 +197,7 @@
     <string name="rojo">rojo</string>
     <string name="negro">negro</string>
     <string name="grupo_anotar">Anotar</string>
+    <string name="no_guardado_memoria">Falta memoria para guardar. Tus cambios siguen aquí: cierra otras aplicaciones y vuelve a intentarlo.</string>
     <string name="no_guardado_letra">Algún texto lleva caracteres que no se pueden escribir en este documento.</string>
     <string name="capas">Capas</string>
     <string name="capas_reponer">Dejarlas como estaban</string>

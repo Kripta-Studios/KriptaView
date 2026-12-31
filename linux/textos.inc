@@ -255,6 +255,8 @@
 {"El documento está dañado en alguna parte y no se han podido aplicar los cambios.",
  "Part of the document is damaged and the changes couldn’t be applied."},
 {"Este documento está protegido y no se puede modificar.", "This document is protected and can’t be changed."},
+{"Falta memoria para guardar. Tus cambios siguen aquí: cierra otros programas y vuelve a intentarlo.",
+ "There isn’t enough memory to save. Your changes are still here: close other programs and try again."},
 {"Algún texto lleva caracteres que no se pueden escribir en este documento.",
  "Some text has characters that can’t be written in this document."},
 {"Elige un nombre distinto para conservar el original.", "Choose a different name to keep the original."},

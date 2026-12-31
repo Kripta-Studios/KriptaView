@@ -196,6 +196,7 @@
     <string name="rojo">red</string>
     <string name="negro">black</string>
     <string name="grupo_anotar">Annotate</string>
+    <string name="no_guardado_memoria">There isn’t enough memory to save. Your changes are still here: close other apps and try again.</string>
     <string name="no_guardado_letra">Some text has characters that can’t be written in this document.</string>
     <string name="capas">Layers</string>
     <string name="capas_reponer">Reset layers</string>

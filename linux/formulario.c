@@ -427,6 +427,8 @@ static const char *razon_copia(const guardado *g) {
     if (g->mismo) return T("Elige un nombre distinto para conservar el original.");
     if (g->error == KV_E_CONTRASENA) return T("Este documento está protegido y no se puede modificar.");
     if (g->error == KV_E_LETRA) return T("Algún texto lleva caracteres que no se pueden escribir en este documento.");
+    if (g->error == KV_E_MEMORIA)
+        return T("Falta memoria para guardar. Tus cambios siguen aquí: cierra otros programas y vuelve a intentarlo.");
     if (g->error == KV_E_ARGUMENTO) return T("Revisa los valores del formulario y las anotaciones.");
     if (g->error == KV_E_CAMBIADO)
         return T("Otro programa ha cambiado este fichero y no queda copia de lo que abriste, así que tus cambios no se pueden "

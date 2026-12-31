@@ -89,6 +89,8 @@ static const char *razon_de(const en_sitio *g) {
     if (g->r == SITIO_DATOS && g->error == KV_E_CONTRASENA) return T("Este documento está protegido y no se puede modificar.");
     if (g->r == SITIO_DATOS && g->error == KV_E_LETRA)
         return T("Algún texto lleva caracteres que no se pueden escribir en este documento.");
+    if (g->r == SITIO_DATOS && g->error == KV_E_MEMORIA)
+        return T("Falta memoria para guardar. Tus cambios siguen aquí: cierra otros programas y vuelve a intentarlo.");
     if (g->r == SITIO_DATOS && g->error != KV_E_FICHERO)
         return T("El documento está dañado en alguna parte y no se han podido aplicar los cambios.");
     return T("No se ha podido escribir en ese sitio. Tus cambios siguen aquí: puedes guardar una copia en otro sitio.");

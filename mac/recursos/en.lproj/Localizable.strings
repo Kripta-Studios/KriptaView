@@ -1,5 +1,5 @@
 /* Abrir */
-"No hay memoria suficiente." = "There isn’t enough memory.";
+"Falta memoria para guardar. Tus cambios siguen aquí: cierra otros programas y vuelve a intentarlo." = "There isn’t enough memory to save. Your changes are still here: close other programs and try again.";
 "No se ha podido abrir «%@»." = "“%@” couldn’t be opened.";
 "Contraseña" = "Password";
 "Abrir" = "Open";
