@@ -31,7 +31,7 @@ static inline void kv_devolver_memoria(void) {
 #if TARGET_OS_OSX
         BLOQUES = 64, MEGAS = 256
 #else
-        BLOQUES = 16, MEGAS = 64 /* en iOS las direcciones de cada aplicación son pocas: 16 GB de golpe no caben */
+        BLOQUES = 64, MEGAS = 4 /* en iOS las direcciones de cada aplicación son pocas: 16 GB de golpe no caben. Con 4 MB sale lo mismo */
 #endif
     };
     void *volatile v[BLOQUES];
