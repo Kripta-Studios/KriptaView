@@ -291,15 +291,16 @@ static pedido *otra_mini(kv_teselas *t, double hasta) {
 }
 
 /* Lo primero de la cola que se puede hacer mientras `otro` dibuja. Lo aplazado no estorba a las vistas pequeñas; `luego`: cuándo le toca.
- * `aparte`: nada de la página que ya tarda, ni su vista rápida, que podría tardar igual y quitar el sitio a las otras. */
-static pedido *de_la_cola(kv_teselas *t, const trabajador *otro, double *luego, bool aparte) {
+ * `aparte`: nada de la página que ya tarda, ni su vista rápida, que podría tardar igual y quitar el sitio a las otras; ni de `evita`. */
+static pedido *de_la_cola(kv_teselas *t, const trabajador *otro, double *luego, bool aparte, int evita) {
     pedido *mejor = NULL;
     double ahora = t->n || t->aplazar ? ahora_ms() : 0;
     *luego = 0;
     if (t->aplazar && ahora >= t->reanudar) t->aplazar = false;
     for (int i = 0; i < t->n; i++) {
         pedido *p = t->cola + i;
-        if (!puede(t, otro, p) || haciendose(otro, p) || haciendose(&t->aparte, p) || (aparte && p->p.pagina == otro->pagina)) continue;
+        if (!puede(t, otro, p) || haciendose(otro, p) || haciendose(&t->aparte, p) ||
+            (aparte && (p->p.pagina == otro->pagina || p->p.pagina == evita))) continue;
         double desde = turno(t, otro, p);
         if (desde > ahora) {
             if (*luego == 0 || desde < *luego) *luego = desde;
@@ -313,7 +314,7 @@ static pedido *de_la_cola(kv_teselas *t, const trabajador *otro, double *luego, 
 /* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
  * el dibujo llega otro encuadre, se coteja su clave con la nueva cola. */
 static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
-    pedido *mejor = de_la_cola(t, otro, luego, false);
+    pedido *mejor = de_la_cola(t, otro, luego, false, -1);
     if (mejor) return mejor;
     if (t->n_mini && t->aplazar) *luego = t->reanudar;
     else if (otro->pagina < 0 && (mejor = otra_mini(t, INFINITY))) return mejor;
@@ -554,7 +555,9 @@ static void *apartado(void *ctx) {
             if (lento->pagina < 0 || lento->haciendo.clase != MINIATURA) continue;
             const double toca = lento->empezo + KV_MINIATURA_LENTA;
             double luego = 0;
-            if (otro->pagina >= 0) vista = de_la_cola(t, otro, &luego, true);
+            /* la de la miniatura que tarda, para el final: seguramente tarde igual */
+            if (otro->pagina >= 0) vista = de_la_cola(t, otro, &luego, true, lento->pagina);
+            if (otro->pagina >= 0 && !vista && !(luego > 0)) vista = de_la_cola(t, otro, &luego, true, -1);
             if (vista || luego > 0) toca_vista = fmax(fmax(toca, otro->empezo + KV_MINIATURA_LENTA), vista ? 0 : luego);
             mini = otra_mini(t, KV_LENTA_APARTE);
             if (mini) toca_mini = t->aplazar ? fmax(toca, t->reanudar) : toca;

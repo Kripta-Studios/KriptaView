@@ -239,6 +239,17 @@ static bool sale(kv_teselas *t, int pagina, bool de_paso) {
 }
 static bool se_ve(kv_teselas *t, int pagina) { return sale(t, pagina, false); }
 
+/* Con dos a la vista, la de abajo. */
+static bool se_ve_debajo(kv_teselas *t, int arriba, int pagina) {
+    enum { GRANDE = 600 };
+    const kv_hoja h[2] = {{.pagina = arriba, .ancho = GRANDE, .alto = GRANDE}, {.pagina = pagina, .y = GRANDE, .ancho = GRANDE, .alto = GRANDE}};
+    const kv_fotograma f = {.ventana_w = GRANDE, .ventana_h = 2 * GRANDE, .hojas = h, .n = 2, .n_visibles = 2};
+    kv_pieza v[16];
+    const int n = kv_teselas_fotograma(t, &f, v, 16);
+    for (int i = 0; i < n; i++) if (v[i].nitida && v[i].y >= GRANDE) return true;
+    return false;
+}
+
 /* Una miniatura y una página que no acaban: se ven las demás páginas, y después salen las demás miniaturas. */
 static void las_dos(void) {
     const kv_plataforma p = {.tomar = dar, .soltar = quitar, .pixel = KV_RGBA};
@@ -260,6 +271,12 @@ static void las_dos(void) {
         ESPERAR(se_ve(t, 2));
         ESPERAR(hay(t, 2) & hay(t, 3));
         COMPROBAR(!se_ve(t, 1) && atomic_load(&paradas) == 2, "las paradas son %d", atomic_load(&paradas));
+        /* la página de la miniatura parada tampoco acaba: se deja para el final */
+        kv_teselas_tope(t, 0);
+        kv_teselas_tope(t, 64u << 20);
+        atomic_store(&paginas_no, 1u << 0 | 1u << 1);
+        ESPERAR(se_ve_debajo(t, 0, 2));
+        ESPERAR(atomic_load(&paradas) == 3);
         abrir();
         ESPERAR(se_ve(t, 1));
         ESPERAR(hay(t, 0) & hay(t, 1));
