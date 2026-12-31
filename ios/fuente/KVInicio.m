@@ -324,6 +324,8 @@ NSString *const KVActividadDocumento = @"com.kriptastudios.kriptaview.documento"
 
 /* ==================== Acerca de ==================== */
 
+NSString *const KVCodigo = @"https://github.com/Kripta-Studios/KriptaView";
+
 @implementation KVAcerca {
     NSURL *_aviso;
 }
@@ -388,8 +390,7 @@ static UILabel *parrafo(CGFloat p, KVColor c, NSString *s) {
 }
 - (UIView *)resumen {
     __weak KVAcerca *yo = self;
-    NSURL *codigo = [NSURL URLWithString:@"https://github.com/Kripta-Studios/KriptaView"];
-    UIButton *b = KVBoton(L(@"codigo_fuente"), NO, ^(UIButton *x) { (void)x; [UIApplication.sharedApplication openURL:codigo options:@{} completionHandler:nil]; });
+    UIButton *b = KVBoton(L(@"codigo_fuente"), NO, ^(UIButton *x) { (void)x; [UIApplication.sharedApplication openURL:[NSURL URLWithString:KVCodigo] options:@{} completionHandler:nil]; });
     NSMutableArray *v = [@[parrafo(24, KVTexto, L(@"nombre")), parrafo(15, KVTextoSuave, LF(@"version_n", [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"])),
         parrafo(15, KVTexto, L(@"licencia_texto")), parrafo(13, KVTextoSuave, L(@"nombres_texto")), KVFila(@[b, [UIView new]]), parrafo(13, KVTextoSuave, L(@"avisos"))] mutableCopy];
     NSArray<NSURL *> *f = [NSFileManager.defaultManager contentsOfDirectoryAtURL:[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"avisos"] includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:NULL];

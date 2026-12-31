@@ -97,6 +97,7 @@ menu_inicio | Home | Inicio
 menu_ver | View | Visualización
 menu_ir | Go | Ir
 menu_ayuda | Help | Ayuda
+ayuda | KriptaView Help | Ayuda de KriptaView
 menu_colores | Page Colors | Colores de la página
 atajos | Keyboard Shortcuts | Atajos de teclado
 a_desplazar | Scroll a little | Desplazar un poco

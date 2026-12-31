@@ -2088,9 +2088,9 @@ static UIKeyCommand *tecla(NSString *k, UIKeyModifierFlags m, SEL s) {
         deDocumento = [NSSet setWithArray:@[@"teclaBuscar", @"teclaSiguiente", @"teclaAnterior", @"pedirPagina", @"alternarMarca", @"imprimir", @"propiedades", @"teclaGuardar", @"compartirDocumento", @"revertir",
             @"guardarCopia", @"teclaAcercar", @"teclaAlejar", @"teclaReal", @"teclaAncho", @"teclaPagina", @"teclaCompleta", @"teclaAbajo", @"teclaArriba", @"teclaInicio", @"teclaFin", @"volverSalto",
             @"irAdelante", @"teclaPagSiguiente", @"teclaPagAnterior", @"teclaContinua", @"teclaPaginas", @"teclaDoble", @"teclaPortada", @"teclaGirarDerecha", @"teclaGirarIzquierda", @"teclaLateral", @"verPestana:",
-            @"ponerTema:", @"otroFondo", @"presentar"]];
-        deNotas = [NSSet setWithArray:@[@"teclaResaltar", @"teclaSubrayar", @"teclaTachar", @"teclaComentar", @"teclaDibujar"]];
-        deTexto = [NSSet setWithArray:@[@"teclaResaltar", @"teclaSubrayar", @"teclaTachar", @"copy:", @"teclaUsarSeleccion"]];
+            @"ponerTema:", @"otroFondo", @"teclaAjustes", @"presentar"]];
+        deNotas = [NSSet setWithArray:@[@"teclaResaltar", @"resaltarEn:", @"teclaSubrayar", @"teclaTachar", @"teclaComentar", @"teclaDibujar"]];
+        deTexto = [NSSet setWithArray:@[@"teclaResaltar", @"resaltarEn:", @"teclaSubrayar", @"teclaTachar", @"copy:", @"teclaUsarSeleccion"]];
     });
     NSString *n = NSStringFromSelector(s);
     BOOL libre = !self.presentedViewController;
@@ -2163,6 +2163,7 @@ static UIKeyCommand *tecla(NSString *k, UIKeyModifierFlags m, SEL s) {
 - (void)teclaTema { [self tema:_vista.tema >= KV_INVERTIR ? KV_CLARO : _vista.tema + 1]; }
 - (void)ponerTema:(UICommand *)c { [self tema:[c.propertyList intValue]]; }
 - (void)otroFondo { [self abrirAjustes:_ajustes]; }
+- (void)teclaAjustes { [self abrirAjustes:_ajustes]; }
 - (void)teclaPagSiguiente { [_vista pasarPagina:1]; }
 - (void)teclaPagAnterior { [_vista pasarPagina:-1]; }
 - (void)teclaALaDerecha { [_vista aUnLado:1 pasando:NO]; }
@@ -2193,6 +2194,7 @@ static UIKeyCommand *tecla(NSString *k, UIKeyModifierFlags m, SEL s) {
 }
 - (void)teclaCompleta { [self barras:!_conBarras animar:YES]; }
 - (void)teclaResaltar { [_anotador marcar:KV_NOTA_RESALTADO color:KV_CLAROS[0]]; }
+- (void)resaltarEn:(UICommand *)c { [_anotador marcar:KV_NOTA_RESALTADO color:KV_CLAROS[MIN(3u, [c.propertyList unsignedIntegerValue])]]; }
 - (void)teclaSubrayar { [_anotador marcar:KV_NOTA_SUBRAYADO color:KV_SUBRAYAR]; }
 - (void)teclaTachar { [_anotador marcar:KV_NOTA_TACHADO color:KV_TACHAR]; }
 - (void)teclaComentar { [_anotador comentar]; }

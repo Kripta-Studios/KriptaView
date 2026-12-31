@@ -38,6 +38,7 @@
 - (void)teclaPaginas;
 - (void)teclaDoble;
 - (void)teclaPortada;
+- (void)teclaAjustes;
 - (void)teclaGirarDerecha;
 - (void)teclaGirarIzquierda;
 - (void)teclaLateral;
@@ -47,6 +48,7 @@
 - (void)presentar;
 - (void)teclaCompleta;
 - (void)teclaResaltar;
+- (void)resaltarEn:(UICommand *)c;
 - (void)teclaSubrayar;
 - (void)teclaTachar;
 - (void)teclaComentar;
@@ -81,6 +83,7 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
     });
 }
 - (void)vaciarRecientes { dispatch_async(KVFicheros(), ^{ for (KVReciente *x in [KVAlmacen.comun visibles]) [KVAlmacen.comun quitar:x]; }); }
+- (void)ayuda { [UIApplication.sharedApplication openURL:[NSURL URLWithString:KVCodigo] options:@{} completionHandler:nil]; }
 - (void)atajos {
     if (self.presentedViewController) return;
     NSString *(^t)(NSString *) = ^(NSString *k) { return L(k); };
@@ -354,7 +357,7 @@ static UIMenu *grupo(NSString *t, NSArray *v) {
     [b insertSiblingMenu:grupo(@"menu_ver", @[
         parte(@[orden(@"t_acercar", @selector(teclaAcercar), @"+", C), orden(@"t_alejar", @selector(teclaAlejar), @"-", C), orden(@"tam_real", @selector(teclaReal), @"0", C),
             orden(@"t_ajustar", @selector(teclaAncho), @"9", C), orden(@"ajustar_pagina", @selector(teclaPagina), @"8", C)]),
-        parte(@[orden(@"continua", @selector(teclaContinua), @"1", C), orden(@"una_pagina", @selector(teclaPaginas), @"2", C), orden(@"doble", @selector(teclaDoble), @"3", C), orden(@"portada", @selector(teclaPortada), nil, 0)]),
+        parte(@[orden(@"continua", @selector(teclaContinua), @"1", C), orden(@"una_pagina", @selector(teclaPaginas), @"2", C), orden(@"doble", @selector(teclaDoble), @"3", C), orden(@"portada", @selector(teclaPortada), nil, 0), orden(@"vista", @selector(teclaAjustes), nil, 0)]),
         parte(@[grupo(@"menu_colores", temas), grupo(@"aspecto", aspectos)]),
         parte(@[orden(@"girar_izquierda", @selector(teclaGirarIzquierda), @"l", C), orden(@"girar_derecha", @selector(teclaGirarDerecha), @"r", C)]),
         parte(pestanas),
@@ -364,11 +367,18 @@ static UIMenu *grupo(NSString *t, NSArray *v) {
             orden(@"t_inicio", @selector(teclaInicio), UIKeyInputUpArrow, C), orden(@"t_fin", @selector(teclaFin), UIKeyInputDownArrow, C), orden(@"ir_a_pagina", @selector(pedirPagina), @"g", C | A)]),
         parte(@[orden(@"atras", @selector(volverSalto), @"[", C), orden(@"adelante", @selector(irAdelante), @"]", C)]),
         parte(@[orden(@"marcar", @selector(alternarMarca), @"d", C)])]) afterMenuForIdentifier:@"com.kriptastudios.kriptaview.menu_ver"];
+    NSMutableArray *resaltados = [NSMutableArray new];
+    for (NSUInteger i = 0; i < 4; i++) {
+        NSString *s = LF(@"resaltar_en", KVNombreColor(KV_CLAROS[i]));
+        UIImage *im = KVCirculo(KV_CLAROS[i], 18, NO);
+        [resaltados addObject:i ? [UICommand commandWithTitle:s image:im action:@selector(resaltarEn:) propertyList:@(i)]
+                                : [UIKeyCommand commandWithTitle:s image:im action:@selector(teclaResaltar) input:@"h" modifierFlags:C | M propertyList:nil]];
+    }
     [b insertSiblingMenu:grupo(@"grupo_anotar", @[
-        parte(@[orden(@"resaltar", @selector(teclaResaltar), @"h", C | M), orden(@"subrayar", @selector(teclaSubrayar), @"u", C), orden(@"tachar", @selector(teclaTachar), @"x", C | M),
+        parte(resaltados), parte(@[orden(@"subrayar", @selector(teclaSubrayar), @"u", C), orden(@"tachar", @selector(teclaTachar), @"x", C | M),
             orden(@"t_comentar", @selector(teclaComentar), @"m", C | M)]),
         parte(@[orden(@"dibujar", @selector(teclaDibujar), @"p", C | A)])]) afterMenuForIdentifier:@"com.kriptastudios.kriptaview.menu_ir"];
-    NSArray *ayuda = @[orden(@"atajos", @selector(atajos), @"/", C)];
+    NSArray *ayuda = @[orden(@"atajos", @selector(atajos), @"/", C), orden(@"ayuda", @selector(ayuda), @"?", C)];
     if ([b menuForIdentifier:UIMenuHelp]) [b replaceChildrenOfMenuForIdentifier:UIMenuHelp fromChildrenBlock:^NSArray<UIMenuElement *> *(NSArray<UIMenuElement *> *v) { return ayuda; }];
     else [b insertSiblingMenu:grupo(@"menu_ayuda", ayuda) afterMenuForIdentifier:@"com.kriptastudios.kriptaview.grupo_anotar"];
 }

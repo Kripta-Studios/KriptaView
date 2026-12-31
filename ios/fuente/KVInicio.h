@@ -15,4 +15,6 @@ extern NSString *const KVActividadDocumento;            /* NSUserActivity: una v
 @interface KVAcerca : UIViewController
 @end
 
+extern NSString *const KVCodigo; /* dónde está el código fuente */
+
 NS_ASSUME_NONNULL_END
