@@ -222,12 +222,19 @@ static void probar_tamanos(void) {
         sigue = 0;
         for (int modo = 0; modo < 4; modo++) { /* en el hilo, todas o solo una; al abrir, solo una, o una y otra al volver a abrir */
             const bool una = modo > 0;
-            atomic_store(&falta, false);
-            atomic_store(&solo_una, una);
-            atomic_store(&otra_vez, modo == 3 ? k : -1);
-            atomic_store(modo < 2 ? &al_crear : &quedan, modo == 3 ? 0 : k);
-            kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
-            atomic_store(&al_crear, INT_MAX);
+            kv_doc *d;
+            kv_err e;
+            int veces = 0;
+            do { /* la cuenta de fallos es de todos los hilos: si al de medir le falta antes de que abrir acabe, abrir vuelve a empezar, y si
+                  * sigue faltando dice que es eso. Entonces no se ha medido nada: otra vez el mismo caso */
+                atomic_store(&quedan, INT_MAX);
+                atomic_store(&falta, false);
+                atomic_store(&solo_una, una);
+                atomic_store(&otra_vez, modo == 3 ? k : -1);
+                atomic_store(modo < 2 ? &al_crear : &quedan, modo == 3 ? 0 : k);
+                d = kv_doc_abrir_memoria(b, n, &e);
+                atomic_store(&al_crear, INT_MAX);
+            } while (!d && modo == 0 && e == KV_E_MEMORIA && atomic_load(&falta) && ++veces < 100);
             COMPROBAR(d || (modo >= 2 && atomic_load(&falta)), "abrir");
             sigue |= modo < 3 && atomic_load(&falta);
             const int paginas = kv_doc_paginas(d);
