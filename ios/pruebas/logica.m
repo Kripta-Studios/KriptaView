@@ -512,6 +512,18 @@ static void despuesDelCorte(const char *yo) {
     COMPROBAR(q == KVGuardarCortado && apuntados(diario) == 1 && KVAcabarPendientes(diario, rescate, v) == 1 && !v.count, "se dice, y al arrancar se acaba: %d", (int)q);
     NSData *hay = [NSData dataWithContentsOfURL:u];
     COMPROBAR([hay isEqual:nuevo] && apuntados(diario) == 0, "con lo que se guardaba: %d bytes", (int)hay.length);
+    /* a medias, y el segundo intento falla y se deshace: lo que queda sigue a medias, y no se puede decir que esté como estaba */
+    cortar();
+    KVAlEscribir = ^(int64_t e) { if (e > 200000) truncate(n.fileSystemRepresentation, 100000); };
+    [otro writeToURL:n atomically:YES];
+    q = KVEscribirEncima(n, u, diario);
+    KVAlEscribir = nil;
+    COMPROBAR(q == KVGuardarCortado && KVAcabarPendientes(diario, rescate, v) == 1 && [[NSData dataWithContentsOfURL:u] isEqual:nuevo] && !v.count, "deshecho sobre otro corte: %d", (int)q);
+    /* al verlo roto, alguien pone su copia de antes: es suya */
+    cortar();
+    [antes writeToURL:u atomically:YES];
+    COMPROBAR(KVAcabarPendientes(diario, rescate, v) == 0 && [[NSData dataWithContentsOfURL:u] isEqual:antes] && v.count == 1 && apuntados(diario) == 0, "la copia repuesta no se pisa, y lo que se guardaba va aparte: %d", (int)v.count);
+    [v removeAllObjects];
     /* ya no existe: se espera una semana y va aparte */
     cortar();
     [v removeAllObjects];
@@ -1001,6 +1013,84 @@ static void fisica(void) {
     COMPROBAR(fabs(f + (300 - f) * 2 - 500) < 1e-9, "el punto acaba donde se pide: %g", f);
 }
 
+/* El fichero, con la «ñ» de su nombre en el disco en un carácter o en dos. Su URL la da así, y la que sale de un permiso, a veces
+ * de la otra manera. */
+static NSURL *conEne(NSString *dir, BOOL dos, NSData *d) {
+    NSString *b = @"informe a\u00f1o.pdf";
+    NSURL *c = en(dir);
+    [NSFileManager.defaultManager createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL];
+    b = dos ? b.decomposedStringWithCanonicalMapping : b.precomposedStringWithCanonicalMapping;
+    char ruta[PATH_MAX];
+    snprintf(ruta, sizeof(ruta), "%s/%s", c.fileSystemRepresentation, b.UTF8String);
+    int fd = open(ruta, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    COMPROBAR(fd >= 0 && write(fd, d.bytes, d.length) == (ssize_t)d.length, "crear %s", ruta);
+    close(fd);
+    return [NSFileManager.defaultManager contentsOfDirectoryAtURL:c includingPropertiesForKeys:nil options:0 error:NULL].firstObject;
+}
+static NSURL *porPermiso(NSURL *u) {
+    return [NSURL URLByResolvingBookmarkData:[u bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:NULL] options:0 relativeToURL:nil bookmarkDataIsStale:NULL error:NULL];
+}
+static void acentos(const char *yo, KVAlmacen *a) {
+    for (int dos = 0; dos < 2; dos++) {
+        /* recientes: tras guardar, por el permiso */
+        NSURL *u = conEne([NSString stringWithFormat:@"ene-r%d", dos], dos, documento(1000)), *w = porPermiso(u);
+        KVApertura *ap = abrir(u, a, NULL);
+        [ap.entrada.marcas alternarDe:1 a:2];
+        [a apuntar:ap.entrada];
+        dispatch_sync(KVFicheros(), ^{});
+        NSUInteger habia = a.visibles.count;
+        COMPROBAR(guardar(conCambios(ap.doc), ap, a, NO).que == KVGuardadoBien, "guardar con eñe");
+        KVApertura *b = abrir(w, a, NULL);
+        [a apuntar:b.entrada];
+        dispatch_sync(KVFicheros(), ^{});
+        COMPROBAR([b.entrada.marcas hayDe:1 a:2] && a.visibles.count == habia, "eñe %d: el mismo reciente, con sus marcadores: %d de %d", dos, (int)a.visibles.count, (int)habia);
+        /* cambios sin guardar, y otro lo cambia */
+        u = conEne([NSString stringWithFormat:@"ene-s%d", dos], dos, documento(1000));
+        w = porPermiso(u);
+        ap = abrir(u, a, NULL);
+        KVSesionEscribir(@"ene", KVSesionDe(ap, conCambios(ap.doc)));
+        int fd = open(u.fileSystemRepresentation, O_WRONLY | O_APPEND);
+        COMPROBAR(write(fd, "\n", 1) == 1, "añadir");
+        close(fd);
+        COMPROBAR(hay(abrir(u, a, NULL), nil).count == 1 && hay(abrir(w, a, NULL), nil).count == 1, "eñe %d: se ofrecen los cambios se abra como se abra", dos);
+        KVSesionEscribir(@"ene", nil);
+        /* un guardado cortado y otro bueno por la otra URL */
+        for (int i = 0; i < 2; i++) {
+            u = conEne([NSString stringWithFormat:@"ene-c%d%d", dos, i], dos, documento(900000));
+            NSURL *x = i ? u : porPermiso(u), *n = en(@"ene-nuevo.pdf"), *diario = en(@"ene-diario");
+            [documento(1200000) writeToURL:n atomically:YES];
+            COMPROBAR(cortado(yo, n, i ? porPermiso(u) : u, diario, 300000) == 7, "cortado");
+            COMPROBAR(KVEscribirEncima(n, x, diario) == KVGuardadoBien && apuntados(diario) == 0, "eñe %d: el guardado bueno deja sin efecto el cortado", dos);
+        }
+    }
+}
+/* Quien tiene el fichero no contesta nunca. */
+@interface Callado : NSObject <NSFilePresenter>
+@property (nonatomic, copy) NSURL *presentedItemURL;
+@property (nonatomic, strong) NSOperationQueue *presentedItemOperationQueue;
+@end
+@implementation Callado
+- (void)relinquishPresentedItemToWriter:(void (^)(void (^)(void)))w { (void)w; }
+@end
+static void callado(KVAlmacen *a) {
+    NSURL *u = en(@"callado.pdf");
+    NSData *d = documento(1000);
+    [d writeToURL:u atomically:NO];
+    KVApertura *ap = abrir(u, a, NULL);
+    KVGuardado *g = conCambios(ap.doc);
+    Callado *q = [Callado new];
+    q.presentedItemURL = u;
+    q.presentedItemOperationQueue = [NSOperationQueue new];
+    [NSFileCoordinator addFilePresenter:q];
+    double espera = KVEsperaSitio;
+    KVEsperaSitio = 0.5;
+    vuelta r = guardar(g, ap, a, NO);
+    KVEsperaSitio = espera;
+    [NSFileCoordinator removeFilePresenter:q];
+    COMPROBAR(r.que == KVGuardarSinSitio && !g.enMarcha && g.hay && [[NSData dataWithContentsOfURL:u] isEqual:d], "si no contesta se deja, sin tocar nada: %d", (int)r.que);
+    COMPROBAR(guardar(g, ap, a, NO).que == KVGuardadoBien, "y cuando ya contesta, se guarda");
+}
+
 int main(int c, char **v) {
     @autoreleasepool {
         if (c == 6 && strcmp(v[1], "corte") == 0) {
@@ -1043,6 +1133,8 @@ int main(int c, char **v) {
         despuesDelCorte(v[0]);
         diario(v[0]);
         cortes(v[0]);
+        acentos(v[0], a);
+        callado(a);
         dispatch_barrier_sync(KVCierre(), ^{});
         [NSFileManager.defaultManager removeItemAtURL:carpeta error:NULL];
     }

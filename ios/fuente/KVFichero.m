@@ -18,6 +18,7 @@
 #endif
 
 static NSFileManager *ficheros(void) { return NSFileManager.defaultManager; }
+NSString *KVCompuesta(NSString *s) { return s.precomposedStringWithCanonicalMapping; }
 
 static NSData *permisoPara(NSURL *u) {
     return [u bookmarkDataWithOptions:PERMISO_CREAR includingResourceValuesForKeys:nil relativeToURL:nil error:NULL]
@@ -287,7 +288,7 @@ KVHuella KVHuellaDe(NSURL *u) {
     NSString *n = nil;
     [u getResourceValue:&n forKey:NSURLLocalizedNameKey error:NULL];
     if (!u.pathExtension.length || ![n.pathExtension.lowercaseString isEqualToString:u.pathExtension.lowercaseString]) n = u.lastPathComponent;
-    _nombre = n.length ? n : @"PDF";
+    _nombre = n.length ? KVCompuesta(n) : @"PDF";
     return self;
 }
 - (void)dealloc { if (_conPermiso) [_url stopAccessingSecurityScopedResource]; }
@@ -320,7 +321,7 @@ KVHuella KVHuellaDe(NSURL *u) {
     n->_huella = KVHuellaDe(u);
     n->_tamano = MAX(0, n->_huella.tam);
     [n apuntarEn:a];
-    if ([u.path isEqualToString:_url.path]) {
+    if ([KVCompuesta(u.path) isEqualToString:KVCompuesta(_url.path)]) {
         n->_entrada.marcas = _entrada.marcas;
     } else { /* la copia empieza con los mismos y va aparte */
         n->_entrada.marcas = [KVMarcas new];
@@ -346,7 +347,7 @@ KVHuella KVHuellaDe(NSURL *u) {
     NSNumber *si = nil;
     [_url getResourceValue:&si forKey:NSURLIsWritableKey error:NULL];
     _escribible = _doc.guardable && (si ? si.boolValue : access(_url.fileSystemRepresentation, W_OK) == 0);
-    KVReciente *x = [a buscar:_url.path nombre:_nombre tamano:_tamano], *y = [KVReciente new];
+    KVReciente *x = [a buscar:KVCompuesta(_url.path) nombre:_nombre tamano:_tamano], *y = [KVReciente new];
     if (x) {
         y.pagina = MIN(x.pagina, _doc.paginas - 1);
         y.leida = MIN(x.leida, _doc.paginas - 1);
@@ -355,7 +356,7 @@ KVHuella KVHuellaDe(NSURL *u) {
         y.giro = x.giro;
         y.marcas = x.marcas;
     }
-    y.ruta = _url.path;
+    y.ruta = KVCompuesta(_url.path);
     y.nombre = _nombre;
     y.tamano = _tamano;
     y.paginas = _doc.paginas;
@@ -442,22 +443,41 @@ static NSArray<NSURL *> *apuntes(NSURL *diario) {
 /* El nombre que tenía el fichero al apuntarlo, sin ir a buscarlo. */
 static NSString *nombreEn(NSData *permiso) {
     id s = [NSURL resourceValuesForKeys:@[NSURLNameKey] fromBookmarkData:permiso][NSURLNameKey];
-    return [s isKindOfClass:NSString.class] ? s : nil;
+    return [s isKindOfClass:NSString.class] ? KVCompuesta(s) : nil;
 }
 static BOOL elMismo(NSURL *a, NSURL *b) {
     struct stat x, y;
     if (stat(a.fileSystemRepresentation, &x) == 0 && stat(b.fileSystemRepresentation, &y) == 0) return x.st_dev == y.st_dev && x.st_ino == y.st_ino;
     return [a.URLByStandardizingPath isEqual:b.URLByStandardizingPath];
 }
-/* `destino` ya está entero: lo que quedara a medias de antes no se tiene que acabar. */
-static void olvidarApuntes(NSURL *diario, NSURL *destino) {
+/* Lo que quedó a medias de ese mismo fichero. */
+static NSArray<NSURL *> *apuntesDe(NSURL *destino, NSURL *diario) {
+    NSMutableArray *v = [NSMutableArray new];
     for (NSURL *c in apuntes(diario)) {
         NSData *permiso = [NSData dataWithContentsOfURL:[c URLByAppendingPathComponent:@"sitio"]];
         NSString *n = permiso ? nombreEn(permiso) : nil;
-        if (n && ![n isEqualToString:destino.lastPathComponent]) continue; /* ir a buscar otro puede tardar lo que quiera quien lo guarda */
+        if (n && ![n isEqualToString:KVCompuesta(destino.lastPathComponent)]) continue; /* ir a buscar otro puede tardar lo que quiera quien lo guarda */
         NSURL *u = urlDe(permiso);
-        if (u && elMismo(u, destino)) tirarApunte(c);
+        if (u && elMismo(u, destino)) [v addObject:c];
     }
+    return v;
+}
+/* `destino` ya está entero: lo que quedara a medias de antes no se tiene que acabar. */
+static void olvidarApuntes(NSURL *diario, NSURL *destino) {
+    for (NSURL *c in apuntesDe(destino, diario)) tirarApunte(c);
+}
+/* Escribir a través de quien guarda el fichero. Si no contesta en KVEsperaSitio segundos se deja, y `con` no llega a ejecutarse; una vez
+ * empezado, no se corta. */
+double KVEsperaSitio = 25;
+static void coordinar(NSURL *u, NSFileCoordinatorWritingOptions como, void (^con)(NSURL *)) {
+    NSFileCoordinator *k = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    dispatch_block_t dejarlo = dispatch_block_create(0, ^{ [k cancel]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(KVEsperaSitio * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), dejarlo);
+    [k coordinateWritingItemAtURL:u options:como error:NULL byAccessor:^(NSURL *z) {
+        dispatch_block_cancel(dejarlo);
+        con(z);
+    }];
+    dispatch_block_cancel(dejarlo);
 }
 /* Qué hay ahora donde se estaba escribiendo. A medias: cada byte, de una de las dos versiones y en su sitio, que es lo que
  * deja una escritura cortada o su vuelta atrás. Si no se puede leer entero no se sabe, y no se decide nada. */
@@ -493,6 +513,10 @@ NSString *KVNombreCon(NSString *base, NSString *cola) {
         base = [base substringToIndex:[base rangeOfComposedCharacterSequenceAtIndex:base.length - 1].location];
     return [base stringByAppendingString:cola];
 }
+static uint64_t nodoDe(NSURL *u) {
+    struct stat st;
+    return stat(u.fileSystemRepresentation, &st) == 0 ? st.st_ino : 0;
+}
 /* Una copia aparte, con el nombre del fichero y «(recuperado)». */
 static NSString *rescatar(NSURL *n, NSString *nombre, NSURL *rescate) {
     NSString *base = nombre.stringByDeletingPathExtension.length ? nombre.stringByDeletingPathExtension : @"PDF";
@@ -516,6 +540,7 @@ KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario) {
     close(fd);
     NSData *permiso = permisoPara(destino);
     BOOL bien = permiso && [ficheros() createDirectoryAtURL:c withIntermediateDirectories:YES attributes:nil error:NULL] && copiar(nuevo, n) && copiar(destino, v)
+        && [@(nodoDe(destino)).stringValue writeToURL:[c URLByAppendingPathComponent:@"nodo"] atomically:YES encoding:NSUTF8StringEncoding error:NULL]
         && [permiso writeToURL:q options:NSDataWritingAtomic error:NULL] && alDisco(q); /* con «sitio» apuntado, ya se puede cortar */
     if (bien && !volcar(nuevo, destino, YES)) {
         bien = NO;
@@ -523,7 +548,8 @@ KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario) {
     }
     tirarApunte(c);
     if (bien) olvidarApuntes(diario, destino);
-    return bien ? KVGuardadoBien : KVGuardarSinSitio;
+    /* deshecho, pero lo que había ya estaba a medias de otra vez */
+    return bien ? KVGuardadoBien : apuntesDe(destino, diario).count ? KVGuardarCortado : KVGuardarSinSitio;
 }
 
 /* Del más nuevo al más viejo: si hay dos del mismo fichero, vale el último. */
@@ -547,12 +573,15 @@ int KVAcabarPendientes(NSURL *diario, NSURL *rescate, NSMutableArray<NSString *>
         if (otroAntes) continue; /* primero, el más nuevo */
         BOOL si = [u startAccessingSecurityScopedResource];
         __block KVHallado hay = HAY_NOSESABE;
-        if (u) [[[NSFileCoordinator alloc] initWithFilePresenter:nil] coordinateWritingItemAtURL:u options:NSFileCoordinatorWritingForMerging error:NULL byAccessor:^(NSURL *z) {
+        if (u) coordinar(u, NSFileCoordinatorWritingForMerging, ^(NSURL *z) {
             hay = mirar(z, n, v);
+            /* el de antes, entero y en otro fichero: alguien ha puesto su copia al verlo roto */
+            uint64_t nodo = strtoull([NSString stringWithContentsOfURL:[c URLByAppendingPathComponent:@"nodo"] encoding:NSUTF8StringEncoding error:NULL].UTF8String ?: "0", NULL, 10);
+            if (hay == HAY_MEDIAS && nodo && nodo != nodoDe(z) && iguales(z, v)) hay = HAY_OTRO;
             if (hay != HAY_MEDIAS) return;
             if (volcar(n, z, NO)) hay = HAY_NUEVO;
             else volcar(v, z, NO); /* al menos, entero; la nueva se vuelve a intentar */
-        }];
+        });
         if (hay == HAY_NUEVO) {
             hechos++;
             tirarApunte(c);
@@ -596,7 +625,7 @@ void KVAcabarAntes(void) {
 }
 void KVAcabarAntesDe(NSURL *u) {
     KVAcabarAntes();
-    if ([porAcabar containsObject:u.lastPathComponent ?: @""] || [porAcabar containsObject:NSNull.null]) dispatch_group_wait(acabando, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+    if ([porAcabar containsObject:KVCompuesta(u.lastPathComponent) ?: @""] || [porAcabar containsObject:NSNull.null]) dispatch_group_wait(acabando, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
 }
 void KVRescatados(void (^al)(NSArray<NSString *> *)) {
     KVAcabarAntes();
@@ -609,8 +638,7 @@ void KVRescatados(void (^al)(NSArray<NSString *> *)) {
 
 KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, KVHuella *antes, NSURL *diario) {
     __block KVGuardar r = KVGuardarSinSitio;
-    [[[NSFileCoordinator alloc] initWithFilePresenter:nil] coordinateWritingItemAtURL:destino options:NSFileCoordinatorWritingForReplacing error:NULL
-        byAccessor:^(NSURL *u) {
+    coordinar(destino, NSFileCoordinatorWritingForReplacing, ^(NSURL *u) {
             KVHuella h = KVHuellaDe(u);
             if (antes && h.tam >= 0 && (h.tam != antes->tam || h.ns != antes->ns)) {
                 r = KVGuardarCambiado;
@@ -636,7 +664,7 @@ KVGuardar KVColocar(NSURL *nuevo, NSURL *destino, KVHuella *antes, NSURL *diario
                 olvidarApuntes(diario, u);
                 if (antes) *antes = KVHuellaDe(u); /* antes de soltarlo: después ya puede ser la de otro */
             }
-        }];
+        });
     return r;
 }
 

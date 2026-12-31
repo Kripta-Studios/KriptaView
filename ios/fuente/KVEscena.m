@@ -140,7 +140,7 @@ void KVGuionEmpezar(UIWindow *w); /* pruebas/guion.m */
         /* se abre el que se pide, pero lo que quedó sin guardar en el de antes no se calla */
         id f = a.userInfo[@"fichero"];
         NSString *n = KVSesionNombre(f);
-        for (UIOpenURLContext *c in o.URLContexts) if ([c.URL.path isEqual:KVSesionRuta(f)]) n = nil; /* es ese mismo: al abrirse se recuperan */
+        for (UIOpenURLContext *c in o.URLContexts) if ([KVCompuesta(c.URL.path) isEqual:KVSesionRuta(f)]) n = nil; /* es ese mismo: al abrirse se recuperan */
         if (n) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [yo.lector avisar:LF(@"quedan_cambios", n)]; });
     } else if (a.userInfo) [self poner:[[KVLector alloc] initConSesion:a.userInfo] animar:NO];
 #ifdef KV_GUION
@@ -233,7 +233,7 @@ static NSURL *deBuzon(NSURL *u) {
 }
 - (void)abrir:(NSURL *)u {
     KVLector *l = self.lector;
-    if (l && !l.fallido && [l.url.URLByStandardizingPath isEqual:u.URLByStandardizingPath]) return; /* ya está delante */
+    if (l && !l.fallido && [KVCompuesta(l.url.URLByStandardizingPath.path) isEqual:KVCompuesta(u.URLByStandardizingPath.path)]) return; /* ya está delante */
     __weak KVEscena *yo = self;
     if (!l) {
         [self poner:[[KVLector alloc] initCon:u] animar:YES];

@@ -93,6 +93,10 @@ KVGuardar KVEscribirEncima(NSURL *nuevo, NSURL *destino, NSURL *diario);
  * otro nombre. Devuelve cuántos ha acabado; en `rescatados`, esos nombres. */
 int KVAcabarPendientes(NSURL *diario, NSURL *rescate, NSMutableArray<NSString *> *_Nullable rescatados);
 NSURL *KVDiario(void);
+extern double KVEsperaSitio; /* segundos que se espera a quien guarda el fichero antes de decir que no se puede */
+/* Rutas y nombres, siempre así al guardarlos y al compararlos: el mismo fichero da la «ñ» en un carácter o en dos según de dónde
+ * salga su URL. */
+NSString *_Nullable KVCompuesta(NSString *_Nullable s);
 /* Eso mismo una sola vez y aparte, con el diario de la aplicación. */
 void KVAcabarAntes(void);
 /* Espera a que acabe si `u` puede ser uno de los que quedaron a medias, 20 segundos como mucho: quien guarda otro puede no

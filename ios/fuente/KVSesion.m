@@ -44,7 +44,7 @@ static void borrar(NSString *n) {
 
 NSDictionary *KVSesionDe(KVApertura *ap, KVGuardado *g) {
     if (!g.hay && !g.notas.borrador && !g.enMarcha) return nil;
-    return @{@"ruta": ap.url.path ?: @"", @"nombre": ap.nombre, @"tamano": @(ap.huella.tam), @"ns": @(ap.huella.ns), @"campos": [g.formulario aLista], @"notas": [g.notas aLista]};
+    return @{@"ruta": KVCompuesta(ap.url.path) ?: @"", @"nombre": ap.nombre, @"tamano": @(ap.huella.tam), @"ns": @(ap.huella.ns), @"campos": [g.formulario aLista], @"notas": [g.notas aLista]};
 }
 void KVSesionEscribir(NSString *n, NSDictionary *s) {
     dispatch_async(KVColaSesiones(), ^{
@@ -133,7 +133,7 @@ static double fecha(NSString *n) {
 
 /* Por la ruta o, si ha cambiado (pasa al actualizar la aplicación, con lo que está en su carpeta), por el nombre y la huella. */
 static BOOL conHuella(NSDictionary *s, KVApertura *ap) { return [s[@"tamano"] isEqual:@(ap.huella.tam)] && [s[@"ns"] isEqual:@(ap.huella.ns)]; }
-static BOOL esDe(NSDictionary *s, KVApertura *ap) { return [s[@"ruta"] isEqual:ap.url.path] || ([s[@"nombre"] isEqual:ap.nombre] && conHuella(s, ap)); }
+static BOOL esDe(NSDictionary *s, KVApertura *ap) { return [s[@"ruta"] isEqual:KVCompuesta(ap.url.path)] || ([s[@"nombre"] isEqual:ap.nombre] && conHuella(s, ap)); }
 
 + (NSArray<KVRecuperable *> *)para:(KVApertura *)ap propia:(NSString *)propia salvo:(NSSet<NSString *> *)salvo {
     NSMutableArray *v = [NSMutableArray new];
