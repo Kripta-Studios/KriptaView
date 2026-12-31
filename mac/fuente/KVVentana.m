@@ -273,8 +273,6 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 
 - (NSDictionary *)estado { return _presentando ? _antes : _visor.estado; }
 
-/* ---------- contraseña ---------- */
-
 - (void)pedirClave { [self pedirClaveOtraVez:NO]; }
 
 - (void)pedirClaveOtraVez:(BOOL)mal {
@@ -306,8 +304,6 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
         [d desbloquear:clave listo:^(BOOL otra) { if (otra) [yo pedirClaveOtraVez:YES]; }];
     }];
 }
-
-/* ---------- lo que flota ---------- */
 
 - (KVBuscador *)buscadorNuevo {
     if (_buscador) return _buscador;
@@ -484,8 +480,6 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     });
 }
 
-/* ---------- del visor ---------- */
-
 /* Cambiar un texto obliga a AppKit a recolocar media ventana (de 2 a 8 ms): nunca dentro de un fotograma del
  * desplazamiento, ni más de unas pocas veces por segundo. El subtítulo, en el acto si es un salto (ir a una página,
  * buscar, volver, cambiar de modo, recargar); desplazándose, cuando ya se ha parado. */
@@ -556,8 +550,6 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
     return NO;
 }
 
-/* ---------- ventana ---------- */
-
 - (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)c context:(void *)x {
     (void)k; (void)o; (void)c; (void)x;
     BOOL plegado = _parteLateral.collapsed;
@@ -602,8 +594,6 @@ static NSString *claveAncho(KVPestana p) { return p == KVIndice ? @"anchoIndice"
 - (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)w { (void)w; return _otros ?: (_otros = [NSUndoManager new]); }
 
 - (IBAction)newWindowForTab:(id)s { [NSDocumentController.sharedDocumentController openDocument:s]; }
-
-/* ---------- barra ---------- */
 
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)t {
     (void)t;
@@ -705,8 +695,6 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
     [m addItem:NSMenuItem.separatorItem];
     mas(L(@"Abrir otro documento"), @"folder.badge.plus", @selector(openDocument:), nil);
 }
-
-/* ---------- órdenes ---------- */
 
 - (void)zoomBarra:(NSToolbarItemGroup *)g { [_visor zoomPaso:g.selectedIndex == 0 ? -1 : 1]; }
 - (void)alternarBusqueda:(id)s { if (_buscador.abierto) [_buscador cerrar]; else [self buscar:s]; }
@@ -874,8 +862,6 @@ static NSImage *simbolo(NSString *n, NSString *d) { return [NSImage imageWithSys
 - (id)supplementalTargetForAction:(SEL)a sender:(id)s {
     return [_visor.lienzo.notas respondsToSelector:a] ? _visor.lienzo.notas : [super supplementalTargetForAction:a sender:s];
 }
-
-/* ---------- presentación ---------- */
 
 - (void)alternarPresentacion {
     if (!_visor.fichero || _entrePantallas) return;

@@ -6,7 +6,7 @@
 #include "ajustes.h"
 #include "ventana.h"
 
-/* ==================== Documento (documento.cpp) ==================== */
+/* Documento (documento.cpp) */
 
 /* De qué fichero viene y cómo estaba, para no escribir encima de lo que haya hecho otro */
 struct Huella { uint64_t disco, fichero, tam, fecha; };
@@ -55,7 +55,7 @@ Pag *pag(int pagina);                     /* NULL si aún no está */
 void pags_pedir(const int *paginas, int n); /* las que se ven: se leen las que falten */
 void pags_vaciar();
 
-/* ==================== Notas (notas.cpp) ==================== */
+/* Notas (notas.cpp) */
 
 /* Una anotación, del documento o nueva. No cambia nunca: al editarla se hace otra. */
 struct Nota {
@@ -127,7 +127,7 @@ void campos_foto(Edicion &e, bool se_guarda);
 void campos_olvidar();
 void campos_otro_doc();                   /* el documento es el recién guardado */
 
-/* ==================== Guardar (guardar.cpp) ==================== */
+/* Guardar (guardar.cpp) */
 
 void guardar();                           /* en su sitio, o una copia si no se puede */
 void guardar_copia();
@@ -136,7 +136,7 @@ void con_cambios(Id seguir_sin, void (*seguir)()); /* si hay cambios, pregunta a
 bool guardar_a_medias();                  /* lo que se ve está en un temporal que no se ha podido llevar a su sitio */
 void guardar_olvidar();
 
-/* ==================== El lector (lector.cpp, vista.cpp) ==================== */
+/* El lector (lector.cpp, vista.cpp) */
 
 enum { M_LEER, M_LAPIZ, M_NOTA };
 struct Lector {

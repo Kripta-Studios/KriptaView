@@ -120,8 +120,6 @@ final class Formulario {
         else cambios.put(c.clave(), x);
     }
 
-    /* ---------- para guardar (Edicion) ---------- */
-
     /** Lo que hay que guardar. Se empieza: después, `guardados` o `noGuardados`. */
     List<Cambio> foto() {
         guardandose = new LinkedHashMap<>(cambios);
@@ -158,8 +156,6 @@ final class Formulario {
         }
         return r;
     }
-
-    /* ---------- por si el sistema cierra la aplicación en segundo plano ---------- */
 
     void escribir(DataOutputStream s) throws IOException {
         s.writeInt(cambios.size());

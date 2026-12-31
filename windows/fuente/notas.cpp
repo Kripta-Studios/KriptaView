@@ -13,8 +13,6 @@ static Vec<Paso> pasos;
 static int hechos;
 static Ficha *dibujo;          /* la del último trazo, mientras se sigue dibujando */
 
-/* ==================== Notas ==================== */
-
 template <class T> static T *copia(const T *v, int n) {
     if (!v || n <= 0) return nullptr;
     T *r = static_cast<T *>(pedir(size_t(n) * sizeof(T)));
@@ -77,8 +75,6 @@ static bool pendiente(const Ficha *f) { return !igual(f->antes, f->ahora); }
 static bool completa(const Nota *n) { return n->clase == KV_NOTA_ICONO || n->n_cuadros || n->n_puntos; }
 /* Una que solo estaba en el fichero y no se sabe volver a crear no puede «desborrarse» una vez guardada */
 static bool posible(const Ficha *f, const Nota *n) { return !n || f->antes || completa(n); }
-
-/* ==================== Fichas ==================== */
 
 static Ficha *conocida(const kv_nota &n, int pagina) {
     for (Ficha *f : fichas) if (f->antes && f->id == n.id && n.id > 0 && f->antes->pagina == pagina) return f;
@@ -174,8 +170,6 @@ Ficha *nota_en(int pagina, float x, float y, float margen) {
     return nullptr;
 }
 
-/* ==================== Deshacer ==================== */
-
 bool edicion_puede(bool rehacer) { return rehacer ? hechos < pasos.n : hechos > 0; }
 
 void deshacer(bool rehacer) {
@@ -194,8 +188,6 @@ void deshacer(bool rehacer) {
     if (!se_ve) vista_ir_pagina(pagina, false); /* que se vea qué ha cambiado */
     lector_cambian_las_notas();
 }
-
-/* ==================== Lo seleccionado ==================== */
 
 static bool se_puede() {
     if (!lec.doc->guardable) avisar(t(T_no_rellenable), true);
@@ -241,8 +233,6 @@ void nota_marcar(int clase, int color) {
     marcar(seleccion_tramo(), clase, color, nullptr);
     seleccion_quitar();
 }
-
-/* ==================== Escribir una ==================== */
 
 static struct { int que, pagina; float x, y; Ficha *f; Tramo sel; } esc; /* que: 0 comentar lo seleccionado, 1 suelta, 2 cambiar */
 
@@ -320,8 +310,6 @@ void nota_poner(int pagina, float x, float y) {
     esc.y = y;
     escribir(T_n_icono, L"");
 }
-
-/* ==================== La hoja de una ==================== */
 
 static Ficha *vista;
 
@@ -425,8 +413,6 @@ void nota_orden(int orden, intptr_t dato) {
     }
 }
 
-/* ==================== A mano ==================== */
-
 static struct { bool hay; int pagina; Vec<kv_punto> v; } tz;
 
 bool trazo_en_marcha() { return tz.hay; }
@@ -489,8 +475,6 @@ bool borrar_en(int pagina, float x, float y, float margen) {
     poner(f, nullptr);
     return true;
 }
-
-/* ==================== Dibujar lo pendiente ==================== */
 
 static kv_tema tema;
 static uint32_t papel;
@@ -637,8 +621,6 @@ void notas_dibujar(int pagina, const D2D1_MATRIX_3X2_F &, float zoom) {
     }
     if (tz.hay && tz.pagina == pagina) trazar(tz.v.v, nullptr, 0, tz.v.n, tono(uint32_t(lec.lapiz)), 2);
 }
-
-/* ==================== Para guardar ==================== */
 
 Edicion::~Edicion() {
     for (kv_cambio &c : campos) free(const_cast<char *>(c.valor));

@@ -34,8 +34,6 @@ static void selector(unsigned id, float x, float y, float w, const Id *n, const 
     }
 }
 
-/* ==================== Panel lateral ==================== */
-
 static kv_entrada *indice;
 static int n_indice = -1;      /* -1: sin leer */
 static bool leyendo_indice, *plegada;
@@ -266,8 +264,6 @@ bool panel_orden(int orden, intptr_t dato) {
     return true;
 }
 
-/* ==================== Ajustes de lectura ==================== */
-
 enum { TONO = N_HOJA + 61, SATURACION, BRILLO };
 static float hsv[3];
 
@@ -404,8 +400,6 @@ static void poner_propio() {
     ajustes.color_pagina = kv_tema_fondo_propio(uint32_t(ajustes.color_propio));
 }
 
-/* ==================== Capas ==================== */
-
 static kv_capa *capas;
 static int n_capas;
 
@@ -464,8 +458,6 @@ void hoja_capas() {
     leer_capas();
     hoja_abrir(T_capas, montar_capas, 480);
 }
-
-/* ==================== Adjuntos ==================== */
 
 static float montar_adjuntos(float x, float y0, float w) {
     if (!lec.doc) return 60;
@@ -535,8 +527,6 @@ void adjunto_guardar(int id, const wchar_t *nombre) {
         delete r;
     }, SAL_ESPERA);
 }
-
-/* ==================== Propiedades ==================== */
 
 struct Dato { Id id; Txt s; };
 static Vec<Dato> datos;
@@ -624,8 +614,6 @@ void hoja_propiedades() {
     });
 }
 
-/* ==================== Atajos ==================== */
-
 static float montar_atajos(float x, float y0, float w) {
     struct A { Id id; const wchar_t *es, *en; };
     static const A V[] = {
@@ -667,8 +655,6 @@ static float montar_atajos(float x, float y0, float w) {
 }
 
 void hoja_atajos() { hoja_abrir(T_atajos, montar_atajos, 520); }
-
-/* ==================== Órdenes ==================== */
 
 bool hoja_orden(int orden, intptr_t dato) {
     switch (orden) {

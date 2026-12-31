@@ -122,8 +122,6 @@ final class Almacen {
         }
     }
 
-    /* ---------- ajustes ---------- */
-
     /** El de la aplicación (Actividad), que no tiene que ver con el de la página. */
     int aspecto() { return ajustes.getInt("aspecto", Actividad.DEL_SISTEMA); }
 

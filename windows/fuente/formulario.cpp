@@ -61,8 +61,6 @@ bool campo_marcado(const kv_campo &c) {
     return x->marca && (x->id == c.id || (c.tipo == KV_CAMPO_CASILLA && !x->valor.vacio() && c.valor && !wcscmp(x->valor, a16(c.valor))));
 }
 
-/* ==================== Cálculos ==================== */
-
 /* Los totales son una vista de los cambios: al guardar los vuelve a hacer el núcleo */
 static void calcular() {
     if (calculando) {
@@ -127,8 +125,6 @@ static void poner(const kv_campo &c, const wchar_t *valor, bool marca, bool orig
     calcular();
     repintar();
 }
-
-/* ==================== La barra ==================== */
 
 /* Un campo copiado, que la página puede salir de la caché mientras se escribe en él */
 struct Copia {
@@ -289,8 +285,6 @@ void campo_seguir(int paso) {
     });
 }
 
-/* ==================== Elegir de una lista ==================== */
-
 static Copia el;
 
 void campo_opcion(int i) {
@@ -329,8 +323,6 @@ bool campo_usar(int pagina, int id) {
     else elegir(pagina, *c);
     return true;
 }
-
-/* ==================== Cómo se ven ==================== */
 
 /* Colocado como lo dejará el núcleo al guardar: los mismos renglones en el mismo sitio y con los anchos de Helvetica o de
  * Courier, aunque en pantalla se dibuje con Arial o Courier New. */
@@ -487,8 +479,6 @@ void campos_dibujar(int pagina) {
         } else vt.d->FillRectangle(r, pincel(color(C_ACENTO, 0.1f)));
     }
 }
-
-/* ==================== Para guardar ==================== */
 
 const Vec<Cambio> &campos_cambiados() { return cambios; }
 

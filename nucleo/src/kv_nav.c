@@ -69,8 +69,6 @@ void *kv_crecer(void *v, int n, int *cap, size_t tam) {
     return r;
 }
 
-/* ==================== Lectura con presupuesto ==================== */
-
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define CON_SANEADOR 1
@@ -229,8 +227,6 @@ void kv_sin_prisa(kv_lector *l) {
     l->gastado = 0;
     l->limite = INFINITY;
 }
-
-/* ==================== Páginas ==================== */
 
 static bool poner_pagina(struct kv_nav *v, int pagina, int obj, int her) {
     if (obj <= 0 || obj >= v->n_obj) return false;
@@ -530,8 +526,6 @@ bool kv_caja(const bp_page_resolved *p, const double r[4], kv_rect *c) {
     return false;
 }
 
-/* ==================== Metadatos ==================== */
-
 static bool empieza_en(const uint8_t *d, size_t n, size_t p, const char *que) {
     size_t m = strlen(que);
     return p <= n && n - p >= m && memcmp(d + p, que, m) == 0;
@@ -630,8 +624,6 @@ char *kv_doc_meta(kv_doc *d, const char *clave) {
     return r;
 }
 
-/* ==================== Árboles de nombres y de números ==================== */
-
 void kv_arbol(kv_lector *l, const bp_val *raiz, const char *lista, kv_arbol_hoja fn, void *ctx) {
     int *pila = NULL, np = 0, cap = 0, n_obj = l->b->xref_cap;
     uint8_t *vistos = NULL;
@@ -664,8 +656,6 @@ void kv_arbol(kv_lector *l, const bp_val *raiz, const char *lista, kv_arbol_hoja
     free(pila);
     free(vistos);
 }
-
-/* ==================== Etiquetas ==================== */
 
 typedef struct haciendo { rotulos *r; int cap; } haciendo;
 
@@ -750,8 +740,6 @@ char *kv_doc_etiqueta(kv_doc *d, int pagina) {
     if (r.estilo) kv_numero(&b, r.numero, r.estilo);
     return kv_buf_fin(&b);
 }
-
-/* ==================== Destinos ==================== */
 
 static uint64_t hash(const char *s, size_t n) {
     uint64_t h = 14695981039346656037u;
@@ -953,8 +941,6 @@ static bool situar(kv_lector *l, bp_arena *ar, const crudo *c, kv_destino *r) {
     return true;
 }
 
-/* ==================== Acciones ==================== */
-
 static const char *base_uri(kv_lector *l) {
     if (!l->base_leida) {
         l->base_leida = true;
@@ -1001,8 +987,6 @@ int kv_accion_pagina(kv_lector *l, bp_arena *ar, const bp_val *dic) {
     free(uri);
     return r.pagina;
 }
-
-/* ==================== Índice ==================== */
 
 int kv_doc_indice(kv_doc *d, kv_entrada **lista) {
     typedef struct pendiente { int obj, nivel; } pendiente;
@@ -1065,8 +1049,6 @@ void kv_indice_liberar(kv_entrada *lista, int n) {
     }
     free(lista);
 }
-
-/* ==================== Anotaciones ==================== */
 
 bool kv_anotacion_visible(kv_lector *l, bp_arena *ar, const bp_val *an) {
     if (bp_val_int(kv_de(l, ar, an, "F"), 0) & (2 | 32)) return false; /* Hidden, NoView */
@@ -1149,8 +1131,6 @@ void kv_enlaces_liberar(kv_enlace *lista, int n) {
     for (int i = 0; lista && i < n; i++) free(lista[i].uri);
     free(lista);
 }
-
-/* ==================== Fin ==================== */
 
 void kv_nav_olvidar(kv_doc *d) {
     struct kv_nav *v = d->nav;

@@ -2,8 +2,6 @@
 #import "KVFormulario.h"
 #import "KVNotas.h"
 
-/* ---------- datos de una página ---------- */
-
 @implementation KVDatos {
     KVFichero *_f;
     kv_enlace *_e;
@@ -37,8 +35,6 @@
     if (_ca) kv_campos_liberar(_ca, _nCampos);
 }
 @end
-
-/* ---------- marcas de una hoja ---------- */
 
 @interface KVMarcas : NSObject { @public CAShapeLayer *seleccion, *hallazgos, *actual, *clips; NSUInteger version; CGSize tam; int giro; BOOL usada; } @end
 @implementation KVMarcas @end
@@ -121,8 +117,6 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     [self accesibleCambio];
 }
 
-/* ---------- texto y enlaces en segundo plano ---------- */
-
 - (KVDatos *)datos:(int)p { return _datos[@(p)]; }
 
 - (void)datos:(int)p listos:(void (^)(KVDatos *))hacer {
@@ -179,8 +173,6 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
         for (int i = 0; i < y.visor.nHojas && i < 12; i++) [y datos:y.visor.hojas[i].pagina listos:nil];
     });
 }
-
-/* ---------- marcas: selección y hallazgos ---------- */
 
 - (void)marcasYa {
     [CATransaction begin];
@@ -303,8 +295,6 @@ static BOOL antes(lugar a, lugar b) { return a.p < b.p || (a.p == b.p && a.i < b
     _version++;
     [self marcasYa];
 }
-
-/* ---------- selección ---------- */
 
 - (BOOL)haySeleccion { return _hay && (antes(_a0, _a1) || antes(_foco, _a0) || antes(_a1, _foco)); }
 
@@ -463,8 +453,6 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
         [s seleccionCambio];
     }];
 }
-
-/* ---------- ratón ---------- */
 
 - (const kv_enlace *)enlaceEn:(NSPoint)p pagina:(int *)pagina {
     float x, y;
@@ -705,8 +693,6 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     [_visor encuadrar:c pagina:pag desde:p];
 }
 
-/* ---------- menú contextual y servicios ---------- */
-
 - (NSMenu *)menuForEvent:(NSEvent *)e {
     if (_notas.activo) return nil;
     NSMenu *m = [NSMenu new];
@@ -783,8 +769,6 @@ static void grano(const kv_texto *t, int g, int i, int *a, int *b) {
     NSString *s = KVTexto(kv_texto_utf8(t, a, b));
     if (s.length) [self showDefinitionForAttributedString:[[NSAttributedString alloc] initWithString:s] atPoint:p];
 }
-
-/* ---------- teclado ---------- */
 
 - (void)keyDown:(NSEvent *)e {
     if ([_notas tecla:e] || [_visor.delegado visor:_visor tecla:e]) return;

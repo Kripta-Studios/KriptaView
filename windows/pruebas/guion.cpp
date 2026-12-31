@@ -154,8 +154,6 @@ static int por_tamano(const void *a, const void *b) {
     return x < y ? -1 : x > y;
 }
 
-/* ==================== La tarjeta ==================== */
-
 /* Ninguna prueba usa la del equipo. La de aquí es Direct3D 12 por software, que se puede perder de verdad cuando se pide. */
 static ID3D12Device5 *tarjeta;
 

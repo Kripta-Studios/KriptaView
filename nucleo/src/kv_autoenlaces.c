@@ -23,8 +23,6 @@ static uint32_t en_direccion(uint32_t u) {
     return u != 0xFFFD && kv_uni_es_letra(u) && !kv_uni_es_cjk(u) && !kv_uni_es_hangul(u) ? u : 0;
 }
 
-/* ==================== De una línea a otra ==================== */
-
 static bool empieza(const kv_texto *t, int i, const char *s) {
     for (; *s; s++, i++)
         if (i >= t->n || menor(t->cars[i].u) != (uint32_t)*s || (s[1] && (t->cars[i].marcas & KV_CAR_FIN_LINEA))) return false;
@@ -75,8 +73,6 @@ static bool sigue_abajo(const kv_texto *t, int i, bool completa) {
     trozo q = clase_trozo(t, i + 1);
     return q == URL || (!completa && alnum(v)) || (u == '/' && q == PALABRA && alnum(v) && menor(v) == v);
 }
-
-/* ==================== Una dirección ==================== */
 
 typedef struct tramo { int desde, hasta; } tramo; /* caracteres [desde, hasta) */
 
@@ -160,8 +156,6 @@ static bool correo(const kv_texto *t, int i, int minimo, tramo *r) {
     *r = (tramo){a, b};
     return true;
 }
-
-/* ==================== La página ==================== */
 
 static char *uri_de(const kv_texto *t, tramo r, const char *delante) {
     kv_buf b = {0};

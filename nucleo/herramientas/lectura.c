@@ -46,8 +46,6 @@ static void dormir_hasta(double t) {
     }
 }
 
-/* ---------- texturas: memoria y nada más ---------- */
-
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static size_t g_bytes, g_pico;
 typedef struct textura { size_t n; uint8_t *px; } textura;
@@ -79,8 +77,6 @@ static void soltar(void *ctx, void *x) {
     free(t);
 }
 static void repintar(void *ctx) { (void)ctx; }
-
-/* ---------- un fotograma ---------- */
 
 typedef struct lector { kv_vista *v; kv_teselas *t; int w, h; bool gesto; } lector;
 typedef struct marca { double ui, vacio, borroso; } marca;
@@ -117,8 +113,6 @@ static marca fotograma(lector *l, double velocidad) {
     }
     return r;
 }
-
-/* ---------- guion ---------- */
 
 static int cmp(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;

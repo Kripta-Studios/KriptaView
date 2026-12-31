@@ -34,8 +34,6 @@ bool kva_cambiar_doc(kva_encuadre *e, kv_doc *nuevo) {
     return true;
 }
 
-/* ---------- filas ---------- */
-
 int kva_fila(const kva_encuadre *e, int p) {
     if (e->columnas == 1) return p;
     return e->portada ? (p + 1) / 2 : p / 2;
@@ -77,8 +75,6 @@ static void tam_fila(const kva_encuadre *e, int f, double *w, double *h) {
         *h = fmax(*h, ph);
     }
 }
-
-/* ---------- disposición ---------- */
 
 void kva_ventana(kva_encuadre *e, int ancho, int alto, double rs, double ri, double rv) {
     if (ancho <= 0 || alto <= 0) return;
@@ -135,8 +131,6 @@ double kva_zoom_ajuste(kva_encuadre *e, kv_ajuste a) {
     return r;
 }
 
-/* ---------- barra de desplazamiento ---------- */
-
 void kva_recorrido(const kva_encuadre *e, double *pos, double *total) {
     double y, alto;
     kv_vista_posicion(e->v, NULL, &y, NULL, &alto);
@@ -159,8 +153,6 @@ void kva_poner_recorrido(kva_encuadre *e, double pos) {
     kva_recorrido(e, &p, &total);
     if (total > 0.0) kv_vista_desplazar(e->v, 0.0, entre(pos, 0.0, total) - p, NULL, NULL);
 }
-
-/* ---------- ir a ---------- */
 
 void kva_ir_pagina(kva_encuadre *e, int pagina) {
     e->lado = 0.0;
@@ -186,8 +178,6 @@ void kva_mostrar(kva_encuadre *e, int pagina, kv_rect c) {
     kv_vista_mostrar(e->v, pagina, c);
 }
 
-/* ---------- puntos ---------- */
-
 bool kva_a_pagina(kva_encuadre *e, double x, double y, int *pagina, float *px, float *py) {
     return kv_vista_a_pagina(e->v, x - e->lado, y, pagina, px, py);
 }
@@ -196,8 +186,6 @@ void kva_a_pantalla(kva_encuadre *e, int pagina, double px, double py, double *x
     kv_vista_a_pantalla(e->v, pagina, (float)px, (float)py, x, y);
     if (x) *x += e->lado;
 }
-
-/* ---------- hojas ---------- */
 
 /* Una fila vecina en modo página, tal como quedará al llegar a ella. */
 static int fila_al_lado(const kva_encuadre *e, int f, int lado, kv_hoja *h, int tope) {
@@ -254,8 +242,6 @@ int kva_hojas(kva_encuadre *e, double margen, double velocidad, kv_hoja *h, int 
     *n_visibles = v;
     return n;
 }
-
-/* ---------- texto ---------- */
 
 int kva_parrafos(const kv_texto *t, int largo, int *fin, int tope) {
     int n = kv_texto_n(t), k = 0, desde = 0, linea = 0;

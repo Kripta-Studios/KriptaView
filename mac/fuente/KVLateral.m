@@ -3,8 +3,6 @@
 #import "KVEstilo.h"
 #import "KVExtras.h"
 
-/* ---------- miniaturas ---------- */
-
 @interface KVCelda : NSTableCellView { @public CALayer *imagen; NSTextField *numero; NSImageView *cinta; int pagina; CGSize puesto; int giro; BOOL actual; } - (void)senalar:(BOOL)si; @end
 @implementation KVCelda
 - (instancetype)initWithFrame:(NSRect)r {
@@ -67,8 +65,6 @@
     [CATransaction commit];
 }
 @end
-
-/* ---------- índice ---------- */
 
 @interface KVNodo : NSObject { @public NSString *titulo; NSMutableArray<KVNodo *> *hijos; kv_destino destino; BOOL abierto; int orden; } @end
 @implementation KVNodo @end
@@ -308,8 +304,6 @@
 
 - (void)documentoCambiado { if (_visible) [self mostrar]; }
 
-/* ---------- miniaturas ---------- */
-
 - (void)altura { /* una sola altura: calcular la de cada página costaría en documentos enormes */
     float w = 1, h = 1.4f;
     KVFichero *f = _visor.fichero;
@@ -414,8 +408,6 @@
     return c;
 }
 
-/* ---------- índice ---------- */
-
 - (void)crearIndice {
     _indice = [[NSOutlineView alloc] initWithFrame:self.view.bounds];
     _indice.accessibilityLabel = L(@"Índice");
@@ -511,8 +503,6 @@
     return m;
 }
 
-/* ---------- marcadores ---------- */
-
 - (void)crearMarcas {
     _marcas = [[KVTabla alloc] initWithFrame:self.view.bounds];
     __weak KVLateral *yo = self;
@@ -559,8 +549,6 @@
     NSInteger i = [s isKindOfClass:NSMenuItem.class] ? _marcas.clickedRow : _marcas.selectedRow;
     if (i >= 0 && _alQuitar) _alQuitar([self marca:i]);
 }
-
-/* ---------- selección en los dos sentidos ---------- */
 
 - (void)tableViewSelectionDidChange:(NSNotification *)n {
     BOOL marca = n.object == _marcas;

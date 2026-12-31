@@ -7,8 +7,6 @@
 #include <limits.h>
 #include <time.h>
 
-/* ==================== Caché ==================== */
-
 enum { TOPE_TEXTOS = 16 << 20, TOPE_LETRAS = 8 << 20, CUBOS = 512 };
 
 typedef struct entrada {
@@ -227,8 +225,6 @@ const kv_texto *kv_doc_texto(kv_doc *d, int pagina) {
     return t;
 }
 
-/* ==================== Letras para buscar ==================== */
-
 /* Cuatro bytes con el largo y los caracteres en UTF-8, que en texto corriente es un byte por letra. Los que llevan marcas
  * van tras un byte 0x10..0x1F con ellas; también los menores de 0x20, que si no se confundirían. */
 static uint8_t *compactar(const kv_car *c, int n, size_t *bytes) {
@@ -417,8 +413,6 @@ void kv_textos_liberar(kv_doc *d) {
     d->textos = NULL;
 }
 
-/* ==================== Líneas y bloques ==================== */
-
 static float en_u(const kv_linea *l, float x, float y) { return x * l->dx + y * l->dy; }
 static float en_v(const kv_linea *l, float x, float y) { return -x * l->dy + y * l->dx; }
 
@@ -525,8 +519,6 @@ const kv_linea *kv_texto_linea_de(const kv_texto *t, int i) {
     return &t->lineas[lo];
 }
 
-/* ==================== Puntos ==================== */
-
 static float fuera(float x, float a, float b) { return x < a ? a - x : x > b ? x - b : 0; }
 
 /* Un punto que está dentro de dos líneas: una nota pequeña junto a un título, o renglones muy juntos. Es de la que tiene ahí
@@ -628,8 +620,6 @@ bool kv_texto_bloque(const kv_texto *t, float x, float y, kv_rect *caja) {
     return true;
 }
 
-/* ==================== Palabras y líneas ==================== */
-
 /* Comillas, rayas y puntos suspensivos: en chino y japonés van a cuerpo entero y sin espacios. */
 static bool puntuacion_ancha(uint32_t u) { return u == 0x2014 || u == 0x2015 || (u >= 0x2018 && u <= 0x201D) || u == 0x2025 || u == 0x2026; }
 
@@ -701,8 +691,6 @@ void kv_texto_linea(const kv_texto *t, int i, int *desde, int *hasta) {
     *desde = l->desde;
     *hasta = l->hasta;
 }
-
-/* ==================== Cajas y copia ==================== */
 
 static bool recortar(const kv_texto *t, int *desde, int *hasta) {
     if (!t) return false;

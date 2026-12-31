@@ -2,8 +2,6 @@
 /* Abrir y cerrar documentos, sus texturas y lo que se lee de cada página. */
 #include "aplicacion.h"
 
-/* ==================== Texturas ==================== */
-
 /* Se piden y se sueltan sin parar al desplazarse, y todas miden casi lo mismo: las sueltas se guardan para la siguiente */
 static SRWLOCK cerrojo = SRWLOCK_INIT;
 static struct Suelta { uint8_t *px; size_t n; } sueltas[6];
@@ -77,8 +75,6 @@ ID2D1Bitmap *textura(Textura *t) {
     return t->de == generacion ? t->b : nullptr;
 }
 
-/* ==================== Documento ==================== */
-
 static size_t tope_teselas() { /* 1/32 de la memoria, entre 64 y 256 MB, como en Android */
     MEMORYSTATUSEX m;
     m.dwLength = sizeof(m);
@@ -138,8 +134,6 @@ Txt etiqueta(const Doc *d, int p) {
     if (d->etiquetas && p >= 0 && p < d->paginas && d->etiquetas[p]) return a16(d->etiquetas[p]);
     return forma(L"%d", p + 1);
 }
-
-/* ==================== Lo que se lee de cada página ==================== */
 
 enum { PAGS = 24 };
 static Vec<Pag *> pags;

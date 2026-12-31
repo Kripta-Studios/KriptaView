@@ -103,8 +103,6 @@ bool kv_imagen_tam(const kv_imagen *im, int *ancho, int *alto) {
     return true;
 }
 
-/* ==================== Píxeles ==================== */
-
 static int paeth(int a, int b, int c) {
     int p = a + b - c, x = abs(p - a), y = abs(p - b), z = abs(p - c);
     return x <= y && x <= z ? a : y <= z ? b : c;

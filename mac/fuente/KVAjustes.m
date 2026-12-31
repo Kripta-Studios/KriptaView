@@ -135,8 +135,6 @@ enum { OTRO = 4 };
     self.preferredContentSize = self.view.fittingSize;
 }
 
-/* ---------- colores ---------- */
-
 - (void)leerColor {
     NSNumber *n = [NSUserDefaults.standardUserDefaults objectForKey:@"fondo"];
     kv_tema t = _v.visor.tema;
@@ -182,8 +180,6 @@ enum { OTRO = 4 };
     [self poner];
     _muestra.tema = kv_tema_fondo_propio(self.rgb);
 }
-
-/* ---------- disposición ---------- */
 
 - (void)disponer:(NSInteger)i {
     KVVisor *v = _v.visor;

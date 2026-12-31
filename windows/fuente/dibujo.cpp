@@ -39,8 +39,6 @@ IDWriteFactory3 *letras() {
     return dw;
 }
 
-/* ==================== Colores ==================== */
-
 static bool es_oscuro;
 static const uint32_t CLAROS[] = {0x4a4fa3, 0xffffff, 0xe1e0ff, 0x1c1d4f, 0xfbf8ff, 0xf0edf7, 0xe4e1ec, 0x1b1b21, 0x5c5b66, 0xc8c5d0, 0xba1a1a, 0xe3e2e8, 0xffc400, 0xff7a00};
 static const uint32_t OSCUROS[] = {0xc0c2ff, 0x1b1f72, 0x33378a, 0xe1e0ff, 0x131318, 0x1f1f25, 0x2e2d35, 0xe5e1e9, 0xb0adb9, 0x47464f, 0xffb4ab, 0x0e0e11, 0xffc400, 0xff7a00};
@@ -84,8 +82,6 @@ void tema_leer() {
     DwmSetWindowAttribute(vt.h, 35 /* DWMWA_CAPTION_COLOR, desde Windows 11 */, &barra, sizeof(barra));
     repintar();
 }
-
-/* ==================== Letras ==================== */
 
 IDWriteTextFormat *formato(float tam, bool medio) {
     struct F { float tam; bool medio; IDWriteTextFormat *f; };
@@ -188,8 +184,6 @@ void pinta_texto(const wchar_t *s, int n, D2D1_RECT_F c, float tam, D2D1_COLOR_F
     IDWriteTextLayout *l = compuesto(s, n, c.right - c.left, c.bottom - c.top, tam, marcas);
     if (l) vt.d->DrawTextLayout(D2D1::Point2F(c.left, c.top), l, pincel(col), D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
-
-/* ==================== Iconos ==================== */
 
 static const char *const TRAZADOS[] = {
     "",
@@ -302,8 +296,6 @@ ID2D1SolidColorBrush *pincel(D2D1_COLOR_F c) {
     brocha->SetColor(c);
     return brocha;
 }
-
-/* ==================== La tarjeta ==================== */
 
 /* El controlador de la tarjeta puede tardar medio segundo en estar listo, y dibujar por software, 50 ms. Se empieza por software
  * y, con lo primero ya en pantalla, se prepara la tarjeta en otro hilo: las dos cosas a la vez se esperarían una a la otra. */

@@ -16,8 +16,6 @@ static void velo(int k, float alfa) {
 /* De dónde venía el foco, para devolverlo al cerrar */
 static unsigned foco_menu, foco_hoja, foco_dialogo;
 
-/* ==================== Menú ==================== */
-
 static Menu menu;
 static bool hay_menu, enfocar_menu;
 static float menu_x, menu_y;
@@ -131,8 +129,6 @@ static void montar_menu() {
     }
 }
 
-/* ==================== Hoja ==================== */
-
 static float (*hoja_montar)(float, float, float);
 static Id hoja_nombre;
 static float hoja_ancho, hoja_t, hoja_alto;
@@ -202,8 +198,6 @@ static void montar_hoja() {
         animar();
     }
 }
-
-/* ==================== Diálogo ==================== */
 
 static Dialogo dlg;
 static bool hay_dialogo;
@@ -312,8 +306,6 @@ static void montar_dialogo() {
         if (dlg.b[i]) p_boton(N_DIALOGO + 1 + unsigned(i), caja(x + bx[i], y + 44 * float(fila[i]), bw[i], 40), t(dlg.b[i]), O_DIALOGO, i, false);
     zona_cerrar();
 }
-
-/* ==================== Las tres ==================== */
 
 void encima_fuera() {
     if (!hay_menu && !hoja_montar && !hay_dialogo) return;

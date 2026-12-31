@@ -14,8 +14,6 @@ enum {
     ENTERO = 16 << 20
 };
 
-/* ==================== Nombres ==================== */
-
 /* Invisibles o que cambian el sentido de la escritura: «factura<RLO>fdp.exe» se lee «facturaexe.pdf». */
 static bool enganosa(uint32_t u) {
     return (u >= 0x200B && u <= 0x200F) || (u >= 0x202A && u <= 0x202E) || (u >= 0x2060 && u <= 0x206F) || u == 0x061C ||
@@ -71,8 +69,6 @@ static char *tipo_limpio(char *s) {
     free(s);
     return NULL;
 }
-
-/* ==================== Lista ==================== */
 
 typedef struct lista { kv_adjunto *v; int n, cap; } lista;
 
@@ -154,8 +150,6 @@ void kv_adjuntos_liberar(kv_adjunto *v, int n) {
     }
     free(v);
 }
-
-/* ==================== Guardar ==================== */
 
 typedef struct salida { int fd; int64_t tope, escritos; uint64_t resumen; bool entero; } salida; /* fd < 0: solo se resume */
 

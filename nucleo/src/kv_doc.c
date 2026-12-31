@@ -14,8 +14,6 @@
 #include <sys/vfs.h>
 #endif
 
-/* ==================== Abrir y cerrar ==================== */
-
 void kv_caja_visible(const bp_page_resolved *p, double c[4]) {
     const double *m = p->media_box, *b = p->has_crop_box ? p->crop_box : m;
     c[0] = fmin(b[0], b[2]);
@@ -831,8 +829,6 @@ void kv_doc_soltar_memoria(kv_doc *d) {
     }
     kv_devolver_memoria();
 }
-
-/* ==================== Dibujo ==================== */
 
 static void a_bgra(uint8_t *px, size_t n) {
     for (size_t i = 0; i < n; i++, px += 4) {

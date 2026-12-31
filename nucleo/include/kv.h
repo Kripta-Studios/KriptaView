@@ -26,7 +26,7 @@ typedef struct kv_rect { float x0, y0, x1, y1; } kv_rect;
 /* Cuadrilátero (el texto puede ir girado): inicio-arriba, fin-arriba, fin-abajo, inicio-abajo. */
 typedef struct kv_cuad { float x[4], y[4]; } kv_cuad;
 
-/* ==================== Documento (kv_doc.c) ==================== */
+/* Documento (kv_doc.c) */
 
 typedef struct kv_doc kv_doc;
 
@@ -120,7 +120,7 @@ int kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 struct kv_motor;
 kv_err kv_doc_acoplar_motor(kv_doc *d, const struct kv_motor *motor, const char *contrasena);
 
-/* ==================== Índice y enlaces (kv_nav.c) ==================== */
+/* Índice y enlaces (kv_nav.c) */
 
 /* Los destinos salen ya resueltos: con nombre (/Dests y /Names) o por acción GoTo. NextPage y PrevPage dan la página de al
  * lado de la del enlace; FirstPage y LastPage, la primera y la última. Lo demás (otros ficheros, programas, JavaScript,
@@ -143,7 +143,7 @@ typedef struct kv_enlace { kv_rect caja; kv_destino destino; char *uri; } kv_enl
 int kv_doc_enlaces(kv_doc *d, int pagina, kv_enlace **lista); /* bloquea */
 void kv_enlaces_liberar(kv_enlace *lista, int n);
 
-/* ==================== Anotaciones (kv_anotaciones.c) ==================== */
+/* Anotaciones (kv_anotaciones.c) */
 
 typedef struct kv_punto { float x, y; } kv_punto;
 
@@ -179,7 +179,7 @@ typedef struct kv_nota {
 int kv_doc_notas(kv_doc *d, int pagina, kv_nota **lista); /* bloquea */
 void kv_notas_liberar(kv_nota *lista, int n);
 
-/* ==================== Capas (kv_capas.c) ==================== */
+/* Capas (kv_capas.c) */
 
 /* Contenido opcional: lo que se puede encender y apagar por separado (planos, idiomas, marcas de agua). Una fila por capa o
  * rótulo, en el orden y con los niveles que dice el documento; una capa puede salir en más de una. */
@@ -206,7 +206,7 @@ void kv_doc_capas_reponer(kv_doc *d);           /* todas como las trae el docume
 /* Cambia cada vez que lo hace el aspecto del documento. No bloquea. */
 unsigned kv_doc_version(const kv_doc *d);
 
-/* ==================== Adjuntos (kv_adjuntos.c) ==================== */
+/* Adjuntos (kv_adjuntos.c) */
 
 typedef struct kv_adjunto {
     int id;                    /* para kv_doc_adjunto_guardar */
@@ -228,7 +228,7 @@ void kv_adjuntos_liberar(kv_adjunto *lista, int n);
  * un error, quien llama borra lo escrito. `escritos` puede ser NULL. No impide leer ni dibujar el documento. Bloquea. */
 kv_err kv_doc_adjunto_guardar(kv_doc *d, int id, int fd, int64_t tope, int64_t *escritos);
 
-/* ==================== Formularios (kv_formularios.c) ==================== */
+/* Formularios (kv_formularios.c) */
 
 typedef enum kv_campo_tipo {
     KV_CAMPO_TEXTO = 0, KV_CAMPO_CASILLA, KV_CAMPO_RADIO, KV_CAMPO_DESPLEGABLE, KV_CAMPO_LISTA, KV_CAMPO_BOTON,
@@ -279,7 +279,7 @@ float kv_campo_cuerpo(const kv_campo *c, const char *valor);
 /* Lo que avanza un carácter, en milésimas del tamaño, con la letra de los campos: Courier si `fija` y si no Helvetica. */
 int kv_letra_ancho(uint32_t unicode, bool fija);
 
-/* ==================== Guardar cambios (kv_escribir.c) ==================== */
+/* Guardar cambios (kv_escribir.c) */
 
 /* Un campo relleno. Texto: el nuevo. Desplegable y lista: una de las opciones, como se leen (o cualquier texto si es
  * editable). Casilla y radio: NULL o "" la desmarca y lo demás la marca, y se desmarcan las otras de su grupo. */
@@ -401,7 +401,7 @@ int kv_doc_rasgos(kv_doc *d);
  * más que el final del fichero y, si va cifrado, su tabla de referencias, pero bloquea. */
 kv_err kv_doc_guardable(kv_doc *d);
 
-/* ==================== Firmas digitales (kv_firmas.c) ==================== */
+/* Firmas digitales (kv_firmas.c) */
 
 typedef enum kv_firma_estado {
     KV_FIRMA_CUADRA,         /* lo firmado sigue tal cual, y lo firmó quien tiene la clave de ese certificado */
@@ -449,7 +449,7 @@ kv_err kv_doc_copiar_firmado(kv_doc *d, int64_t largo, const char *ruta, int fd)
  * ve. Dibuja las dos: bloquea. */
 int kv_doc_comparar(kv_doc *a, int pagina_a, kv_doc *b, int pagina_b, kv_rect *caja);
 
-/* ==================== Texto (kv_texto.c) ==================== */
+/* Texto (kv_texto.c) */
 
 typedef struct kv_texto kv_texto;   /* texto de una página, inmutable y con cuenta de referencias */
 
@@ -524,7 +524,7 @@ typedef enum kv_cerca {
 } kv_cerca;
 kv_cerca kv_busqueda_cercano(kv_busqueda *b, int pagina, int car, int sentido, kv_hallazgo *h, int *numero, int *total);
 
-/* ==================== Vista: disposición, zoom y desplazamiento (kv_vista.c) ==================== */
+/* Vista: disposición, zoom y desplazamiento (kv_vista.c) */
 
 typedef struct kv_vista kv_vista;
 
@@ -576,7 +576,7 @@ bool kv_vista_a_pagina(kv_vista *v, double x, double y, int *pagina, float *px, 
 void kv_vista_a_pantalla(kv_vista *v, int pagina, float px, float py, double *x, double *y);
 int kv_vista_giro_actual(const kv_vista *v);
 
-/* ==================== Teselas: dibujo en segundo plano y caché (kv_teselas.c) ==================== */
+/* Teselas: dibujo en segundo plano y caché (kv_teselas.c) */
 
 typedef struct kv_teselas kv_teselas;
 

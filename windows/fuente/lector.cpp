@@ -11,8 +11,6 @@ bool vista_tecla(WPARAM k, bool mayus);
 void vista_paso(int sentido);
 void vista_cada_fotograma();
 
-/* ==================== Abrir ==================== */
-
 static unsigned intento;       /* para no hacer caso a uno que ya se ha dejado */
 static Txt clave_de;           /* el fichero que espera contraseña */
 static double tecleado;        /* última señal de que hay alguien leyendo */
@@ -266,8 +264,6 @@ void lector_cambian_las_capas() {
 
 void lector_cambian_las_notas() { repintar(); }
 
-/* ==================== Pantalla completa ==================== */
-
 void lector_completa(bool si) {
     tecleado = reloj();
     if (!si && lec.presenta) {
@@ -290,8 +286,6 @@ void pantalla_despierta() {
     ultima = ya;
     if (ya - tecleado < 600) SetThreadExecutionState(ES_DISPLAY_REQUIRED);
 }
-
-/* ==================== Montar ==================== */
 
 void lector_fotograma() {
     if (!lec.doc) return;
@@ -646,8 +640,6 @@ void lector_deslizador(unsigned id, float v, bool fin) {
     hoja_orden(O_COLOR, (intptr_t(id) << 32) | (intptr_t(int(v * 1000)) << 1) | fin);
 }
 
-/* ==================== Órdenes ==================== */
-
 static void menu_mas() {
     Menu &m = menu_nuevo();
     Pieza *p = pieza_de(N_BARRA + 9);
@@ -740,7 +732,6 @@ void mandar(int orden, intptr_t dato) {
     case O_CERRAR_HOJA: hoja_cerrar(); return;
     case O_DIALOGO: dialogo_cerrar(int(dato)); return;
     case O_ED_CORTAR: case O_ED_COPIAR: case O_ED_PEGAR: case O_ED_TODO: campo_orden(orden); return;
-    /* ---------- el inicio y la aplicación ---------- */
     case O_ABRIR: {
         Txt r;
         if (elegir_pdf(&r)) abrir_ruta(r);
@@ -787,7 +778,6 @@ void mandar(int orden, intptr_t dato) {
         return;
     }
     switch (orden) {
-    /* ---------- moverse ---------- */
     case O_SIGUIENTE: vista_paso(1); break;
     case O_ANTERIOR: vista_paso(-1); break;
     case O_INICIO: vista_ir_pagina(0, false); break;
@@ -812,7 +802,6 @@ void mandar(int orden, intptr_t dato) {
         vt.foco = N_CAMPO_PAGINA;
         accesible_foco();
         break;
-    /* ---------- ver ---------- */
     case O_ACERCAR: vista_zoom(1.25); break;
     case O_ALEJAR: vista_zoom(0.8); break;
     case O_ZOOM_MENU: menu_zoom(); break;
@@ -846,7 +835,6 @@ void mandar(int orden, intptr_t dato) {
         vista_modo();
         kv_vista_ajustar(lec.vista, lec.presenta ? KV_AJUSTE_PAGINA : KV_AJUSTE_ANCHO);
         break;
-    /* ---------- buscar y copiar ---------- */
     case O_BUSCAR: busqueda_abrir(nullptr); break;
     case O_BUSCAR_SELECCION: busqueda_abrir(seleccion_texto(200)); break;
     case O_BUSCAR_SIG: busqueda_paso(1); break;
@@ -867,7 +855,6 @@ void mandar(int orden, intptr_t dato) {
         if (portapapeles_poner(s, int(wcslen(s)))) avisar(t(T_copiado));
         break;
     }
-    /* ---------- anotar ---------- */
     case O_RESALTAR: nota_marcar(KV_NOTA_RESALTADO, dato ? int(dato) : 0xffdc38); break;
     case O_SUBRAYAR: nota_marcar(KV_NOTA_SUBRAYADO, 0x2866cd); break;
     case O_TACHAR: nota_marcar(KV_NOTA_TACHADO, 0xc43830); break;
@@ -897,7 +884,6 @@ void mandar(int orden, intptr_t dato) {
     case O_CAMPO_ANT: campo_seguir(-1); break;
     case O_CAMPO_SIG: campo_seguir(1); break;
     case O_CAMPO_HECHO: campo_acabar(); break;
-    /* ---------- documento ---------- */
     case O_MARCADOR: alternar_marca(kv_vista_pagina(lec.vista)); break;
     case O_QUITAR_MARCADOR: alternar_marca(int(dato)); break;
     case O_GUARDAR: if (edicion_hay() || guardar_a_medias()) guardar(); break;
@@ -916,7 +902,7 @@ void mandar(int orden, intptr_t dato) {
     repintar();
 }
 
-/* ==================== Teclas (docs/ATAJOS.md) ==================== */
+/* Teclas (docs/ATAJOS.md) */
 
 bool lector_tecla(WPARAM k, bool ctrl, bool mayus, bool alt) {
     tecleado = reloj();

@@ -20,8 +20,6 @@
 #include <psapi.h>
 #include "sys/resource.h"
 
-/* ==================== Rutas ==================== */
-
 wchar_t *kv_w_ruta(const char *ruta) {
     if (!ruta || !*ruta) return NULL;
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, ruta, -1, NULL, 0);
@@ -68,8 +66,6 @@ static int mal(void) {
     errno = error_de(GetLastError());
     return -1;
 }
-
-/* ==================== Abrir ==================== */
 
 static int abrir(const wchar_t *w, int modo) {
     const int acceso = modo & (_O_RDONLY | _O_WRONLY | _O_RDWR);
@@ -180,8 +176,6 @@ FILE *kv_w_fopen(const char *ruta, const char *modo) {
 
 int kv_w_pipe(int fd[2]) { return _pipe(fd, 65536, _O_BINARY | _O_NOINHERIT); }
 
-/* ==================== Datos del fichero ==================== */
-
 static struct timespec fecha(uint64_t t) { /* desde 1601, en décimas de microsegundo */
     return (struct timespec){(time_t)((int64_t)(t / 10000000u) - 11644473600LL), (long)(t % 10000000u) * 100};
 }
@@ -235,8 +229,6 @@ int kv_w_stat(const char *ruta, struct kv_w_stat *s) {
     return r;
 }
 
-/* ==================== Leer y escribir ==================== */
-
 ssize_t kv_w_pread(int fd, void *b, size_t n, int64_t pos) {
     HANDLE h = (HANDLE)_get_osfhandle(fd);
     if (h == INVALID_HANDLE_VALUE) {
@@ -284,8 +276,6 @@ int kv_w_fsync(int fd) {
     no_borrar(h); /* si era fugaz, ya no; si no lo era, falla y da igual */
     return 0;
 }
-
-/* ==================== Borrar y sustituir ==================== */
 
 int kv_w_unlink(const char *ruta) {
     wchar_t *w = kv_w_ruta(ruta);
@@ -425,8 +415,6 @@ int kv_w_rename(const char *de, const char *a) {
     return r;
 }
 
-/* ==================== Proyecciones ==================== */
-
 /* Windows no deja truncar un fichero proyectado, pero una lectura puede fallar igual si el disco se desconecta o la red se cae:
  * sería una excepción en mitad del motor. Aquí la proyección se cambia, en la misma dirección, por memoria que se lee como
  * ceros y se va dando por trozos: la página sale en blanco o a medias, y el programa sigue. */
@@ -506,8 +494,6 @@ int kv_w_munmap(void *p, size_t n) {
     ReleaseSRWLockExclusive(&cerrojo);
     return (rota ? VirtualFree(p, 0, MEM_RELEASE) : UnmapViewOfFile(p)) ? 0 : mal();
 }
-
-/* ==================== Lo demás ==================== */
 
 void *kv_w_memmem(const void *en, size_t n, const void *que, size_t k) {
     const uint8_t *s = en, *q = que;

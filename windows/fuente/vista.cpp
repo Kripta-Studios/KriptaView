@@ -5,8 +5,6 @@
 static float densidad() { return vt.escala * 96 / 72; }
 static bool lista() { return lec.doc && lec.vista; }
 
-/* ==================== Sitios ==================== */
-
 static double a_px(float x) { return double(x) * vt.escala - lec.px; }
 static double a_py(float y) { return double(y) * vt.escala - lec.py; }
 
@@ -108,8 +106,6 @@ void vista_recordar(const Reciente &r) {
         kv_vista_poner(lec.vista, x0, y0 + y);
     }
 }
-
-/* ==================== Moverse ==================== */
 
 static void salto_de(int antes) {
     if (kv_vista_pagina(lec.vista) == antes) return;
@@ -227,8 +223,6 @@ static void mover() {
         animar();
     }
 }
-
-/* ==================== Dibujar ==================== */
 
 static void cuadro(const kv_cuad &q, D2D1_COLOR_F c) {
     /* en puntos de la página, con su matriz puesta */
@@ -359,8 +353,6 @@ void vista_dibujar(const Pieza &) {
     if (!vt.pulsada && lec.vy != 0 && lec.pendiente_y == 0 && !vt.tactil) lec.vy = 0;
 }
 
-/* ==================== Selección ==================== */
-
 void seleccion_quitar() {
     lec.sel = false;
     repintar();
@@ -484,8 +476,6 @@ void seleccion_menu(float x, float y) {
     menu_abrir(x, y);
 }
 
-/* ==================== Qué hay debajo ==================== */
-
 static const kv_enlace *enlace_en(Pag *p, float x, float y, float m) {
     const kv_enlace *r = nullptr;
     auto mira = [&](const kv_enlace *v, int n) {
@@ -580,8 +570,6 @@ static bool pulsar(float x, float y, float margen) {
     }
     return false;
 }
-
-/* ==================== Ratón ==================== */
 
 static struct { bool abajo, movido, enlace; float x, y; int clics, g0, g1, gp; bool lapiz; } rt;
 static double ultimo_borde;
@@ -799,8 +787,6 @@ void lector_rueda(float x, float y, float dx, float dy, bool ctrl) {
     repintar();
 }
 
-/* ==================== Teclado ==================== */
-
 static bool flecha(double dx, double dy) {
     lec.pendiente_x += dx * 60 * vt.escala;
     lec.pendiente_y += dy * 60 * vt.escala;
@@ -876,8 +862,6 @@ void vista_paso(int sentido) {
     }
     repintar();
 }
-
-/* ==================== Dedos y lápiz ==================== */
 
 static struct {
     float x, y, x0, y0, sep;

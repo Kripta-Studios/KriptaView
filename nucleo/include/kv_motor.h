@@ -99,14 +99,14 @@ typedef struct kv_motor {
     uint32_t capacidades;   /* KV_MC_* */
     uint32_t pila;          /* bytes de pila que necesita quien llama; 0 = le bastan 512 KB */
 
-    /* ---- Obligatorio ---- */
+    /* Obligatorio */
     int32_t (*abrir)(const kv_motor_fuente *f, void **doc);
     void (*cerrar)(void *doc);
     int32_t (*paginas)(void *doc);                                   /* > 0, o un KV_ME_* */
     int32_t (*pagina)(void *doc, int32_t i, kv_motor_pagina *sale);
     int32_t (*dibujar)(void *doc, const kv_motor_dibujo *d);
 
-    /* ---- Opcional: NULL si no lo tiene, y entonces lo da KriptaPDF ---- */
+    /* Opcional: NULL si no lo tiene, y entonces lo da KriptaPDF */
     void (*soltar_memoria)(void *doc);
     int32_t (*texto)(void *doc, int32_t i, kv_motor_sale_car sale, void *ctx);
     int32_t (*enlaces)(void *doc, int32_t i, kv_motor_sale_enlace sale, void *ctx);
@@ -121,7 +121,7 @@ typedef const kv_motor *(*kv_motor_entrada)(void);
 KV_MOTOR_EXPORTA const kv_motor *kv_motor_v1(void);
 #endif
 
-/* ---- Lado del lector ---- */
+/* Lado del lector */
 
 /* Comprueba la tabla y la copia en *m. NULL si vale; si no, el motivo. */
 const char *kv_motor_adoptar(const kv_motor *tabla, kv_motor *m);

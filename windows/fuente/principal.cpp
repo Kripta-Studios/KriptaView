@@ -7,8 +7,6 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
-/* ==================== Cuadros de Windows ==================== */
-
 static bool elegido(IFileDialog *d, Txt *ruta) {
 #ifdef KV_PRUEBAS_UI
     if (d) {
@@ -77,8 +75,6 @@ void soltados(HDROP d) {
     }
     DragFinish(d);
 }
-
-/* ==================== Arranque ==================== */
 
 #ifndef KV_PRUEBAS_UI
 static

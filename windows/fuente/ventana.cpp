@@ -14,8 +14,6 @@ void lienzo_cambia();
 bool dibujo_empezar();
 bool dibujo_acabar();
 
-/* ==================== Montar ==================== */
-
 static int capa_ahora, zona_ahora = -1;
 static float zona_baja;
 
@@ -179,8 +177,6 @@ static Zona *zona_en(float x, float y) {
     return nullptr;
 }
 
-/* ==================== Dibujar ==================== */
-
 static bool otra_vez;
 void animar() { otra_vez = true; }
 void repintar() { if (vt.h) InvalidateRect(vt.h, nullptr, FALSE); }
@@ -319,8 +315,6 @@ static void pintar() {
     else if (otra_vez) SetTimer(vt.h, 2, 100, nullptr);
 }
 
-/* ==================== Foco ==================== */
-
 void enfocar(unsigned id, bool visible) {
     if (visible) vt.foco_visible = true;
     if (vt.foco == id) return;
@@ -388,8 +382,6 @@ static void deslizar(const Pieza &p, float v, bool fin) {
     repintar();
 }
 
-/* ==================== Teclado ==================== */
-
 static bool tecla(WPARAM k, bool repetida) {
     bool ctrl = GetKeyState(VK_CONTROL) < 0, mayus = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
     vt.tactil = false;
@@ -434,8 +426,6 @@ static bool tecla(WPARAM k, bool repetida) {
     else return false;
     return true;
 }
-
-/* ==================== Ratón ==================== */
 
 static int clics;
 static bool arrastra_doc;
@@ -561,8 +551,6 @@ static void rueda(float x, float y, float dx, float dy, bool ctrl) {
     if (pantalla == V_LECTOR && capa_de_arriba() == K_BASE && (!p || p->capa < K_PANEL)) lector_rueda(x, y, dx, dy, ctrl);
 }
 
-/* ==================== Dedos y lápiz ==================== */
-
 struct Dedo { UINT32 id; float x, y, x0, y0; bool lapiz, goma; };
 static Vec<Dedo> dedos;
 static struct { unsigned zona; float y, v; double t; bool mueve; bool doc; } toque;
@@ -666,8 +654,6 @@ void dedo_en(int que, unsigned id, float x, float y, bool lapiz, bool goma) {
     }
     repintar();
 }
-
-/* ==================== Mensajes ==================== */
 
 void titulo_ventana(const wchar_t *s) { SetWindowTextW(vt.h, s && *s ? forma(L"%ls - KriptaView", s) : Txt(L"KriptaView")); }
 

@@ -46,8 +46,6 @@
 }
 @end
 
-/* ---------- aspecto ---------- */
-
 static NSColor *papel(kv_tema t) { return KVColor(kv_tema_color(t, 0xFFFFFF)); }
 static NSColor *tinta(kv_tema t) { return KVColor(kv_tema_color(t, 0)); }
 
@@ -89,8 +87,6 @@ static void fondo(KVCampo *c, NSRect r, BOOL foco) {
 }
 
 static BOOL conTeclado(NSView *v) { return v.window.firstResponder == v && (v.window.isKeyWindow || KVEnPrueba()); }
-
-/* ---------- controles ---------- */
 
 @interface KVCeldaTexto : NSTextFieldCell @end
 @implementation KVCeldaTexto
@@ -242,8 +238,6 @@ static BOOL tabula(KVCampo *c, NSEvent *e) {
 }
 @end
 
-/* ==================== Formulario ==================== */
-
 @implementation KVFormulario {
     __weak KVLienzo *_lienzo;
     NSMutableDictionary<NSNumber *, KVHojaCampos *> *_hojas;
@@ -264,8 +258,6 @@ static BOOL tabula(KVCampo *c, NSEvent *e) {
 }
 
 - (kv_tema)tema { return _lienzo.visor.tema; }
-
-/* ---------- valores ---------- */
 
 - (KVCambio *)cambioDe:(KVCampo *)c { return _cambios[c->clave] ?: _recientes[c->clave]; }
 
@@ -416,8 +408,6 @@ static BOOL tabula(KVCampo *c, NSEvent *e) {
     [_recientes removeAllObjects];
     [self refrescarTodo];
 }
-
-/* ---------- vistas ---------- */
 
 - (void)documentoCambiado:(BOOL)recarga {
     _turnoTab++;
@@ -712,8 +702,6 @@ static BOOL rellenable(const kv_campo *c) {
     return v;
 }
 
-/* ---------- lo que hace quien rellena ---------- */
-
 - (void)terminar { if ([self elDelFoco]) [_lienzo.window makeFirstResponder:_lienzo]; }
 
 - (void)pulsado:(KVBotonCampo *)b {
@@ -794,8 +782,6 @@ static NSUInteger letras(NSString *s) { return [s lengthOfBytesUsingEncoding:NSU
     }
     return NO;
 }
-
-/* ---------- tabulador ---------- */
 
 - (void)conFoco:(KVCampo *)c { (void)c; _turnoTab++; }
 

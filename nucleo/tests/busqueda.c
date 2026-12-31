@@ -31,8 +31,6 @@ static void busca_(int linea, const kv_texto *t, const char *q, unsigned op, int
 }
 #define BUSCA(...) busca_(__LINE__, t, __VA_ARGS__)
 
-/* ---------- el más cercano, mientras se busca ---------- */
-
 static kv_hallazgo orden[400]; /* todos los de «aguja», por orden */
 static int n_orden;
 static atomic_int seguros, sin_saber, paradas; /* se mira desde los dos hilos */

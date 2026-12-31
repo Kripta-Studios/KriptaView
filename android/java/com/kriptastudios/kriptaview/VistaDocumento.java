@@ -261,8 +261,6 @@ final class VistaDocumento extends View {
         if (oyente != null) oyente.alCambiarTamano();
     }
 
-    /* ==================== Dibujo ==================== */
-
     /** Algo ha cambiado: avisa y pide un fotograma. */
     private void movido() {
         if (oyente != null) oyente.alMover();
@@ -311,8 +309,6 @@ final class VistaDocumento extends View {
         }
     }
 
-    /* ==================== Relevo ==================== */
-
     private Documento siguiente;
     private Textos textosSiguiente;
     private Runnable alRelevar;
@@ -352,8 +348,6 @@ final class VistaDocumento extends View {
         r.run();
         movido();
     }
-
-    /* ==================== Formularios ==================== */
 
     /** Lo rellenado, que se enseña encima de la página hasta que se guarda. */
     Formulario formulario;
@@ -498,8 +492,6 @@ final class VistaDocumento extends View {
         desplazarSuave(cajaCampo.top - arriba - Math.max(aire, (abajo - arriba - cajaCampo.height()) / 2));
     }
 
-    /* ==================== Anotaciones ==================== */
-
     static final int LEER = 0, LAPIZ = 1, NOTA = 2;
     /** Las que se han tocado y aún no están guardadas como se ven. */
     Anotaciones notas = new Anotaciones();
@@ -624,8 +616,6 @@ final class VistaDocumento extends View {
         if (oyente != null) oyente.alCambiarNotas();
     }
 
-    /* ==================== Búsqueda y selección ==================== */
-
     private final int[] deLaPagina = new int[3 * 512];
 
     private void dibujarHallazgos(Canvas c, int pagina) {
@@ -707,8 +697,6 @@ final class VistaDocumento extends View {
         }
         if (sigue) postInvalidateOnAnimation();
     }
-
-    /* ==================== Animación ==================== */
 
     private final Runnable paso = this::paso;
 
@@ -933,8 +921,6 @@ final class VistaDocumento extends View {
         movido();
     }
 
-    /* ==================== Zoom ==================== */
-
     void zoomPor(double k, float x, float y) {
         if (!listo()) return;
         double z = Nucleo.zoomActual(doc.s) * k, min = Nucleo.zoomAjuste(doc.s, Nucleo.AJUSTE_PAGINA) * 0.5;
@@ -978,8 +964,6 @@ final class VistaDocumento extends View {
         }
         animarZoom(meta, fx, y, Nucleo.LIBRE);
     }
-
-    /* ==================== Dedos ==================== */
 
     private final class Gestos extends GestureDetector.SimpleOnGestureListener {
         @Override public boolean onDown(MotionEvent e) { return true; }
@@ -1240,8 +1224,6 @@ final class VistaDocumento extends View {
         }
     }
 
-    /* ==================== Selección ==================== */
-
     private void seleccionarEn(float x, float y) {
         int p = Nucleo.aPagina(doc.s, x, y, p2);
         if (p < 0) return;
@@ -1411,8 +1393,6 @@ final class VistaDocumento extends View {
         return textos.enlace(p, p2[0], p2[1], (float) (margen / Nucleo.zoomActual(doc.s)));
     }
 
-    /* ==================== Ratón y teclado ==================== */
-
     /** El botón principal selecciona si empieza en texto; si no, el ratón arrastra como un dedo. */
     private boolean raton(MotionEvent e) {
         switch (e.getActionMasked()) {
@@ -1564,8 +1544,6 @@ final class VistaDocumento extends View {
             default: return super.onKeyDown(k, e);
         }
     }
-
-    /* ==================== Posición y accesibilidad ==================== */
 
     int pagina() {
         return listo() ? Nucleo.pagina(doc.s) : 0;

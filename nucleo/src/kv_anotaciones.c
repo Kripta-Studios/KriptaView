@@ -23,8 +23,6 @@ static const char *const SUBTIPOS[] = {
 };
 enum { CLASES = sizeof(SUBTIPOS) / sizeof(*SUBTIPOS) };
 
-/* ==================== Lectura ==================== */
-
 static kv_nota_clase clase_de(kv_lector *l, const bp_val *an) {
     const bp_val *t = kv_de(l, &l->t, an, "Subtype");
     /* las de /StateModel son marcas de revisión («Aceptado») */
@@ -84,8 +82,6 @@ static int color_nota(kv_lector *l, const bp_val *an, kv_nota_clase clase) {
     for (int i = 0; hay && i < 3; i++) v = v << 8 | (int)lround(r[i] * 255.0);
     return hay ? v : -1;
 }
-
-/* ==================== Aspecto ==================== */
 
 /* Lo que hace falta para dibujar una anotación, en el espacio de usuario. */
 typedef struct anot {
@@ -322,8 +318,6 @@ static kv_err aspecto(kv_obra *o, anot *a, int *num) {
     return KV_OK;
 }
 
-/* ==================== Páginas que cambian ==================== */
-
 typedef struct hoja {
     int pagina;
     bp_page_resolved p;
@@ -428,8 +422,6 @@ static void cerrar_hoja(kv_obra *o, hoja *h) {
     b.mal |= h->mas.mal;
     kv_obra_cambiar(o, h->p.page_obj_num, "Annots", kv_buf_fin(&b), false);
 }
-
-/* ==================== Crear ==================== */
 
 static void color_de(int rgb, double c[3]) {
     for (int i = 0; i < 3; i++) c[i] = (rgb >> (16 - 8 * i) & 255) / 255.0;
@@ -686,8 +678,6 @@ static kv_err crear(taller *t, const kv_nota_nueva *q, int *id) {
     kv_buf_f(&h->mas, "%d 0 R ", *id);
     return KV_OK;
 }
-
-/* ==================== Cambiar y borrar ==================== */
 
 static double borde_de(kv_lector *l, const bp_val *an, double si_no) {
     const bp_val *bs = kv_de(l, &l->t, an, "BS"), *bo = kv_de(l, &l->t, an, "Border");
@@ -975,8 +965,6 @@ kv_err kv_anotar(kv_obra *o, const kv_edicion *c) {
     free(t.im);
     return err;
 }
-
-/* ==================== Las de una página ==================== */
 
 static bool a_la_vista(bp_mat m, const double p[2], float *x, float *y) {
     double a, b;

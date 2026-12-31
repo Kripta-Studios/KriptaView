@@ -41,8 +41,6 @@ static NSView *enFila(NSView *v, double izquierda) {
     return f;
 }
 
-/* ---------- capas ---------- */
-
 int KVCuantasCapas(KVFichero *f) {
     kv_capa *v;
     int n = kv_doc_capas(f.doc, &v);
@@ -123,8 +121,6 @@ void KVLlevarCapas(KVFichero *de, KVFichero *a) {
     _al();
 }
 @end
-
-/* ---------- adjuntos ---------- */
 
 @implementation KVAdjunto
 

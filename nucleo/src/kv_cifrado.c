@@ -18,8 +18,6 @@ static const uint8_t RELLENO[32] = {0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x
                                     0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68,
                                     0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A};
 
-/* ---------- clave del fichero ---------- */
-
 /* Contraseña UTF-8 a los 32 bytes de /R 2 a 4: Latin-1 (lo que comparten PDFDocEncoding y los programas) y relleno. */
 static void rellenar(const char *c, uint8_t out[32]) {
     size_t n = 0;
@@ -211,8 +209,6 @@ static kv_err sacar_clave(bp_doc *d, bp_arena *a, const bp_val *enc, const bp_va
     return bien ? KV_OK : KV_E_CONTRASENA;
 }
 
-/* ---------- descifrar ---------- */
-
 static int clave_objeto(const kv_llave *c, int m, int num, int gen, uint8_t out[32]) {
     if (c->v == 5) { memcpy(out, c->k, 32); return 32; }
     const uint8_t s[9] = {(uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)gen, (uint8_t)(gen >> 8),
@@ -288,8 +284,6 @@ static bool cadenas(const kv_llave *c, bool cifra, int num, int gen, bp_arena *a
     }
     return bien;
 }
-
-/* ---------- escribir ---------- */
 
 static void flujo(kv_buf *b, const bp_val *dic, const uint8_t *d, size_t n) {
     kv_buf_f(b, "<<");

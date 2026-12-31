@@ -43,8 +43,6 @@ struct kv_vista {
     int h_n, h_i;            /* entradas y posición actual */
 };
 
-/* ---------- filas ---------- */
-
 static int fila_de(const kv_vista *v, int p) {
     if (v->columnas == 1) return p;
     return v->portada ? (p + 1) / 2 : p / 2;
@@ -82,8 +80,6 @@ static void tam_fila(const kv_vista *v, int f, double *w, double *h) {
     *h = mh;
 }
 
-/* ---------- Fenwick ---------- */
-
 static void sumar(kv_vista *v, int f, double x) {
     for (int i = f + 1; i <= v->filas; i += i & -i) v->arbol[i] += x;
 }
@@ -113,8 +109,6 @@ static int fila_en(const kv_vista *v, double y) {
     }
     return f < v->filas ? f : v->filas - 1;
 }
-
-/* ---------- disposición ---------- */
 
 /* Una lámina apaisada no debe encoger las otras mil páginas. */
 static double ancho_usual(const kv_vista *v) {
@@ -307,8 +301,6 @@ static void poner_al_dia(kv_vista *v) {
     if (v->ancho_usual != antes) aplicar_ajuste(v);
     volver(v, &a);
 }
-
-/* ---------- interfaz ---------- */
 
 kv_vista *kv_vista_nueva(kv_doc *d) {
     if (!d) return NULL;
@@ -620,8 +612,6 @@ static bool ir_marca(kv_vista *v, int i) {
 
 bool kv_vista_atras(kv_vista *v) { return ir_marca(v, v->h_i - 1); }
 bool kv_vista_adelante(kv_vista *v) { return ir_marca(v, v->h_i + 1); }
-
-/* ---------- hojas y puntos ---------- */
 
 static int hojas_de_fila(const kv_vista *v, int f, kv_hoja h[2]) {
     double w, alto, e = escala(v), g = hueco(v);

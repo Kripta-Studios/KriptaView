@@ -5,8 +5,6 @@
 #include "imagen.h"
 #include "aplicacion.h"
 
-/* ==================== Recientes ==================== */
-
 struct Fila { Txt ruta, nombre; int paginas, pagina; uint64_t fecha; bool esta; uint8_t *px; int pw, ph; ID2D1Bitmap *b; unsigned de; };
 static Vec<Fila> filas;
 static bool leidas, leyendo, otra;
@@ -201,8 +199,6 @@ void reciente_fuera(int i) {
         avisar(t(T_quitado));
     });
 }
-
-/* ==================== Acerca de ==================== */
 
 /* Van dentro del programa (avisos.cmake) */
 static const struct { const wchar_t *nombre; int recurso; } AVISOS[] = {

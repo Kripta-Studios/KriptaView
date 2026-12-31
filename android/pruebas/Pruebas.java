@@ -94,8 +94,6 @@ final class Pruebas {
         System.exit(fallos == 0 ? 0 : 1);
     }
 
-    /* ---------- lógica ---------- */
-
     private static void formato() {
         Calendar c = Formato.fecha("D:20231105143000+02'00'");
         c.setTimeZone(TimeZone.getTimeZone("GMT"));
@@ -659,8 +657,6 @@ final class Pruebas {
         comprobar(l.renglones.get(4).s.equals("Opción 9"), "y en su renglón");
     }
 
-    /* ---------- puente ---------- */
-
     private static final class Memoria implements Documento.Texturas {
         final AtomicInteger vivas = new AtomicInteger(), hechas = new AtomicInteger();
 
@@ -1040,8 +1036,6 @@ final class Pruebas {
             cerrar(d, m);
         }
     }
-
-    /* ---------- PDF de prueba ---------- */
 
     private static Formulario.Campo campo(Formulario.Campo[] v, String nombre, int cual) {
         for (Formulario.Campo c : v) if (c.nombre.equals(nombre) && cual-- == 0) return c;

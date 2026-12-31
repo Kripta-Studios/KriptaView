@@ -36,8 +36,6 @@ char *hace_cuanto(gint64 fecha, gint64 ahora) {
     return r;
 }
 
-/* ==================== Aspecto ==================== */
-
 static void marcar_aspecto(GtkWidget *b, ventana *v) {
     int a = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "aspecto"));
     g_object_set(b, "active", (int)aspecto_elegido(v) == a, NULL);
@@ -64,8 +62,6 @@ GtkWidget *menu_aspecto(ventana *v) {
     gtk_widget_show_all(caja);
     return pop;
 }
-
-/* ==================== Recientes ==================== */
 
 typedef struct tarjeta {
     ventana *v;
@@ -462,8 +458,6 @@ void cargar_recientes(ventana *v) {
     c->quitados = quitados;
     tarea(v, NULL, c, leer_lista, poner_lista, soltar_cosecha);
 }
-
-/* ==================== Pantallas ==================== */
 
 static gboolean pintar_dibujo(GtkWidget *w, cairo_t *cr, ventana *v) {
     const GdkRGBA *c = color_kv(v, "contorno");

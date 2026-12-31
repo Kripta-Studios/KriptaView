@@ -59,8 +59,6 @@ static void soltar(struct kv_capas *c) {
     free(c);
 }
 
-/* ==================== Lectura ==================== */
-
 static int ref(const bp_val *v) { return kv_es(v, BP_VAL_REF) && v->u.ref.num > 0 ? v->u.ref.num : 0; }
 
 /* Las referencias de una lista, hasta que `a` tenga `tope`. */
@@ -257,8 +255,6 @@ void kv_capas_liberar(kv_capa *lista, int n) {
     free(lista);
 }
 
-/* ==================== Cambio ==================== */
-
 /* Tras cambiar `apagada`, con mu_capas; lo suelta. Primero la versión y luego los textos: así el que se esté sacando con
  * el estado anterior o ve la versión nueva y no se guarda, o ya está guardado y se tira aquí. */
 static void publicar(kv_doc *d, struct kv_capas *c) {
@@ -312,8 +308,6 @@ void kv_doc_capas_reponer(kv_doc *d) {
 }
 
 unsigned kv_doc_version(const kv_doc *d) { return d ? atomic_load(&((kv_doc *)(uintptr_t)d)->version) : 0; }
-
-/* ==================== En el motor ==================== */
 
 void kv_capas_aplicar(kv_doc *d, bp_doc *b, unsigned *version) {
     if (*version == atomic_load(&d->version)) return;

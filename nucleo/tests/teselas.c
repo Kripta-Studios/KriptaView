@@ -560,8 +560,6 @@ static void pagina_lenta(void) {
     cerrar(&d, t);
 }
 
-/* ---------- con los umbrales de documento pesado al alcance de la prueba ---------- */
-
 /* La única página a la vista tarda: se ve antes una pequeña, sin esperar a que acabe ni pedirla dos veces. */
 static void vista_rapida(void) {
     kv_doc d;

@@ -11,7 +11,7 @@
 
 #include "kv.h"
 
-/* ==================== Glifos ==================== */
+/* Glifos */
 
 typedef struct kv_glifo {
     float x, y;       /* origen, sobre la línea base, en puntos de la página */
@@ -34,7 +34,7 @@ enum { KV_GLIFOS_MAX = 1 << 19 }; /* por página */
  * presentación. false si no cabe más. */
 bool kv_glifos_poner(kv_glifos *g, const kv_glifo *m, const uint32_t *u, int n);
 
-/* ==================== Extracción ==================== */
+/* Extracción */
 
 typedef struct kv_extractor kv_extractor; /* lo que se guarda de una página a otra (fuentes); bajo mu_bt */
 struct bp_doc;
@@ -43,7 +43,7 @@ struct bp_doc;
 bool kv_extraer(struct bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cortar, const atomic_int *esperan, kv_glifos *g);
 void kv_extractor_liberar(kv_extractor *x);
 
-/* ==================== Orden ==================== */
+/* Orden */
 
 /* Marca interna, además de las de kv.h: acaba la línea pero lo siguiente va seguido, sin espacio. En coreano, una palabra
  * partida; en un guion, que es de la palabra y no de la partición. */
@@ -52,7 +52,7 @@ void kv_extractor_liberar(kv_extractor *x);
 /* Deja en *cars los caracteres en orden de lectura (malloc) y devuelve cuántos; -1 sin memoria. Modifica `g`. */
 int kv_texto_ordenar(kv_glifos *g, kv_car **cars);
 
-/* ==================== Texto de una página ==================== */
+/* Texto de una página */
 
 /* Línea visual y su marco: d es la dirección de avance; u se mide sobre ella y v hacia abajo, (-dy, dx). */
 typedef struct kv_linea {

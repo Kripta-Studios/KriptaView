@@ -55,8 +55,6 @@ void KVAnunciar(NSString *s) {
             @{NSAccessibilityAnnouncementKey: s, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh)});
 }
 
-/* ---------- botón ---------- */
-
 @implementation KVBoton { BOOL _encima; }
 
 + (instancetype)titulo:(NSString *)t simbolo:(NSString *)s al:(void (^)(void))al {
@@ -128,8 +126,6 @@ void KVAnunciar(NSString *s) {
 - (void)drawFocusRingMask { [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:_radio yRadius:_radio] fill]; }
 - (NSRect)focusRingMaskBounds { return self.bounds; }
 @end
-
-/* ---------- selector ---------- */
 
 @interface KVOpcion : KVBoton { @public BOOL puesta; } @end
 @implementation KVOpcion
@@ -207,8 +203,6 @@ void KVAnunciar(NSString *s) {
     [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:radio yRadius:radio] fill];
 }
 @end
-
-/* ---------- dibujo ---------- */
 
 @implementation KVDibujo
 - (BOOL)isFlipped { return YES; }

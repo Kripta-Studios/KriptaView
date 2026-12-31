@@ -5,8 +5,6 @@
 
 enum { HOJAS = 256, PIEZAS = 1024 };
 
-/* ---------- capas ---------- */
-
 @interface KVTesela : CALayer { @public float u[4]; BOOL usada; } @end
 @implementation KVTesela @end
 
@@ -149,8 +147,6 @@ static double densidad(NSScreen *s, double escala) {
 - (const KVHoja *)hojas { return _visibles; }
 - (int)pagina { return _vista ? kv_vista_pagina(_vista) : 0; }
 
-/* ---------- documento ---------- */
-
 - (void)ponerFichero:(KVFichero *)f estado:(NSDictionary *)estado {
     [self pararAnimacion];
     kv_vista_liberar(_vista);
@@ -263,8 +259,6 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     kv_vista_desplazar(_vista, x - _vw / 2.0, y, NULL, NULL);
 }
 
-/* ---------- ventana ---------- */
-
 - (void)tile {
     [super tile];
     [self ventanaCambio];
@@ -349,8 +343,6 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     if (!d) [self fotograma];
     else kv_doc_soltar_memoria(_fichero.doc);
 }
-
-/* ---------- de kv_vista al NSScrollView ---------- */
 
 - (void)vistaCambio {
     if (!_vista || _vw == 0) return;
@@ -448,8 +440,6 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     _antesT = ahora;
     [self fotograma];
 }
-
-/* ---------- dibujo ---------- */
 
 - (void)colores {
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
@@ -632,8 +622,6 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     }
 }
 
-/* ---------- coordenadas ---------- */
-
 - (NSPoint)enVentana:(NSPoint)p { /* del lienzo a píxeles de la ventana de kv_vista */
     double x, y;
     kv_vista_posicion(_vista, &x, &y, NULL, NULL);
@@ -658,8 +646,6 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     }
     return CGPointMake(h->caja.origin.x + fx * h->caja.size.width, h->caja.origin.y + fy * h->caja.size.height);
 }
-
-/* ---------- órdenes ---------- */
 
 - (void)irA:(const kv_destino *)d {
     if (!_vista) return;
@@ -751,8 +737,6 @@ static double num(NSDictionary *d, NSString *k, double si_no) {
     [self colores];
     [self fotograma];
 }
-
-/* ---------- desplazamiento animado y zoom ---------- */
 
 - (BOOL)sinAnimar {
     return !(self.window.occlusionState & NSWindowOcclusionStateVisible) ||

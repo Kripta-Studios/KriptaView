@@ -53,8 +53,6 @@ static void *recortar(void *arg) {
     return NULL;
 }
 
-/* ---------- cerrar con el planificador en plena faena ---------- */
-
 static void *tomar(void *ctx, int w, int h, uint8_t **px, size_t *paso) {
     (void)ctx;
     *paso = (size_t)w * 4;
@@ -117,8 +115,6 @@ static void cerrar_a_medias(void) {
     free(pdf);
     free(foto);
 }
-
-/* ---------- avisos de poca memoria mientras se dibuja ---------- */
 
 /* El motor guarda el dibujo de un grupo que se repite, y soltarlo mientras otro hilo lo usa es leer memoria ajena. */
 static void *repetir(void *arg) {

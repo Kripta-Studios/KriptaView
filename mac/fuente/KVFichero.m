@@ -67,8 +67,6 @@
 
 @end
 
-/* ==================== Vigilancia ==================== */
-
 @implementation KVVigia {
     NSURL *_url;
     void (^_aviso)(void);

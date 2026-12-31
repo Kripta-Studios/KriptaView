@@ -98,8 +98,6 @@ final class Anotaciones {
         return v;
     }
 
-    /* ---------- cambiar ---------- */
-
     private void poner(Ficha f, Nota n) {
         while (pasos.size() > hechos) pasos.remove(pasos.size() - 1);
         pasos.add(new Paso(f, f.ahora, n));
@@ -167,8 +165,6 @@ final class Anotaciones {
         return -1;
     }
 
-    /* ---------- para guardar ---------- */
-
     /** Lo que hay que escribir. Después, `guardadas` o `noGuardadas`. */
     void apuntar(Edicion e) {
         for (Ficha f : fichas) {
@@ -203,8 +199,6 @@ final class Anotaciones {
             f.guardandose = null;
         }
     }
-
-    /* ---------- por si el sistema cierra la aplicación en segundo plano ---------- */
 
     void escribir(DataOutputStream s) throws IOException {
         for (Ficha f : fichas) {

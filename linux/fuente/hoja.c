@@ -167,8 +167,6 @@ void instalar_hoja(ventana *v, GtkOverlay *encima) {
     g_signal_connect(encima, "get-child-position", G_CALLBACK(colocar), v);
 }
 
-/* ==================== Piezas ==================== */
-
 static void apartado(GtkWidget *caja, const char *s) {
     GtkWidget *w = rotulo(s, "kv-seccion");
     atk_object_set_role(gtk_widget_get_accessible(w), ATK_ROLE_HEADING);
@@ -244,8 +242,6 @@ static GtkWidget *fila_pulsable(GtkWidget *caja, const char *nombre, const char 
     gtk_container_add(GTK_CONTAINER(caja), b);
     return b;
 }
-
-/* ==================== Ajustes de lectura ==================== */
 
 typedef struct color_libre {
     ventana *v;
@@ -426,8 +422,6 @@ void ajustes_lectura(ventana *v) {
     gtk_widget_set_visible(libre, cual == 4);
     tema_parte(v, v->hoja_abajo);
 }
-
-/* ==================== Acerca de ==================== */
 
 static char *carpeta_avisos(void) {
     char *exe = g_file_read_link("/proc/self/exe", NULL), *dir = exe ? g_path_get_dirname(exe) : NULL, *r = NULL;

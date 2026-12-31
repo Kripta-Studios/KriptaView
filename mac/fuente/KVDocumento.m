@@ -158,8 +158,6 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     _fichero = nil;
 }
 
-/* ---------- guardar ---------- */
-
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)i {
     if (i.action == @selector(saveDocument:) || i.action == @selector(revertDocumentToSaved:)) return self.documentEdited;
     if (i.action == @selector(saveDocumentAs:)) return _fichero != nil;
@@ -267,8 +265,6 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     return YES;
 }
 
-/* ---------- recarga ---------- */
-
 - (void)setFileURL:(NSURL *)u {
     BOOL otra = ![u isEqual:self.fileURL];
     [super setFileURL:u];
@@ -346,8 +342,6 @@ static NSError *errorDe(kv_err e, NSURL *u) {
     });
 }
 
-/* ---------- última posición ---------- */
-
 - (NSIndexSet *)marcadores {
     if (_marcadores) return _marcadores;
     _marcadores = [NSMutableIndexSet new];
@@ -390,8 +384,6 @@ static NSError *errorDe(kv_err e, NSURL *u) {
         [yo portada:NO];
     });
 }
-
-/* ---------- impresión ---------- */
 
 /* Con cambios sin guardar se imprime una copia que ya los lleva. */
 - (void)printDocumentWithSettings:(NSDictionary *)a showPrintPanel:(BOOL)panel delegate:(id)d didPrintSelector:(SEL)s contextInfo:(void *)x {

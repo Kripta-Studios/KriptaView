@@ -176,8 +176,6 @@ final class Nota extends Caja {
         return v;
     }
 
-    /* ---------- a un fichero, por si el sistema cierra la aplicación ---------- */
-
     /** Un texto de cualquier largo, o null: `writeUTF` no pasa de 64 KB. */
     static void escribir(DataOutputStream s, String x) throws IOException {
         byte[] b = x == null ? null : Nucleo.utf8(x);

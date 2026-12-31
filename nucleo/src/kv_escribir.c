@@ -17,8 +17,6 @@
 #include <sys/clonefile.h>
 #endif
 
-/* ==================== Sintaxis ==================== */
-
 void kv_esc_nombre(kv_buf *b, const char *s) {
     kv_buf_car(b, '/');
     for (; *s; s++) {
@@ -138,8 +136,6 @@ char *kv_texto_limpio(const char *s, bool saltos) {
     *fin = '\0';
     return t;
 }
-
-/* ==================== Letra ==================== */
 
 /* Anchos de Helvetica en WinAnsiEncoding, de 32 a 255 (métricas públicas de Adobe). */
 static const uint16_t ANCHOS[224] = {
@@ -316,8 +312,6 @@ void kv_escribir_renglon(kv_buf *b, const kv_estilo *e, const uint8_t *s, size_t
     kv_buf_f(b, " Tj\n");
 }
 
-/* ==================== Obra ==================== */
-
 static kv_obj *nuevo_objeto(kv_obra *o, int num) {
     kv_obj *w = kv_crecer(o->v, o->n, &o->cap, sizeof(kv_obj));
     if (!w) {
@@ -395,8 +389,6 @@ int kv_obra_aspecto_caja(kv_obra *o, const kv_estilo *e, kv_buf *dibujo, bool le
     kv_buf_f(&b, ">>");
     return kv_obra_aspecto(o, &b, dibujo);
 }
-
-/* ==================== Fichero ==================== */
 
 static int cmp_objeto(const void *a, const void *b) { return ((const kv_obj *)a)->num - ((const kv_obj *)b)->num; }
 
@@ -737,8 +729,6 @@ kv_err kv_fichero_nuevo(const kv_doc *d, const char *ruta, int fd, bool (*fn)(vo
     kv_err e = ruta ? por_temporal(ruta, NULL, escribir_vigilado, &v) : escribir_vigilado(&v, fd) ? KV_OK : KV_E_FICHERO;
     return e == KV_E_FICHERO && d->fd >= 0 && !kv_archivo_quieto(d, v.toque) ? KV_E_CAMBIADO : e;
 }
-
-/* ---------- una foto de lo abierto ---------- */
 
 bool kv_solo_en_fichero(const kv_doc *d) {
     const uint8_t *m = d->conservar_cifrado || d->en_claro ? d->sellado : d->proyectado ? NULL : d->datos;

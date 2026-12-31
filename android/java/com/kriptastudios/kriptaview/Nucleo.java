@@ -32,7 +32,7 @@ final class Nucleo {
     static final int CLARO = 0, SEPIA = 1, OSCURO = 2, INVERTIDO = 3; /* y los de temaPropio */
     static final int BUSCAR_MAYUSCULAS = 1, BUSCAR_ACENTOS = 2, BUSCAR_PALABRA = 4;
 
-    /* ---- Bloquean: nunca en el hilo de interfaz ---- */
+    /* Bloquean: nunca en el hilo de interfaz */
     /** La carpeta con las letras de nucleo/fuentes: antes de abrir nada. */
     static native void fuentes(byte[] carpeta);
     static native long abrir(int descriptor, byte[] clave, int[] error);
@@ -61,7 +61,7 @@ final class Nucleo {
     static native void soltarMemoria(long s);
     static native void buscarCerrar(long b);
 
-    /* ---- De cualquier hilo ---- */
+    /* De cualquier hilo */
     /** Otro programa ha cambiado el fichero mientras se leía de él. */
     static native boolean cambiado(long s);
     /** Al haber algo sin guardar: aparta en `carpeta` lo que haga falta por si otro programa cambia el fichero. */
@@ -92,7 +92,7 @@ final class Nucleo {
     static native int buscarPagina(long b, int pagina, int[] hallazgos);
     static native void buscarEstado(long b, int[] hallazgosPaginasFinSinLeer);
 
-    /* ---- Solo del hilo de interfaz ---- */
+    /* Solo del hilo de interfaz */
     /** Prepara en `nuevo` lo que enseña `viejo`; true cuando lo tiene todo. */
     static native boolean calentar(long nuevo, long viejo, int tema);
     /** `nuevo` pasa a estar donde estaba `viejo`, que ya solo se puede cerrar. */

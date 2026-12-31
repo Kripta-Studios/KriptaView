@@ -6,7 +6,7 @@
 
 #include "kv_nav_interno.h"
 
-/* ==================== Sintaxis ==================== */
+/* Sintaxis */
 
 void kv_esc_nombre(kv_buf *b, const char *s);
 void kv_esc_hex(kv_buf *b, const void *datos, size_t n);
@@ -21,7 +21,7 @@ bool kv_cifrar_objeto(const kv_llave *c, int m, const char *s, size_t n, int num
 /* Con qué va cifrado un flujo, según su diccionario y el de cifrado; llave.flujo si no dice nada. */
 int kv_metodo_flujo(bp_doc *d, bp_arena *a, const bp_val *enc, const kv_llave *c, const bp_val *dic);
 
-/* ==================== Letra ==================== */
+/* Letra */
 
 /* Letra y color de /DA, y lo que hace falta saber de la caja. El aspecto se escribe siempre con números propios: nada de
  * /DA se copia tal cual. */
@@ -53,7 +53,7 @@ void kv_poner_color(kv_buf *b, const double *c, int n, bool trazo);
 void kv_circulo(kv_buf *b, double x, double y, double r);
 void kv_fondo(kv_buf *b, const kv_estilo *e, bool redondo);
 
-/* ==================== Obra ==================== */
+/* Obra */
 
 typedef struct kv_clave { const char *k; char *txt; } kv_clave; /* txt NULL: se quita */
 

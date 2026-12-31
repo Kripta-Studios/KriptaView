@@ -8,8 +8,6 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-/* ==================== Memoria ==================== */
-
 [[noreturn]] static void sin_memoria() {
     MessageBoxW(nullptr, t(T_err_memoria), L"KriptaView", MB_OK | MB_ICONERROR);
     ExitProcess(3);
@@ -32,8 +30,6 @@ void *operator new(size_t n) { return pedir(n); }
 void operator delete(void *p) noexcept { free(p); }
 void operator delete(void *p, size_t) noexcept { free(p); }
 extern "C" void __cxa_pure_virtual() { abort(); }
-
-/* ==================== Textos ==================== */
 
 void Txt::poner(const wchar_t *o) { poner(o, o ? int(wcslen(o)) : 0); }
 
@@ -123,8 +119,6 @@ void idioma_del_sistema() {
     free(v);
 }
 
-/* ==================== Trabajos ==================== */
-
 static LONG en_marcha[SAL_CLASES];
 
 static void llevar(Tarea *q, WPARAM lanzada) {
@@ -168,8 +162,6 @@ LRESULT CALLBACK mensajes_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     delete q;
     return 0;
 }
-
-/* ==================== Ficheros ==================== */
 
 bool fichero_leer(const wchar_t *ruta, Vec<uint8_t> &v, int64_t tope) {
     HANDLE h = CreateFileW(ruta_larga(ruta), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);

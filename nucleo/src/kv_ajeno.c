@@ -41,8 +41,6 @@ const char *kv_motor_cargar(const char *ruta, kv_motor *m) {
 #endif
 }
 
-/* ---------- llamadas con la pila que pida el motor ---------- */
-
 typedef struct llamada {
     enum { L_ABRIR, L_CERRAR, L_PAGINA, L_DIBUJAR } que;
     kv_ajeno *a;
@@ -85,8 +83,6 @@ static int32_t llamar(llamada *l) {
     pthread_join(h, NULL);
     return l->r;
 }
-
-/* ---------- acoplar ---------- */
 
 void kv_ajeno_cerrar(kv_ajeno *a) {
     if (!a) return;
@@ -150,8 +146,6 @@ kv_err kv_doc_acoplar_motor(kv_doc *d, const kv_motor *motor, const char *contra
     kv_ajeno_cerrar(viejo);
     return KV_OK;
 }
-
-/* ---------- dibujar ---------- */
 
 /* ¿Coloca este motor la página donde la coloca KriptaPDF? Si no, las cajas del texto no caerían sobre la imagen. */
 static bool casa(kv_doc *d, kv_ajeno *a, int pagina) {

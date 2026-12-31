@@ -22,8 +22,6 @@ struct Cerrojo {
     }
 };
 
-/* ==================== Ajustes ==================== */
-
 static const struct { const char *nombre; int Ajustes::*donde; } CLAVES[] = {
     {"aspecto", &Ajustes::aspecto}, {"color_pagina", &Ajustes::color_pagina}, {"color_propio", &Ajustes::color_propio},
     {"pestana", &Ajustes::pestana}, {"modo", &Ajustes::modo}, {"doble_ancha", &Ajustes::doble_ancha}, {"portada", &Ajustes::portada},
@@ -59,8 +57,6 @@ void ajustes_escribir() {
     Cerrojo q;
     fichero_poner(en_datos(L"ajustes.txt"), s, size_t(n));
 }
-
-/* ==================== Originales apartados ==================== */
 
 /* Un renglón por cada uno, con tabuladores: si el nuevo ya se ha comprobado, número de serie del disco, tamaño y resumen del nuevo,
  * los de la copia, y las rutas de la copia y del original. En E: puede haber hoy otra memoria USB: el disco dice si se puede mirar,
@@ -255,8 +251,6 @@ void apartados_al_arrancar() {
     WaitForSingleObject(h, 3000); /* un equipo de la red que no contesta tarda más */
 }
 
-/* ==================== Recientes ==================== */
-
 enum { TOPE = 100, TOPE_MARCADOS = 1000 };
 
 void reciente_copiar(Reciente &a, const Reciente &de) {
@@ -433,8 +427,6 @@ void reciente_quitar(const wchar_t *ruta) {
     escribir(v);
     recientes_soltar(v);
 }
-
-/* ==================== Portadas ==================== */
 
 Txt portada_ruta(const wchar_t *ruta) {
     uint64_t h = 14695981039346656037ull;

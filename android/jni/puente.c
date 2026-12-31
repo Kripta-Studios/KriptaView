@@ -56,8 +56,6 @@ static void poner_bytes(JNIEnv *j, jobjectArray v, int i, const char *s) {
     (*j)->DeleteLocalRef(j, b);
 }
 
-/* ---------- documento ---------- */
-
 /* memset que el compilador no puede quitar */
 static void borrar(char *s) {
     volatile char *p = s;
@@ -152,8 +150,6 @@ static jint f_pintar(JNIEnv *j, jclass k, jlong p, jint pagina, jint ancho, jint
     return kv_doc_pintar(S(p)->d, &q, px, (size_t)ancho * 4);
 }
 
-/* ---------- índice, enlaces y notas ---------- */
-
 static jobjectArray f_indice(JNIEnv *j, jclass k, jlong p) {
     (void)k;
     kv_entrada *v = NULL;
@@ -245,8 +241,6 @@ static jobjectArray f_notas(JNIEnv *j, jclass k, jlong p, jint pagina) {
     kv_notas_liberar(v, n);
     return r;
 }
-
-/* ---------- formularios ---------- */
 
 enum { CAMPO_I = 10, CAMPO_F = 7 }; /* números por campo; los lee Formulario.leer */
 
@@ -417,8 +411,6 @@ static jint f_guardar(JNIEnv *j, jclass k, jlong p, jintArray campos, jobjectArr
     return err;
 }
 
-/* ---------- capas y adjuntos ---------- */
-
 static jobjectArray f_capas(JNIEnv *j, jclass k, jlong p) {
     (void)k;
     kv_capa *v = NULL;
@@ -490,8 +482,6 @@ static jint f_adjunto_guardar(JNIEnv *j, jclass k, jlong p, jint id, jint fd, jl
     return err;
 }
 
-/* ---------- relevo: el mismo documento, vuelto a abrir tras guardarlo ---------- */
-
 /* Pide al nuevo lo que ahora enseña el viejo. true: ya lo tiene todo nítido, y cambiarlos no se notará. */
 static jboolean f_calentar(JNIEnv *j, jclass k, jlong nuevo, jlong viejo, jint tema) {
     (void)j; (void)k;
@@ -528,8 +518,6 @@ static jboolean f_relevar(JNIEnv *j, jclass k, jlong nuevo, jlong viejo) {
     b->e = e;
     return JNI_TRUE;
 }
-
-/* ---------- texto ---------- */
 
 static jlong f_texto(JNIEnv *j, jclass k, jlong p, jint pagina) {
     (void)j; (void)k;
@@ -625,8 +613,6 @@ static jboolean f_columna(JNIEnv *j, jclass k, jlong t, jfloat x, jfloat y, jflo
     return JNI_TRUE;
 }
 
-/* ---------- búsqueda ---------- */
-
 static void al_buscar(void *ctx) {
     busqueda *b = ctx;
     JNIEnv *j = kva_entorno();
@@ -690,7 +676,7 @@ static void f_buscar_cerrar(JNIEnv *j, jclass k, jlong p) {
     free(b);
 }
 
-/* ---------- encuadre (hilo de interfaz) ---------- */
+/* Encuadre (hilo de interfaz) */
 
 static void f_ventana(JNIEnv *j, jclass k, jlong p, jint w, jint h, jint rs, jint ri, jint rv) {
     (void)j; (void)k;
@@ -801,7 +787,7 @@ static jint f_cajas_pantalla(JNIEnv *j, jclass k, jlong p, jlong t, jint g, jint
     return n < 0 ? 0 : n;
 }
 
-/* ---------- fotograma (hilo de interfaz) ---------- */
+/* Fotograma (hilo de interfaz) */
 
 /* cuenta = {hojas visibles, piezas}; ids = página por hoja visible; hojas = x, y, ancho, alto;
  * ranuras = sitio en la tabla, o su complemento si la pieza va estirada; piezas = x, y, w, h, u0, v0, u1, v1. */
@@ -862,8 +848,6 @@ static void f_tope(JNIEnv *j, jclass k, jlong p, jlong bytes) {
     (void)j; (void)k;
     if (S(p)->t) kv_teselas_tope(S(p)->t, (size_t)bytes);
 }
-
-/* ---------- registro ---------- */
 
 #define PAQUETE "com/kriptastudios/kriptaview/"
 #define ESCUCHA "L" PAQUETE "Nucleo$Escucha;"

@@ -153,8 +153,6 @@ static NSArray<NSString *> *orden(NSDictionary *t) {
     });
 }
 
-/* ---------- portadas ---------- */
-
 + (NSURL *)sitio:(NSString *)ruta {
     uint64_t h = 1469598103934665603u;
     for (const char *s = ruta.UTF8String; s && *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211u;

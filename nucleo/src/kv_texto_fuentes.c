@@ -8,8 +8,6 @@
 
 enum { MAX_RANGOS = 1 << 18, MAX_VARIOS = 1 << 20, MAX_CMAP = 8 << 20, MAX_PROGRAMA = 48 << 20 };
 
-/* ==================== Utilidades ==================== */
-
 static size_t hueco_de(const kvm_mapa *m, uint64_t k) {
     size_t i = (size_t)((k * 0x9E3779B97F4A7C15ull) >> 20) & (m->cap - 1);
     while (m->k[i] && m->k[i] != k) i = (i + 1) & (m->cap - 1);
@@ -113,8 +111,6 @@ uint8_t *kvm_leer_flujo(bp_doc *b, bp_arena *a, const bp_val *stm, size_t tope, 
     *n = k;
     return d;
 }
-
-/* ==================== CMap ==================== */
 
 typedef enum lex_tipo { LEX_FIN, LEX_HEX, LEX_ENTERO, LEX_NOMBRE, LEX_PALABRA, LEX_OTRO } lex_tipo;
 typedef struct lex {
@@ -339,8 +335,6 @@ static void leer_tounicode(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *
     free(d);
     rangos_ordenar(&f->uni);
 }
-
-/* ==================== Fuentes simples ==================== */
 
 /* Nombres de TeX que no están en la lista de Adobe. Los de tamaños crecientes (parenleftBig, radicalbigg...) se buscan
  * sin el sufijo. */
@@ -608,8 +602,6 @@ static void cargar_simple(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val *f
         f->simple[c].ancho = (float)x;
     }
 }
-
-/* ==================== Fuentes compuestas ==================== */
 
 static bool ancho_mas(kvf_anchos *t, kvf_ancho r) {
     if (t->n >= MAX_RANGOS) return false;
@@ -880,8 +872,6 @@ static void cargar_compuesta(kvf_fuente *f, bp_doc *b, bp_arena *a, const bp_val
     }
     leer_anchos(&f->w2, b, a, bp_dict_get_resolved(b, a, cidf, "W2"), 3);
 }
-
-/* ==================== Interfaz ==================== */
 
 kvf_fuente *kvf_cargar(bp_doc *b, bp_arena *a, const bp_val *fd, const bp_val *res, const char *nombre) {
     kvf_fuente *f = calloc(1, sizeof(*f));

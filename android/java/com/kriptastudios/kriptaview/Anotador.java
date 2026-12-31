@@ -63,8 +63,6 @@ final class Anotador {
         return vista.documento().guardable;
     }
 
-    /* ---------- el texto seleccionado ---------- */
-
     void marcar(int clase, int color) {
         float[] q = vista.cuadrosSeleccion();
         if (q == null || !sePuede()) return;
@@ -141,8 +139,6 @@ final class Anotador {
         d.dismiss();
     }
 
-    /* ---------- una que ya está ---------- */
-
     static String nombre(Context c, Nota n) {
         int[] t = {R.string.anotacion, R.string.n_resaltado, R.string.n_subrayado, R.string.n_tachado, R.string.n_icono, R.string.n_texto, R.string.n_trazo};
         String s = c.getString(t[n.clase >= 0 && n.clase < t.length ? n.clase : 0]);
@@ -200,8 +196,6 @@ final class Anotador {
         sitio.alCambiarNotas();
     }
 
-    /* ---------- colores ---------- */
-
     static GradientDrawable circulo(Context c, int color, int lado, boolean puesto) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
@@ -239,8 +233,6 @@ final class Anotador {
         b.setImageDrawable(circulo(a, color, 26, puesto));
         b.setSelected(puesto);
     }
-
-    /* ---------- modos ---------- */
 
     boolean activo() { return modo != VistaDocumento.LEER; }
 

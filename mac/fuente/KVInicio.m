@@ -7,8 +7,6 @@
 
 enum { FILA = 98, COLUMNA = 320 };
 
-/* ---------- una fila ---------- */
-
 @interface KVFila : NSView <NSMenuDelegate>
 @property (nonatomic) KVReciente *cosa;
 @property (nonatomic) NSImage *portada;
@@ -156,8 +154,6 @@ enum { FILA = 98, COLUMNA = 320 };
 - (BOOL)shouldInvalidateLayoutForBoundsChange:(NSRect)r { return r.size.width != self.collectionView.bounds.size.width; }
 @end
 
-/* ---------- la lista ---------- */
-
 @interface KVLista : NSCollectionView
 @property (nonatomic, copy) void (^alPulsar)(NSInteger, BOOL borrar);
 @end
@@ -177,8 +173,6 @@ enum { FILA = 98, COLUMNA = 320 };
 }
 - (BOOL)resignFirstResponder { [self deselectAll:nil]; return [super resignFirstResponder]; }
 @end
-
-/* ---------- la ventana ---------- */
 
 @interface KVInicio : NSView <NSCollectionViewDataSource, NSCollectionViewDelegate, NSWindowDelegate>
 @end

@@ -56,8 +56,6 @@ typedef struct copia {
     bool mal, disco;       /* sin memoria; no se pudo escribir */
 } copia;
 
-/* ==================== Salida ==================== */
-
 static int numero_nuevo(copia *c) {
     sitio *x = kv_crecer(c->x, c->sig, &c->cap_x, sizeof(*x));
     if (!x) {
@@ -151,8 +149,6 @@ static void agrupar(copia *c, int num, kv_buf *b) {
     b->n = 0;
     if (c->n_grupo == POR_GRUPO || c->grupo.n > TOPE_GRUPO) cerrar_grupo(c);
 }
-
-/* ==================== Valores ==================== */
 
 /* El número en la copia de un objeto del original, que se apunta para copiarlo; 0 si no pasa. */
 static int pasar(copia *c, int num) {
@@ -334,8 +330,6 @@ static void copiar_objeto(copia *c, int viejo) {
     }
     free(b.s);
 }
-
-/* ==================== Páginas ==================== */
 
 /* Un valor de la página o de la rama de la que cuelga. */
 static const bp_val *heredado(kv_lector *l, const bp_val *dic, const char *k) {
@@ -527,8 +521,6 @@ static bool copiar_paginas(copia *c) {
     }
     return bien;
 }
-
-/* ==================== Lo que apunta a páginas quitadas ==================== */
 
 /* ¿Le queda al campo algún widget? Los que no tienen ninguno pasan. */
 static bool campo_vive(copia *c, const bp_val *ref, int hondo) {
@@ -868,8 +860,6 @@ static void copiar_etiquetas(copia *c, kv_buf *b) {
     }
     if (hay) kv_buf_f(b, "]>>");
 }
-
-/* ==================== El documento ==================== */
 
 /* Lista que se escribe a trozos: `antes` y `]` solo si tiene algo. */
 static void lista(kv_buf *b, const char *antes, kv_buf *v) {

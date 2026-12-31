@@ -187,8 +187,6 @@ static void sin_apagadas(void) {
     free(pdf);
 }
 
-/* ==================== Motor ajeno ==================== */
-
 static int32_t m_abrir(const kv_motor_fuente *f, void **doc) { (void)f; static int doc_; *doc = &doc_; return KV_ME_OK; }
 static void m_cerrar(void *doc) { (void)doc; }
 static int32_t m_paginas(void *doc) { (void)doc; return 1; }
@@ -216,7 +214,7 @@ static void ajeno(kv_doc *d) {
     kv_doc_acoplar_motor(d, NULL, NULL);
 }
 
-/* ==================== Varios hilos ==================== */
+/* Varios hilos */
 
 static kv_doc *doc;
 static atomic_bool parar;
@@ -258,8 +256,6 @@ static void hilos(const uint8_t *pdf, size_t n) {
     COMPROBAR(!strcmp(colores(doc, s), "r-bn") && dice(doc, "uno"), "al final: %s", s);
     kv_doc_cerrar(doc);
 }
-
-/* ==================== Hostiles ==================== */
 
 static void abuso(void) {
     enum { N = 60000, CABE = N * 8 + 512 };

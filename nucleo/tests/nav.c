@@ -38,8 +38,6 @@ static bool cerca(float a, float b) { return (isnan(a) && isnan(b)) || fabsf(a -
     COMPROBAR(cerca((c).x0, a) && cerca((c).y0, b) && cerca((c).x1, e) && cerca((c).y1, f), "[%g %g %g %g]", \
               (double)(c).x0, (double)(c).y0, (double)(c).x1, (double)(c).y1)
 
-/* ---------- metadatos ---------- */
-
 static void metadatos(void) {
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R /Version /2.0 /Metadata 5 0 R >>",
@@ -89,8 +87,6 @@ static void metadatos(void) {
     cerrar(d);
 }
 
-/* ---------- etiquetas ---------- */
-
 static void etiquetas(void) {
     enum { P = 2000 };
     static char kids[P * 6 + 100]; /* la misma página, P veces */
@@ -112,8 +108,6 @@ static void etiquetas(void) {
     for (size_t i = 0; i < sizeof(casos) / sizeof(*casos); i++) TEXTO(kv_doc_etiqueta(d, casos[i].p), casos[i].s);
     cerrar(d);
 }
-
-/* ---------- índice y destinos ---------- */
 
 enum { PAGINAS = 4 };
 #define ARBOL                                                                                                 \
@@ -173,8 +167,6 @@ static void indice(void) {
     kv_indice_liberar(v, n);
     cerrar(d);
 }
-
-/* ---------- enlaces ---------- */
 
 static int enlaces_de(const char *anotaciones, const char *catalogo, kv_doc **d, kv_enlace **v) {
     static char pagina[8192], cat[512];
@@ -331,8 +323,6 @@ static void ramas_vacias(void) {
     cerrar(d);
 }
 
-/* ---------- notas ---------- */
-
 static void notas(void) {
     const char *obj[] = {
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -361,8 +351,6 @@ static void notas(void) {
     kv_notas_liberar(v, n);
     cerrar(d);
 }
-
-/* ---------- grandes y hostiles ---------- */
 
 __attribute__((format(KV_PRINTF, 2, 3))) static const char *formato(char **s, const char *f, ...) {
     va_list v;

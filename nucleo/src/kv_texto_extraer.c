@@ -59,8 +59,6 @@ typedef struct ejecucion {
     bool fin, cortada;
 } ejecucion;
 
-/* ==================== Léxico ==================== */
-
 enum { C_REG = 0, C_BLANCO, C_DELIM, C_NUM };
 static const uint8_t clase[256] = {
     [0] = C_BLANCO, [9] = C_BLANCO, [10] = C_BLANCO, [11] = C_BLANCO, [12] = C_BLANCO, [13] = C_BLANCO, [' '] = C_BLANCO,
@@ -194,8 +192,6 @@ static const uint8_t *leer_cadena(char tipo, const uint8_t *s, size_t n, uint8_t
     return *t;
 }
 
-/* ==================== Recursos ==================== */
-
 static const bp_val *recurso(ejecucion *e, recursos *r, int cual, const uint8_t *s, size_t n) {
     static const char *const claves[4] = {"Font", "XObject", "ExtGState", "Properties"};
     const bp_val **sitio = cual == 0 ? &r->fuentes : cual == 1 ? &r->xobj : cual == 2 ? &r->estados : &r->props;
@@ -256,8 +252,6 @@ static kvf_fuente *fuente_de(ejecucion *e, const recursos *r, const bp_val *crud
     }
     return f;
 }
-
-/* ==================== Texto ==================== */
 
 typedef struct texto { bp_mat tm, tlm; } texto;
 
@@ -358,8 +352,6 @@ static void mover(texto *t, double x, double y) {
     t->tm = t->tlm;
 }
 
-/* ==================== Contenido marcado ==================== */
-
 /* Cadena de texto de PDF: UTF-16 con marca, UTF-8 con marca o PDFDocEncoding (que aquí basta con leer como WinAnsi). */
 static uint32_t *cadena_unicode(const char *s, size_t n, int *k) {
     const uint8_t *b = (const uint8_t *)s;
@@ -459,8 +451,6 @@ static void cerrar_marca(ejecucion *e, marca *m) {
     m->u = NULL;
 }
 
-/* ==================== Imágenes en línea ==================== */
-
 /* p, tras «BI»; devuelve lo que sigue a «EI». */
 static const uint8_t *tras_imagen(const uint8_t *p, const uint8_t *e) {
     int64_t w = 0, h = 0, bits = 8, comp = 0;
@@ -517,8 +507,6 @@ static const uint8_t *tras_imagen(const uint8_t *p, const uint8_t *e) {
     }
     return e;
 }
-
-/* ==================== Intérprete ==================== */
 
 static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uint8_t *p, size_t n);
 
@@ -773,8 +761,6 @@ static void ejecutar(ejecucion *e, recursos *r, const estado *inicial, const uin
     free(pila);
     free(tmp);
 }
-
-/* ==================== Página ==================== */
 
 static uint8_t *contenido_de(ejecucion *e, const bp_val *v, size_t *n) {
     *n = 0;

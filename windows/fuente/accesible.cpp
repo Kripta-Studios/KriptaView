@@ -68,7 +68,6 @@ struct Nodo final : IRawElementProviderSimple, IRawElementProviderFragment, IRaw
         return S_OK;
     }
 
-    /* ---------- IRawElementProviderSimple ---------- */
     HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions *o) override {
         *o = ProviderOptions(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading);
         return S_OK;
@@ -146,7 +145,6 @@ struct Nodo final : IRawElementProviderSimple, IRawElementProviderFragment, IRaw
         return cual ? S_OK : UiaHostProviderFromHwnd(vt.h, s);
     }
 
-    /* ---------- IRawElementProviderFragment ---------- */
     HRESULT STDMETHODCALLTYPE Navigate(NavigateDirection d, IRawElementProviderFragment **s) override {
         *s = nullptr;
         int n = vt.piezas.n, i = -1, paso = 1;
@@ -207,7 +205,6 @@ struct Nodo final : IRawElementProviderSimple, IRawElementProviderFragment, IRaw
         return S_OK;
     }
 
-    /* ---------- IRawElementProviderFragmentRoot ---------- */
     HRESULT STDMETHODCALLTYPE ElementProviderFromPoint(double x, double y, IRawElementProviderFragment **s) override {
         POINT o = {LONG(x), LONG(y)};
         ScreenToClient(vt.h, &o);
@@ -229,7 +226,6 @@ struct Nodo final : IRawElementProviderSimple, IRawElementProviderFragment, IRaw
         return S_OK;
     }
 
-    /* ---------- lo que se puede hacer ---------- */
     HRESULT usar() {
         Pieza *p = mia();
         if (!p) return UIA_E_ELEMENTNOTAVAILABLE;

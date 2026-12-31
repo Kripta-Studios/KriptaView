@@ -136,8 +136,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     private int generacion, opciones;
     private boolean leerPedido, mostrarPendiente;
 
-    /* ==================== Ciclo de vida ==================== */
-
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -293,8 +291,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         x.fecha = System.currentTimeMillis();
         if (escribir) almacen.apuntar(x);
     }
-
-    /* ==================== Abrir ==================== */
 
     private void abrir(Apertura ap, byte[] clave) {
         abriendo = true;
@@ -568,8 +564,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         finish();
     }
 
-    /* ==================== Montaje ==================== */
-
     @SuppressWarnings("deprecation")
     private static final int BASE_29 = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
 
@@ -729,8 +723,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         if (vista.listo()) colocarTirador();
     }
 
-    /* ==================== Barras ==================== */
-
     private void barras(boolean si, boolean animar) {
         conBarras = si;
         boolean busca = barraBuscar.getVisibility() == View.VISIBLE;
@@ -790,8 +782,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         Ui.aparecer(burbuja, true, 100);
         burbuja.setTranslationY(tirador.getTranslationY() + (tirador.getHeight() - burbuja.getHeight()) / 2f);
     }
-
-    /* ==================== Avisos de la vista ==================== */
 
     /** Los giros y la pantalla partida llegan por aquí: con el aviso de configuración, la vista aún mediría lo de antes. */
     @Override public void alCambiarTamano() {
@@ -915,8 +905,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         if (mostrarPendiente && hallazgos.pagina == p) mostrarActual();
     }
 
-    /* ==================== Volver ==================== */
-
     private Object alVolver;
 
     private boolean hayQueVolver() {
@@ -957,8 +945,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     @Override public void onBackPressed() {
         volver();
     }
-
-    /* ==================== Selección ==================== */
 
     @Override public void alSeleccionar(boolean hay) {
         actualizarVolver();
@@ -1072,8 +1058,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(getString(R.string.nombre), s.length() > 250000 ? s.substring(0, 250000) : s));
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, R.string.copiado, Toast.LENGTH_SHORT).show(); /* después lo enseña el sistema */
     }
-
-    /* ==================== Búsqueda ==================== */
 
     private void montarBusqueda() {
         barraBuscar = Ui.caja(this, false);
@@ -1243,8 +1227,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         }
     }
 
-    /* ==================== Paneles y diálogos ==================== */
-
     private Hoja abrirHoja(int nombre, View contenido, float alto) {
         if (hoja != null) hoja.cerrar();
         vista.quitarSeleccion();
@@ -1294,8 +1276,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         abrirHoja(R.string.paginas_indice, p, 0.86f);
         panel = p;
     }
-
-    /* ---------- marcadores ---------- */
 
     /** La primera página que ya no es de la fila a la vista. */
     private int finDeFila() {
@@ -1557,8 +1537,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         e.requestFocus();
     }
 
-    /* ==================== Capas y adjuntos ==================== */
-
     private void abrirCapas() {
         if (ses == null || ses.guardado.enMarcha) return; /* las del documento que releva a este ya están puestas */
         acabarCampo();
@@ -1646,8 +1624,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         });
     }
 
-    /* ==================== Anotaciones ==================== */
-
     @Override public void alPulsarNota(Anotaciones.Ficha f) {
         if (ses == null || hoja != null) return;
         acabarCampo();
@@ -1680,8 +1656,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
     @Override public void cerrarHoja() {
         if (hoja != null) hoja.cerrar();
     }
-
-    /* ==================== Formularios ==================== */
 
     @Override public void alPulsarCampo(Formulario.Campo c) {
         if (ses == null || hoja != null) return;
@@ -1810,8 +1784,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         return t;
     }
 
-    /* ==================== Guardar ==================== */
-
     private void salir() {
         conCambios(R.string.descartar, this::finish);
     }
@@ -1934,8 +1906,6 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         Toast.makeText(this, R.string.guardado, Toast.LENGTH_SHORT).show();
         if (seguir != null) seguir.run();
     }
-
-    /* ==================== Teclado ==================== */
 
     @Override public boolean onKeyShortcut(int k, KeyEvent e) {
         if (ses != null && e.isCtrlPressed()) {

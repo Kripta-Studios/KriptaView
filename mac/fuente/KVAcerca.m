@@ -54,8 +54,6 @@ static NSScrollView *columna(NSStackView *p) {
     return s;
 }
 
-/* ---------- acerca de ---------- */
-
 @interface KVAcerca : NSViewController @end
 @implementation KVAcerca {
     NSView *_resumen;
@@ -143,8 +141,6 @@ void KVEnsenarAcerca(void) {
     }
     sacar(v);
 }
-
-/* ---------- atajos ---------- */
 
 void KVEnsenarAtajos(void) {
     static NSWindow *v;

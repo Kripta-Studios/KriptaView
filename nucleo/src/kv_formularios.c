@@ -13,8 +13,6 @@ enum { /* /Ff */
 enum { A_IMPRIME = 4 }; /* /F */
 enum { TOPE_CAMPOS = 1 << 16, TOPE_OPCIONES = 1 << 18, NIVELES = 32, CACHE = 64 };
 
-/* ==================== Campos ==================== */
-
 /* Los padres se comparten entre los campos de una página: los últimos leídos se guardan en la arena de la consulta. */
 typedef struct padres { int num[CACHE]; const bp_val *dic[CACHE]; } padres;
 
@@ -167,8 +165,6 @@ static char *nombre_completo(kv_lector *l, const campo *c) {
     return kv_buf_fin(&b);
 }
 
-/* ==================== Aspecto ==================== */
-
 static bool leer_estilo(kv_lector *l, const campo *c, const bp_val *acro, kv_estilo *e) {
     double r[4];
     const bp_val *w = c->nivel[0];
@@ -282,8 +278,6 @@ static void aspecto_casilla(kv_buf *b, const kv_estilo *e, bool radio, bool marc
                  x + l * 0.42, y + l * 0.25, x + l * 0.8, y + l * 0.78);
     }
 }
-
-/* ==================== Lista ==================== */
 
 /* Un carácter por casilla: cuántas; 0 si no va así. */
 static int casillas_de(kv_lector *l, const campo *c) {
@@ -446,8 +440,6 @@ float kv_campo_cuerpo(const kv_campo *c, const char *valor) {
     free(t);
     return z;
 }
-
-/* ==================== Relleno ==================== */
 
 static char *con_numero(const char *antes, int n, const char *detras) {
     kv_buf b = {0};
@@ -656,8 +648,6 @@ static bool aplicar(relleno *f, const kv_cambio *q) {
     free(texto);
     return true;
 }
-
-/* ==================== Cálculos ==================== */
 
 /* Los campos del formulario por su nombre completo. Los de un grupo («casa» de «casa.calle») no son hojas. */
 typedef struct nombrado { char *nombre; int num; bool hoja; } nombrado;

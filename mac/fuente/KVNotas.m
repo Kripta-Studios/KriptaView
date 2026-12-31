@@ -10,8 +10,6 @@ static const float GROSOR = 2, OPACIDAD = 0.45f;
 
 typedef enum KVModo { ModoLeer = 0, ModoLapiz, ModoPoner } KVModo;
 
-/* ==================== Una anotación ==================== */
-
 static double lejosDe(kv_rect c, double x, double y) { return fmax(0, fmax(fmax(c.x0 - x, x - c.x1), fmax(c.y0 - y, y - c.y1))); }
 
 @implementation KVNota
@@ -174,8 +172,6 @@ static BOOL iguales(KVNota *a, KVNota *b) {
 - (BOOL)nueva { return ahora && (!antes || ![antes mismoDibujo:ahora]); }
 @end
 
-/* ==================== Lo que se guarda ==================== */
-
 @implementation KVEdicion {
 @public
     NSMutableArray<KVFicha *> *_fichas;
@@ -229,8 +225,6 @@ static BOOL iguales(KVNota *a, KVNota *b) {
     return e;
 }
 @end
-
-/* ==================== Dibujo ==================== */
 
 /* Un bocadillo con tres renglones, en 20 x 20. */
 static CGPathRef bocadillo(BOOL renglones) {
@@ -344,8 +338,6 @@ static NSArray<CAShapeLayer *> *capasDe(KVNota *n, CGAffineTransform m, kv_tema 
     return @[c];
 }
 
-/* ==================== Piezas ==================== */
-
 @interface KVPulsador : NSButton { @public void (^al)(void); } @end
 @implementation KVPulsador
 + (instancetype)titulo:(NSString *)t imagen:(NSImage *)im al:(void (^)(void))al {
@@ -451,8 +443,6 @@ void KVNotasColores(NSMenu *m, NSString *tecla) {
 @interface KVListaNotas : NSObject { @public KVDatos *datos; NSUInteger version; NSArray<KVNota *> *leidas, *todas; } @end
 @implementation KVListaNotas @end
 
-/* ==================== KVNotas ==================== */
-
 static BOOL goma;
 
 @implementation KVNotas {
@@ -500,8 +490,6 @@ static BOOL goma;
 - (KVVisor *)visor { return _lienzo.visor; }
 - (BOOL)activo { return _modo != ModoLeer; }
 - (BOOL)abierta { return _globo.shown; }
-
-/* ---------- las que hay ---------- */
 
 - (NSArray<KVNota *> *)de:(int)p {
     KVDatos *d = [_lienzo datos:p];
@@ -566,8 +554,6 @@ static BOOL goma;
     for (KVFicha *f in _fichas) if (f->ahora == n) return YES;
     return NO;
 }
-
-/* ---------- cambiar ---------- */
 
 - (BOOL)sePuede {
     KVVisor *v = self.visor;
@@ -651,8 +637,6 @@ static BOOL goma;
     NSAccessibilityPostNotification(_lienzo, NSAccessibilityLayoutChangedNotification);
 }
 
-/* ---------- guardar ---------- */
-
 - (KVEdicion *)edicion {
     KVEdicion *e = [KVEdicion new];
     _dibujo = nil; /* lo que se dibuje ahora ya es otra */
@@ -706,8 +690,6 @@ static BOOL goma;
     [self cambio];
 }
 
-/* ---------- las que ya estaban: una copia del documento con sus cambios ---------- */
-
 - (NSString *)aspectoDe:(KVEdicion *)e {
     NSMutableString *s = [NSMutableString new];
     for (KVFicha *f in _fichas) {
@@ -759,8 +741,6 @@ static BOOL goma;
     }
     [self renovar]; /* si entre tanto ha cambiado algo más */
 }
-
-/* ---------- dibujo encima de la página ---------- */
 
 /* De puntos de la página a los de su hoja. NO si no está a la vista. */
 - (BOOL)matriz:(CGAffineTransform *)m pagina:(int)p hoja:(const KVHoja **)de {
@@ -817,8 +797,6 @@ static BOOL goma;
         [_hojas removeObjectForKey:k];
     }
 }
-
-/* ---------- a mano ---------- */
 
 + (void)goma:(BOOL)si { goma = si; }
 
@@ -947,8 +925,6 @@ static BOOL goma;
     return YES;
 }
 
-/* ---------- modos y su barra ---------- */
-
 - (void)modo:(KVModo)m {
     if (m == _modo) return;
     [self soltarTramo];
@@ -1006,8 +982,6 @@ static BOOL goma;
     _rehacer.enabled = _lienzo.undoManager.canRedo;
 }
 
-/* ---------- escribir ---------- */
-
 /* Lo escrito, recortado por los lados. Un clic fuera no tira lo escrito. */
 - (void)escribir:(NSString *)titulo texto:(NSString *)texto listo:(void (^)(NSString *))listo {
     NSScrollView *s = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 300, 110)];
@@ -1045,8 +1019,6 @@ static BOOL goma;
         if (t.length) [self paso:L(@"Añadir una nota") hacer:^{ [self anadir:[KVNota icono:pag x:x y:y ancho:w alto:h texto:t]]; }];
     }];
 }
-
-/* ---------- la ficha de una ---------- */
 
 - (void)cerrarFicha {
     [_globo close];
@@ -1157,8 +1129,6 @@ static BOOL goma;
         else [self cambiar:f color:f->ahora->color texto:t nombre:n->texto.length ? L(@"Editar") : L(@"Comentar")];
     }];
 }
-
-/* ---------- órdenes ---------- */
 
 - (void)marcar:(kv_nota_clase)k color:(int)rgb nombre:(NSString *)nombre {
     if (!_lienzo.haySeleccion || ![self sePuede]) return;

@@ -5,7 +5,7 @@
 
 #include "kv_interno.h"
 
-/* ==================== Cadenas (kv_cadenas.c) ==================== */
+/* Cadenas (kv_cadenas.c) */
 
 typedef struct kv_buf { char *s; size_t n, cap; bool mal; } kv_buf; /* mal: faltó memoria */
 void kv_buf_mas(kv_buf *b, const void *s, size_t n);
@@ -40,7 +40,7 @@ char *kv_uri(const uint8_t *s, size_t n, const char *base);
 /* Número de página con el estilo de /PageLabels (D, R, r, A o a). */
 void kv_numero(kv_buf *b, int64_t n, char estilo);
 
-/* ==================== Lectura (kv_nav.c) ==================== */
+/* Lectura (kv_nav.c) */
 
 /* Una consulta: el documento de lectura tomado, dos arenas y un presupuesto que acota lo que puede costar un PDF hostil
  * (bytes de objetos leídos y tiempo). Agotado, las lecturas dan NULL y la consulta acaba con lo que tenga. */

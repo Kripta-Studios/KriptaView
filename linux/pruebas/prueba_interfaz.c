@@ -14,8 +14,6 @@ typedef struct guion {
     GBytes *antes;
 } guion;
 
-/* ==================== Ayudas ==================== */
-
 static GtkWidget *dialogo(ventana *v) {
     GList *l = gtk_window_list_toplevels();
     GtkWidget *d = NULL;
@@ -91,8 +89,6 @@ static void anotar(ventana *v, const char *s) {
     COMPROBAR(hay_cambios(v->doc), "la nota «%s» cuenta como cambio", s);
 }
 
-/* ==================== Esperas ==================== */
-
 static bool leyendo(guion *g) {
     documento *d = g->v->doc;
     return d && !g->v->primera_pintura && !d->guardando && !gtk_widget_get_visible(g->v->espera);
@@ -120,8 +116,6 @@ static bool con_portada(guion *g) {
 }
 static bool asentada(guion *g) { return leyendo(g) && g->v->doc->con_portada; }
 static bool ausente(guion *g) { return una_tarjeta(g) && dice(tarjeta(g->v, 0), "ya no está en su sitio"); }
-
-/* ==================== Inicio y lectura ==================== */
 
 static void empezar(guion *g) { (void)g; }
 
@@ -234,8 +228,6 @@ static void saltar(guion *g) {
     activar(v, "modo");
 }
 
-/* ==================== Panel de ajustes ==================== */
-
 static void pedir_ajustes(guion *g) {
     gtk_widget_grab_focus(g->v->hoja);
     activar(g->v, "ajustes");
@@ -266,8 +258,6 @@ static void recorrer_ajustes(guion *g) {
               "buscar con el panel abierto lo cierra y se puede escribir");
     cerrar_busqueda(v);
 }
-
-/* ==================== Selección y formulario ==================== */
 
 static void ir_al_texto(guion *g) { ir_a(g->v, 2); }
 
@@ -309,8 +299,6 @@ static void campo_siguiente(guion *g) {
     responder(g, GTK_RESPONSE_CANCEL);
 }
 
-/* ==================== Volver y seguir ==================== */
-
 static void dejar(guion *g) {
     ventana *v = g->v;
     activar(v, "doble");
@@ -344,8 +332,6 @@ static void ver_retomado(guion *g) {
     kv_vista_giro(d->vista, 0);
     ajustar(g->v, KV_AJUSTE_ANCHO);
 }
-
-/* ==================== Guardar ==================== */
 
 static void cambiar(guion *g) {
     anotar(g->v, "Primera");
@@ -390,8 +376,6 @@ static void ver_rechazo(guion *g) {
 
 static void descartar(guion *g) { responder(g, GTK_RESPONSE_REJECT); }
 
-/* ==================== Recientes que ya no están ==================== */
-
 static void quitar_fichero(guion *g) {
     COMPROBAR(!g->v->doc, "descartar vuelve al inicio");
     g_remove(g->uno);
@@ -430,8 +414,6 @@ static void ver_quitada(guion *g) {
     abrir(g->v, g->clave, NULL);
 }
 
-/* ==================== Con contraseña y con etiquetas ==================== */
-
 static void dar_clave(guion *g) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(dialogo(g->v)));
     COMPROBAR(GTK_IS_ENTRY(foco) && !gtk_entry_get_visibility(GTK_ENTRY(foco)), "la contraseña no se ve al escribirla");
@@ -461,8 +443,6 @@ static void ver_etiquetas(guion *g) {
     soltar_reciente(r);
     abrir(v, g->dos, NULL);
 }
-
-/* ==================== La copia y el original ==================== */
 
 static bool el_segundo(guion *g) { return leyendo(g) && !strcmp(g->v->doc->ruta, g->dos); }
 
@@ -522,8 +502,6 @@ static void ver_movido(guion *g) {
     abrir(g->v, g->firmado, NULL);
 }
 
-/* ==================== Firmado ==================== */
-
 static bool el_firmado(guion *g) { return asentada(g) && !strcmp(g->v->doc->ruta, g->firmado); }
 
 static void cambiar_firmado(guion *g) {
@@ -550,8 +528,6 @@ static void ver_firmado(guion *g) {
     if (ahora) g_bytes_unref(ahora);
     quitar_reciente(g->firmado);
 }
-
-/* ==================== Guion ==================== */
 
 /* Cada paso espera a que se cumpla lo primero y entonces hace lo segundo. */
 static const struct { const char *nombre; bool (*cuando)(guion *); void (*hacer)(guion *); } pasos[] = {

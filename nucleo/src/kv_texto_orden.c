@@ -38,8 +38,6 @@ typedef struct trabajo {
     int nc, cc;
 } trabajo;
 
-/* ==================== Glifos ==================== */
-
 static bool cabe(kv_glifos *g, int n) {
     if (g->n + n <= g->cap) return true;
     if (g->n + n > KV_GLIFOS_MAX) return false;
@@ -187,8 +185,6 @@ static int limpiar(kv_glifo *g, int n) {
     return k;
 }
 
-/* ==================== Tramos ==================== */
-
 typedef enum union_ { NO_SIGUE = 0, SIGUE, SIGUE_LEJOS, SIGUE_RTL } union_;
 
 /* ¿Va `b` detrás de `a` en la misma línea? *hueco: lo que los separa, en puntos. */
@@ -253,8 +249,6 @@ static bool hacer_tramos(trabajo *w) {
     }
     return true;
 }
-
-/* ==================== Orden de lectura ==================== */
 
 typedef struct pieza { float k; int i; } pieza; /* tramo `i`, con la clave por la que se ordena */
 typedef struct fila { int a, b; } fila;         /* piezas [a, b), de izquierda a derecha */
@@ -493,8 +487,6 @@ static bool reordenar(trabajo *w) {
     return bien;
 }
 
-/* ==================== Líneas ==================== */
-
 static void hacer_lineas(trabajo *w) {
     for (int i = 0; i < w->nt;) {
         linea *l = &w->l[w->nl++];
@@ -636,8 +628,6 @@ static bool escribir_linea(trabajo *w, const linea *l, bool *espacio) {
     return true;
 }
 
-/* ==================== Párrafos ==================== */
-
 /* una: una sola palabra. espacio: el PDF pinta un espacio tras la última letra */
 typedef struct medida { int desde, hasta; float dx, dy, u0, u1, v, tam, palabra; bool una, espacio; } medida;
 
@@ -745,8 +735,6 @@ static void unir_coreano(kv_car *c, const medida *m, int n) {
         if (pinta || particula(c + m[k + 1].desde, m[k + 1].hasta - m[k + 1].desde)) u->marcas |= KV_CAR_SIGUE;
     }
 }
-
-/* ==================== Todo junto ==================== */
 
 int kv_texto_ordenar(kv_glifos *g, kv_car **cars) {
     *cars = NULL;

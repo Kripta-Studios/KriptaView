@@ -25,7 +25,7 @@
 /* no está en las cabeceras de mingw; es de Windows 8 */
 #define MEZCLA_MAX static_cast<D2D1_PRIMITIVE_BLEND>(4)
 
-/* ==================== Memoria, listas y textos (base.cpp) ==================== */
+/* Memoria, listas y textos (base.cpp) */
 
 void *pedir(size_t n);                    /* a cero; si no hay, avisa y acaba */
 void *repedir(void *p, size_t n);
@@ -107,7 +107,7 @@ template <class T> T menor(T a, T b) { return a < b ? a : b; }
 template <class T> T mayor(T a, T b) { return a > b ? a : b; }
 template <class T> T entre(T a, T x, T b) { return x < a ? a : x > b ? b : x; }
 
-/* ==================== Textos e iconos ==================== */
+/* Textos e iconos */
 
 enum Id {
     T_NADA,
@@ -128,7 +128,7 @@ enum Icono {
     I_TOPE
 };
 
-/* ==================== Trabajos en otro hilo (base.cpp) ==================== */
+/* Trabajos en otro hilo (base.cpp) */
 
 /* Qué se hace con cada uno al salir del programa (acabar_tareas): esperarlo un rato; hasta que acabe, porque escribe o borra ficheros del
  * usuario; o casi nada, como a los dibujos, que pueden no acabar nunca, y a lo que tiene que esperarlos */
@@ -167,7 +167,7 @@ template <class G> void en_interfaz(G g) {
     tarea_interfaz(new X(std::move(g)));
 }
 
-/* ==================== Ficheros (base.cpp) ==================== */
+/* Ficheros (base.cpp) */
 
 bool fichero_leer(const wchar_t *ruta, Vec<uint8_t> &v, int64_t tope); /* bloquea */
 bool fichero_poner(const wchar_t *ruta, const void *p, size_t n);      /* se escribe aparte y se sustituye de golpe */

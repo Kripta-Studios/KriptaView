@@ -94,8 +94,6 @@
     [self buscar:_campo.stringValue otra:YES];
 }
 
-/* ---------- abrir y cerrar ---------- */
-
 static BOOL sinMovimiento(void) { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
 
 - (void)abrir:(NSString *)s {
@@ -132,8 +130,6 @@ static BOOL sinMovimiento(void) { return NSWorkspace.sharedWorkspace.accessibili
 - (void)cerrarBoton:(id)s { (void)s; [self cerrar]; }
 - (void)siguiente:(id)s { (void)s; [self saltar:1]; }
 - (void)anterior:(id)s { (void)s; [self saltar:-1]; }
-
-/* ---------- búsqueda ---------- */
 
 static void alAvisar(void *ctx) {
     KVAvisoBusqueda *c = (__bridge KVAvisoBusqueda *)ctx;
@@ -285,8 +281,6 @@ enum { ARRIBA = 10, AIRE = 8 };
     [_visor.lienzo hallazgos:_v.bytes n:_n actual:_actual];
     [self botones];
 }
-
-/* ---------- campo ---------- */
 
 - (void)controlTextDidChange:(NSNotification *)n {
     (void)n;

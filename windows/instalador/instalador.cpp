@@ -29,8 +29,6 @@ static bool en, callado;
 static wchar_t carpeta[RUTA];
 static const wchar_t *di(const wchar_t *es, const wchar_t *ing) { return en ? ing : es; }
 
-/* ==================== Avisos ==================== */
-
 static int preguntar(const wchar_t *titulo, const wchar_t *texto, const wchar_t *si, const wchar_t *casilla, bool *marcada, PCWSTR icono) {
     if (callado) return IDOK;
     TASKDIALOGCONFIG c = {};
@@ -57,8 +55,6 @@ static int mal(const wchar_t *que) {
     preguntar(di(L"No se ha podido terminar", L"It couldn't be completed"), que, di(L"Cerrar", L"Close"), nullptr, nullptr, TD_ERROR_ICON);
     return 1;
 }
-
-/* ==================== Ficheros ==================== */
 
 static bool unir(wchar_t *r, const wchar_t *a, const wchar_t *b) { return _snwprintf(r, RUTA, L"%ls\\%ls", a, b) > 0 && wcslen(a) + wcslen(b) + 2 < RUTA; }
 
@@ -163,8 +159,6 @@ template <class F> static bool paquete(F f) {
     return bien;
 }
 
-/* ==================== Registro ==================== */
-
 static bool poner(const wchar_t *clave, const wchar_t *nombre, const wchar_t *s) {
     return RegSetKeyValueW(HKEY_CURRENT_USER, clave, nombre, REG_SZ, s, DWORD((wcslen(s) + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
@@ -259,8 +253,6 @@ static void limpiar_temporales() {
     FindClose(h);
 }
 
-/* ==================== Instalar ==================== */
-
 static int instalar() {
     bool abrir = true;
     if (!mi_carpeta()) return mal(di(L"No se puede crear la carpeta.", L"The folder can't be created."));
@@ -293,8 +285,6 @@ static int instalar() {
     if (abrir && !callado && unir(exe, carpeta, L"KriptaView.exe")) ShellExecuteW(nullptr, L"open", exe, nullptr, carpeta, SW_SHOWNORMAL);
     return 0;
 }
-
-/* ==================== Desinstalar ==================== */
 
 /* Lo que escribe el programa en su carpeta de datos (almacen.cpp), por su nombre: puede haber cosas de otro */
 static void borrar_datos(const wchar_t *c) {

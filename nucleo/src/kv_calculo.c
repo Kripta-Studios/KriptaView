@@ -6,8 +6,6 @@
 #include "kv_calculo.h"
 #include "kv_escribir.h"
 
-/* ==================== Piezas del guion ==================== */
-
 enum { TOPE_CADENA = 128, HONDO = 32 };
 
 typedef enum pieza { P_FIN, P_NOMBRE, P_NUMERO, P_CADENA, P_SIGNO, P_MAL } pieza;
@@ -106,8 +104,6 @@ static bool acaba(lector *l) {
     return l->p == P_FIN;
 }
 
-/* ==================== Números ==================== */
-
 /* Lo guardado: el punto y la coma valen para los decimales; si están los dos, el último. false si no es un número. */
 static bool numero(const char *s, double *x) {
     char t[64];
@@ -168,8 +164,6 @@ static void cifras(kv_buf *b, double x, int dec, int estilo) {
     if (dec > 0) kv_buf_car(b, estilo == 2 || estilo == 3 ? ',' : '.');
     kv_buf_mas(b, t + ent, (size_t)dec);
 }
-
-/* ==================== Fechas ==================== */
 
 typedef struct fecha { int a, m, d, h, min, s; } fecha;
 
@@ -261,8 +255,6 @@ static bool escribir_fecha(kv_buf *b, const char *patron, const fecha *f) {
     }
     return true;
 }
-
-/* ==================== Formatos ==================== */
 
 typedef enum clase { F_NADA, F_NUMERO, F_PORCENTAJE, F_FECHA, F_ESPECIAL } clase;
 typedef struct formato {
@@ -395,8 +387,6 @@ char *kv_formato_ver(const char *js, const char *s, bool *rojo) {
     if (!bien) free(b.s);
     return r ? r : strdup(s);
 }
-
-/* ==================== Cálculos ==================== */
 
 typedef struct cuenta {
     lector l;

@@ -11,7 +11,7 @@
 
 enum { WM_TAREA = WM_APP + 1, WM_PINTA };
 
-/* ==================== Colores ==================== */
+/* Colores */
 
 enum Color {
     C_ACENTO, C_SOBRE_ACENTO, C_ACENTO_SUAVE, C_SOBRE_ACENTO_SUAVE, C_SUPERFICIE, C_ALTA, C_MAS_ALTA, C_TEXTO, C_SUAVE,
@@ -22,7 +22,7 @@ D2D1_COLOR_F rgb(uint32_t c, float alfa = 1);
 bool oscuro();
 void tema_leer();            /* el aspecto elegido y lo que diga Windows */
 
-/* ==================== Órdenes ==================== */
+/* Órdenes */
 
 /* Lo que se puede hacer, venga de un botón, un menú, una tecla o un lector de pantalla. Las lleva mandar(). */
 enum Orden {
@@ -43,7 +43,7 @@ enum Orden {
 };
 void mandar(int orden, intptr_t dato = 0);
 
-/* ==================== Piezas ==================== */
+/* Piezas */
 
 enum Capa { K_BASE, K_BARRA, K_PANEL, K_HOJA, K_DIALOGO, K_MENU, K_AVISO };
 enum Rol { R_NADA, R_TEXTO, R_TITULO, R_BOTON, R_OPCION, R_INTERRUPTOR, R_CASILLA, R_CAMPO, R_DESLIZADOR, R_FILA, R_DOCUMENTO, R_ESTADO };
@@ -111,7 +111,7 @@ enum {
     N_RECIENTES = 1 << 20, N_MINIS = 2 << 20, N_INDICE = 3 << 20, N_MARCAS = 4 << 20, N_FILAS = 5 << 20, N_PAGINA = 6 << 20
 };
 
-/* ==================== Campos de texto (campo.cpp) ==================== */
+/* Campos de texto (campo.cpp) */
 
 struct Campo {
     unsigned id;
@@ -137,7 +137,7 @@ void campo_orden(int orden);
 bool campo_cursor(const Pieza &p, D2D1_RECT_F *c); /* dónde está el cursor, para la ventana de composición */
 bool portapapeles_poner(const wchar_t *s, int n);
 
-/* ==================== La ventana ==================== */
+/* La ventana */
 
 struct Ventana {
     HWND h, mensajes;
@@ -179,7 +179,7 @@ extern unsigned generacion;          /* cambia al cambiar de tarjeta gráfica: l
 extern unsigned perdida;             /* cambia si se ha perdido: además, hay que volver a dibujar las teselas */
 extern bool provisional;             /* se dibuja por software mientras la tarjeta se prepara: las teselas guardan sus píxeles */
 
-/* ==================== Menús, hojas y diálogos (hojas.cpp) ==================== */
+/* Menús, hojas y diálogos (hojas.cpp) */
 
 struct Opcion { Id id; Txt texto; int orden; intptr_t dato; bool puesta, apagada, raya; int circulo; const wchar_t *tecla; };
 struct Menu {
@@ -214,7 +214,7 @@ void encima_fuera(); /* lo quita todo, sin contestar nada */
 void montar_encima();
 bool tecla_encima(WPARAM k, bool mayus); /* las flechas en un menú... */
 
-/* ==================== Pantallas ==================== */
+/* Pantallas */
 
 enum Pantalla { V_INICIO, V_LECTOR, V_ACERCA };
 extern Pantalla pantalla;

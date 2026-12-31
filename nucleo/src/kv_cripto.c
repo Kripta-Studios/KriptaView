@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-/* ==================== Resúmenes (FIPS 180-4) ==================== */
+/* Resúmenes (FIPS 180-4) */
 
 /* SHA-256 usa la mitad alta de las 64 primeras. */
 static const uint64_t K[80] = {
@@ -142,8 +142,6 @@ size_t kv_hash_fin(kv_hash *c, uint8_t sale[KV_RESUMEN_MAX]) {
     return n;
 }
 
-/* ==================== Números grandes ==================== */
-
 enum { PALABRAS = 256 }; /* 8192 bits */
 
 /* Aritmética de Montgomery con R = 2^(32 k). */
@@ -278,7 +276,7 @@ static void salir(uint32_t *r, const uint32_t *a, const modulo *m) { /* de la fo
     mont(r, a, uno, m);
 }
 
-/* ==================== RSA (RFC 8017) ==================== */
+/* RSA (RFC 8017) */
 
 /* firma^e mod n, en tantos bytes como el módulo. 0 si no se puede. */
 static size_t rsa(kv_bytes n, kv_bytes e, kv_bytes firma, uint8_t sale[PALABRAS * 4]) {
@@ -363,7 +361,7 @@ bool kv_rsa_pss(kv_bytes n, kv_bytes e, kv_bytes firma, kv_resumen r, kv_resumen
     return memcmp(x, hh, nh) == 0;
 }
 
-/* ==================== ECDSA (SEC 1) ==================== */
+/* ECDSA (SEC 1) */
 
 enum { K_EC = 17 }; /* 521 bits */
 

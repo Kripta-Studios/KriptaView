@@ -14,8 +14,6 @@
 #include "kv_texto.h"
 #include "kv_unicode.h"
 
-/* ==================== Plegado ==================== */
-
 #define GUION_PARTIDO 0xFFFFFFFEu /* guion de fin de línea: casa con «-» o con nada */
 #define SALTO_OPCIONAL 0xFFFFFFFDu /* casa con un espacio o con nada */
 
@@ -111,8 +109,6 @@ static void plegar_consulta(plegado *q, const char *s, unsigned op) {
     if (q->n > 0 && q->u[q->n - 1] == ' ') q->n--;
 }
 
-/* ==================== Una página ==================== */
-
 typedef struct lista { kv_hallazgo *v; int n, cap, tope; } lista;
 
 static bool hallar(lista *l, kv_hallazgo h) {
@@ -205,8 +201,6 @@ int kv_texto_buscar(const kv_texto *t, int pagina, const char *consulta, unsigne
     free(aux.i);
     return l.n;
 }
-
-/* ==================== Todo el documento ==================== */
 
 enum { MAX_HALLAZGOS = 1 << 20, AVISO_MS = 60 };
 

@@ -7,8 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ==================== Etiquetas de página ==================== */
-
 typedef struct etiquetas { char **lista; } etiquetas;
 
 static void leer_etiquetas(documento *d, gpointer datos) {
@@ -68,8 +66,6 @@ int pagina_pedida(const documento *d, const char *s) {
     g_free(limpio);
     return p;
 }
-
-/* ==================== Aparecer y apartarse ==================== */
 
 static bool ocupada(ventana *v) {
     GtkWidget *foco = gtk_window_get_focus(GTK_WINDOW(v->marco));
@@ -133,8 +129,6 @@ static void al_plegar(GtkRevealer *r, GParamSpec *propiedad, ventana *v) {
     if (v->marco && !gtk_revealer_get_child_revealed(r) && !gtk_revealer_get_reveal_child(r)) gtk_widget_hide(GTK_WIDGET(r));
 }
 
-/* ==================== Saltos ==================== */
-
 void quitar_volver(ventana *v) {
     if (v->volver_id) g_source_remove(v->volver_id);
     v->volver_id = 0;
@@ -188,8 +182,6 @@ void saltar_a_pagina(ventana *v, int pagina) {
     saltar_a(v, &(kv_destino){.pagina=pagina, .x=NAN, .y=NAN});
 }
 
-/* ==================== Burbuja junto a la barra de desplazamiento ==================== */
-
 static gboolean caduca_burbuja(gpointer datos) {
     ventana *v = datos;
     v->burbuja_id = 0;
@@ -212,8 +204,6 @@ void mostrar_burbuja(ventana *v) {
     if (v->burbuja_id) g_source_remove(v->burbuja_id);
     v->burbuja_id = g_timeout_add(900, caduca_burbuja, v);
 }
-
-/* ==================== Montaje ==================== */
 
 static void flotar(GtkOverlay *encima, GtkWidget *w, int margen) {
     gtk_widget_set_halign(w, GTK_ALIGN_CENTER);
@@ -263,8 +253,6 @@ void instalar_flotante(ventana *v, GtkOverlay *encima) {
     gtk_widget_set_margin_end(v->burbuja, 22);
     gtk_overlay_set_overlay_pass_through(encima, v->burbuja, TRUE);
 }
-
-/* ==================== Disposición ==================== */
 
 /* Dos páginas porque se han elegido o porque la ventana es ancha y así se ha pedido. */
 void aplicar_disposicion(ventana *v, bool siempre) {

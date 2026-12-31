@@ -138,8 +138,6 @@ bool campo_cursor(const Pieza &p, D2D1_RECT_F *s) {
     return si;
 }
 
-/* ==================== Cambiar ==================== */
-
 static void apuntar(Campo &c) {
     if (reloj() - ultimo_cambio < 0.8 && n_deshacer && deshacer_[(n_deshacer - 1) % 32].id == c.id) {
         ultimo_cambio = reloj();
@@ -366,8 +364,6 @@ bool campo_tecla(Campo &c, WPARAM k, bool ctrl, bool mayus) {
     /* las letras sueltas llegan por WM_CHAR: que no hagan de atajo del documento */
     return !ctrl && ((k >= '0' && k <= 'Z') || k == VK_SPACE || (k >= VK_NUMPAD0 && k <= VK_DIVIDE) || k >= VK_OEM_1);
 }
-
-/* ==================== Con el ratón ==================== */
 
 static int punto(Campo &c, float x, float y) {
     Pieza *p = pieza_de(c.id);

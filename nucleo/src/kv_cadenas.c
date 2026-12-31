@@ -4,8 +4,6 @@
 
 #include <stdarg.h>
 
-/* ==================== Memoria que crece ==================== */
-
 static bool caber(kv_buf *b, size_t n) {
     if (b->mal) return false;
     if (n < b->cap - b->n) return true; /* siempre queda sitio para el 0 final */
@@ -75,8 +73,6 @@ char *kv_buf_fin(kv_buf *b) {
     return s;
 }
 
-/* ==================== Codificaciones ==================== */
-
 /* Largo del carácter UTF-8 que empieza en p, o 0 si no es válido (tampoco los alargados ni los sustitutos). */
 static size_t utf8_uno(const uint8_t *p, const uint8_t *fin, uint32_t *u) {
     uint8_t c = p[0];
@@ -125,8 +121,6 @@ static uint32_t pdfdoc(uint8_t c) {
     if (c >= 0x80 && c <= 0xA0) return alto[c - 0x80];
     return c;
 }
-
-/* ==================== Limpieza ==================== */
 
 enum { TOPE_LINEA = 4096 };
 
@@ -223,8 +217,6 @@ char *kv_cadena(const uint8_t *s, size_t n, kv_limpieza modo) {
     if (s) echar_cadena(&l, s, n);
     return limpio_fin(&l);
 }
-
-/* ==================== XML ==================== */
 
 static const uint8_t *buscar(const uint8_t *s, const uint8_t *fin, const char *que) {
     size_t n = strlen(que);
@@ -375,8 +367,6 @@ char *kv_xmp(const uint8_t *x, size_t n, const char *clave) {
     return r;
 }
 
-/* ==================== Fechas ==================== */
-
 /* Dos cifras entre `lo` y `hi`; -1 si no las hay. */
 static int dos(const char **p, int lo, int hi) {
     const char *s = *p;
@@ -420,8 +410,6 @@ char *kv_fecha(char *s) {
     free(s);
     return r;
 }
-
-/* ==================== URI ==================== */
 
 static size_t esquema(const char *s) {
     size_t n = 0;
@@ -516,8 +504,6 @@ char *kv_uri(const uint8_t *s, size_t n, const char *base) {
     free(t);
     return NULL;
 }
-
-/* ==================== Números de página ==================== */
 
 void kv_numero(kv_buf *b, int64_t n, char estilo) {
     enum { TOPE_ROMANO = 20000, TOPE_LETRAS = 26 * 40 }; /* más allá, en cifras */

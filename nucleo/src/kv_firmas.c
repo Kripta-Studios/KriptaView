@@ -13,8 +13,6 @@
 enum { TOPE_FIRMAS = 256, TOPE_CERTIFICADOS = 32, TOPE_CONTENIDO = 32 << 20, HONDO = 32 };
 #define TOPE_LEIDO ((int64_t)16 << 30) /* bytes resumidos entre todas las firmas de un documento */
 
-/* ==================== Bytes del fichero ==================== */
-
 static const uint8_t *en_memoria(const kv_doc *d) { return d->conservar_cifrado ? d->sellado : d->datos; }
 
 static bool leer_archivo(const kv_doc *d, int64_t de, uint8_t *b, size_t n) {
@@ -59,8 +57,6 @@ static size_t resumir(const mensaje *m, kv_resumen r, uint8_t h[KV_RESUMEN_MAX])
     if (!bien) *m->falta = true;
     return bien ? kv_hash_fin(&c, h) : 0;
 }
-
-/* ==================== ASN.1 ==================== */
 
 typedef struct tlv { int t; kv_bytes v, todo; } tlv; /* etiqueta, contenido y el elemento entero */
 
@@ -149,7 +145,7 @@ static int64_t segundos(const char *s) {
     return dias * 86400 + h * 3600 + mi * 60 + se - (signo == '-' ? -1 : 1) * (zh * 3600 + zm * 60);
 }
 
-/* ==================== Certificados (RFC 5280) ==================== */
+/* Certificados (RFC 5280) */
 
 typedef struct cert {
     kv_bytes todo, serie, emisor, sujeto, alg, mas, clave, ski;
@@ -215,8 +211,6 @@ static char *nombre_de(kv_bytes n) {
     if (!s) s = dato(n, 11);
     return s ? s : dato(n, 10);
 }
-
-/* ==================== La firma ==================== */
 
 /* ¿Es `firma` la de `m` con la clave del certificado? 1 sí, 0 no, -1 no se sabe hacer. `r`: el resumen que dice el
  * firmante, si el algoritmo no lo dice; sale con el que se ha usado. */
@@ -411,8 +405,6 @@ static void comprobar(kv_bytes cms, const mensaje *fuera, hallado *r, int hondo)
         free(t.propio);
     }
 }
-
-/* ==================== En el documento ==================== */
 
 /* Lo que dice el PDF de una firma, leído con el cerrojo puesto; las cuentas se hacen después. */
 typedef struct puesta {
@@ -698,8 +690,6 @@ void kv_firmas_liberar(kv_firma *lista, int n) {
     for (int i = 0; lista && i < n; i++) vaciar(&lista[i]);
     free(lista);
 }
-
-/* ==================== Lo que se firmó ==================== */
 
 typedef struct tramo { const kv_doc *d; int64_t n; } tramo;
 
