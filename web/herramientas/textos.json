@@ -12,5 +12,6 @@
   "Elige otra vez «%s»: este navegador no puede volver a abrirlo por su cuenta. Seguirás por la misma página.": "Choose “%s” again: this browser can’t reopen it by itself. You’ll continue on the same page.",
   "Toca las páginas para elegir varias.": "Tap the pages to select several.",
   "%d página": "%d page",
-  "%d páginas": "%d pages"
+  "%d páginas": "%d pages",
+  "Arrastra hasta su sitio y pulsa Aplicar": "Drag it into place and tap Apply"
 }

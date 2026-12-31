@@ -155,7 +155,7 @@ async function abrir(o) {
   motor.addEventListener('perdido', () => aviso(T('No hay memoria suficiente para abrirlo.')));
   $('titulo').textContent = o.nombre; pintarEstado(); pintarCambios();
   $('b-firmas').hidden = !app.doc.firmado; $('b-lapiz').hidden = !app.doc.guardable;
-  piezas.elPanel?.empezar(); app.indice.de = null;
+  piezas.elPanel?.empezar(); app.indice.de = null; armarAtras();
   if (!document.querySelector('dialog[open]')) visor.marco.focus({ preventScroll: true });
   if (info.rasgos & 8) aviso(T('Este formulario XFA es dinámico. KriptaView solo muestra sus páginas estáticas. Para rellenarlo necesitas un lector compatible con XFA.'), 12000);
   else if (o.revision) aviso(T('Estás viendo la versión firmada, anterior a los cambios del archivo.'), 9000);
@@ -189,7 +189,7 @@ async function cerrar() {
   if (!app.doc || !await conCambios()) return;
   await recordar(); recientes.podar();
   soltarHerramientas(); if (piezas.elPanel?.abierto) piezas.elPanel.cerrar(); if (piezas.buscador?.abierto) piezas.buscador.cerrar();
-  app.doc = null; visor.cerrar(); cuerpo.remove('con-doc', 'sin-barras'); aviso(''); $('volver').hidden = $('seleccion').hidden = true;
+  app.doc = null; if (enDoc()) history.back(); visor.cerrar(); cuerpo.remove('con-doc', 'sin-barras'); aviso(''); $('volver').hidden = $('seleccion').hidden = true;
   $('titulo').textContent = document.title = 'KriptaView'; ed.empezar(null);
   await ensenar(); ($('inicio').querySelector('.tarjeta') ?? $('elegir'))?.focus();
 }
@@ -475,6 +475,19 @@ function escapar() {
   if (antesDePresentar) { dejarPresentacion(); return true; }
   return false;
 }
+/* El Atrás del teléfono o del navegador: cierra lo último abierto, deshace un salto y, al final, vuelve a los recientes.
+   Mientras hay documento, la página tiene un paso de más en su historia. En las extensiones, la historia es la de quien navega. */
+const conAtras = !(globalThis.browser ?? globalThis.chrome)?.runtime?.id, enDoc = () => history.state?.kv === 1;
+const armarAtras = () => { if (conAtras && app.doc && !enDoc()) history.pushState({ kv: 1 }, ''); };
+addEventListener('popstate', () => {
+  if (!app.doc || enDoc()) return;
+  armarAtras();
+  const d = [...document.querySelectorAll('dialog[open]')].at(-1), m = document.querySelector(':popover-open'); let hecho = true;
+  if (m) m.hidePopover(); else if (d) { if (d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close(''); }
+  else if (piezas.elPanel?.abierto && app.movil) piezas.elPanel.cerrar(); else if (!escapar()) { visor.cambiar(v => { hecho = v.atras(); }); $('volver').hidden = true; }
+  if (!hecho) cerrar();
+});
+if (enDoc()) history.back();                       // se ha recargado con uno abierto
 let g = 0;
 document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, v = visor.vista, s = ordenes, may = e.shiftKey;

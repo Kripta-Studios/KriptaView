@@ -81,6 +81,7 @@ export default {
   "Aquí aparecerán las páginas que marques con el botón de la barra de arriba": "Bookmarks you add with the button in the top bar will show up here",
   "Aquí aparecerán los documentos que abras, por la página en la que los dejaste.": "The documents you open will show up here, at the page where you left them.",
   "Archivo abierto": "Open file",
+  "Arrastra hasta su sitio y pulsa Aplicar": "Drag it into place and tap Apply",
   "Arrastra o usa las flechas. Intro para aplicar": "Drag or use the arrow keys. Enter to apply",
   "Arrastra un archivo PDF local.": "Drag a PDF file from this computer.",
   "Aspecto": "Appearance",

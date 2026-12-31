@@ -86,7 +86,7 @@ export class Anotador {
     this.utiles.forEach((b, i) => b.style.setProperty('--tono', hex(this.colores[HERRAMIENTAS[i][0]])));
     [...this.fijos.children].forEach((b, i) => { b.ariaPressed = String(VIVOS[i][0] === this.colores[TRAZO]); });
     this.des.disabled = !this.ed.atras.length; this.re.disabled = !this.ed.delante.length;
-    const pista = manual ? 'Arrastra o usa las flechas. Intro para aplicar' : app.movil && u === ICONO ? 'Toca donde quieras la nota' : app.movil && u === TRAZO ? '' : PISTA[u] ?? '';
+    const pista = manual ? app.movil ? 'Arrastra hasta su sitio y pulsa Aplicar' : 'Arrastra o usa las flechas. Intro para aplicar' : app.movil && u === ICONO ? 'Toca donde quieras la nota' : app.movil && u === TRAZO ? '' : PISTA[u] ?? '';
     this.indicacion.textContent = pista && T(pista); this.indicacion.hidden = !pista;
   }
   /** Los ocho colores, y otro cualquiera. */
