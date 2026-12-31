@@ -3,11 +3,12 @@ add_executable(kv puente.c)
 set_target_properties(kv PROPERTIES SUFFIX .mjs C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
 target_compile_options(kv PRIVATE ${KV_AVISOS})
 target_link_libraries(kv PRIVATE kriptaview)
-# Lo que no dibuja, por tamaño: el núcleo, la estructura del PDF y los programas de letra
-target_compile_options(kriptaview PRIVATE -Os)
-foreach(fuente documento/bp_pdf fuentes/kripta_fuentes fuentes/kripta_fnt_prog documento/kripta_cifra imagen/bp_fax)
-    set_property(SOURCE "${KV_MOTOR_DIR}/src/${fuente}.c" TARGET_DIRECTORY kret_pdf_engine PROPERTY COMPILE_OPTIONS -Os)
+# Todo por tamaño: con -O3 baja casi el doble y dibuja un plano solo un 5 % antes. Sin código reubicable, que aquí no sirve
+foreach(parte kret_pdf_engine kriptaview kv)
+    set_target_properties(${parte} PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+    target_compile_options(${parte} PRIVATE -Oz)
 endforeach()
+target_link_options(kv PRIVATE -Oz)
 # Lo que obrero.js llama del núcleo sin pasar por puente.c
 set(exportadas
     malloc free
@@ -22,10 +23,18 @@ target_link_options(kv PRIVATE
     -sSTACK_SIZE=8MB -sNO_EXIT_RUNTIME
     -sEXPORTED_FUNCTIONS=${exportadas}
     -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString,stringToUTF8,lengthBytesUTF8,HEAPU8,HEAP32,HEAPU32,HEAPF32)
-# Las letras, en ficheros sueltos: letras/
+# Las letras y las tablas grandes, en ficheros sueltos: letras/. En generado/, los .inc del motor y del núcleo sin ellas
 find_program(KV_NODE node REQUIRED)
+set(generado ${CMAKE_CURRENT_BINARY_DIR}/generado)
+set(sin_tablas ${generado}/fuentes/kripta_cmaps.inc ${generado}/fuentes/kripta_fnt_reserva.inc ${generado}/kv_cid_tablas.inc)
 file(GLOB letras CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/nucleo/fuentes/*)
-add_custom_command(OUTPUT letras/reserva.txt
-    COMMAND ${KV_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/letras.mjs ${PROJECT_SOURCE_DIR} ${KV_MOTOR_DIR} ${CMAKE_CURRENT_BINARY_DIR}/letras
-    DEPENDS letras.mjs ${letras} ${KV_MOTOR_DIR}/src/fuentes/kripta_fnt_reserva.inc VERBATIM)
-add_custom_target(kv_letras ALL DEPENDS letras/reserva.txt)
+add_custom_command(OUTPUT letras/reserva.txt ${sin_tablas}
+    COMMAND ${KV_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/letras.mjs ${PROJECT_SOURCE_DIR} ${KV_MOTOR_DIR} ${CMAKE_CURRENT_BINARY_DIR}/letras ${generado}
+    DEPENDS letras.mjs ${letras} ${PROJECT_SOURCE_DIR}/nucleo/src/kv_cid_tablas.inc
+            ${KV_MOTOR_DIR}/src/fuentes/kripta_cmaps.inc ${KV_MOTOR_DIR}/src/fuentes/kripta_fnt_reserva.inc VERBATIM)
+add_custom_target(kv_letras ALL DEPENDS letras/reserva.txt ${sin_tablas})
+add_dependencies(kret_pdf_engine kv_letras)
+add_dependencies(kriptaview kv_letras)
+target_include_directories(kret_pdf_engine BEFORE PRIVATE ${generado})
+set_property(SOURCE ${PROJECT_SOURCE_DIR}/nucleo/src/kv_cid.c TARGET_DIRECTORY kriptaview APPEND PROPERTY
+    COMPILE_DEFINITIONS "KV_CID_TABLAS=\"${generado}/kv_cid_tablas.inc\"")
