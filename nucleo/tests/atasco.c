@@ -41,6 +41,7 @@ void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version) {
 
 /* Las teselas dibujan en sus hilos: aquí se les dice qué miniaturas no acaban (un bit por página) y se apunta cuáles empiezan. */
 static atomic_uint no_acaban, empezadas;
+static atomic_int ultima; /* la última que ha empezado */
 
 int __real_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 int __wrap_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
@@ -48,6 +49,7 @@ int __wrap_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso
     const bool antes = se_para;
     if (p->prisa != KV_A_LA_VISTA) {
         atomic_fetch_or(&empezadas, 1u << p->pagina);
+        atomic_store(&ultima, p->pagina);
         se_para = antes || (atomic_load(&no_acaban) >> p->pagina & 1);
     }
     const int r = __real_kv_doc_pintar(d, p, px, paso);
@@ -168,26 +170,37 @@ static void miniaturas(void) {
     ESPERAR(hay(t, 0));
     kv_teselas_tope(t, 0);
     kv_teselas_liberar(t);
-    /* otras teselas, que solo han visto tardar a la 0: más del segundo desde el que una miniatura cuenta como lenta */
+    /* otras teselas, que solo han visto tardar a la 0: primero algo más de un segundo, y luego más de cinco */
     t = kv_teselas_nuevas(doc, &p, 64u << 20);
     if (!t) abort();
-    cerrar_paso(1u << 0);
-    (void)hay(t, 0);
-    ESPERAR(atomic_load(&paradas) == 1);
-    const double desde = segundos();
-    ESPERAR(segundos() - desde > 1.1);
-    abrir();
-    ESPERAR(hay(t, 0));
-    /* ya se sabe que la 0 tarda: aunque sea la última pedida, no la coge quien hace las demás */
-    kv_teselas_tope(t, 0);
-    kv_teselas_tope(t, 64u << 20);
-    cerrar_paso(1u << 1);
-    COMPROBAR(!hay(t, 1), "las miniaturas no se han soltado");
-    ESPERAR(atomic_load(&paradas) == 1);
-    ESPERAR(hay(t, 2) & hay(t, 3) & !hay(t, 0));
-    COMPROBAR(!(atomic_load(&empezadas) & 1u << 0), "la que tarda no se ha dejado para el final");
-    abrir();
-    ESPERAR(hay(t, 0) & hay(t, 1));
+    for (int larga = 0; larga < 2; larga++) {
+        double antes;
+        int veces = 0;
+        do { /* si la máquina se para, la corta sale larga: otra vez */
+            antes = segundos();
+            cerrar_paso(1u << 0);
+            (void)hay(t, 0);
+            ESPERAR(atomic_load(&paradas) == 1);
+            const double desde = segundos();
+            ESPERAR(segundos() - desde > (larga ? 5.1 : 1.1));
+            abrir();
+            ESPERAR(hay(t, 0));
+            kv_teselas_tope(t, 0);
+            kv_teselas_tope(t, 64u << 20);
+        } while (!larga && segundos() - antes > 4.9 && ++veces < 5);
+        cerrar_paso(1u << 1);
+        COMPROBAR(!hay(t, 1), "las miniaturas no se han soltado");
+        ESPERAR(atomic_load(&paradas) == 1);
+        /* la 0 es la última pedida, y sería la primera: si acaba pronto va detrás de las otras, y si no, espera a la parada */
+        if (larga) ESPERAR(hay(t, 2) & hay(t, 3) & !hay(t, 0));
+        else ESPERAR(hay(t, 2) & hay(t, 3) & hay(t, 0));
+        if (larga) COMPROBAR(!(atomic_load(&empezadas) & 1u << 0), "la que tarda mucho no ha esperado");
+        else COMPROBAR(atomic_load(&ultima) == 0, "la que tarda no se ha dejado para el final");
+        abrir();
+        ESPERAR(hay(t, 0) & hay(t, 1));
+        kv_teselas_tope(t, 0);
+        kv_teselas_tope(t, 64u << 20);
+    }
     /* dos paradas: la tercera espera, y la página no */
     kv_teselas_tope(t, 0);
     kv_teselas_liberar(t);

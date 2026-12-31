@@ -35,6 +35,10 @@ enum { BORRADOR, VISIBLE, ADELANTO, MINIATURA, PREVIA };
 #ifndef KV_MINIATURA_LENTA
 #define KV_MINIATURA_LENTA 1000.0
 #endif
+/* Hasta cuánto pudo tardar una para volver a hacerla mientras otra sigue atascada: es lo que esperaría una rápida que llegue justo después. */
+#ifndef KV_LENTA_APARTE
+#define KV_LENTA_APARTE 5000.0
+#endif
 
 typedef struct pedido {
     kv_pintar p;            /* incluye el solape, recortado a los límites de la página */
@@ -77,7 +81,7 @@ struct kv_teselas {
     pthread_cond_t otras;       /* para `aparte`, que no debe quedarse con un aviso de los demás */
     trabajador aparte;          /* solo si alguna miniatura ha tardado */
     bool parar, hay_apoyo, hay_aparte, sin_aparte;
-    int lentas[MAX_LENTAS];     /* páginas cuya miniatura tardó, más uno */
+    struct { int pagina; double ms; } lentas[MAX_LENTAS]; /* miniaturas que tardaron, y cuánto la última vez */
     int n_lentas;
     bool rapido, aplazar, veloz;
     bool por_devolver;          /* se ha dibujado algo desde la última vez que se devolvió memoria */
@@ -256,18 +260,33 @@ static double turno(const kv_teselas *t, const trabajador *otro, const pedido *p
 
 static bool haciendose(const trabajador *q, const pedido *p) { return q->pagina >= 0 && iguales(&q->haciendo, p); }
 
-/* La última miniatura pedida que no esté haciendo nadie. La que ya se sabe que tarda va al final, y solo si `todas`. */
-static pedido *otra_mini(kv_teselas *t, bool todas) {
+static double tardo(const kv_teselas *t, int pagina) {
+    for (int k = 0; k < t->n_lentas && k < MAX_LENTAS; k++)
+        if (t->lentas[k].pagina == pagina) return t->lentas[k].ms;
+    return 0;
+}
+
+static void apuntar_mini(kv_teselas *t, int pagina, double ms) {
+    int k = 0;
+    while (k < t->n_lentas && k < MAX_LENTAS && t->lentas[k].pagina != pagina) k++;
+    const bool estaba = k < t->n_lentas && k < MAX_LENTAS;
+    if (!estaba && ms <= KV_MINIATURA_LENTA) return;
+    if (!estaba) k = t->n_lentas++ % MAX_LENTAS;
+    t->lentas[k].pagina = pagina;
+    t->lentas[k].ms = ms > KV_MINIATURA_LENTA ? ms : 0;
+}
+
+/* La última miniatura pedida que no esté haciendo nadie. Las que ya se sabe que tardan van al final, y solo si no pasan de `hasta` ms. */
+static pedido *otra_mini(kv_teselas *t, double hasta) {
     pedido *lenta = NULL;
     for (int i = t->n_mini - 1; i >= 0; i--) {
         pedido *p = t->minis + i;
         if (haciendose(t->equipo, p) || haciendose(t->equipo + 1, p) || haciendose(&t->aparte, p)) continue;
-        bool tarda = false;
-        for (int k = 0; k < MAX_LENTAS; k++) tarda |= t->lentas[k] == p->p.pagina + 1;
-        if (!tarda) return p;
-        if (!lenta) lenta = p;
+        const double ms = tardo(t, p->p.pagina);
+        if (!(ms > 0)) return p;
+        if (!lenta && ms <= hasta) lenta = p;
     }
-    return todas ? lenta : NULL;
+    return lenta;
 }
 
 /* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
@@ -290,7 +309,7 @@ static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
     }
     if (mejor) return mejor;
     if (t->n_mini && t->aplazar) *luego = t->reanudar;
-    else if (otro->pagina < 0 && (mejor = otra_mini(t, true))) return mejor;
+    else if (otro->pagina < 0 && (mejor = otra_mini(t, INFINITY))) return mejor;
     /* En marcha, la página que va a entrar corre tanta prisa como la que se está afinando. Dos a la vez, solo si se va
      * rápido: si se salta a otra, un hilo tiene que estar libre. Con una miniatura, que puede no acabar, nunca. */
     if (t->coste < KV_PAGINA_PESADA || (otro->pagina >= 0 && otro->haciendo.clase == MINIATURA)) return NULL;
@@ -523,7 +542,7 @@ static void hacer(kv_teselas *t, trabajador *yo, pedido p, bool en_paralelo) {
     bool vigente = terminar(t, &p);
     bool visible = p.clase <= VISIBLE && p.hoja < t->visibles;
     anotar(t, &p, tarda);
-    if (p.clase == MINIATURA && tarda > KV_MINIATURA_LENTA) t->lentas[t->n_lentas++ % MAX_LENTAS] = p.p.pagina + 1;
+    if (p.clase == MINIATURA) apuntar_mini(t, p.p.pagina, tarda);
     if (p.clase == VISIBLE && t->sin_afinar > 0) t->sin_afinar = ahora_ms();
     if (vigente && e && e->bytes && !t->parar && hacer_hueco(t, e->bytes, visible)) {
         e->necesaria = visible;
@@ -545,7 +564,7 @@ static void hacer(kv_teselas *t, trabajador *yo, pedido p, bool en_paralelo) {
     }
 }
 
-/* Mientras una miniatura tarda, las demás. No coge las que ya se sabe que tardan: ocuparían el sitio de las rápidas. */
+/* Mientras una miniatura tarda, las demás. De las que ya se sabe que tardan, solo las que acaban pronto, y después de las rápidas. */
 static void *apartado(void *ctx) {
     trabajador *yo = ctx;
     kv_teselas *t = yo->t;
@@ -554,7 +573,7 @@ static void *apartado(void *ctx) {
         double toca = INFINITY;
         for (int i = 0; i < 2; i++)
             if (t->equipo[i].pagina >= 0 && t->equipo[i].haciendo.clase == MINIATURA) toca = t->equipo[i].empezo + KV_MINIATURA_LENTA;
-        pedido *q = isfinite(toca) ? otra_mini(t, false) : NULL;
+        pedido *q = isfinite(toca) ? otra_mini(t, KV_LENTA_APARTE) : NULL;
         if (!q) {
             pthread_cond_wait(&t->otras, &t->mu);
             continue;
@@ -591,7 +610,7 @@ static void *trabajar(void *ctx) {
             esperar_hasta(t, &t->trabajo, instante(luego));
             continue;
         }
-        if (!candidato && !t->hay_aparte && !t->sin_aparte && otro->pagina >= 0 && otro->haciendo.clase == MINIATURA && otra_mini(t, false)) {
+        if (!candidato && !t->hay_aparte && !t->sin_aparte && otro->pagina >= 0 && otro->haciendo.clase == MINIATURA && otra_mini(t, KV_LENTA_APARTE)) {
             if (esperar_hasta(t, &t->trabajo, instante(otro->empezo + KV_MINIATURA_LENTA))) continue;
             t->hay_aparte = kv_hilo(&t->aparte.hilo, apartado, &t->aparte);
             t->sin_aparte = !t->hay_aparte;
@@ -619,7 +638,7 @@ static void *trabajar(void *ctx) {
         yo->pagina = p.p.pagina;
         if (!plazo(&yo->limite, t->espera)) yo->limite = (struct timespec){0};
         /* Con una miniatura, el otro se despierta para ver si tarda; o ya hay quien lo mire. */
-        const bool vigilar = p.clase == MINIATURA && otra_mini(t, false);
+        const bool vigilar = p.clase == MINIATURA && otra_mini(t, KV_LENTA_APARTE);
         if (vigilar && t->hay_aparte) pthread_cond_signal(&t->otras);
         if (!en_paralelo && ((vigilar && !t->hay_aparte) || siguiente(t, yo, &luego) || luego > 0)) pthread_cond_signal(&t->trabajo);
         hacer(t, yo, p, en_paralelo);
