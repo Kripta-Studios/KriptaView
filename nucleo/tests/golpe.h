@@ -16,11 +16,6 @@
 
 typedef struct golpes { const char *ruta; const uint8_t *b; size_t n; struct timespec fecha; atomic_bool ya, basta; } golpes;
 
-static void esperar_seguido(double s) {
-    const double hasta = segundos() + s;
-    while (segundos() < hasta) {}
-}
-
 static void *de_golpe(void *p) {
     golpes *g = p;
     const size_t medio = g->n / 2;

@@ -19,6 +19,11 @@ static inline double segundos(void) {
     return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 
+static inline void esperar_seguido(double s) {
+    const double hasta = segundos() + s;
+    while (segundos() < hasta) {}
+}
+
 #define ESPERAR(c)                                                                            \
     do {                                                                                      \
         const double plazo_ = segundos() + 60;                                                \
