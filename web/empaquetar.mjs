@@ -7,7 +7,7 @@ const [,, compilado, salida] = process.argv, aqui = import.meta.dirname, repo = 
 const version = /KV_VERSION "([\d.]+)"/.exec(fs.readFileSync(`${repo}/nucleo/include/kv.h`, 'utf8'))[1];
 if (!fs.readFileSync(`${aqui}/js/ajustes.js`, 'utf8').includes(`VERSION = '${version}'`)) throw new Error('js/ajustes.js no dice la versión del núcleo');
 const COMUN = {
-  ...Object.fromEntries(['index.html', 'estilo.css', 'js', 'motor/obrero.js'].map(f => [f, `${aqui}/${f}`])),
+  ...Object.fromEntries(['index.html', 'estilo.css', 'js', 'motor/obrero.js', 'motor/asia.js', 'motor/trozo.js'].map(f => [f, `${aqui}/${f}`])),
   'icono.svg': `${repo}/docs/icono.svg`, 'icono.png': `${repo}/docs/icono.png`, letras: `${compilado}/web/motor/letras`,
   'motor/kv.mjs': `${compilado}/web/motor/kv.mjs`, 'motor/kv.wasm': `${compilado}/web/motor/kv.wasm`, 'vista.wasm': `${compilado}/vista.wasm`,
 };
@@ -21,7 +21,7 @@ const avisos = [texto(`${repo}/NOTICE`), texto(`${repo}/motor/NOTICE`), ...licen
 
 fs.mkdirSync(salida);
 for (const d of ['web', 'chrome', 'firefox']) {
-  for (const [a, de] of Object.entries(COMUN)) fs.cpSync(de, path.join(salida, d, a), { recursive: true, filter: f => !/\.(txt|DS_Store)$/.test(f) });
+  for (const [a, de] of Object.entries(COMUN)) fs.cpSync(de, path.join(salida, d, a), { recursive: true, filter: f => !/(?<!OFL)\.txt$|\.DS_Store$/.test(f) });
   fs.writeFileSync(`${salida}/${d}/avisos.txt`, avisos);
 }
 for (const d of ['chrome', 'firefox']) {
