@@ -2,30 +2,35 @@
 
 La misma aplicación que en Android, con su interfaz, sus opciones y sus textos, escrita en UIKit y sin dependencias. Funciona con iOS y iPadOS 16 o posterior.
 
-**Estado:** compilada y probada en un Mac con Catalyst, que ejecuta el mismo código. En un iPhone o un iPad de verdad **no se ha compilado ni probado todavía**: hace falta Xcode.
+@ESTADO@
 
 ## Compilar
 
-Con CMake, Ninja, Python 3 y las herramientas de línea de órdenes de Apple:
+**Sin Xcode**, en un Mac con CMake, Ninja, Python 3 y las herramientas de línea de órdenes de Apple. La aplicación sale para ese Mac (Catalyst), y sirve para probarla:
 
 ```sh
 git submodule update --init
 ios/compilar.sh pruebas        # núcleo y lógica, con el destino de iOS
 ios/compilar.sh saneadores     # lo mismo con AddressSanitizer y UBSan
-ios/compilar.sh abrir [PDF]    # la aplicación en este Mac, solo para probarla
+ios/compilar.sh abrir [PDF]    # la aplicación en este Mac
 ```
 
-Con Xcode:
+**Con Xcode 26 o posterior:**
 
 ```sh
-ios/compilar.sh simulador      # KriptaView.app para el simulador
-ios/compilar.sh dispositivo    # para iPhone y iPad, sin firmar
+ios/compilar.sh dispositivo    # para iPhone y iPad: KriptaView.app y KriptaView-sin-firmar.ipa
+KV_GUION=ON ios/compilar.sh simulador && ios/compilar.sh pruebas-sim   # para el simulador, con sus pruebas
+ios/pruebas/simulador.sh iphone SALIDA nucleo guion interfaz           # las pasa; también con ipad
 ios/compilar.sh xcode          # el proyecto, para firmar, instalar y archivar
 ```
+
+**En GitHub**, `.github/workflows/ios.yml` hace lo mismo en una máquina con macOS y deja el `.ipa` sin firmar, los registros y las capturas como artefactos. No sale con cada cambio, porque en un repositorio privado los minutos de macOS cuentan por diez: se lanza a mano o subiendo una rama `ci/dispositivo/…`, `ci/iphone/…`, `ci/ipad/…`, `ci/simulador/…` o `ci/todo/…`.
 
 En iOS una aplicación no puede generar código en marcha. El motor tiene que llevar el cambio de su rama `ios/sin-codigo-en-marcha`; si no lo lleva, `compilar.sh` se niega a compilar para el teléfono.
 
 ## Instalarla en tu iPhone
+
+iOS solo instala aplicaciones firmadas, y firmar exige una cuenta de Apple. Hacen falta un Mac con Xcode, el iPhone o el iPad con iOS 16 o posterior, y un cable.
 
 1. Instala Xcode desde la App Store del Mac y ábrelo una vez, para que añada la plataforma iOS.
 2. Ejecuta `sudo xcode-select -s /Applications/Xcode.app`.
@@ -35,7 +40,23 @@ En iOS una aplicación no puede generar código en marcha. El motor tiene que ll
 6. Conecta el iPhone, acepta confiar en el Mac y activa Ajustes › Privacidad y seguridad › Modo de desarrollador.
 7. Elige el iPhone arriba, en la barra de Xcode, y pulsa ▶. La primera vez hay que confiar en el certificado, en Ajustes › General › VPN y gestión de dispositivos.
 
-Con una cuenta gratuita, [Apple limita](https://developer.apple.com/support/compare-memberships) la firma a 7 días: después hay que volver a pulsar ▶. También limita a 3 los dispositivos y a 3 las aplicaciones en cada uno. Con el programa de desarrolladores, de pago, dura alrededor de un año.
+| | Cuenta gratuita | Programa de desarrolladores (de pago) |
+|---|---|---|
+| Lo que dura instalada | [7 días](https://developer.apple.com/support/compare-memberships); después hay que volver a pulsar ▶ | Alrededor de un año |
+| Aplicaciones propias por dispositivo | 3 | Sin ese límite |
+| TestFlight y App Store | No | Sí |
+
+**Con el `.ipa` ya hecho**, sin compilar en ese Mac, hacen falta un certificado de desarrollo y un perfil para ese identificador y ese iPhone. Los crea Xcode al instalar cualquier proyecto con el mismo identificador:
+
+```sh
+unzip KriptaView-sin-firmar.ipa
+cp perfil.mobileprovision Payload/KriptaView.app/embedded.mobileprovision
+security cms -D -i perfil.mobileprovision | plutil -extract Entitlements xml1 -o permisos.plist -
+codesign -f -s "Apple Development: …" --entitlements permisos.plist Payload/KriptaView.app
+xcrun devicectl device install app --device "nombre del iPhone" Payload/KriptaView.app
+```
+
+Estos cinco pasos están escritos según la documentación de Apple y **no se han probado**: piden una cuenta.
 
 ## TestFlight y App Store
 
@@ -49,7 +70,7 @@ Las dos exigen el programa de desarrolladores de Apple, dar de alta la aplicaci�
 
 Antes de subirla faltan:
 
-- **El SDK de iOS 26 o posterior**, que Apple [exige desde el 28 de abril de 2026](https://developer.apple.com/news/upcoming-requirements/?id=02032026a).
+- **Firmarla para distribuir**, con el certificado y el perfil del programa. El SDK ya es el que Apple [exige desde el 28 de abril de 2026](https://developer.apple.com/news/upcoming-requirements/?id=02032026a), iOS 26 o posterior.
 - **La declaración sobre cifrado.** La aplicación descifra y cifra PDF con AES y RC4. Hay que contestar al cuestionario de App Store Connect; no hemos puesto la respuesta en `Info.plist` porque es una declaración legal de quien publica.
 - **Capturas, descripción y dirección de la política de privacidad.** La aplicación no recoge datos ni se conecta a la red, y así lo dice `PrivacyInfo.xcprivacy`.
 
@@ -114,4 +135,8 @@ Nada de esto tiene botón:
 
 ## Cómo se prueba
 
-`-DKV_GUION=ON` añade `ios/pruebas/guion.m`, que maneja la aplicación con un guion y guarda capturas. Nunca va en lo que se distribuye. `ios/pruebas/logica.m` prueba sin pantalla los recientes, los formularios, las notas, la búsqueda, el desplazamiento y el guardado, incluidos los fallos que pueden dejar un fichero a medias: disco lleno, sin permiso, cambiado por otro, documento que no se puede escribir y corte a mitad.
+- **Núcleo y lógica:** las pruebas del núcleo y `ios/pruebas/logica.m`, dentro del simulador y en Catalyst. La lógica prueba sin pantalla los recientes, los formularios, las notas, la búsqueda, el desplazamiento y el guardado, incluidos los fallos que pueden dejar un fichero a medias: disco lleno, sin permiso, cambiado por otro, documento que no se puede escribir y corte a mitad.
+- **Los mismos dibujos que en macOS:** `ios/herramientas/huellas.c` pinta páginas de prueba y saca una huella de sus píxeles. Tienen que salir las de `ios/pruebas/huellas.txt`, hechas en macOS con `ios/compilar.sh huellas`.
+- **La aplicación en marcha:** `ios/pruebas/arranque.guion`, con tiempos, memoria, un aviso de memoria y capturas. Lo ejecuta `ios/pruebas/guion.m`, que solo se compila con `-DKV_GUION=ON` y nunca va en lo que se distribuye.
+- **La interfaz:** `ios/pruebas/interfaz`, con XCUITest: toca la pantalla como una persona, también en el selector de Archivos.
+- **El `.ipa`:** `ios/pruebas/mirar_ipa.sh` comprueba la arquitectura, que solo use bibliotecas del sistema, que no pida memoria ejecutable y que lleve las letras y las licencias.

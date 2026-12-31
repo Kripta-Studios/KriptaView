@@ -83,8 +83,13 @@ add_executable(KriptaViewApp MACOSX_BUNDLE
 set_source_files_properties(${SUELTOS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_source_files_properties(${LETRAS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/fuentes)
 set_source_files_properties(${AVISOS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/avisos)
-set_source_files_properties("${G}/en.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/en.lproj)
-set_source_files_properties("${G}/es.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION Resources/es.lproj)
+foreach(i en es)
+    set(DONDE Resources/${i}.lproj)
+    if(CMAKE_GENERATOR STREQUAL "Xcode") # ya añade él la carpeta del idioma
+        set(DONDE Resources)
+    endif()
+    set_source_files_properties("${G}/${i}.lproj/Localizable.strings" PROPERTIES MACOSX_PACKAGE_LOCATION ${DONDE})
+endforeach()
 
 # En iOS la firma de los delegados y los bloques viene dada, y a menudo sobra algún parámetro
 set(OPCIONES $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc> ${KV_AVISOS} -Wno-unused-parameter $<$<COMPILE_LANGUAGE:OBJC>:-Wundeclared-selector>)

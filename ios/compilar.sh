@@ -56,7 +56,12 @@ para_ios() { # sdk, plataforma, opciones de cmake...
     xcodebuild -project "$d/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "generic/platform=$plataforma" \
         -derivedDataPath "$d/derivados" -jobs "$J" -IDEBuildingContinueBuildingAfterErrors=YES "${XCODE[@]}" >"$d/xcodebuild.log" 2>&1 || { grep -E 'error:|warning:|FAILED|ld: ' "$d/xcodebuild.log" | sort -u | head -60 >&2; tail -5 "$d/xcodebuild.log" >&2; exit 1; }
 }
-aplicacion() { find "$B/$1" -name KriptaView.app -path '*/ios/Release*' | head -1; }
+aplicacion() { # carpeta
+    local a
+    a=$(find "$B/$1" -name KriptaView.app -path '*/ios/Release*' | head -1)
+    [ -s "$a/es.lproj/Localizable.strings" ] && [ -s "$a/en.lproj/Localizable.strings" ] || falta "la aplicación ha salido sin sus textos"
+    echo "$a"
+}
 
 logica() { # carpeta: las de la lógica, con un volumen pequeño para el disco lleno
     local v
