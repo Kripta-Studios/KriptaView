@@ -2,6 +2,13 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.4](docs/versiones/2.4.0.md)
+
+- Nuevo: KriptaView en el navegador, en el ordenador y en el teléfono. Los PDF no salen del equipo, y se puede poner en un servidor propio.
+- Nuevo: KriptaView para iPhone y iPad, con iOS 16 o posterior. Se descarga sin firmar.
+- Arreglado: los PDF en chino, japonés o coreano que no llevan su letra dentro podían salir sin texto si KriptaView no encontraba una en el equipo. Ahora se la pide al sistema.
+- Arreglado: los campos y las notas de texto en chino, japonés o coreano que no traen su propio dibujo no se veían bien, y al rellenar un campo se guardaban interrogaciones.
+
 ## [2.3](docs/versiones/2.3.0.md)
 
 - Arreglado: las líneas de grosor 0 salían más finas o más gruesas en algunos formularios y dibujos estirados.

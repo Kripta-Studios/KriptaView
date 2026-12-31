@@ -38,6 +38,8 @@ Un núcleo en C11 y cuatro interfaces nativas finas. El núcleo decide **qué** 
 
 **Las letras que faltan las pone el programa.** Muchos PDF usan Helvetica, Times o Courier sin llevarlas dentro. En Windows, Android y Linux el motor las busca en `nucleo/fuentes` (Arimo, Tinos y Cousine, con las mismas medidas), tanto para dibujar como para medir el texto, así que el resultado no depende de lo que haya instalado. En macOS usa las del sistema.
 
+Las chinas, japonesas y coreanas pesan demasiado para llevarlas dentro. El motor mira en las rutas habituales de cada sistema y, si no las encuentra, llama a la función que la aplicación haya puesto con `kv_fuentes_pedir`: CoreText en macOS y iOS, DirectWrite en Windows, Fontconfig en Linux, `AFontMatcher` en Android. La web las pide a su servidor en trozos (Noto CJK), solo los que hagan falta. `kv_doc_sin_letra` dice de qué escrituras ha faltado alguna.
+
 **Guardar no reescribe el documento.** Detrás del original, intacto, se añade una sola actualización incremental con los campos y las anotaciones (`kv_escribir.c`), y el fichero se sustituye de una vez al acabar: o están todos los cambios o no hay ninguno. Se escribe aparte, así que si algo falla el original queda como estaba. Después se abre lo guardado y la vista cambia de documento sin moverse. Si el PDF está firmado, se pregunta antes.
 
 **Un PDF dañado se arregla fuera del motor.** Si no se puede abrir o no aparece la primera página, `kv_reparar.c` busca los objetos en los bytes y añade una tabla de referencias nueva, en memoria.
