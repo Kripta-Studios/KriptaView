@@ -27,6 +27,7 @@ target_compile_options(kriptaview_jni PRIVATE ${KV_AVISOS})
 target_link_libraries(kriptaview_jni PRIVATE kriptaview)
 
 if(ANDROID)
+    target_sources(kriptaview_jni PRIVATE jni/letras.c) # en la JVM no hay quien las dé
     target_compile_definitions(kriptaview_jni PRIVATE _GNU_SOURCE)
     target_link_libraries(kriptaview_jni PRIVATE android log)
     target_link_options(kriptaview_jni PRIVATE

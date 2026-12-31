@@ -8,6 +8,9 @@
 #include <string.h>
 
 #include "encuadre.h"
+#ifdef __ANDROID__
+#include "letras.h"
+#endif
 #include "texturas.h"
 
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -292,6 +295,9 @@ static void f_fuentes(JNIEnv *j, jclass k, jbyteArray carpeta) {
     char *c = de_bytes(j, carpeta);
     if (c) kv_fuentes(c);
     free(c);
+#ifdef __ANDROID__
+    letras_del_sistema();
+#endif
 }
 
 static jint f_tema_propio(JNIEnv *j, jclass k, jint papel) { (void)j; (void)k; return (jint)kv_tema_fondo_propio((uint32_t)papel); }
