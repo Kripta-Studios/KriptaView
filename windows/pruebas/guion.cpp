@@ -49,6 +49,8 @@ static double TOPE = 120; /* con el ordenador muy cargado, las páginas pesadas 
 static int fallos, renglon;
 static Txt carpeta;
 
+int letra_del_sistema(int escritura, int estilo, uint32_t u, kv_letra *l); /* letras.cpp */
+
 static void falla(const wchar_t *f, const wchar_t *a) {
     char *s = a8(a);
     char *q = a8(f);
@@ -529,6 +531,17 @@ static void hacer(wchar_t *s) {
         vt.contraste = *a == L'1';
         repintar();
         esperar(TOPE);
+    } else if (es(L"letras")) { /* DirectWrite da un fichero que existe para alguna de las cuatro escrituras, en los cuatro estilos */
+        int dadas = 0;
+        for (int i = 0; i < 16; i++) {
+            kv_letra l = {};
+            if (!letra_del_sistema(i / 4, (i & 1 ? KV_LETRA_NEGRITA : 0) | (i & 2 ? KV_LETRA_CON_SERIFA : 0), i / 4 == KV_LETRA_COREANA ? 0xAC00 : 0x4E00, &l)) continue;
+            const Txt r = a16(l.ruta);
+            if (GetFileAttributesW(r) == INVALID_FILE_ATTRIBUTES) falla(L"no existe", r);
+            fwprintf(stderr, L"letra %d: %ls, cara %d\n", i, static_cast<const wchar_t *>(r), l.cara);
+            dadas++;
+        }
+        if (!dadas) falla(L"ninguna", s);
     } else if (es(L"idioma")) {
         en_ingles = !wcscmp(a, L"en");
     } else falla(L"no sé qué es", s);

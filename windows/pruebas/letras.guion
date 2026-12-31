@@ -1,0 +1,5 @@
+# Un PDF chino que no lleva su letra: la da Windows
+letras
+ventana 1000 800
+abrir chino.pdf
+rojo

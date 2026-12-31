@@ -76,6 +76,16 @@ if(GUION MATCHES "campos")
     endforeach()
 endif()
 
+# Tres letras chinas en rojo, con una fuente que no va dentro
+if(GUION MATCHES "letras")
+    file(WRITE "${CARPETA}/chino.pdf" "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        "2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 4 0 R "
+        "/Resources << /Font << /F 5 0 R >> >> >>\nendobj\n4 0 obj\n<< /Length 54 >>\nstream\n1 0 0 rg BT /F 90 Tf 50 100 Td <4E004E004E00> Tj ET   \nendstream\nendobj\n"
+        "5 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /KV-NoInstalada /Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>\nendobj\n"
+        "6 0 obj\n<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KV-NoInstalada /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> >>\nendobj\n"
+        "trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n")
+endif()
+
 set(ENV{KRIPTAVIEW_DATOS} "${CARPETA}/datos")
 
 # Se mata el programa en cada punto de la sustitución y se arranca otra vez. El original no puede faltar ni quedar a medias.
@@ -292,6 +302,9 @@ if(GUION MATCHES "cambios" AND NOT EXISTS "${CARPETA}/copia.pdf")
     message(FATAL_ERROR "Falta la copia")
 endif()
 file(GLOB restos "${CARPETA}/*")
+if(GUION MATCHES "letras")
+    list(REMOVE_ITEM restos "${CARPETA}/chino.pdf")
+endif()
 if(GUION MATCHES "campos")
     list(REMOVE_ITEM restos "${CARPETA}/texto.pdf") # la ha puesto esta prueba
 endif()

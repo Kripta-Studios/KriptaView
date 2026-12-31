@@ -89,6 +89,7 @@ void preparar() {
     char *f = a8(forma(L"%ls\\fuentes", static_cast<const wchar_t *>(carpeta_programa())));
     kv_fuentes(f);
     free(f);
+    letras_del_sistema();
 }
 
 /* Lo que quede a medias. Guardar, borrar una copia de seguridad e imprimir, hasta que acabe; lo demás no debería tardar. Un dibujo no se

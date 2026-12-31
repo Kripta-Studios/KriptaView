@@ -172,6 +172,7 @@ void pinta_icono(int icono, float x, float y, float lado, D2D1_COLOR_F c, float 
 ID2D1PathGeometry *trazado(const char *svg); /* de SVG; Release() */
 ID2D1Factory3 *fabrica();
 IDWriteFactory3 *letras();
+void letras_del_sistema();           /* las de los PDF que no las llevan dentro; antes de abrir nada */
 IDWriteTextFormat *formato(float tam, bool medio);
 IDWriteTextLayout *componer(const wchar_t *s, int n, float tam, bool medio, float w, float h); /* Release() */
 void soltar_dibujo(ID2D1Bitmap *b, unsigned de); /* `de`: la `generacion` en que se subió */
