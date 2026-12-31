@@ -71,8 +71,10 @@ export async function pagina(n, u, { movil, iniciar, ...mas } = {}) {
   const p = await c.newPage(), errores = p.errores = []; p.setDefaultTimeout(PLAZO);
   p.on('console', m => m.type() === 'error' && !/interactive-widget/.test(m.text()) && !(n === 'webkit' && p.fotografiando) && errores.push(m.text().slice(0, 300))); p.on('pageerror', e => errores.push(String(e.stack ?? e).slice(0, 400)));
   p.on('request', r => { if (!r.url().startsWith(u) && !/^(blob|data):/.test(r.url())) errores.push(`pide ${r.url()}`); });
+  if (process.env.KV_NUCLEOS) await p.addInitScript(n => Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => n }), +process.env.KV_NUCLEOS);   // como en un equipo con menos
   if (iniciar) await p.addInitScript(iniciar);
   await p.goto(u); await p.waitForFunction(() => globalThis.kv);
+  if (process.env.KV_FRENO && n === 'chromium') await (await c.newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.KV_FRENO });
   p.v = (f, x) => p.evaluate(f, x);
   p.listo = async () => { await p.waitForFunction(() => kv.visor.vista && kv.visor.completo && !kv.visor.enGesto && !document.body.classList.contains('abriendo')); };
   p.abrir = async (bytes, nombre = 'muestra.pdf', o = {}) => {

@@ -242,7 +242,8 @@ jobs:
         run: |
           node web/herramientas/textos.mjs --comprobar
           unzip -q paquete/KriptaView-web.zip && mv KriptaView-web/dist dist
-          web/pruebas/todo.sh dist capturas ${{ matrix.navegador }}
+          mkdir -p capturas/fallos
+          KV_FALLOS=capturas/fallos web/pruebas/todo.sh dist capturas ${{ matrix.navegador }}
       - uses: actions/upload-artifact@v5
         if: failure()
         with:

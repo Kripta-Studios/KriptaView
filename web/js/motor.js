@@ -370,7 +370,7 @@ export class Motor extends EventTarget {
   /** Todo lo que no es dibujar: texto, enlaces, indice, meta, buscar, guardar… Si el Worker cae, se prueba una vez en otro. */
   async leer(op, datos, repetir = true) {
     if (this.#parcial && (ENTERAS.has(op) || !this.#obreros.length)) await this.#todo();
-    if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
+    await this.#alguno();
     const o = this.#obreros[0];
     try {
       const r = await o.pedir(op, datos);
@@ -378,11 +378,18 @@ export class Motor extends EventTarget {
     } catch (e) { if (e.codigo !== 'CAIDO' || !repetir || this.#cerrado) throw e; return this.leer(op, datos, false); }
     finally { if (this.#libre(o)) this.#hayLibre(); }
   }
+  // Si se ha caído el único que había, espera a su sustituto
+  async #alguno() {
+    while (!this.#obreros.length) {
+      if (this.#cerrado || !this.porAbrir) throw new ErrorMotor('CAIDO');
+      await new Promise(si => this.#cola.push(si));
+    }
+  }
   // Lo que haya que esperar a tener el PDF entero
   #todo() { this.#parcial.bajada.seguir(); return this.#completo; }
   // A todos los Workers. Lo que se les pida después ya sale con el cambio.
   async #aTodos(op, datos) {
-    if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
+    await this.#alguno();
     const r = await Promise.allSettled(this.#obreros.map(o => o.pedir(op, datos)));
     this.#hayLibre();
     const bien = r.find(x => x.status === 'fulfilled');

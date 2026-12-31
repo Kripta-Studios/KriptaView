@@ -26,7 +26,7 @@ probar('uso', sitio, cuales, {
     const p = await nueva(); await p.abrir(mareas, 'mareas.pdf');
     await paso('nada más pulsar se escribe', async () => { await p.keyboard.press('Control+f'); await p.keyboard.type('marea'); await p.waitForFunction(() => /^1 de [2-9]$/.test(document.querySelector('#busqueda output').textContent)); });
     await paso('siguiente y anterior', async () => { const c = () => p.textContent('#busqueda output'), a = await c(); await p.keyboard.press('Enter'); await p.waitForTimeout(80); const b = await c(); await p.keyboard.press('Shift+Enter'); await p.waitForTimeout(80); return b !== a && await c() === a; });
-    await paso('se ve marcado', async () => p.v(() => [...document.querySelectorAll('.actual')].some(e => e.getAttribute('d')) && !document.querySelector('.marcas i')));
+    await paso('se ve marcado', async () => { await p.waitForFunction(() => [...document.querySelectorAll('.actual')].some(e => e.getAttribute('d')) && !document.querySelector('.marcas i')); });
     await paso('sin resultados', async () => { await p.fill('#busqueda input', 'zzzz'); await texto(p, 'Sin resultados', 'busqueda'); });
     await paso('Esc la cierra', async () => { await p.keyboard.press('Escape'); return !await p.isVisible('#busqueda'); });
   },
