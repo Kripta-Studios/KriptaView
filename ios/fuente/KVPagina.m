@@ -1058,6 +1058,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
     _toque = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toca:)];
     _secundario = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(secundario:)];
     _secundario.buttonMaskRequired = UIEventButtonMaskSecondary;
+    _secundario.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)]; /* el botón solo se mira con ratón: sin esto, valdría también el dedo */
     /* doble toque, y sin levantar el segundo, zoom con un dedo */
     _doble = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(doble:)];
     _doble.numberOfTapsRequired = 1;
