@@ -26,7 +26,7 @@ jobs:
       run:
         shell: bash
     runs-on: ${{ matrix.sistema }}
-    timeout-minutes: 30 # en ARM con saneadores tarda unos 18
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
