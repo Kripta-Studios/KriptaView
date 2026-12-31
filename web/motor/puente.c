@@ -2,11 +2,13 @@
 /* Lo que obrero.js llama del núcleo. Las listas salen en JSON con los nombres de campo de kv.h (free); las cadenas entran en
  * UTF-8 y las suelta quien llama. */
 #include <emscripten.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "kv.h"
 
@@ -124,9 +126,9 @@ EXPORTAR(void, web_tamanos, kv_doc *d, int desde, int n, float *t) {
 
 /* RGBA sin huecos entre filas. */
 EXPORTAR(int, web_pintar, kv_doc *d, int pagina, int ancho, int alto, int x, int y, int w, int h, int giro, int tema,
-        int hilos, uint8_t *px) {
+        bool sin_valores, uint8_t *px) {
     kv_pintar p = {.pagina = pagina, .ancho = ancho, .alto = alto, .x = x, .y = y, .w = w, .h = h, .giro = giro,
-                   .pixel = KV_RGBA, .tema = (kv_tema)tema, .hilos = hilos};
+                   .pixel = KV_RGBA, .tema = (kv_tema)tema, .hilos = 1, .sin_valores = sin_valores};
     return kv_doc_pintar(d, &p, px, (size_t)w * 4);
 }
 
@@ -288,27 +290,159 @@ EXPORTAR(char *, web_campos, kv_doc *d, int pagina) {
     return acabar(&j);
 }
 
+/* ==================== Capas, adjuntos y firmas ==================== */
+
+EXPORTAR(char *, web_capas, kv_doc *d) {
+    kv_capa *v = NULL;
+    int n = kv_doc_capas(d, &v);
+    json j = {0};
+    lit(&j, "[");
+    for (int i = 0; i < n; i++) {
+        abrir(&j, "{");
+        c_cad(&j, "nombre", v[i].nombre);
+        c_num(&j, "nivel", v[i].nivel);
+        c_num(&j, "id", v[i].id);
+        c_num(&j, "grupo", v[i].grupo);
+        c_sino(&j, "encendida", v[i].encendida);
+        c_sino(&j, "bloqueada", v[i].bloqueada);
+        c_sino(&j, "aparte", v[i].aparte);
+        lit(&j, "}");
+    }
+    lit(&j, "]");
+    kv_capas_liberar(v, n);
+    return acabar(&j);
+}
+
+/* Deja en `a` las capas como están en `de`, que es el mismo documento con otras notas. */
+EXPORTAR(void, web_capas_como, kv_doc *de, kv_doc *a) {
+    kv_capa *v = NULL, *w = NULL;
+    int n = kv_doc_capas(de, &v), m = kv_doc_capas(a, &w);
+    for (int i = 0; i < n && i < m; i++)
+        if (v[i].id && v[i].id == w[i].id && v[i].encendida != w[i].encendida) kv_doc_capa_poner(a, v[i].id, v[i].encendida);
+    kv_capas_liberar(v, n);
+    kv_capas_liberar(w, m);
+}
+
+EXPORTAR(char *, web_adjuntos, kv_doc *d, int pagina) {
+    kv_adjunto *v = NULL;
+    int n = kv_doc_adjuntos(d, pagina, &v);
+    json j = {0};
+    lit(&j, "[");
+    for (int i = 0; i < n; i++) {
+        abrir(&j, "{");
+        c_num(&j, "id", v[i].id);
+        c_cad(&j, "nombre", v[i].nombre);
+        c_cad(&j, "descripcion", v[i].descripcion);
+        c_cad(&j, "tipo", v[i].tipo);
+        c_cad(&j, "fecha", v[i].fecha);
+        c_num(&j, "tam", (double)v[i].tam);
+        c_caja(&j, v[i].caja);
+        lit(&j, "}");
+    }
+    lit(&j, "]");
+    kv_adjuntos_liberar(v, n);
+    return acabar(&j);
+}
+
+/* En hexadecimal: obrero.js los pasa a bytes. */
+static void c_certificados(json *j, const char *nombre, const kv_certificado *v, int n) {
+    static const char cifra[] = "0123456789abcdef";
+    campo(j, nombre);
+    lit(j, "[");
+    for (int i = 0; i < n; i++) {
+        separar(j);
+        lit(j, "\"");
+        for (size_t k = 0; k < v[i].n; k++) {
+            const char b[2] = {cifra[v[i].der[k] >> 4], cifra[v[i].der[k] & 15]};
+            poner(j, b, 2);
+        }
+        lit(j, "\"");
+    }
+    lit(j, "]");
+}
+
+/* «null» si no se puede leer el documento. */
+EXPORTAR(char *, web_firmas, kv_doc *d) {
+    kv_firma *v = NULL;
+    int n = kv_doc_firmas(d, &v);
+    json j = {0};
+    if (n < 0) {
+        lit(&j, "null");
+        return acabar(&j);
+    }
+    lit(&j, "[");
+    for (int i = 0; i < n; i++) {
+        const kv_firma *q = v + i;
+        abrir(&j, "{");
+        c_num(&j, "estado", q->estado);
+        c_num(&j, "marcas", q->marcas);
+        c_num(&j, "permite", q->permite);
+        c_num(&j, "campo", q->campo);
+        c_num(&j, "pagina", q->pagina);
+        c_cad(&j, "nombre", q->nombre);
+        c_cad(&j, "firmante", q->firmante);
+        c_cad(&j, "organizacion", q->organizacion);
+        c_cad(&j, "emisor", q->emisor);
+        c_cad(&j, "fecha", q->fecha);
+        c_cad(&j, "sellador", q->sellador);
+        c_cad(&j, "motivo", q->motivo);
+        c_cad(&j, "lugar", q->lugar);
+        c_cad(&j, "contacto", q->contacto);
+        c_cad(&j, "desde", q->desde);
+        c_cad(&j, "hasta", q->hasta);
+        c_num(&j, "largo", (double)q->largo);
+        c_certificados(&j, "certificados", q->certificados, q->n_certificados);
+        c_certificados(&j, "certificados_sello", q->certificados_sello, q->n_certificados_sello);
+        lit(&j, "}");
+    }
+    lit(&j, "]");
+    kv_firmas_liberar(v, n);
+    return acabar(&j);
+}
+
+/* El texto de la página para leerlo de seguido; en `posiciones` y `n`, a qué carácter de la página corresponde cada uno. */
+EXPORTAR(char *, web_lectura, kv_doc *d, int pagina, int **posiciones, int *n) {
+    const kv_texto *t = kv_doc_texto(d, pagina);
+    *posiciones = NULL;
+    *n = 0;
+    char *s = t ? kv_texto_utf8_mapa(t, 0, kv_texto_n(t), posiciones) : NULL;
+    if (t) kv_texto_soltar(t);
+    if (s) {
+        *n = 1;
+        for (const char *p = s; *p; p++) *n += ((unsigned char)*p & 0xC0) != 0x80;
+    }
+    return s;
+}
+
 /* ==================== Guardar ==================== */
 
 typedef struct web_edicion {
     kv_cambio *campos;
     kv_nota_nueva *nuevas;
     kv_nota_cambio *notas;
-    int n_campos, n_nuevas, n_notas;
+    kv_imagen *imagenes;       /* sitio para una por nota nueva */
+    int n_campos, n_nuevas, n_notas, n_imagenes;
 } web_edicion;
 
-/* Con sitio para los que se vayan a poner. Los punteros que se le den tienen que vivir hasta web_guardar. */
+static void soltar(web_edicion *e) {
+    free(e->campos);
+    free(e->nuevas);
+    free(e->notas);
+    free(e->imagenes);
+    free(e);
+}
+
+/* Con sitio para los que se vayan a poner. Los punteros que se le den tienen que vivir hasta la función que la use, que la suelta:
+ * web_guardar, web_calcular, web_vistos o web_renglones. */
 EXPORTAR(web_edicion *, web_edicion_nueva, int campos, int nuevas, int notas) {
     web_edicion *e = calloc(1, sizeof(*e));
     if (!e) return NULL;
     e->campos = calloc((size_t)campos + 1, sizeof(*e->campos));
     e->nuevas = calloc((size_t)nuevas + 1, sizeof(*e->nuevas));
     e->notas = calloc((size_t)notas + 1, sizeof(*e->notas));
-    if (e->campos && e->nuevas && e->notas) return e;
-    free(e->campos);
-    free(e->nuevas);
-    free(e->notas);
-    free(e);
+    e->imagenes = calloc((size_t)nuevas + 1, sizeof(*e->imagenes));
+    if (e->campos && e->nuevas && e->notas && e->imagenes) return e;
+    soltar(e);
     return NULL;
 }
 EXPORTAR(void, web_edicion_campo, web_edicion *e, int id, const char *valor) {
@@ -329,14 +463,131 @@ EXPORTAR(void, web_edicion_anotar, web_edicion *e, int pagina, int clase, int co
     if (caja) q.caja = *caja;
     e->nuevas[e->n_nuevas++] = q;
 }
-/* Suelta la edición. Devuelve el kv_err. */
-EXPORTAR(int, web_guardar, kv_doc *d, web_edicion *e, const char *ruta) {
+/* Una imagen para los sellos; varias notas pueden llevar la misma. Con `jpeg`, sus `n` bytes; si no, los píxeles. */
+EXPORTAR(const kv_imagen *, web_edicion_imagen, web_edicion *e, const uint8_t *jpeg, size_t n, const uint8_t *rgba, int ancho, int alto) {
+    kv_imagen *im = e->imagenes + e->n_imagenes++;
+    *im = (kv_imagen){.jpeg = jpeg, .n_jpeg = n, .rgba = rgba, .ancho = ancho, .alto = alto};
+    return im;
+}
+/* La de la última nota puesta. */
+EXPORTAR(void, web_edicion_sello, web_edicion *e, const kv_imagen *im) { e->nuevas[e->n_nuevas - 1].imagen = im; }
+
+EXPORTAR(bool, web_imagen_tam, const uint8_t *jpeg, size_t n, int *ancho, int *alto) {
+    return kv_imagen_tam(&(kv_imagen){.jpeg = jpeg, .n_jpeg = n}, ancho, alto);
+}
+
+/* `ids`: sitio para el de cada nota nueva. Devuelve el kv_err. */
+EXPORTAR(int, web_guardar, kv_doc *d, web_edicion *e, const char *ruta, int *ids) {
     kv_edicion c = {.campos = e->campos, .n_campos = e->n_campos, .nuevas = e->nuevas, .n_nuevas = e->n_nuevas,
-                    .notas = e->notas, .n_notas = e->n_notas};
+                    .notas = e->notas, .n_notas = e->n_notas, .ids = ids};
     kv_err r = kv_doc_guardar(d, &c, ruta, -1);
-    free(e->campos);
-    free(e->nuevas);
-    free(e->notas);
-    free(e);
+    soltar(e);
     return (int)r;
 }
+
+/* Los campos calculados que cambian con los de la edición. */
+EXPORTAR(char *, web_calcular, kv_doc *d, web_edicion *e) {
+    kv_calculado *v = NULL;
+    int n = kv_doc_calcular(d, e->campos, e->n_campos, &v);
+    json j = {0};
+    lit(&j, "[");
+    for (int i = 0; i < n; i++) {
+        abrir(&j, "{");
+        c_cad(&j, "nombre", v[i].nombre);
+        c_cad(&j, "valor", v[i].valor);
+        lit(&j, "}");
+    }
+    lit(&j, "]");
+    kv_calculados_liberar(v, n);
+    soltar(e);
+    return acabar(&j);
+}
+
+/* Cómo se verán en su página los valores de la edición. */
+EXPORTAR(char *, web_vistos, kv_doc *d, int pagina, web_edicion *e) {
+    kv_campo *v = NULL;
+    int n = kv_doc_campos(d, pagina, &v);
+    json j = {0};
+    lit(&j, "[");
+    for (int k = 0; k < e->n_campos; k++) {
+        const kv_cambio *q = e->campos + k;
+        for (int i = 0; i < n; i++) {
+            if (v[i].id != q->id) continue;
+            bool rojo = false;
+            char *visto = q->valor ? kv_campo_visto(v + i, q->valor, &rojo) : NULL;
+            abrir(&j, "{");
+            c_num(&j, "id", q->id);
+            c_cad(&j, "visto", visto);
+            c_sino(&j, "rojo", rojo);
+            c_num(&j, "cuerpo", kv_campo_cuerpo(v + i, visto ? visto : ""));
+            lit(&j, "}");
+            free(visto);
+            break;
+        }
+    }
+    lit(&j, "]");
+    kv_campos_liberar(v, n);
+    soltar(e);
+    return acabar(&j);
+}
+
+/* Los renglones de la única nota nueva de la edición. Si no se puede, NULL y el kv_err. */
+EXPORTAR(char *, web_renglones, kv_doc *d, web_edicion *e, int *error) {
+    kv_nota_renglones *r = NULL;
+    *error = kv_nota_lineas(d, e->nuevas, &r);
+    soltar(e);
+    if (*error || !r) {
+        free(r);
+        return NULL;
+    }
+    json j = {0};
+    lit(&j, "{");
+    c_caja(&j, r->caja);
+    campo(&j, "lineas");
+    lit(&j, "[");
+    for (int i = 0; i < r->n; i++) {
+        abrir(&j, "{");
+        c_cad(&j, "texto", r->v[i].texto);
+        c_num(&j, "x", r->v[i].x);
+        c_num(&j, "y", r->v[i].y);
+        c_num(&j, "ancho", r->v[i].ancho);
+        lit(&j, "}");
+    }
+    lit(&j, "]");
+    lit(&j, "}");
+    free(r);
+    return acabar(&j);
+}
+
+/* ==================== Páginas y versiones ==================== */
+
+/* `v`: página y giro de cada hoja. */
+EXPORTAR(int, web_copiar_paginas, kv_doc *d, const int *v, int n, const char *ruta) {
+    kv_copiada *h = malloc(((size_t)n + 1) * sizeof(*h));
+    if (!h) return KV_E_MEMORIA;
+    for (int i = 0; i < n; i++) h[i] = (kv_copiada){v[2 * i], v[2 * i + 1]};
+    kv_err e = kv_doc_copiar_paginas(d, h, n, ruta, -1);
+    free(h);
+    return (int)e;
+}
+/* `v`: documento, página y giro. */
+EXPORTAR(int, web_unir, kv_doc *const *docs, int n_docs, const int *v, int n, const char *ruta) {
+    kv_unida *h = malloc(((size_t)n + 1) * sizeof(*h));
+    if (!h) return KV_E_MEMORIA;
+    for (int i = 0; i < n; i++) h[i] = (kv_unida){v[3 * i], v[3 * i + 1], v[3 * i + 2]};
+    kv_err e = kv_doc_unir(docs, n_docs, h, n, ruta, -1);
+    free(h);
+    return (int)e;
+}
+/* `largo`, en double: JavaScript no pasa enteros de 64 bits. */
+EXPORTAR(int, web_firmado, kv_doc *d, double largo, const char *ruta) {
+    return (int)kv_doc_copiar_firmado(d, (int64_t)largo, ruta, -1);
+}
+EXPORTAR(int, web_adjunto, kv_doc *d, int id, double tope, const char *ruta) {
+    int fd = open(ruta, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return KV_E_FICHERO;
+    kv_err e = kv_doc_adjunto_guardar(d, id, fd, (int64_t)tope, NULL);
+    close(fd);
+    return (int)e;
+}
+EXPORTAR(int, web_comparar, kv_doc *a, kv_doc *b, int pagina, kv_rect *caja) { return kv_doc_comparar(a, pagina, b, pagina, caja); }

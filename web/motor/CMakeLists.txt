@@ -12,6 +12,7 @@ endforeach()
 set(exportadas
     malloc free
     kv_doc_cerrar kv_doc_paginas kv_doc_medir kv_doc_rasgos kv_doc_guardable kv_doc_version kv_doc_soltar_memoria
+    kv_doc_capa_poner kv_doc_capas_reponer
     kv_doc_texto kv_texto_n kv_texto_cars kv_texto_soltar
     kv_busqueda_por_trozos kv_busqueda_seguir kv_busqueda_estado kv_busqueda_pagina kv_busqueda_cerrar)
 list(TRANSFORM exportadas PREPEND _)
@@ -21,3 +22,10 @@ target_link_options(kv PRIVATE
     -sSTACK_SIZE=8MB -sNO_EXIT_RUNTIME
     -sEXPORTED_FUNCTIONS=${exportadas}
     -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString,stringToUTF8,lengthBytesUTF8,HEAPU8,HEAP32,HEAPU32,HEAPF32)
+# Las letras, en ficheros sueltos: letras/
+find_program(KV_NODE node REQUIRED)
+file(GLOB letras CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/nucleo/fuentes/*)
+add_custom_command(OUTPUT letras/reserva.txt
+    COMMAND ${KV_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/letras.mjs ${PROJECT_SOURCE_DIR} ${KV_MOTOR_DIR} ${CMAKE_CURRENT_BINARY_DIR}/letras
+    DEPENDS letras.mjs ${letras} ${KV_MOTOR_DIR}/src/fuentes/kripta_fnt_reserva.inc VERBATIM)
+add_custom_target(kv_letras ALL DEPENDS letras/reserva.txt)

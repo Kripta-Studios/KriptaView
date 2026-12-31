@@ -1,14 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Un Worker con el motor y un documento. No decide nada: hace lo que le pide motor.js, de una en una.
-// Petición {id, op, ...}; respuesta {id, ...} o {id, error}. Avisos sin petición: {aviso, ...}.
+// Petición {id, op, datos}; respuesta {id, ...} o {id, error}. Avisos sin petición: {aviso, ...}.
 import crear from './kv.mjs';
 
-const ERRORES = ['', 'KV_E_FICHERO', 'KV_E_FORMATO', 'KV_E_CONTRASENA', 'KV_E_MEMORIA', 'KV_E_ARGUMENTO', 'KV_E_LETRA'];
-const LETRAS = /^\/letras\/((?:Arimo|Tinos|Cousine)-(?:Regular|Bold|Italic|BoldItalic)\.ttf)$/;
+const ERRORES = ['', 'KV_E_FICHERO', 'KV_E_FORMATO', 'KV_E_CONTRASENA', 'KV_E_MEMORIA', 'KV_E_ARGUMENTO', 'KV_E_LETRA',
+    'KV_E_PROTECCION', 'KV_E_CAMBIADO'];
+// Con la dirección entera de cada fichero, para que al desplegar se le pueda poner un hash al nombre.
+const LETRAS = new Map([
+    ['Arimo-Regular.ttf', new URL('../letras/Arimo-Regular.ttf', import.meta.url)],
+    ['Arimo-Bold.ttf', new URL('../letras/Arimo-Bold.ttf', import.meta.url)],
+    ['Arimo-Italic.ttf', new URL('../letras/Arimo-Italic.ttf', import.meta.url)],
+    ['Arimo-BoldItalic.ttf', new URL('../letras/Arimo-BoldItalic.ttf', import.meta.url)],
+    ['Tinos-Regular.ttf', new URL('../letras/Tinos-Regular.ttf', import.meta.url)],
+    ['Tinos-Bold.ttf', new URL('../letras/Tinos-Bold.ttf', import.meta.url)],
+    ['Tinos-Italic.ttf', new URL('../letras/Tinos-Italic.ttf', import.meta.url)],
+    ['Tinos-BoldItalic.ttf', new URL('../letras/Tinos-BoldItalic.ttf', import.meta.url)],
+    ['Cousine-Regular.ttf', new URL('../letras/Cousine-Regular.ttf', import.meta.url)],
+    ['Cousine-Bold.ttf', new URL('../letras/Cousine-Bold.ttf', import.meta.url)],
+    ['Cousine-Italic.ttf', new URL('../letras/Cousine-Italic.ttf', import.meta.url)],
+    ['Cousine-BoldItalic.ttf', new URL('../letras/Cousine-BoldItalic.ttf', import.meta.url)],
+    ['reserva-0.otf', new URL('../letras/reserva-0.otf', import.meta.url)],
+    ['reserva-1.otf', new URL('../letras/reserva-1.otf', import.meta.url)],
+    ['reserva-2.otf', new URL('../letras/reserva-2.otf', import.meta.url)],
+    ['reserva-3.otf', new URL('../letras/reserva-3.otf', import.meta.url)],
+    ['reserva-4.otf', new URL('../letras/reserva-4.otf', import.meta.url)],
+    ['reserva-5.otf', new URL('../letras/reserva-5.otf', import.meta.url)],
+    ['reserva-6.otf', new URL('../letras/reserva-6.otf', import.meta.url)],
+    ['reserva-7.otf', new URL('../letras/reserva-7.otf', import.meta.url)],
+    ['reserva-8.otf', new URL('../letras/reserva-8.otf', import.meta.url)],
+    ['reserva-9.otf', new URL('../letras/reserva-9.otf', import.meta.url)],
+    ['reserva-10.otf', new URL('../letras/reserva-10.otf', import.meta.url)],
+    ['reserva-11.otf', new URL('../letras/reserva-11.otf', import.meta.url)],
+]);
+const SALIDA = '/salida';        // lo que escribe el núcleo, en la memoria de JavaScript
 const POR_CARACTER = 10; // palabras de 32 bits de un kv_car: u, marcas, x[4], y[4]
 const TROZO_MS = 12;     // lo que se tarda como mucho en volver a mirar si hay peticiones, si no hay nada más urgente
 
-let M, doc = 0, datos = 0, paginas = 0, medidas = 0, busqueda = null;
+let M, doc = 0, datos = 0, clave = null, paginas = 0, medidas = 0, busqueda = null;
+// Otras versiones del documento abierto, {doc, datos}: con otras notas, para dibujar, y como estaba en una firma ({largo}).
+let fondo = null, firmado = null;
 
 class Fallo extends Error {
     constructor(codigo) { super(codigo); this.codigo = codigo; }
@@ -28,19 +58,45 @@ const lista = (p) => {
     return JSON.parse(s);
 };
 const conDocumento = () => { if (!doc) throw new Fallo('KV_E_ARGUMENTO'); };
+const comprobar = (error) => { if (error) throw new Fallo(ERRORES[error] ?? 'KV_E_FORMATO'); };
+// Los bytes que haya dejado el núcleo en SALIDA, sin copiarlos.
+const salida = () => {
+    const { contents, usedBytes } = M.FS.lookupPath(SALIDA).node;
+    return usedBytes ? contents.subarray(0, usedBytes) : new Uint8Array(0);
+};
+const borrarSalida = () => { if (M.FS.analyzePath(SALIDA).exists) M.FS.unlink(SALIDA); };
+
+// Lo que se le pasa al núcleo y hay que soltar al acabar.
+class Sueltos {
+    #v = [];
+    pedir(n) { const p = pedir(n); this.#v.push(p); return p; }
+    texto(s) { const p = cadenaC(s); this.#v.push(p); return p; }
+    bytes(b) {
+        const v = ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
+        const p = this.pedir(v.length);
+        M.HEAPU8.set(v, p);
+        return p;
+    }
+    numeros(v, Tipo) { return v?.length ? this.bytes(Tipo.from(v)) : 0; }
+    soltar() { for (const p of this.#v) M._free(p); }
+}
+const conSueltos = (f) => {
+    const s = new Sueltos();
+    try { return f(s); } finally { s.soltar(); }
+};
 
 // El motor abre las letras de sustitución al dibujar, sin poder esperar: se piden en ese momento y de forma síncrona, que en
 // un Worker se puede.
-function letrasADemanda(base) {
+function letrasADemanda() {
     const { FS } = M, abrir = FS.open;
     FS.mkdir('/letras');
     const probadas = new Set();
     FS.open = (ruta, ...resto) => {
-        const m = typeof ruta === 'string' && LETRAS.exec(ruta);
-        if (m && !probadas.has(ruta)) {
+        const url = typeof ruta === 'string' && ruta.startsWith('/letras/') && LETRAS.get(ruta.slice(8));
+        if (url && !probadas.has(ruta)) {
             probadas.add(ruta);
             const x = new XMLHttpRequest();
-            x.open('GET', new URL(m[1], base), false);
+            x.open('GET', url, false);
             x.responseType = 'arraybuffer';
             try {
                 x.send();
@@ -52,11 +108,36 @@ function letrasADemanda(base) {
     M._web_letras();
 }
 
+const soltar = (v) => {
+    if (!v) return;
+    if (v.doc) M._kv_doc_cerrar(v.doc);
+    if (v.datos) M._free(v.datos);
+};
 function cerrar() {
     pararBusqueda();
-    if (doc) M._kv_doc_cerrar(doc);
-    if (datos) M._free(datos);
+    soltar(fondo);
+    soltar(firmado);
+    soltar({ doc, datos });
+    fondo = firmado = clave = null;
     doc = datos = paginas = medidas = 0;
+}
+
+// Devuelve {doc, datos}. `p`, los bytes en la memoria del motor: se los queda, también si falla.
+function abrirEn(p, n, con) {
+    return conSueltos((s) => {
+        const e = s.pedir(4), d = M._web_abrir(p, n, s.texto(con), e);
+        if (d) return { doc: d, datos: p };
+        const error = M.HEAP32[e / 4];
+        M._free(p);
+        throw new Fallo(ERRORES[error] || 'KV_E_FORMATO');
+    });
+}
+// Lo que haya en SALIDA, abierto como otra versión del documento.
+function abrirSalida() {
+    const v = salida(), p = pedir(v.length);
+    M.HEAPU8.set(v, p);
+    borrarSalida();
+    return abrirEn(p, v.length, clave);
 }
 
 // Directo a la memoria del motor, sin tener el fichero dos veces.
@@ -76,6 +157,41 @@ async function copiar(blob) {
     }
     return p;
 }
+
+// La edición de puente.c. La función de puente.c que la recibe la suelta.
+function edicion(s, { campos = [], nuevas = [], notas = [] }) {
+    const e = M._web_edicion_nueva(campos.length, nuevas.length, notas.length), imagenes = new Map();
+    if (!e) throw new Fallo('KV_E_MEMORIA');
+    for (const c of campos) M._web_edicion_campo(e, c.id, s.texto(c.valor));
+    for (const n of notas) {
+        M._web_edicion_cambiar(e, n.pagina, n.id, !!n.borrar, n.color ?? -1, s.texto(n.texto), s.numeros(n.caja, Float32Array));
+    }
+    for (const n of nuevas) {
+        M._web_edicion_anotar(e, n.pagina, n.clase, n.color ?? 0, n.opacidad ?? 0, s.texto(n.texto), s.texto(n.autor),
+            s.numeros(n.cuadros, Float32Array), (n.cuadros?.length ?? 0) / 8, s.numeros(n.caja, Float32Array), n.cuerpo ?? 0,
+            s.numeros(n.puntos, Float32Array), (n.puntos?.length ?? 0) / 2, s.numeros(n.tramos, Int32Array),
+            n.tramos?.length ?? 0, n.grosor ?? 0);
+        const i = n.imagen, b = i?.jpeg ?? i?.rgba;
+        if (!b) continue;
+        if (i.rgba && b.byteLength !== 4 * i.ancho * i.alto) throw new Fallo('KV_E_ARGUMENTO');
+        if (!imagenes.has(b)) {
+            const p = s.bytes(b);
+            imagenes.set(b, i.jpeg ? M._web_edicion_imagen(e, p, b.byteLength, 0, 0, 0) : M._web_edicion_imagen(e, 0, 0, p, i.ancho, i.alto));
+        }
+        M._web_edicion_sello(e, imagenes.get(b));
+    }
+    return e;
+}
+// Ejecuta `f`, que escribe en SALIDA y devuelve un kv_err. El resultado, en un Blob.
+function escribir(f) {
+    try {
+        conSueltos((s) => comprobar(f(s, s.texto(SALIDA))));
+        return new Blob([salida()], { type: 'application/pdf' });
+    } finally {
+        borrarSalida();
+    }
+}
+const deHexadecimal = (t) => Uint8Array.from({ length: t.length / 2 }, (_, i) => parseInt(t.substr(2 * i, 2), 16));
 
 function tamanos(desde, hasta) {
     const n = hasta - desde, p = pedir(8 * n + 8);
@@ -131,45 +247,37 @@ function buscarMas() {
 const operaciones = {
     // Opcional: arrancar antes de tener el PDF. Con `modulo` (WebAssembly.Module), sin volver a compilarlo.
     async preparar({ modulo }) {
-        M ??= await crear(modulo && {
+        if (M) return {};
+        M = await crear(modulo ? {
             instantiateWasm(imports, listo) {
                 WebAssembly.instantiate(modulo, imports).then((i) => listo(i, modulo));
                 return {};
             },
-        });
-        letrasADemanda(new URL('../letras/', import.meta.url));
+        } : { locateFile: () => new URL('./kv.wasm', import.meta.url).href });
+        letrasADemanda();
         return {};
     },
 
-    async abrir({ bytes, clave, modulo }) {
-        if (!M) await operaciones.preparar({ modulo });
+    async abrir({ bytes, clave: con = null, modulo }) {
+        await operaciones.preparar({ modulo });
         cerrar();
-        const blob = bytes instanceof Blob ? bytes : new Blob([bytes]);
-        if (!blob.size) throw new Fallo('KV_E_FORMATO');
-        datos = await copiar(blob);
-        const c = cadenaC(clave), e = pedir(4);
-        doc = M._web_abrir(datos, blob.size, c, e);
-        const error = M.HEAP32[e / 4];
-        M._free(e);
-        M._free(c);
-        if (!doc) {
-            cerrar();
-            throw new Fallo(ERRORES[error] || 'KV_E_FORMATO');
-        }
+        if (!bytes.size) throw new Fallo('KV_E_FORMATO');
+        ({ doc, datos } = abrirEn(await copiar(bytes), bytes.size, con));
+        clave = con;
         paginas = M._kv_doc_paginas(doc);
         medidas = M._kv_doc_medir(doc, 0);
         if (medidas < paginas) deFondo();
         // las que faltan van con el tamaño de la primera hasta que llegue su aviso
-        const tam = tamanos(0, paginas);
-        return { paginas, sabidos: medidas, tam, rasgos: M._kv_doc_rasgos(doc),
-            guardable: M._kv_doc_guardable(doc) === 0, version: M._kv_doc_version(doc), pasar: [tam.buffer] };
+        const medida = tamanos(0, paginas);
+        return { paginas, sabidos: medidas, tam: medida, rasgos: M._kv_doc_rasgos(doc),
+            guardable: ERRORES[M._kv_doc_guardable(doc)] || 0, version: M._kv_doc_version(doc), pasar: [medida.buffer] };
     },
 
-    async pintar({ pagina, ancho, alto, x, y, w, h, giro = 0, tema = 0 }) {
+    async pintar({ pagina, ancho, alto, x, y, w, h, giro = 0, tema = 0, sinValores = false }) {
         conDocumento();
         const n = w * h * 4, p = pedir(n);
         try {
-            const bien = M._web_pintar(doc, pagina, ancho, alto, x, y, w, h, giro, tema, 1, p) === 0;
+            const bien = M._web_pintar(fondo?.doc ?? doc, pagina, ancho, alto, x, y, w, h, giro, tema, sinValores, p) === 0;
             const imagen = await createImageBitmap(new ImageData(new Uint8ClampedArray(M.HEAPU8.buffer, p, n), w, h));
             return { imagen, bien, pasar: [imagen] };
         } finally {
@@ -211,42 +319,148 @@ const operaciones = {
     },
     pararBusqueda() { pararBusqueda(); return {}; },
 
-    guardar({ campos = [], nuevas = [], notas = [] }) {
+    vistos({ pagina, valores }) {
         conDocumento();
-        const sueltos = [];
-        const texto = (s) => { const p = cadenaC(s); sueltos.push(p); return p; };
-        const numeros = (v, Tipo) => {
-            if (!v?.length) return 0;
-            const a = Tipo.from(v), p = pedir(a.byteLength);
-            sueltos.push(p);
-            M.HEAPU8.set(new Uint8Array(a.buffer), p);
-            return p;
-        };
-        const ruta = '/salida.pdf';
-        try {
-            const e = M._web_edicion_nueva(campos.length, nuevas.length, notas.length);
-            if (!e) throw new Fallo('KV_E_MEMORIA');
-            for (const c of campos) M._web_edicion_campo(e, c.id, texto(c.valor));
-            for (const n of notas) {
-                M._web_edicion_cambiar(e, n.pagina, n.id, !!n.borrar, n.color ?? -1, texto(n.texto), numeros(n.caja, Float32Array));
-            }
-            for (const n of nuevas) {
-                M._web_edicion_anotar(e, n.pagina, n.clase, n.color ?? 0, n.opacidad ?? 0, texto(n.texto), texto(n.autor),
-                    numeros(n.cuadros, Float32Array), (n.cuadros?.length ?? 0) / 8, numeros(n.caja, Float32Array), n.cuerpo ?? 0,
-                    numeros(n.puntos, Float32Array), (n.puntos?.length ?? 0) / 2, numeros(n.tramos, Int32Array),
-                    n.tramos?.length ?? 0, n.grosor ?? 0);
-            }
-            const r = texto(ruta), error = M._web_guardar(doc, e, r);
-            if (error) throw new Fallo(ERRORES[error]);
-            const bytes = M.FS.readFile(ruta);
-            return { bytes: bytes.buffer, pasar: [bytes.buffer] };
-        } finally {
-            for (const p of sueltos) M._free(p);
-            if (M.FS.analyzePath(ruta).exists) M.FS.unlink(ruta);
-        }
+        return conSueltos((s) => ({ lista: lista(M._web_vistos(doc, pagina, edicion(s, { campos: valores }))) }));
+    },
+    calcular({ campos }) {
+        conDocumento();
+        return conSueltos((s) => ({ lista: lista(M._web_calcular(doc, edicion(s, { campos }))) }));
+    },
+    // Los renglones de una nota de texto nueva
+    renglones(nota) {
+        conDocumento();
+        return conSueltos((s) => {
+            const e = s.pedir(4), r = M._web_renglones(doc, edicion(s, { nuevas: [nota] }), e);
+            comprobar(M.HEAP32[e / 4]);
+            return lista(r);
+        });
+    },
+    imagenTam({ jpeg }) {
+        return conSueltos((s) => {
+            const t = s.pedir(8);
+            if (!M._web_imagen_tam(s.bytes(jpeg), jpeg.byteLength, t, t + 4)) throw new Fallo('KV_E_FORMATO');
+            return { ancho: M.HEAP32[t / 4], alto: M.HEAP32[t / 4 + 1] };
+        });
     },
 
-    soltarMemoria() { if (doc) M._kv_doc_soltar_memoria(doc); return { bytes: M.HEAPU8.length }; },
+    capas() { conDocumento(); return { lista: lista(M._web_capas(doc)), version: M._kv_doc_version(doc) }; },
+    // Sin capa, todas como las trae el documento
+    cambiarCapa({ id, encendida }) {
+        conDocumento();
+        for (const d of fondo ? [doc, fondo.doc] : [doc]) {
+            if (id) comprobar(M._kv_doc_capa_poner(d, id, !!encendida)); else M._kv_doc_capas_reponer(d);
+        }
+        return operaciones.capas();
+    },
+    adjuntos({ pagina = -1 }) { conDocumento(); return { lista: lista(M._web_adjuntos(doc, pagina)) }; },
+    adjunto({ id, tope = 2 ** 31 }) {
+        conDocumento();
+        try {
+            conSueltos((s) => comprobar(M._web_adjunto(doc, id, tope, s.texto(SALIDA))));
+            const { buffer } = salida().slice();
+            return { bytes: buffer, pasar: [buffer] };
+        } finally {
+            borrarSalida();
+        }
+    },
+    firmas() {
+        conDocumento();
+        const v = lista(M._web_firmas(doc));
+        if (!v) throw new Fallo('KV_E_FORMATO');
+        for (const f of v) {
+            f.certificados = f.certificados.map(deHexadecimal);
+            f.certificados_sello = f.certificados_sello.map(deHexadecimal);
+        }
+        return { lista: v };
+    },
+    // La página de ahora frente a la de la versión firmada
+    comparar({ largo, pagina }) {
+        conDocumento();
+        if (firmado?.largo !== largo) {
+            soltar(firmado);
+            firmado = null;
+            try {
+                conSueltos((s) => comprobar(M._web_firmado(doc, largo, s.texto(SALIDA))));
+                firmado = { largo, ...abrirSalida() };
+            } finally {
+                borrarSalida();
+            }
+        }
+        return conSueltos((s) => {
+            const c = s.pedir(16), cambia = M._web_comparar(firmado.doc, doc, pagina, c);
+            return { cambia, caja: [...M.HEAPF32.subarray(c / 4, c / 4 + 4)] };
+        });
+    },
+    lectura({ pagina }) {
+        conDocumento();
+        return conSueltos((s) => {
+            const p = s.pedir(8), t = M._web_lectura(doc, pagina, p, p + 4);
+            if (!t) throw new Fallo('KV_E_MEMORIA');
+            const [donde, n] = M.HEAP32.subarray(p / 4), texto = M.UTF8ToString(t);
+            const posiciones = M.HEAP32.slice(donde / 4, donde / 4 + (donde ? n : 0));
+            M._free(t);
+            M._free(donde);
+            return { texto, posiciones, pasar: [posiciones.buffer] };
+        });
+    },
+
+    // Lo que se dibuja desde ahora: el documento con estos cambios en las notas que ya tenía. Sin ninguno, el original.
+    fondo({ notas = [] }) {
+        conDocumento();
+        soltar(fondo);
+        fondo = null;
+        if (!notas.length) return {};
+        try {
+            conSueltos((s) => comprobar(M._web_guardar(doc, edicion(s, { notas }), s.texto(SALIDA), 0)));
+            fondo = abrirSalida();
+        } finally {
+            borrarSalida();
+        }
+        M._web_capas_como(doc, fondo.doc);
+        return {};
+    },
+
+    guardar(datos) {
+        conDocumento();
+        const n = datos.nuevas?.length ?? 0;
+        let ids;
+        const bytes = escribir((s, ruta) => {
+            const p = s.pedir(4 * n + 4), error = M._web_guardar(doc, edicion(s, datos), ruta, p);
+            ids = [...M.HEAP32.subarray(p / 4, p / 4 + n)];
+            return error;
+        });
+        return { bytes, ids };
+    },
+    copiarPaginas({ hojas }) {
+        conDocumento();
+        const v = hojas.flatMap((h) => [h.pagina, h.giro ?? 0]);
+        return { bytes: escribir((s, ruta) => M._web_copiar_paginas(doc, s.numeros(v, Int32Array), hojas.length, ruta)) };
+    },
+    // En `hojas`, el documento 0 es el abierto y los demás, los de `docs`
+    async unir({ docs = [], hojas }) {
+        conDocumento();
+        const otros = [], v = hojas.flatMap((h) => [h.doc, h.pagina, h.giro ?? 0]);
+        try {
+            for (const d of docs) otros.push(abrirEn(await copiar(d.bytes), d.bytes.size, d.clave));
+            const todos = [doc, ...otros.map((o) => o.doc)];
+            return { bytes: escribir((s, ruta) =>
+                M._web_unir(s.numeros(todos, Int32Array), todos.length, s.numeros(v, Int32Array), hojas.length, ruta)) };
+        } finally {
+            otros.forEach(soltar);
+        }
+    },
+    firmado({ largo }) {
+        conDocumento();
+        return { bytes: escribir((_, ruta) => M._web_firmado(doc, largo, ruta)) };
+    },
+
+    soltarMemoria() {
+        soltar(firmado);
+        firmado = null;
+        for (const d of [doc, fondo?.doc]) if (d) M._kv_doc_soltar_memoria(d);
+        return { bytes: M.HEAPU8.length };
+    },
     cerrar() { cerrar(); return {}; },
 };
 
@@ -255,7 +469,7 @@ let turno = Promise.resolve();
 onmessage = ({ data }) => {
     turno = turno.then(async () => {
         try {
-            const { pasar = [], ...r } = await operaciones[data.op](data);
+            const { pasar = [], ...r } = await operaciones[data.op](data.datos ?? {});
             postMessage({ id: data.id, ...r }, pasar);
         } catch (e) {
             // un fallo de WASM deja el motor en un estado desconocido: motor.js lo relanza

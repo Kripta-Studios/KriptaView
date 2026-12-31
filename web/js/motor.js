@@ -3,6 +3,7 @@
 // dibujan entre todos, por lotes de teselas; el primero, además, lee. Si uno se cae o se atasca, se tira y se abre otro.
 
 const PLAZO = 15000, LARGO = 60000;   // sin decir nada en este tiempo, y con algo pendiente, un Worker se da por atascado
+const LARGAS = new Set(['abrir', 'fondo', 'guardar', 'copiarPaginas', 'unir', 'firmado', 'firmas', 'comparar', 'adjunto']);
 const GRANDE = 64 << 20;          // por encima, una sola copia del PDF en memoria
 const cuantos = () => Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
 
@@ -38,13 +39,13 @@ class Obrero {
   #vigilar() {
     clearTimeout(this.#plazo);
     const p = this.#espera.values().next().value;
-    if (p) this.#plazo = setTimeout(this.caer, p.op === 'abrir' || p.op === 'guardar' ? LARGO : PLAZO);
+    if (p) this.#plazo = setTimeout(this.caer, LARGAS.has(p.op) ? LARGO : PLAZO);
   }
   pedir(op, datos) {
     return new Promise((si, no) => {
       if (!this.#w) return no(new ErrorMotor('CAIDO'));
       this.#espera.set(++this.#n, { si, no, op });
-      this.#w.postMessage({ id: this.#n, op, ...datos });
+      this.#w.postMessage({ id: this.#n, op, datos });
       if (this.#espera.size === 1) this.#vigilar();
     });
   }
@@ -56,14 +57,19 @@ class Obrero {
 }
 
 export class Motor extends EventTarget {
-  #obreros = []; #bytes; #clave; #cerrado = false;
+  #obreros = []; #bytes; #clave; #cerrado = false; #capas = new Map(); #fondo = [];
   /** Cuántos están abriendo el documento todavía. */
   porAbrir = 0;
 
-  /** @param {Blob} bytes  Falla con ErrorMotor: KV_E_CONTRASENA, KV_E_FORMATO… */
-  static async abrir(bytes, clave) {
-    const m = new Motor(); m.#bytes = bytes; m.#clave = clave;
-    const todos = Array.from({ length: bytes.size > GRANDE ? 1 : cuantos() }, () => m.#nuevo());
+  /**
+   * Falla con ErrorMotor: KV_E_CONTRASENA, KV_E_FORMATO, KV_E_RED…
+   * @param {Blob | {url: string}} fuente
+   * @param {{obreros?: number, alProgreso?: (bajado: number, total: number) => void}} opciones  `total`, 0 si no se sabe
+   */
+  static async abrir(fuente, clave, { obreros = cuantos(), alProgreso } = {}) {
+    const m = new Motor(), bytes = fuente instanceof Blob ? fuente : await m.#bajar(fuente.url, alProgreso);
+    m.#bytes = bytes; m.#clave = clave;
+    const todos = Array.from({ length: bytes.size > GRANDE ? 1 : obreros }, () => m.#nuevo());
     const abiertos = todos.map(async o => o.pedir('abrir', { bytes, clave, modulo: await moduloDeObrero() }));
     m.porAbrir = todos.length;
     // Con el primero que abre ya se puede dibujar; los demás se van sumando.
@@ -71,10 +77,26 @@ export class Motor extends EventTarget {
     try { await Promise.any(abiertos); } catch (e) { m.cerrar(); throw e.errors[0]; }
     return m;
   }
+  async #bajar(url, alProgreso) {
+    try {
+      const r = await fetch(url), trozos = [];
+      if (!r.ok) throw 0;
+      const total = r.headers.has('Content-Encoding') ? 0 : +r.headers.get('Content-Length') || 0;
+      let bajado = 0;
+      for (const lector = r.body.getReader(); ;) {
+        const { done, value } = await lector.read();
+        if (done) return new Blob(trozos);
+        trozos.push(value); alProgreso?.(bajado += value.length, total);
+      }
+    } catch { throw new ErrorMotor('KV_E_RED'); }
+  }
   #abierto(o, info) {
     this.porAbrir--;
     if (this.#cerrado) return o.matar();
     this.info ??= info;
+    // Lo que se haya cambiado mientras abría. Va por delante de todo lo que se le pida.
+    for (const [id, encendida] of this.#capas) o.pedir('cambiarCapa', { id, encendida }).catch(() => {});
+    if (this.#fondo.length) o.pedir('fondo', { notas: this.#fondo }).catch(() => {});
     this.#obreros.push(o);
     this.dispatchEvent(new Event('libre'));
   }
@@ -119,6 +141,34 @@ export class Motor extends EventTarget {
     catch (e) { if (e.codigo !== 'CAIDO' || !repetir || this.#cerrado) throw e; return this.leer(op, datos, false); }
     finally { if (this.#libre(o)) this.dispatchEvent(new Event('libre')); }
   }
-  get bytes() { return this.#bytes; }
+  // A todos los Workers. Lo que se les pida después ya sale con el cambio.
+  async #aTodos(op, datos) {
+    if (!this.#obreros.length) throw new ErrorMotor('CAIDO');
+    const r = await Promise.allSettled(this.#obreros.map(o => o.pedir(op, datos)));
+    this.dispatchEvent(new Event('libre'));
+    const bien = r.find(x => x.status === 'fulfilled');
+    if (!bien) throw r[0].reason;
+    return bien.value;
+  }
+  /** Enciende o apaga una capa; con 0, todas como las trae el documento. @returns {Promise<{lista, version}>} */
+  async cambiarCapa(id, encendida) {
+    const antes = new Map(this.#capas);
+    if (id) { this.#capas.delete(id); this.#capas.set(id, encendida); } else this.#capas.clear();
+    try { return await this.#aTodos('cambiarCapa', { id, encendida }); }
+    catch (e) { if (e.codigo !== 'CAIDO') this.#capas = antes; throw e; }
+  }
+  /** Lo que se dibuja desde ahora: el original con estos cambios en las notas que ya tenía. Sin ninguno, el original. */
+  async fondo(notas) {
+    const antes = this.#fondo;
+    this.#fondo = notas;
+    try { await this.#aTodos('fondo', { notas }); } catch (e) { if (e.codigo !== 'CAIDO') this.#fondo = antes; throw e; }
+  }
+  /** Un PDF nuevo, sin tocar lo abierto: guardar, copiarPaginas, unir, firmado. @returns {Promise<{bytes: Blob}>} */
+  producir(op, datos) { return this.leer(op, datos); }
+
+  /** El documento como se abrió. @returns {Promise<Blob>} */
+  async bytes() { return this.#bytes; }
+  /** El mismo contenido en otro Blob, para los Workers que se abran después: el File de antes puede dejar de leerse. */
+  cambiarFuente(blob) { this.#bytes = blob; }
   cerrar() { this.#cerrado = true; for (const o of this.#obreros) o.matar(); this.#obreros = []; }
 }
