@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // De dónde llega el PDF. Es lo único que cambia entre la web, la aplicación instalada y las extensiones.
-// Todas dan lo mismo: { bytes: Blob, nombre, direccion?, asa?, incrustado? }.
+// Todas dan lo mismo: { bytes: Blob, nombre, direccion?, asa?, cuando?, clave?, incrustado? }. Con `asa` se puede guardar encima.
 
 const api = globalThis.browser ?? globalThis.chrome;
 
@@ -26,6 +26,11 @@ async function recibir(respuesta, alAvanzar) {
 /** El PDF con el que se ha abierto esta página, o null si hay que elegir uno. */
 export async function inicial(alAvanzar) {
   const q = new URL(location).searchParams;
+  if (q.has('copia')) {                            // otra ventana de KriptaView nos pasa un documento que acaba de hacer
+    const o = globalThis.opener?.kv?.recoger(q.get('copia'));
+    history.replaceState(null, '', './');
+    return o ? { ...o, bytes: new Blob([o.bytes], { type: 'application/pdf' }) } : null;
+  }
   if (api?.mimeHandler) {                          // extensión de Chrome y Edge
     let i = null;
     try { i = await api.mimeHandler.getStreamInfo(); } catch { /* es una pestaña normal de la extensión */ }
@@ -58,13 +63,15 @@ function recibirDeFondo(id, alAvanzar) {
 export function alLanzar(abrir) {
   globalThis.launchQueue?.setConsumer(async ({ files }) => { if (files?.length) abrir(await deAsa(files[0])); });
 }
-export const deAsa = async asa => { const f = await asa.getFile(); return { bytes: f, nombre: f.name, asa }; };
+export const deAsa = async asa => { const f = await asa.getFile(); return { bytes: f, nombre: f.name, asa, cuando: f.lastModified }; };
 export const deFichero = f => ({ bytes: f, nombre: f.name });
+
+const TIPO = [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }];
 
 /** Pide un fichero. Donde el navegador lo permite, con permiso para guardar encima después. */
 export async function elegir() {
   if (globalThis.showOpenFilePicker) {
-    try { return await deAsa((await showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }))[0]); }
+    try { return await deAsa((await showOpenFilePicker({ types: TIPO, id: 'kriptaview' }))[0]); }
     catch (e) { if (e.name === 'AbortError') return null; }   // en un marco incrustado no se puede: por la vía de siempre
   }
   return new Promise(si => {
@@ -75,19 +82,24 @@ export async function elegir() {
   });
 }
 
-/** Guarda una copia: con diálogo donde se puede; si no, como descarga. */
-export async function guardarCopia(bytes, nombre) {
+/** Guarda un fichero nuevo: con diálogo donde se puede; si no, como descarga. Devuelve { nombre, asa? }, o null si se cancela.
+ *  `bytes` puede ser una promesa: así el diálogo sale con la pulsación y no cuando acaba el trabajo. */
+export async function guardarFichero(bytes, nombre, pdf = true) {
   if (globalThis.showSaveFilePicker) {
-    try {
-      const asa = await showSaveFilePicker({ suggestedName: nombre, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] });
-      const w = await asa.createWritable(); await w.write(bytes); await w.close();
-      return true;
-    } catch (e) { if (e.name === 'AbortError') return false; }
+    let asa;
+    try { asa = await showSaveFilePicker({ suggestedName: nombre, id: 'kriptaview', ...pdf ? { types: TIPO } : {} }); }
+    catch (e) { if (e.name === 'AbortError') return null; }   // en un marco, o pasado el tiempo de la pulsación: descarga
+    if (asa) { await escribir(asa, await bytes); return { nombre: asa.name, asa }; }
   }
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(bytes), download: nombre });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await bytes), download: nombre });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  return true;
+  return { nombre };
+}
+/** El navegador escribe aparte y solo al cerrar sustituye el fichero: si algo falla, queda como estaba. */
+export async function escribir(asa, bytes) {
+  const w = await asa.createWritable();
+  try { await w.write(bytes); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; }
 }
 
 /** Devuelve el PDF al visor del navegador, si se puede (solo Chrome y Edge). */

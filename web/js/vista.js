@@ -101,16 +101,9 @@ export class Vista {
     return { hojas, piezas };
   }
 
-  /** El dibujo que más urge, como lo pide `pintar`. Un número: ahora no hay, vuelve a preguntar en esos milisegundos (0, no hace falta). */
-  encargo() {
-    const id = this.n.v_encargo(this.t);
-    if (id <= 0) return -id;
-    const [pagina, ancho, alto, x, y, w, h, tema, giro] = Array.from({ length: 9 }, (_, i) => this.#entero(i));
-    return { id: id - 1, pintar: { pagina, ancho, alto, x, y, w, h, giro, tema } };
-  }
   /** ¿Lo visible estaba entero y nítido en el último fotograma? */
   get completa() { return !!this.n.kv_teselas_completo(this.t); }
-  /** Lo que más urge, para uno de los `partes` Workers libres: teselas que se pintan de una vez. Un número, como en encargo(). */
+  /** Lo que más urge, para uno de los `partes` Workers libres: teselas que se pintan de una vez. Un número: ahora no hay, vuelve a preguntar en esos milisegundos (0, no hace falta). */
   lote(partes) {
     const n = this.n.v_lote(this.t, partes);
     if (n <= 0) return -n;
@@ -128,6 +121,12 @@ export class Vista {
     for (let i = 0, k = 0; i < n; i++, k += CAR / 4) { i32[k] = u[i]; i32[k + 1] = marcas[i]; f32.set(cajas.subarray(8 * i, 8 * i + 8), k + 2); }
     return new Texto(this, this.n.v_texto(p, n), n);
   }
+
+  /** Con otra versión, lo dibujado hasta ahora se sigue viendo hasta que llega lo nuevo. */
+  version(n) { this.n.v_doc_version(this.doc, n); }
+  /** Cómo se ve un color de la página con ese tema, en «#rrggbb». */
+  color(tema, rgb) { return `#${(this.n.kv_tema_color(tema, rgb) & 0xffffff).toString(16).padStart(6, '0')}`; }
+  oscuro(tema) { return !!this.n.kv_tema_es_oscuro(tema); }
 
   soltar() {   // la instancia y su memoria se van con el objeto; las texturas hay que devolverlas
     this.n.kv_teselas_liberar(this.t);
