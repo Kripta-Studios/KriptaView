@@ -99,6 +99,8 @@ class Controles(unittest.TestCase):
             with self.subTest(sistema=sistema):
                 self.assertIn(f'"{sistema}"', escritorio)
                 self.assertIn(paquete, publicar)
+        self.assertIn("KriptaView-web.zip", str(flujo("compilar")["jobs"]["web"]))
+        self.assertIn("KriptaView-web.zip", publicar)
 
     def ensayar_apt(self, respuestas, peticiones, exito):
         with tempfile.TemporaryDirectory() as carpeta:

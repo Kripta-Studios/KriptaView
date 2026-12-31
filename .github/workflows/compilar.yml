@@ -169,3 +169,62 @@ jobs:
           name: KriptaView-Android
           path: android/build/KriptaView.apk
           if-no-files-found: error
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EMSCRIPTEN: 7.0.5
+      PLAYWRIGHT: 1.66.1
+      KV_PW: ${{ github.workspace }}/../pw
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Emscripten
+        timeout-minutes: 5
+        run: |
+          git clone -q --depth 1 --branch "$EMSCRIPTEN" https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSCRIPTEN"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSCRIPTEN"
+      - name: Compilar y empaquetar
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          web/despliegue/construir.sh
+          web/despliegue/paquete.sh paquete/KriptaView-web.zip
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Navegadores para las pruebas
+        timeout-minutes: 6
+        run: |
+          npm install --silent --no-audit --no-fund --prefix "$KV_PW" "playwright@$PLAYWRIGHT"
+          "$KV_PW/node_modules/.bin/playwright" install --with-deps chromium firefox webkit
+      - name: Probar la aplicación
+        timeout-minutes: 12
+        run: |
+          node web/herramientas/textos.mjs --comprobar
+          web/pruebas/todo.sh dist capturas
+      - name: Probar el despliegue, con el paquete y un Caddy de verdad
+        timeout-minutes: 4
+        run: |
+          shellcheck -x web/despliegue/*.sh web/pruebas/*.sh web/vista/*.sh
+          curl -sfL -o "$RUNNER_TEMP/caddy.tar.gz" https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_amd64.tar.gz
+          echo "a7a433a1b133efc3c8d10eb0b99d52a24b5ef5c322dc77f5282182b1c0402139ab83f3a99f0c52409df77d20123fb0b523edad8a66d8f5e49136197bf61ef0e7  $RUNNER_TEMP/caddy.tar.gz" | sha512sum --check
+          tar xzf "$RUNNER_TEMP/caddy.tar.gz" -C "$RUNNER_TEMP" caddy
+          unzip -q paquete/KriptaView-web.zip -d "$RUNNER_TEMP/web"
+          sudo install "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
+          export DESPLIEGUE="$RUNNER_TEMP/web/KriptaView-web/despliegue"
+          web/pruebas/despliegue.sh "$RUNNER_TEMP/web/KriptaView-web/dist" /usr/local/bin/caddy
+          # Y entero con sudo, con Caddy en otro usuario
+          sudo --preserve-env=DESPLIEGUE web/pruebas/despliegue.sh "$RUNNER_TEMP/web/KriptaView-web/dist" /usr/local/bin/caddy
+      - uses: actions/upload-artifact@v5
+        with:
+          name: KriptaView-web
+          path: paquete/KriptaView-web.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: capturas-web
+          path: capturas
+          retention-days: 7
