@@ -4,13 +4,15 @@
 # PAQUETE: KriptaView-web.zip descomprimido. OJO: cambia /etc/caddy, /srv/kriptaview y reinicia Caddy: solo para máquinas de usar y tirar.
 set -uo pipefail
 [ "${CI:-}" = true ] || { echo "Solo en una máquina de pruebas (CI=true)" >&2; exit 2; }
-p=$(cd "$1" && pwd); D=$p/despliegue; dist=$p/dist; t=$(mktemp -d); fallos=0; yo=$(id -un):$(id -gn); casa=$HOME/kriptaview; srv=/srv/kriptaview
+p=$(cd "$1" && pwd); D=$p/despliegue; dist=$p/dist; t=$(mktemp -d); fallos=0
+{ [ -x "$D/desplegar.sh" ] && [ -f "$dist/version.txt" ]; } || { echo "$p no es el paquete" >&2; exit 2; }
+yo=$(id -un):$(id -gn); casa=$HOME/kriptaview; srv=/srv/kriptaview
 export DOMINIO=localhost
 ver() { if eval "$2"; then echo "bien  $1"; else echo "MAL   $1"; fallos=$((fallos + 1)); sed 's/^/      /' "$t/s"; fi; }
 v() { curl -sk https://localhost/kriptaview/version.txt; }
 otras() { while read -r r; do curl -sk -i "https://localhost$r" | grep -vi '^date:'; done < "$t/rutas" | cksum; }
 duenos() { stat -c '%U:%G %a' /etc/caddy/Caddyfile; }
-caddy_lee() { ! sudo -u caddy find -L "$1/actual/" ! -readable | grep -q .; }
+caddy_lee() { sudo test -s "$1/actual/index.html" && ! sudo -u caddy find -L "$1/actual/" ! -readable | grep -q .; }
 
 sudo mkdir -p /etc/caddy/apps
 sudo tee /etc/caddy/Caddyfile >/dev/null <<'C'

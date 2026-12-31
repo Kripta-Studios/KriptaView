@@ -10,6 +10,7 @@ web/despliegue/construir.sh        # dist/: la web, con la suma en los nombres y
 ```
 Para trabajar, y para las extensiones, por partes:
 ```sh
+embuilder build zlib        # solo la primera vez
 emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web -j2
 web/vista/compilar.sh build-web/vista.wasm

@@ -5,6 +5,7 @@ set -euo pipefail
 aqui=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$aqui/../.." && pwd); dist="$repo/dist"
 if [ $# -ge 1 ]; then compilado=$(cd "$1" && pwd); else
   compilado="$repo/build-web"
+  embuilder build zlib   # CMake la busca ya hecha; si lo está, no hace nada
   (cd "$repo" && emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release && cmake --build build-web -j3 && web/vista/compilar.sh build-web/vista.wasm)
 fi
 if [ -e "$dist" ] && [ ! -e "$dist/version.txt" ]; then echo "$dist existe y no lo ha hecho este guion: no lo toco" >&2; exit 1; fi
