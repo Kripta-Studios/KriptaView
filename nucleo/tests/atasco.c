@@ -166,6 +166,18 @@ static void miniaturas(void) {
     mirar_pagina();
     abrir();
     ESPERAR(hay(t, 0));
+    kv_teselas_tope(t, 0);
+    kv_teselas_liberar(t);
+    /* otras teselas, que solo han visto tardar a la 0: más del segundo desde el que una miniatura cuenta como lenta */
+    t = kv_teselas_nuevas(doc, &p, 64u << 20);
+    if (!t) abort();
+    cerrar_paso(1u << 0);
+    (void)hay(t, 0);
+    ESPERAR(atomic_load(&paradas) == 1);
+    const double desde = segundos();
+    ESPERAR(segundos() - desde > 1.1);
+    abrir();
+    ESPERAR(hay(t, 0));
     /* ya se sabe que la 0 tarda: aunque sea la última pedida, no la coge quien hace las demás */
     kv_teselas_tope(t, 0);
     kv_teselas_tope(t, 64u << 20);
@@ -198,6 +210,11 @@ static void miniaturas(void) {
     pthread_join(v.h, NULL);
 }
 
+static void escribir(const char *ruta, const uint8_t *b, size_t n) {
+    FILE *f = fopen(ruta, "wb");
+    if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+}
+
 static atomic_bool basta;
 
 static void *sin_parar(void *arg) {
@@ -212,8 +229,7 @@ static void *sin_parar(void *arg) {
 
 /* `momento`: 0, el parado sigue con el fichero vacío; 1, con la mitad; 2, ya entero; 3, no hay nadie parado, y dos dibujan sin parar. */
 static void encima(const char *ruta, const uint8_t *viejo, size_t nv, const uint8_t *nuevo, size_t nn, int momento) {
-    FILE *f = fopen(ruta, "wb");
-    if (!f || fwrite(viejo, 1, nv, f) != nv || fclose(f)) abort();
+    escribir(ruta, viejo, nv);
     doc = kv_doc_abrir(ruta, NULL);
     if (!doc) abort();
     uno a;
@@ -259,8 +275,7 @@ int main(void) {
     size_t n;
     uint8_t *b = pdf_de(obj, 3, &n);
     const char *ruta = KV_TMP "/kv_atasco.pdf";
-    FILE *f = fopen(ruta, "wb");
-    if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
+    escribir(ruta, b, n);
     free(b);
     doc = kv_doc_abrir(ruta, NULL);
     if (!doc) abort();
@@ -268,14 +283,16 @@ int main(void) {
     probar("miniatura", KV_MINIATURA);
     probar("la página que se mira", KV_A_LA_VISTA);
     kv_doc_cerrar(doc);
-    size_t nv, nn;
-    uint8_t *viejo = grande(' ', &nv), *nuevo = grande('x', &nn);
-    f = fopen(ruta, "wb");
-    if (!f || fwrite(viejo, 1, nv, f) != nv || fclose(f)) abort();
+    const char *const cuatro[] = {obj[0], "<</Type/Pages/Count 4/Kids[3 0 R 4 0 R 5 0 R 6 0 R]>>", obj[2], obj[2], obj[2], obj[2]};
+    b = pdf_de(cuatro, 6, &n); /* en blanco: una miniatura de más de un segundo cuenta como lenta, y las lentas esperan a la parada */
+    escribir(ruta, b, n);
+    free(b);
     doc = kv_doc_abrir(ruta, NULL);
     if (!doc) abort();
     miniaturas();
     kv_doc_cerrar(doc);
+    size_t nv, nn;
+    uint8_t *viejo = grande(' ', &nv), *nuevo = grande('x', &nn);
     for (int i = 0; i < 12; i++) encima(ruta, viejo, nv, nuevo, nn, i % 4);
     free(viejo);
     free(nuevo);
