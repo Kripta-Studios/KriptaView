@@ -2,6 +2,16 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.3](docs/versiones/2.3.0.md)
+
+- Arreglado: las líneas de grosor 0 salían más finas o más gruesas en algunos formularios y dibujos estirados.
+- Arreglado: los rellenos de rayas muy juntas podían salir de un solo color.
+- Arreglado: una letra opaca se transparentaba bajo otra translúcida del mismo bloque de texto.
+- Arreglado: en los grupos *knockout* con más de quince dibujos grandes se veían los de debajo.
+- Arreglado: con cientos de megas de comentarios delante, el dibujo de la página no salía.
+- Arreglado: con una miniatura y una página atascadas a la vez, las otras páginas salían en blanco.
+- Arreglado: si faltaba memoria, una firma digital buena podía salir como mala, o faltar.
+
 ## [2.2.1](docs/versiones/2.2.1.md)
 
 - Arreglado: si faltaba memoria justo al guardar, podía perderse una nota, el valor de un campo o el contenido de una página sin aviso. Ahora lo dice y no guarda.
