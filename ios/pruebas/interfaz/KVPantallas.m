@@ -64,6 +64,10 @@ typedef NSString *T;
 }
 - (XCUIElement *)una:(T)s { return [[_app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@", s]].firstMatch; }
 - (XCUIElement *)boton:(T)s { return [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@", s]].firstMatch; }
+/* Un campo del formulario; con el mismo nombre está también su rótulo, que es texto de la página. */
+- (XCUIElement *)campo:(T)s {
+    return [[_app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH %@ AND elementType != %d", s, (int)XCUIElementTypeStaticText]].firstMatch;
+}
 - (BOOL)esta:(T)s {
     XCUIElement *e = [self una:s];
     BOOL si = [e waitForExistenceWithTimeout:6];
@@ -307,21 +311,21 @@ typedef NSString *T;
     [self abrir];
     [self irA:@"1"];
     [self enPagina:3];
-    [self elige:@"Nombre"];
+    [self tocar:[self campo:@"Nombre"] nombre:@"Nombre"];
     XCUIElement *t = _app.textViews.firstMatch.exists ? _app.textViews.firstMatch : _app.textFields.firstMatch;
     if ([t waitForExistenceWithTimeout:5]) [t typeText:@"Marina Costa"];
     [self foto:@"60 campo de texto"];
     [self pulsa:@"Campo siguiente"];
     [self foto:@"61 campo siguiente"];
     [self pulsa:@"Hecho"];
-    [self elige:@"País"];
+    [self tocar:[self campo:@"País"] nombre:@"País"];
     [self esta:@"Portugal"];
     [self foto:@"62 lista"];
     [self elige:@"Portugal"];
-    [self elige:@"Acepto"];
+    [self tocar:[self campo:@"Acepto"] nombre:@"Acepto"];
     [self pausa:0.5];
-    XCTAssertEqualObjects([self una:@"Nombre"].value, @"Marina Costa");
-    XCTAssertEqualObjects([self una:@"País"].value, @"Portugal");
+    XCTAssertEqualObjects([self campo:@"Nombre"].value, @"Marina Costa");
+    XCTAssertEqualObjects([self campo:@"País"].value, @"Portugal");
     [self foto:@"63 formulario relleno"];
 }
 
