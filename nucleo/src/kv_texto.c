@@ -162,16 +162,18 @@ static struct kv_textos *textos_de(kv_doc *d) {
     return d->textos;
 }
 
-const kv_texto *kv_doc_texto(kv_doc *d, int pagina) {
+static const kv_texto *texto_de(kv_doc *d, int pagina, bool *falta) {
     if (!d || pagina < 0 || pagina >= kv_doc_paginas(d)) return vacio();
     pthread_mutex_lock(&d->mu_textos);
     struct kv_textos *c = textos_de(d);
     const kv_texto *t = en_cache(c, pagina);
     pthread_mutex_unlock(&d->mu_textos);
+    *falta = !c;
     if (t || !c) return t;
 
     kv_glifos g = {0};
     bp_doc *b = kv_lectura_tomar(d);
+    *falta = !b;
     if (!b) return vacio();
     unsigned version = d->v_bt;
     pthread_mutex_lock(&d->mu_textos); /* quizá lo ha sacado otro mientras se esperaba */
@@ -190,14 +192,30 @@ const kv_texto *kv_doc_texto(kv_doc *d, int pagina) {
         pthread_mutex_unlock(&d->mu_textos);
     }
     kv_texto *nuevo = n < 0 ? NULL : kv_texto_de_cars(cars, n);
+    *falta = !nuevo || g.falta;
     if (!nuevo) return NULL;
     pthread_mutex_lock(&d->mu_textos);
     t = en_cache(c, pagina);
     /* si entretanto han cambiado las capas, vale para quien lo pidió, pero ya no para los demás */
-    if (!t && version == kv_doc_version(d)) guardar(c, pagina, nuevo);
+    if (!t && !g.falta && version == kv_doc_version(d)) guardar(c, pagina, nuevo);
     pthread_mutex_unlock(&d->mu_textos);
     if (!t) return nuevo;
     kv_texto_soltar(nuevo);
+    return t;
+}
+
+/* Quien lo pide se queda con él mientras la página esté a la vista: si ha faltado memoria, merece la pena esperar un poco. Si la
+ * falta dura, no se espera otra vez en un rato, que copiar muchas páginas no acabaría nunca. */
+const kv_texto *kv_doc_texto(kv_doc *d, int pagina) {
+    enum { INTENTOS = 3, RATO = 75 }; /* en esperas: 1,2 s y 30 s */
+    bool falta = false;
+    const kv_texto *t = texto_de(d, pagina, &falta);
+    for (int k = 0; falta && ahora_ms() >= atomic_load(&d->texto_sin_esperar); k++) {
+        if (k == INTENTOS) atomic_store(&d->texto_sin_esperar, ahora_ms() + (double)kv_espera_memoria * RATO);
+        if (k == INTENTOS || !kv_archivo_entero(d) || !kv_esperar_memoria(d, 1)) break;
+        kv_texto_soltar(t);
+        t = texto_de(d, pagina, &falta);
+    }
     return t;
 }
 
@@ -306,6 +324,7 @@ static bool cortado(const atomic_bool *cortar) { return cortar && atomic_load_ex
 bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *s) {
     enum { INTENTOS = 4 };
     s->n = 0;
+    s->falta = false;
     int paginas = d ? kv_doc_paginas(d) : 0;
     if (pagina < 0 || pagina >= paginas) return false;
     size_t bytes = 0;
@@ -329,6 +348,7 @@ bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *
             kv_ceder(d);
             if (cortado(cortar)) break;
             g.n = 0;
+            g.falta = false;
             bp_doc *b = kv_lectura_tomar(d);
             if (!b) break;
             version = d->v_bt;
@@ -338,12 +358,13 @@ bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *
         if (entera) n = kv_texto_ordenar(&g, &cars);
         free(g.v);
         if (!entera || n < 0) return false;
+        s->falta = g.falta;
     }
     pthread_mutex_lock(&d->mu_textos);
     if (n > 0) marcar_guiones(&c->guiones, cars, n);
     /* si entretanto han cambiado las capas, ya no valen para los demás */
     const entrada *e = t ? buscar_entrada(c, pagina) : NULL;
-    if (t ? e && e->t == t : version == kv_doc_version(d))
+    if (t ? e && e->t == t : !s->falta && version == kv_doc_version(d))
         guardar_letras(c, paginas, pagina, t ? t->cars : cars, t ? t->n : n);
     pthread_mutex_unlock(&d->mu_textos);
     if (t) {

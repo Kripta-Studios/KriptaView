@@ -1173,7 +1173,7 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
         docBusqueda = d;
         hallazgos.empezar(b, desde);
         vista.hallazgos = hallazgos;
-        cuenta.setText(getString(R.string.cuenta_buscando, 0));
+        leerHallazgos(); /* si no ha podido empezar, ya ha acabado y no avisa */
     }
 
     /** Cerrarla espera a su hilo, así que se hace fuera; mientras tanto el documento sigue tomado. */
@@ -1206,14 +1206,19 @@ public final class ActividadLector extends Actividad implements VistaDocumento.O
 
     private void escribirCuenta() {
         Hallazgos h = hallazgos;
-        if (h.total == 0) cuenta.setText(h.fin ? getString(R.string.sin_resultados) : getString(R.string.cuenta_buscando, 0));
-        else if (h.numero >= 0) cuenta.setText(getString(R.string.cuenta, h.numero + 1, h.total) + (h.fin ? "" : "…"));
+        if (h.total == 0) cuenta.setText(h.fin ? getString(h.incompleta ? R.string.busqueda_incompleta : R.string.sin_resultados) : getString(R.string.cuenta_buscando, 0));
+        else if (h.numero >= 0) cuenta.setText(getString(R.string.cuenta, h.numero + 1, h.total) + (!h.fin ? "…" : h.incompleta ? "+" : ""));
         else cuenta.setText(getResources().getQuantityString(R.plurals.n_resultados, h.total, h.total));
+        cuenta.setContentDescription(h.fin && h.incompleta ? cuenta.getText() + ". " + getString(R.string.busqueda_incompleta) : null);
     }
 
     private void irHallazgo(int paso) {
         if (ses == null) return;
         if (!hallazgos.buscando()) {
+            empezarBusqueda();
+            return;
+        }
+        if (hallazgos.fin && hallazgos.total == 0 && hallazgos.incompleta) { /* puede que ahora sí haya memoria */
             empezarBusqueda();
             return;
         }

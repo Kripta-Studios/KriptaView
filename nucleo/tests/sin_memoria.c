@@ -1,20 +1,27 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Al motor le falta memoria de verdad mientras dibuja: desde cada una de las reservas grandes que hace, fallan todas. Tiene que
- * verse lo que haya podido pintar, nunca lo que hubiera antes en el búfer, y con memoria otra vez, la página de siempre. */
+/* Falta memoria de verdad mientras se dibuja, se lee el texto o se busca: desde cada una de las reservas grandes, fallan todas, o solo esa.
+ * Tiene que verse lo que se haya podido pintar, nunca lo que hubiera antes en el búfer; la búsqueda no puede decir que no hay nada
+ * si no ha podido leer, y con memoria otra vez, todo como siempre. */
 #include <errno.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdatomic.h>
 
+#include "esperar.h"
+#include "kv_interno.h"
 #include "prueba.h"
 
-enum { LADO = 200, GRANDE = 4096 };
+enum { LADO = 200, AGUJAS = 60, PAGINAS = 3 };
 
 static atomic_int quedan = INT_MAX; /* reservas grandes que aún salen bien */
-static atomic_bool falta;
+static atomic_int al_crear = INT_MAX; /* lo que quedará en cuanto se cree un hilo */
+static atomic_bool falta, sin_hilos, solo_una;
+static size_t grande = 4096;
 
 static bool cabe(size_t n) {
-    if (n < GRANDE || atomic_load(&quedan) == INT_MAX) return true;
-    if (atomic_fetch_sub(&quedan, 1) > 0) return true;
+    if (n < grande || atomic_load(&quedan) == INT_MAX) return true;
+    const int q = atomic_fetch_sub(&quedan, 1);
+    if (q > 0 || (q < 0 && atomic_load(&solo_una))) return true;
     atomic_store(&falta, true);
     errno = ENOMEM;
     return false;
@@ -36,6 +43,13 @@ void *__wrap_realloc(void *p, size_t n) { return cabe(n) ? __real_realloc(p, n) 
 int __wrap_posix_memalign(void **p, size_t a, size_t n) { return cabe(n) ? __real_posix_memalign(p, a, n) : ENOMEM; }
 void *__wrap_aligned_alloc(size_t a, size_t n) { return cabe(n) ? __real_aligned_alloc(a, n) : NULL; }
 
+int __real_pthread_create(pthread_t *h, const pthread_attr_t *a, void *(*f)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *h, const pthread_attr_t *a, void *(*f)(void *), void *arg);
+int __wrap_pthread_create(pthread_t *h, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
+    if (atomic_load(&al_crear) != INT_MAX) atomic_store(&quedan, atomic_load(&al_crear));
+    return atomic_load(&sin_hilos) ? EAGAIN : __real_pthread_create(h, a, f, arg);
+}
+
 /* Una franja roja arriba, directa, y debajo un grupo con máscara suave, que pide memoria aparte. */
 static uint8_t *documento(size_t *n) {
     static const char *const obj[] = {
@@ -50,6 +64,276 @@ static uint8_t *documento(size_t *n) {
         "1 g 20 20 160 60 re f       \nendstream",
     };
     return pdf_de(obj, sizeof(obj) / sizeof(*obj), n);
+}
+
+/* Tres páginas con la misma palabra muchas veces, cada una pintada dos veces casi en el mismo sitio (negrita falsa). Los códigos van cambiados de dos en dos, y solo ToUnicode dice qué letra es cada
+ * uno: si se queda a medias, la palabra no sale. */
+static uint8_t *con_texto(size_t *n) {
+    static char hojas[4096];
+    size_t m = 0, largo;
+    for (int k = 0; k < 2; k++) {
+        pon(hojas, sizeof(hojas), &m, "BT /F 6 Tf 5.%d 690 Td 7 TL ", k * 2);
+        for (int i = 0; i < AGUJAS; i++) pon(hojas, sizeof(hojas), &m, "(`ftk` %d) Tj T* ", i);
+        pon(hojas, sizeof(hojas), &m, "ET ");
+    }
+    largo = m;
+    static char flujo[4200];
+    m = 0;
+    pon(flujo, sizeof(flujo), &m, "<< /Length %zu >>\nstream\n%s\nendstream", largo, hojas);
+    static char letras[4096], tabla[4200];
+    m = 0;
+    pon(letras, sizeof(letras), &m, "1 begincodespacerange <00> <FF> endcodespacerange 94 beginbfchar ");
+    for (int c = 0x22; c < 0x80; c++) pon(letras, sizeof(letras), &m, "<%02X> <%04X> ", c, c ^ 1);
+    pon(letras, sizeof(letras), &m, "endbfchar");
+    largo = m;
+    m = 0;
+    pon(tabla, sizeof(tabla), &m, "<< /Length %zu >>\nstream\n%s\nendstream", largo, letras);
+#define PAGINA "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 700] /Contents 6 0 R /Resources << /Font << /F 7 0 R >> >> >>"
+    const char *const obj[] = {"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>", PAGINA, PAGINA, PAGINA,
+                               flujo, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 8 0 R >>", tabla};
+    return pdf_de(obj, sizeof(obj) / sizeof(*obj), n);
+}
+
+static int buscar(kv_doc *d, int *sin_leer) {
+    int n;
+    bool fin;
+    kv_busqueda *b = kv_busqueda_nueva(d, "aguja", 0, 1, NULL, NULL);
+    if (!b) return -1;
+    ESPERAR((kv_busqueda_estado(b, &n, NULL, &fin), fin));
+    *sin_leer = kv_busqueda_sin_leer(b);
+    kv_busqueda_cerrar(b);
+    return n;
+}
+
+static bool iguales(const kv_texto *a, const kv_texto *b) {
+    if (!a || !b || kv_texto_n(a) != kv_texto_n(b)) return false;
+    for (int i = 0; i < kv_texto_n(a); i++)
+        if (kv_texto_cars(a)[i].u != kv_texto_cars(b)[i].u) return false;
+    return true;
+}
+
+static void probar_texto(void) {
+    size_t n;
+    uint8_t *b = con_texto(&n);
+    int perdidas = 0, vueltas = 0, medias = 0, sin;
+    kv_doc *limpio = kv_doc_abrir_memoria(b, n, NULL);
+    const kv_texto *todo = limpio ? kv_doc_texto(limpio, 0) : NULL;
+    COMPROBAR(todo && kv_texto_n(todo) > AGUJAS * 6 && kv_texto_n(todo) < AGUJAS * 12, "sin repetir: %d", todo ? kv_texto_n(todo) : -1);
+    grande = 512;
+    kv_espera_memoria = 1;
+    for (bool sigue = true; sigue && vueltas < 4000; vueltas += SALTO) {
+        kv_err e;
+        kv_doc *d = kv_doc_abrir_memoria(b, n, &e);
+        COMPROBAR(d, "abrir");
+        if (!d) break;
+        atomic_store(&falta, false);
+        atomic_store(&solo_una, vueltas % 4 > 1);
+        atomic_store(&quedan, vueltas / 4);
+        const bool leer = vueltas % 2;
+        const kv_texto *t = leer ? kv_doc_texto(d, 0) : NULL;
+        int k = leer ? 0 : buscar(d, &sin);
+        atomic_store(&quedan, INT_MAX);
+        const bool ha_faltado = atomic_load(&falta);
+        sigue = ha_faltado || leer || vueltas % 4; /* buscar hace más reservas que leer una página */
+        if (leer) {
+            const bool entero = iguales(t, todo);
+            COMPROBAR(entero || !atomic_load(&solo_una), "vuelta %d: falla una reserva y el texto se queda a medias", vueltas);
+            COMPROBAR(entero || atomic_load(&d->texto_sin_esperar) > 0, "vuelta %d: si la falta dura, no se espera en cada página", vueltas);
+            medias += !entero;
+        }
+        if (t) kv_texto_soltar(t);
+        if (!leer && k >= 0) {
+            COMPROBAR(k == AGUJAS * PAGINAS || sin > 0, "vuelta %d: %d y no dice que falten páginas", vueltas, k);
+            COMPROBAR(sin <= PAGINAS && (ha_faltado || sin == 0), "vuelta %d: %d sin leer", vueltas, sin);
+            perdidas += k == 0;
+        }
+        ESPERAR((k = buscar(d, &sin), sin == 0)); /* si no se pudo ni abrir para leer, tarda un poco en volver a probar */
+        COMPROBAR(k == AGUJAS * PAGINAS && sin == 0, "vuelta %d (%s): ya con memoria, %d y %d sin leer", vueltas, leer ? "texto" : "buscar", k, sin);
+        t = kv_doc_texto(d, 0);
+        COMPROBAR(iguales(t, todo), "vuelta %d: el texto se ha quedado a medias", vueltas);
+        if (t) kv_texto_soltar(t);
+        kv_doc_cerrar(d);
+    }
+    printf("sin_memoria, texto: %d vueltas, %d búsquedas sin nada, %d textos a medias\n", vueltas, perdidas, medias);
+    COMPROBAR(vueltas > 4 && vueltas < 4000 && perdidas > 0 && medias > 0, "la prueba no vale");
+
+    kv_err e;
+    kv_doc *d = kv_doc_abrir_memoria(b, n, &e);
+    if (d) {
+        atomic_store(&sin_hilos, true);
+        int k = buscar(d, &sin);
+        atomic_store(&sin_hilos, false);
+        COMPROBAR(k == 0 && sin == PAGINAS, "sin hilo: %d y %d sin leer", k, sin);
+        kv_doc_cerrar(d);
+    }
+    if (todo) kv_texto_soltar(todo);
+    if (limpio) kv_doc_cerrar(limpio);
+    free(b);
+}
+
+/* Muchas páginas, cada una de su ancho: las que no caben en los 2 ms de abrir las mide un hilo, que no puede rendirse por un fallo. */
+static void probar_tamanos(void) {
+    enum { N = 6000 };
+    static char hojas[N][64], hijos[N * 9 + 64];
+    static const char *obj[N + 2] = {"<< /Type /Catalog /Pages 2 0 R >>", hijos};
+    size_t m = 0, n;
+    pon(hijos, sizeof(hijos), &m, "<< /Type /Pages /Count %d /Kids [", N);
+    for (int i = 0; i < N; i++) {
+        pon(hijos, sizeof(hijos), &m, "%d 0 R ", i + 3);
+        size_t k = 0;
+        pon(hojas[i], sizeof(hojas[i]), &k, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 %d 9]>>", 100 + i);
+        obj[i + 2] = hojas[i];
+    }
+    pon(hijos, sizeof(hijos), &m, "] >>");
+    uint8_t *b = pdf_de(obj, N + 2, &n);
+    grande = 1;
+    kv_espera_memoria = 10;
+    int con_falta = 0;
+    for (int k = 0, sigue = 1; sigue && k < 1000000; k = k < 30 ? k + SALTO : k * 2) {
+        sigue = 0;
+        for (int modo = 0; modo < 3; modo++) { /* en el hilo, todas o solo una; al abrir, solo una */
+            const bool una = modo > 0;
+            atomic_store(&falta, false);
+            atomic_store(&solo_una, una);
+            atomic_store(modo < 2 ? &al_crear : &quedan, k);
+            kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+            atomic_store(&al_crear, INT_MAX);
+            COMPROBAR(d || (modo == 2 && atomic_load(&falta)), "abrir");
+            sigue |= atomic_load(&falta);
+            const int paginas = kv_doc_paginas(d);
+            COMPROBAR(!d || paginas == N, "fallo %d al abrir: %d páginas", k, paginas);
+            if (paginas != N) {
+                atomic_store(&quedan, INT_MAX);
+                if (d) kv_doc_cerrar(d);
+                continue;
+            }
+            ESPERAR(atomic_load(&falta) || atomic_load(&d->n_tam) == N);
+            if (!una) atomic_store(&quedan, INT_MAX);
+            ESPERAR(atomic_load(&d->n_tam) == N);
+            atomic_store(&quedan, INT_MAX);
+            int mal = 0;
+            for (int i = 0; i < N; i++) {
+                float w, h;
+                kv_doc_tam(d, i, &w, &h);
+                mal += w != (float)(100 + i) || h != 9;
+            }
+            COMPROBAR(mal == 0, "fallo %d%s: %d páginas con otro tamaño", k, modo == 2 ? " al abrir" : una ? ", solo ese" : "", mal);
+            con_falta += atomic_load(&falta);
+            sigue |= atomic_load(&falta);
+            kv_doc_cerrar(d);
+        }
+    }
+    COMPROBAR(con_falta > 4, "no ha faltado memoria al medir");
+
+    /* cerrar mientras espera */
+    kv_espera_memoria = 600000;
+    atomic_store(&falta, false);
+    atomic_store(&solo_una, false);
+    atomic_store(&al_crear, 0);
+    kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+    atomic_store(&al_crear, INT_MAX);
+    if (d && d->hay_hilo_tam) ESPERAR(atomic_load(&falta)); /* una máquina muy rápida las mide todas al abrir */
+    atomic_store(&quedan, INT_MAX);
+    const double t = segundos();
+    if (d) kv_doc_cerrar(d);
+    COMPROBAR(segundos() - t < 60, "cerrar espera a que haya memoria");
+    printf("sin_memoria, tamaños: %d veces\n", con_falta);
+    free(b);
+}
+
+/* Un árbol de páginas tan hondo que el motor no hace su índice hasta que se le pide una página: lo que se sabía con la instancia de
+ * lectura cerrada no vale para la siguiente. */
+static void probar_enlaces(void) {
+    enum { HONDO = 20 };
+    static char nodos[HONDO][64];
+    const char *obj[HONDO + 3] = {"<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /P (A-) >>] >> >>"};
+    size_t n;
+    for (int i = 0; i < HONDO; i++) {
+        snprintf(nodos[i], sizeof(nodos[i]), "<< /Type /Pages /Kids [%d 0 R] /Count 1 >>", i + 3);
+        obj[i + 1] = nodos[i];
+    }
+    obj[HONDO + 1] = "<< /Type /Page /Parent 21 0 R /MediaBox [0 0 100 100] /Annots [23 0 R] >>";
+    obj[HONDO + 2] = "<< /Type /Annot /Subtype /Link /Rect [1 1 9 9] /Dest [22 0 R /Fit] >>";
+    uint8_t *b = pdf_de(obj, HONDO + 3, &n);
+    grande = 1;
+    kv_espera_memoria = 1;
+    int vueltas = 0;
+    for (bool sigue = true; sigue && vueltas < 4000; vueltas += SALTO) {
+        kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+        COMPROBAR(d, "abrir");
+        if (!d) break;
+        kv_enlace *v = NULL;
+        int k;
+        if (vueltas % 2) { /* que ya se sepa todo, o que se averigüe mientras falta */
+            k = kv_doc_enlaces(d, 0, &v);
+            COMPROBAR(k == 1 && v[0].destino.pagina == 0, "vuelta %d: %d enlaces", vueltas, k);
+            if (k > 0) kv_enlaces_liberar(v, k);
+        }
+        atomic_store(&falta, false);
+        atomic_store(&solo_una, true);
+        for (int modo = 0; modo < 2; modo++) { /* la segunda, además, al abrirla otra vez */
+            v = NULL;
+            atomic_store(&quedan, vueltas / 2);
+            k = kv_doc_enlaces(d, 0, &v);
+            char *s = kv_doc_etiqueta(d, 0);
+            atomic_store(&quedan, INT_MAX);
+            free(s);
+            if (k > 0) kv_enlaces_liberar(v, k);
+            const double ya = ahora_ms() + 2;
+            ESPERAR(ahora_ms() >= ya); /* para que pueda abrir otra */
+        }
+        sigue = atomic_load(&falta) || vueltas % 2;
+        v = NULL;
+        k = kv_doc_enlaces(d, 0, &v);
+        COMPROBAR(k == 1 && v[0].destino.pagina == 0, "vuelta %d: ya con memoria, %d enlaces", vueltas, k);
+        if (k > 0) kv_enlaces_liberar(v, k);
+        char *s = kv_doc_etiqueta(d, 0);
+        COMPROBAR(s && strcmp(s, "A-") == 0, "vuelta %d: ya con memoria, etiqueta «%s»", vueltas, s ? s : "");
+        free(s);
+        kv_doc_cerrar(d);
+    }
+    printf("sin_memoria, enlaces: %d vueltas\n", vueltas);
+    COMPROBAR(vueltas > 4 && vueltas < 4000, "la prueba no vale");
+    free(b);
+}
+
+static void *leer_una_vez(void *d) {
+    if (kv_lectura_tomar(d)) kv_lectura_dejar(d);
+    return NULL;
+}
+
+/* La cuenta de lo que ha fallado es de cada hilo: que no coincidan no quiere decir que haya que abrir el documento otra vez. */
+static void probar_turnos(void) {
+    size_t n;
+    uint8_t *b = con_texto(&n);
+    grande = 1;
+    kv_espera_memoria = 1;
+    int k = 0;
+    for (bool sigue = true; sigue && k < 1000; k += SALTO) {
+        kv_doc *d = kv_doc_abrir_memoria(b, n, NULL);
+        COMPROBAR(d, "abrir");
+        if (!d) break;
+        atomic_store(&falta, false);
+        atomic_store(&solo_una, true);
+        atomic_store(&quedan, k);
+        kv_texto_soltar(kv_doc_texto(d, 0)); /* le falta a este hilo, y no a los otros */
+        atomic_store(&quedan, INT_MAX);
+        sigue = atomic_load(&falta);
+        int veces = 0;
+        for (int i = 0; i < 8; i++) {
+            const double antes = d->bt_desde;
+            ESPERAR(ahora_ms() >= antes);
+            pthread_t h;
+            if (i % 2) leer_una_vez(d);
+            else if (pthread_create(&h, NULL, leer_una_vez, d) == 0) pthread_join(h, NULL);
+            veces += d->bt_desde != antes;
+        }
+        COMPROBAR(veces <= 1, "fallo %d: después, el documento se ha abierto %d veces", k, veces);
+        kv_doc_cerrar(d);
+    }
+    printf("sin_memoria, turnos: %d fallos\n", k);
+    COMPROBAR(k > 4 && k < 1000, "la prueba no vale");
+    free(b);
 }
 
 int main(void) {
@@ -99,5 +383,9 @@ int main(void) {
     COMPROBAR(r == KV_INCOMPLETA && px[0] == (uint8_t)(papel >> 16) && px[1] == (uint8_t)(papel >> 8) && px[2] == (uint8_t)papel, "girada: %d, %d %d %d", r, px[0], px[1], px[2]);
     kv_doc_cerrar(d);
     free(b);
+    probar_texto();
+    probar_tamanos();
+    probar_enlaces();
+    probar_turnos();
     return fallos != 0;
 }

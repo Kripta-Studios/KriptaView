@@ -10,6 +10,7 @@
  * dibuja, se libera memoria de la plataforma ni se llama a código ajeno bajo
  * el cerrojo. */
 #include "kv_color.h"
+#include "kv_espera.h"
 #include "kv_hilo.h"
 #include "kv_memoria.h"
 #include <math.h>
@@ -449,20 +450,6 @@ static entrada *dibujar(kv_teselas *t, pedido *solicitud, size_t tope, bool en_p
     return e;
 }
 
-/* Una corrección de la hora del sistema no debe alargar el frenado ni la
- * espera del segundo hilo. En macOS la espera monótona es relativa. */
-static bool iniciar_condicion(pthread_cond_t *cond) {
-#ifdef __APPLE__
-    return pthread_cond_init(cond, NULL) == 0;
-#else
-    pthread_condattr_t a;
-    if (pthread_condattr_init(&a)) return false;
-    bool bien = !pthread_condattr_setclock(&a, CLOCK_MONOTONIC) && !pthread_cond_init(cond, &a);
-    pthread_condattr_destroy(&a);
-    return bien;
-#endif
-}
-
 static struct timespec instante(double ms) {
     struct timespec t = { .tv_sec = (time_t)(ms / 1e3) };
     t.tv_nsec = (long)((ms - (double)t.tv_sec * 1e3) * 1e6);
@@ -476,23 +463,6 @@ static bool plazo(struct timespec *fin, long ms) {
         fin->tv_nsec -= 1000000000L;
         fin->tv_sec++;
     }
-    return true;
-}
-
-/* Copiar el límite antes de soltar el cerrojo. Otro hilo puede cambiarlo
- * mientras esperamos. Tras cada despertar se vuelve a examinar la cola. */
-static bool esperar_hasta(kv_teselas *t, pthread_cond_t *cond, struct timespec fin) {
-    struct timespec ahora;
-    if (clock_gettime(CLOCK_MONOTONIC, &ahora)) return false;
-    if (ahora.tv_sec > fin.tv_sec || (ahora.tv_sec == fin.tv_sec && ahora.tv_nsec >= fin.tv_nsec)) return false;
-#ifdef __APPLE__
-    fin.tv_sec -= ahora.tv_sec;
-    fin.tv_nsec -= ahora.tv_nsec;
-    if (fin.tv_nsec < 0) { fin.tv_sec--; fin.tv_nsec += 1000000000L; }
-    pthread_cond_timedwait_relative_np(cond, &t->mu, &fin);
-#else
-    pthread_cond_timedwait(cond, &t->mu, &fin);
-#endif
     return true;
 }
 
@@ -578,7 +548,7 @@ static void *apartado(void *ctx) {
             pthread_cond_wait(&t->otras, &t->mu);
             continue;
         }
-        if (esperar_hasta(t, &t->otras, instante(t->aplazar ? fmax(toca, t->reanudar) : toca))) continue;
+        if (kv_cond_esperar(&t->mu, &t->otras, instante(t->aplazar ? fmax(toca, t->reanudar) : toca))) continue;
         pedido p = *q;
         p.p.prisa = KV_MINIATURA_APARTE;
         yo->haciendo = p;
@@ -607,17 +577,17 @@ static void *trabajar(void *ctx) {
         double luego;
         pedido *candidato = siguiente(t, otro, &luego);
         if (!candidato && luego > 0) {
-            esperar_hasta(t, &t->trabajo, instante(luego));
+            kv_cond_esperar(&t->mu, &t->trabajo, instante(luego));
             continue;
         }
         if (!candidato && !t->hay_aparte && !t->sin_aparte && otro->pagina >= 0 && otro->haciendo.clase == MINIATURA && otra_mini(t, KV_LENTA_APARTE)) {
-            if (esperar_hasta(t, &t->trabajo, instante(otro->empezo + KV_MINIATURA_LENTA))) continue;
+            if (kv_cond_esperar(&t->mu, &t->trabajo, instante(otro->empezo + KV_MINIATURA_LENTA))) continue;
             t->hay_aparte = kv_hilo(&t->aparte.hilo, apartado, &t->aparte);
             t->sin_aparte = !t->hay_aparte;
             continue;
         }
         if (!candidato && t->por_devolver && otro->pagina < 0) {
-            if (esperar_hasta(t, &t->trabajo, t->ocio)) continue;
+            if (kv_cond_esperar(&t->mu, &t->trabajo, t->ocio)) continue;
             t->por_devolver = false;
             const bool hay_aparte = t->hay_aparte;
             pthread_mutex_unlock(&t->mu);
@@ -632,7 +602,7 @@ static void *trabajar(void *ctx) {
         }
         /* Al despertar se vuelven a comprobar tanto la cola como el plazo. */
         bool en_paralelo = otro->pagina >= 0;
-        if (en_paralelo && esperar_hasta(t, &t->trabajo, otro->limite)) continue;
+        if (en_paralelo && kv_cond_esperar(&t->mu, &t->trabajo, otro->limite)) continue;
         pedido p = *candidato;
         yo->haciendo = p;
         yo->pagina = p.p.pagina;
@@ -661,8 +631,8 @@ kv_teselas *kv_teselas_nuevas(kv_doc *d, const kv_plataforma *p, size_t tope_byt
     /* El motor reparte mal una página entre muchos hilos: con núcleos de sobra, dos páginas a la vez acaban antes. */
     t->espera = t->hilos < 4 ? 100 : 0;
     if (pthread_mutex_init(&t->mu, NULL)) goto error;
-    if (!iniciar_condicion(&t->trabajo)) goto error_mu;
-    if (!iniciar_condicion(&t->otras)) goto error_trabajo;
+    if (!kv_cond_iniciar(&t->trabajo)) goto error_mu;
+    if (!kv_cond_iniciar(&t->otras)) goto error_trabajo;
     t->aparte.t = t;
     t->aparte.pagina = -1;
     for (int i = 0; i < MAX_MEDIDAS; i++) t->medidas[i].pagina = -1;

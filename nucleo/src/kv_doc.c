@@ -2,6 +2,7 @@
 /* Documento: abrir, tamaños de página, metadatos y dibujo (con el giro y el tema del usuario). */
 #include "kv_ajeno.h"
 #include "kv_color.h"
+#include "kv_espera.h"
 #include "kv_hilo.h"
 #include "kv_memoria.h"
 
@@ -14,12 +15,6 @@
 #endif
 
 /* ==================== Abrir y cerrar ==================== */
-
-static double ahora_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
-}
 
 void kv_caja_visible(const bp_page_resolved *p, double c[4]) {
     const double *m = p->media_box, *b = p->has_crop_box ? p->crop_box : m;
@@ -78,15 +73,35 @@ void kv_ceder(kv_doc *d) {
 
 enum { PERDIDAS = 64 }; /* seguidas */
 
+int kv_espera_memoria = 400;
+
+bool kv_esperar_memoria(kv_doc *d, int veces) {
+    const double hasta = ahora_ms() + (double)kv_espera_memoria * veces;
+    struct timespec fin = {.tv_sec = (time_t)(hasta / 1e3)};
+    fin.tv_nsec = (long)((hasta - (double)fin.tv_sec * 1e3) * 1e6);
+    pthread_mutex_lock(&d->mu_turno);
+    while (!atomic_load(&d->cerrando) && kv_cond_esperar(&d->mu_turno, &d->cv_turno, fin)) {}
+    pthread_mutex_unlock(&d->mu_turno);
+    return !atomic_load(&d->cerrando);
+}
+
 static void *hilo_tamanos(void *arg) {
     kv_doc *d = arg;
-    int i = atomic_load(&d->n_tam), malas = 0;
+    enum { INTENTOS = 12 }; /* unos 30 s en total */
+    int i = atomic_load(&d->n_tam), malas = 0, sin_memoria = 0;
     while (i < d->n && !atomic_load(&d->cerrando)) {
         bp_doc *b = kv_lectura_tomar(d);
-        if (!b) break;
+        if (!b) {
+            if (++sin_memoria > INTENTOS || !kv_archivo_entero(d) || !kv_esperar_memoria(d, sin_memoria)) break;
+            continue;
+        }
         int hasta = i + 64 < d->n ? i + 64 : d->n;
-        do malas = medir(b, i, d->tam + 2 * (size_t)i) ? 0 : malas + 1;
-        while (++i < hasta && atomic_load_explicit(&d->esperan, memory_order_relaxed) == 0); /* una sola puede tardar */
+        const unsigned faltas = kv_faltas();
+        do {
+            const bool bien = medir(b, i, d->tam + 2 * (size_t)i);
+            if (kv_faltas() != faltas && sin_memoria < INTENTOS) break; /* puede estar a medias: se vuelve a mirar */
+            malas = bien ? 0 : malas + 1;
+        } while (++i < hasta && atomic_load_explicit(&d->esperan, memory_order_relaxed) == 0); /* una sola puede tardar */
         kv_lectura_dejar(d);
         atomic_store_explicit(&d->n_tam, i, memory_order_release);
         if (malas >= PERDIDAS) { /* un /Count falso puede anunciar millones: las que faltan, como la primera */
@@ -94,6 +109,7 @@ static void *hilo_tamanos(void *arg) {
             atomic_store_explicit(&d->n_tam, i, memory_order_release);
         }
         kv_ceder(d);
+        if (kv_faltas() != faltas && sin_memoria < INTENTOS && !kv_esperar_memoria(d, ++sin_memoria)) break;
     }
     return NULL;
 }
@@ -293,13 +309,14 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     pthread_cond_init(&d->cv_bp, NULL);
     pthread_mutex_init(&d->mu_bt, NULL);
     pthread_mutex_init(&d->mu_turno, NULL);
-    pthread_cond_init(&d->cv_turno, NULL);
+    kv_cond_iniciar(&d->cv_turno);
     pthread_mutex_init(&d->mu_textos, NULL);
     pthread_mutex_init(&d->mu_capas, NULL);
     pthread_mutex_init(&d->mu_foto, NULL);
 
     /* Los tamaños que quepan en 2 ms, ya; así casi ningún documento cambia de disposición tras abrirse. */
     double limite = ahora_ms() + 2.0;
+    const unsigned faltas = kv_faltas();
     int i = 0;
     do {
         medir(d->bp[0], i, d->tam + 2 * (size_t)i);
@@ -307,6 +324,7 @@ static kv_doc *preparar(kv_doc *d, const char *contrasena, const kv_llave *de, k
     } while (i < d->n && ((i & 7) != 0 || ahora_ms() < limite));
     d->tam0[0] = d->tam[0];
     d->tam0[1] = d->tam[1];
+    if (kv_faltas() != faltas) i = 0; /* pueden estar a medias: el hilo las vuelve a mirar */
     atomic_store(&d->n_tam, i);
     if (i < d->n) d->hay_hilo_tam = kv_hilo(&d->hilo_tam, hilo_tamanos, d);
     if (err) *err = KV_OK;
@@ -627,6 +645,9 @@ kv_doc *kv_doc_abrir_memoria(const uint8_t *datos, size_t n, kv_err *err) {
 void kv_doc_cerrar(kv_doc *d) {
     if (!d) return;
     atomic_store(&d->cerrando, true);
+    pthread_mutex_lock(&d->mu_turno);
+    pthread_cond_broadcast(&d->cv_turno); /* kv_esperar_memoria */
+    pthread_mutex_unlock(&d->mu_turno);
     if (d->hay_hilo_tam) pthread_join(d->hilo_tam, NULL);
     if (d->hay_hilo_foto) pthread_join(d->hilo_foto, NULL);
     if (atomic_load(&d->foto) > 0) close(atomic_load(&d->foto) - 1);
@@ -661,9 +682,15 @@ bp_doc *kv_lectura_tomar(kv_doc *d) {
         pthread_cond_broadcast(&d->cv_turno);
         pthread_mutex_unlock(&d->mu_turno);
     }
-    if (!d->bt && !d->bt_fallo) {
+    /* sin memoria no abre, o se queda con cosas a medias (sin la lista de páginas va cien veces más despacio): más tarde se abre otra */
+    d->faltas_bt = kv_faltas();
+    if ((!d->bt || d->bt_a_medias) && ahora_ms() >= d->bt_desde) {
+        if (d->bt) cerrar_motor(d->bt);
+        kv_nav_olvidar(d);
+        d->bt_a_medias = false;
+        d->v_bt = 0;
         d->bt = abrir_motor(d);
-        d->bt_fallo = !d->bt;
+        d->bt_desde = ahora_ms() + kv_espera_memoria;
     }
     if (d->bt && kv_archivo_entero(d)) {
         kv_capas_aplicar(d, d->bt, &d->v_bt);
@@ -673,7 +700,12 @@ bp_doc *kv_lectura_tomar(kv_doc *d) {
     return NULL;
 }
 
-void kv_lectura_dejar(kv_doc *d) { pthread_mutex_unlock(&d->mu_bt); }
+bool kv_lectura_falta(const kv_doc *d) { return kv_faltas() != d->faltas_bt; }
+
+void kv_lectura_dejar(kv_doc *d) {
+    if (kv_lectura_falta(d)) d->bt_a_medias = true;
+    pthread_mutex_unlock(&d->mu_bt);
+}
 
 int kv_dibujo_tomar(kv_doc *d, bool primera, kv_prisa prisa) {
     pthread_mutex_lock(&d->mu_bp);

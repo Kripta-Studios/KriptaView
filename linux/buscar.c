@@ -95,17 +95,21 @@ void mostrar_hallazgo(ventana *v, const capa *c) {
 
 static void contador(ventana *v) {
     int n = v->total_resultados;
-    bool hay = n > 0;
+    bool hay = n > 0, faltan = !v->buscando && v->doc && kv_busqueda_sin_leer(v->doc->busqueda);
     gtk_widget_set_sensitive(v->previo, hay);
     gtk_widget_set_sensitive(v->proximo, hay);
     char texto[72];
-    if (hay) g_snprintf(texto, sizeof(texto), T("%d de %d%s"), v->resultado_elegido+1, n, v->buscando ? "…" : "");
-    else g_strlcpy(texto, v->buscando ? "…" : T("Sin resultados"), sizeof(texto));
+    if (hay) g_snprintf(texto, sizeof(texto), T("%d de %d%s"), v->resultado_elegido+1, n, v->buscando ? "…" : faltan ? "+" : "");
+    else g_strlcpy(texto, v->buscando ? "…" : faltan ? T("Búsqueda incompleta") : T("Sin resultados"), sizeof(texto));
     gtk_label_set_text(GTK_LABEL(v->resultado), texto);
     if (!v->buscando) {
-        char mensaje[96];
+        char mensaje[160];
         if (hay) g_snprintf(mensaje, sizeof(mensaje), T("Resultado %d de %d, página %d"),
                             v->resultado_elegido+1, n, v->actual.pagina+1);
+        if (hay && faltan) {
+            g_strlcat(mensaje, ". ", sizeof(mensaje));
+            g_strlcat(mensaje, T("Búsqueda incompleta"), sizeof(mensaje));
+        }
         anunciar(v->consulta, hay ? mensaje : texto);
     }
 }
@@ -220,6 +224,11 @@ void recorrer_busqueda(ventana *v, int paso) {
     if (!gtk_widget_get_visible(v->buscar)) { iniciar_busqueda(v); return; }
     if (v->espera_busqueda) {
         g_source_remove(v->espera_busqueda);
+        consultar(v);
+        return;
+    }
+    if (v->doc->busqueda && !v->buscando && !v->total_resultados && kv_busqueda_sin_leer(v->doc->busqueda)) {
+        cancelar(v); /* puede que ahora sí haya memoria */
         consultar(v);
         return;
     }

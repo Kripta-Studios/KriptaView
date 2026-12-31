@@ -677,8 +677,8 @@ static void f_buscar_estado(JNIEnv *j, jclass k, jlong p, jintArray v) {
     int n = 0, vistas = 0;
     bool fin = false;
     kv_busqueda_estado(((busqueda *)(intptr_t)p)->b, &n, &vistas, &fin);
-    jint r[3] = {n, vistas, fin};
-    (*j)->SetIntArrayRegion(j, v, 0, 3, r);
+    jint r[4] = {n, vistas, fin, kv_busqueda_sin_leer(((busqueda *)(intptr_t)p)->b)};
+    (*j)->SetIntArrayRegion(j, v, 0, 4, r);
 }
 
 static void f_buscar_cerrar(JNIEnv *j, jclass k, jlong p) {

@@ -227,14 +227,16 @@ static int orden(const kv_hallazgo *a, const kv_hallazgo *b) {
 
 - (NSString *)resumen {
     if (!_buscado) return @"";
-    if (_n == 0) return _terminada ? L(@"Sin resultados") : L(@"Buscando…");
-    return [NSString stringWithFormat:_terminada ? L(@"%d de %d") : L(@"%d de %d…"), _actual + 1, _n];
+    if (_n == 0) return !_terminada ? L(@"Buscando…") : kv_busqueda_sin_leer(_b) ? L(@"Búsqueda incompleta") : L(@"Sin resultados");
+    NSString *s = [NSString stringWithFormat:_terminada ? L(@"%d de %d") : L(@"%d de %d…"), _actual + 1, _n];
+    return _terminada && kv_busqueda_sin_leer(_b) ? [s stringByAppendingString:@"+"] : s;
 }
 
 - (void)botones {
     NSString *s = [self resumen];
     if (![s isEqualToString:_cuenta.stringValue]) {
         _cuenta.stringValue = s;
+        if (_terminada && _n > 0 && kv_busqueda_sin_leer(_b)) s = [NSString stringWithFormat:@"%@. %@", s, L(@"Búsqueda incompleta")];
         if (_terminada) NSAccessibilityPostNotificationWithUserInfo(NSApp, NSAccessibilityAnnouncementRequestedNotification,
             @{NSAccessibilityAnnouncementKey: s, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
     }
@@ -277,6 +279,7 @@ enum { ARRIBA = 10, AIRE = 8 };
 
 - (void)saltar:(int)n {
     if (!_buscado) { [self abrir:nil]; return; }
+    if (_n == 0 && _terminada && kv_busqueda_sin_leer(_b)) { [self buscar:_buscado otra:YES]; return; } /* puede que ahora sí haya memoria */
     if (_n == 0) { if (_terminada) NSBeep(); return; }
     [self poner:((_actual + n) % _n + _n) % _n mostrar:YES];
     [_visor.lienzo hallazgos:_v.bytes n:_n actual:_actual];

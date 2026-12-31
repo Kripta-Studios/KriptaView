@@ -90,7 +90,7 @@ final class Nucleo {
     /** El hallazgo más cercano a un sitio: página, desde, hasta, número y total. */
     static native int buscarCercano(long b, int pagina, int car, int sentido, int[] r);
     static native int buscarPagina(long b, int pagina, int[] hallazgos);
-    static native void buscarEstado(long b, int[] hallazgosPaginasFin);
+    static native void buscarEstado(long b, int[] hallazgosPaginasFinSinLeer);
 
     /* ---- Solo del hilo de interfaz ---- */
     /** Prepara en `nuevo` lo que enseña `viejo`; true cuando lo tiene todo. */

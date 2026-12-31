@@ -71,12 +71,6 @@ void *kv_crecer(void *v, int n, int *cap, size_t tam) {
 
 /* ==================== Lectura con presupuesto ==================== */
 
-static double ahora_ms(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
-}
-
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define CON_SANEADOR 1
@@ -503,7 +497,7 @@ const bp_val *kv_anotaciones_pagina(kv_lector *l, int i, bp_page_resolved *p) {
     preparar_paginas(l);
     struct kv_nav *v = l->nav;
     if (i < 0 || i >= v->n_paginas) return NULL;
-    if (v->del_motor) {
+    if (v->del_motor && i < l->b->tree_idx.count) {
         const bp_val *dic = kv_dic(kv_objeto(l, &l->a, l->b->tree_idx.page_objs[i]));
         if (dic) {
             *p = (bp_page_resolved){0};
@@ -704,6 +698,12 @@ static int cmp_rotulo(const void *a, const void *b) {
     return x->desde != y->desde ? (x->desde > y->desde) - (x->desde < y->desde) : x->orden - y->orden;
 }
 
+static void soltar_rotulos(rotulos *r) {
+    for (int i = 0; r && i < r->n; i++) free(r->v[i].prefijo);
+    if (r) free(r->v);
+    free(r);
+}
+
 static rotulos *leer_rotulos(kv_doc *d) {
     struct kv_nav *v = __atomic_load_n(&d->nav, __ATOMIC_ACQUIRE);
     rotulos *r = v ? atomic_load_explicit(&v->rotulos, memory_order_acquire) : NULL;
@@ -716,7 +716,12 @@ static rotulos *leer_rotulos(kv_doc *d) {
         const bp_val *raiz = kv_de(&l, &l.a, l.catalogo, "PageLabels");
         if (kv_dic(raiz)) kv_arbol(&l, raiz, "Nums", nuevo_rotulo, &h);
         if (r->n > 1) qsort(r->v, (size_t)r->n, sizeof(rotulo), cmp_rotulo);
-        atomic_store_explicit(&l.nav->rotulos, r, memory_order_release);
+        if (kv_lectura_falta(d)) { /* se quedarían así */
+            soltar_rotulos(r);
+            r = NULL;
+        } else {
+            atomic_store_explicit(&l.nav->rotulos, r, memory_order_release);
+        }
     }
     kv_lector_cerrar(&l);
     return r;
@@ -1147,19 +1152,29 @@ void kv_enlaces_liberar(kv_enlace *lista, int n) {
 
 /* ==================== Fin ==================== */
 
-void kv_nav_liberar(kv_doc *d) {
+void kv_nav_olvidar(kv_doc *d) {
     struct kv_nav *v = d->nav;
     if (!v) return;
-    rotulos *r = atomic_load(&v->rotulos);
-    for (int i = 0; r && i < r->n; i++) free(r->v[i].prefijo);
-    if (r) free(r->v);
-    free(r);
     free(v->obj);
     free(v->her);
     free(v->herencias);
     free(v->pagina_de);
     free(v->nombres);
     free(v->directos);
+    v->obj = v->her = v->pagina_de = NULL;
+    v->herencias = NULL;
+    v->nombres = NULL;
+    v->directos = NULL;
+    v->n_paginas = v->n_her = v->cap_her = v->n_obj = v->busquedas = v->n_nombres = v->cap_nombres = v->n_directos = v->cap_directos = 0;
+    v->preguntas_ms = 0;
+    v->paginas_hechas = v->del_motor = v->torcido = v->nombres_hechos = v->info_buscada = false;
+}
+
+void kv_nav_liberar(kv_doc *d) {
+    struct kv_nav *v = d->nav;
+    if (!v) return;
+    kv_nav_olvidar(d);
+    soltar_rotulos(atomic_load(&v->rotulos));
     free(v);
     d->nav = NULL;
 }

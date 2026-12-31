@@ -506,6 +506,8 @@ int kv_busqueda_leer(kv_busqueda *b, int desde, kv_hallazgo *v, int tope);
  * marcas sin depender de un índice que puede cambiar mientras se busca. Cero si aún no se ha visto la página. */
 int kv_busqueda_pagina(kv_busqueda *b, int pagina, kv_hallazgo *v, int tope);
 void kv_busqueda_estado(kv_busqueda *b, int *hallazgos, int *paginas_vistas, bool *terminada);
+/* Páginas ya vistas en las que no ha habido memoria para buscar. Si no es 0, puede haber más hallazgos. */
+int kv_busqueda_sin_leer(kv_busqueda *b);
 
 /* El hallazgo más cercano a un sitio, con su número (desde 0, en el orden de kv_busqueda_leer) y cuántos hay, todo del
  * mismo instante: mientras se busca entran hallazgos por delante y los números cambian, así que no hay que guardarlos ni

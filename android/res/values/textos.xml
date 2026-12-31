@@ -63,6 +63,7 @@
     <string name="cuenta">%1$d of %2$d</string>
     <string name="cuenta_buscando">%d…</string>
     <string name="sin_resultados">No results</string>
+    <string name="busqueda_incompleta">Search incomplete</string>
     <string name="mayusculas">Match case</string>
     <string name="acentos">Match accents</string>
     <string name="palabra">Whole words</string>

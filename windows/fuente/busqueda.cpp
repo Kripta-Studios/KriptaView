@@ -54,10 +54,13 @@ static void ir_a(const kv_hallazgo &h) {
     });
 }
 
+static const wchar_t *nada() { return t(kv_busqueda_sin_leer(b) ? T_busqueda_incompleta : T_sin_resultados); }
+
 /* Ha llegado algo nuevo */
 static void mirar() {
     if (!b) return;
     int vistas;
+    bool antes = terminada;
     kv_busqueda_estado(b, &total, &vistas, &terminada);
     if (sin_ir) {
         kv_hallazgo h;
@@ -67,7 +70,7 @@ static void mirar() {
         kv_hallazgo h;
         kv_busqueda_cercano(b, ahora.pagina, ahora.desde, 0, &h, &numero, &total);
     }
-    if (terminada && !total) anunciar(t(T_sin_resultados));
+    if (terminada && !antes && (!total || kv_busqueda_sin_leer(b))) anunciar(nada());
     repintar();
 }
 
@@ -92,6 +95,7 @@ static void empezar(bool ir) {
         de = nullptr;
     }
     free(s);
+    mirar(); /* si no ha podido empezar, ya ha acabado y no avisa */
     repintar();
 }
 
@@ -146,6 +150,10 @@ void busqueda_paso(int sentido) {
         return;
     }
     if (!b) return;
+    if (terminada && !total && kv_busqueda_sin_leer(b)) { /* puede que ahora sí haya memoria */
+        empezar(true);
+        return;
+    }
     kv_hallazgo h;
     int p = hay_ahora ? ahora.pagina : kv_vista_pagina(lec.vista), i = hay_ahora ? ahora.desde + (sentido > 0) : 0;
     kv_cerca c = kv_busqueda_cercano(b, p, i, sentido > 0 ? 0 : -1, &h, &numero, &total);
@@ -182,10 +190,11 @@ void busqueda_montar(float x, float y, float w) {
     }
     Txt c;
     if (b) {
-        if (terminada && !total) c = t(T_sin_resultados);
+        if (terminada && !total) c = nada();
         else if (hay_ahora) c = forma(t(T_cuenta), numero + 1, total);
         else if (!terminada) c = forma(t(T_cuenta_buscando), total);
         else c = forma(t(total == 1 ? T_n_resultados_1 : T_n_resultados), total);
+        if (terminada && total && kv_busqueda_sin_leer(b)) c = forma(L"%ls+", static_cast<const wchar_t *>(c));
     }
     float wc = c.vacio() ? 0 : medir(c, 13, false, 0).width + 20;
     if (wc > 0 && r - wc - x > 120) {

@@ -46,7 +46,10 @@ static bool cabe(kv_glifos *g, int n) {
     int cap = g->cap ? g->cap * 2 : 1024;
     while (cap < g->n + n) cap *= 2;
     kv_glifo *v = realloc(g->v, (size_t)cap * sizeof(*v));
-    if (!v) return false;
+    if (!v) {
+        g->falta = true;
+        return false;
+    }
     g->v = v;
     g->cap = cap;
     return true;
@@ -82,11 +85,12 @@ bool kv_glifos_poner(kv_glifos *g, const kv_glifo *m, const uint32_t *u, int n) 
 
 /* Texto en negrita falsa o con sombra: el mismo carácter pintado dos veces casi en el mismo sitio. Solo puede empezar
  * en un glifo que no sigue al anterior, así que solo esos se buscan. */
-static void quitar_repetidos(kv_glifo *g, int n) {
+/* false: sin memoria, y siguen ahí. */
+static bool quitar_repetidos(kv_glifo *g, int n) {
     size_t cap = 256;
     while (cap < (size_t)n * 2) cap *= 2;
     int *tabla = calloc(cap, sizeof(*tabla)); /* índice + 1 */
-    if (!tabla) return;
+    if (!tabla) return false;
     bool antes = false;
     int ex = 0;
     float tam = 0, celda = 1;
@@ -125,6 +129,7 @@ static void quitar_repetidos(kv_glifo *g, int n) {
         if (repetido) q->u = 0;
     }
     free(tabla);
+    return true;
 }
 
 static bool centro_sobre(const kv_glifo *acento, const kv_glifo *letra) {
@@ -745,7 +750,7 @@ static void unir_coreano(kv_car *c, const medida *m, int n) {
 
 int kv_texto_ordenar(kv_glifos *g, kv_car **cars) {
     *cars = NULL;
-    quitar_repetidos(g->v, g->n);
+    if (!quitar_repetidos(g->v, g->n)) g->falta = true;
     componer_acentos(g->v, g->n);
     g->n = limpiar(g->v, g->n);
     if (g->n == 0) return 0;

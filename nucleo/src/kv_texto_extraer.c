@@ -825,7 +825,11 @@ void kv_extractor_liberar(kv_extractor *x) {
 
 bool kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cortar, const atomic_int *esperan, kv_glifos *g) {
     bool entera = true;
-    if (!*x && !(*x = calloc(1, sizeof(**x)))) return true;
+    if (!*x && !(*x = calloc(1, sizeof(**x)))) {
+        g->falta = true;
+        return true;
+    }
+    const unsigned faltas = kv_faltas();
     if ((*x)->bytes > MAX_FUENTES_BYTES) {
         soltar_fuentes(&(*x)->fuentes);
         (*x)->bytes = 0;
@@ -855,6 +859,12 @@ bool kv_extraer(bp_doc *b, kv_extractor **x, int pagina, const atomic_bool *cort
         soltar_fuentes(&e.sueltas);
         kvf_liberar(e.defecto);
         entera = !e.cortada;
+    }
+    if (kv_faltas() != faltas || a.falta) {
+        g->falta = true;
+        soltar_fuentes(&(*x)->fuentes); /* alguna puede estar a medias */
+        (*x)->bytes = 0;
+        kvm_mapa_vaciar(&(*x)->sin_texto);
     }
     bp_arena_free(&a);
     return entera;

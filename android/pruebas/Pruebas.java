@@ -966,8 +966,8 @@ final class Pruebas {
         comprobar(b != 0, "empieza a buscar");
         if (b != 0) {
             comprobar(aviso.await(20, TimeUnit.SECONDS), "avisa");
-            int[] e = new int[3];
-            comprobar(esperar(() -> { Nucleo.buscarEstado(b, e); return e[2] == 1; }) && e[1] == 12 && e[0] >= 12, "estado: %d hallazgos en %d páginas", e[0], e[1]);
+            int[] e = new int[4];
+            comprobar(esperar(() -> { Nucleo.buscarEstado(b, e); return e[2] == 1; }) && e[1] == 12 && e[0] >= 12 && e[3] == 0, "estado: %d hallazgos en %d páginas", e[0], e[1]);
             Hallazgos h = new Hallazgos();
             h.empezar(b, 6);
             comprobar(h.leer() && h.pagina == 6 && h.total == e[0] && h.fin, "el primero desde la página actual: %s", h);

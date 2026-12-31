@@ -23,7 +23,11 @@ typedef struct kv_glifo {
     uint32_t u;
 } kv_glifo;
 
-typedef struct kv_glifos { kv_glifo *v; int n, cap; } kv_glifos;
+typedef struct kv_glifos {
+    kv_glifo *v;
+    int n, cap;
+    bool falta;       /* no ha habido memoria para leerlo todo: no se guarda */
+} kv_glifos;
 enum { KV_GLIFOS_MAX = 1 << 19 }; /* por página */
 
 /* Añade el glifo `m` con el texto u[0..n): se reparte la caja entre los caracteres y deshace ligaduras y formas de
@@ -79,7 +83,7 @@ bool kv_texto_guion_partido(const kv_car *cars, int n, int i);
 /* Para la búsqueda: solo los caracteres y sus marcas, sin cajas. Cede el paso a quien espera para leer, no toca la caché de
  * páginas y se corta con *cortar. El documento se queda con una copia compacta, así que la segunda vez no hay que leer
  * nada. `s` se reutiliza de una página a otra; al acabar, free de `v` y de `bytes`. false si se corta o sin memoria. */
-typedef struct kv_letras { kv_car *v; int n, cap; uint8_t *bytes; size_t cap_bytes; } kv_letras;
+typedef struct kv_letras { kv_car *v; int n, cap; uint8_t *bytes; size_t cap_bytes; bool falta; } kv_letras; /* falta: hay algo, pero no ha habido memoria para todo */
 bool kv_doc_letras(kv_doc *d, int pagina, const atomic_bool *cortar, kv_letras *s);
 
 #endif /* KV_TEXTO_H */

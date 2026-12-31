@@ -23,6 +23,7 @@
 "Distinguir acentos" = "Match Accents";
 "Palabras enteras" = "Whole Words";
 "Sin resultados" = "Not found";
+"Búsqueda incompleta" = "Search incomplete";
 "Buscando…" = "Searching…";
 "%d de %d" = "%d of %d";
 "%d de %d…" = "%d of %d…";

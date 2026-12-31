@@ -371,6 +371,7 @@
 {"Distinguir acentos", "Match accents"},
 {"Palabras enteras", "Whole words"},
 {"Sin resultados", "No results"},
+{"Búsqueda incompleta", "Search incomplete"},
 {"Resultado %d de %d, página %d", "Match %d of %d, page %d"},
 {"No disponible", "Not available"},
 {"No se pudo iniciar la búsqueda.", "Couldn’t start the search."},

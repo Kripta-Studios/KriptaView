@@ -13,10 +13,12 @@ final class Hallazgos {
     /** Su número, desde 0, y cuántos hay. */
     int numero = -1, total;
     boolean fin;
+    /** En alguna página no ha habido memoria para buscar. */
+    boolean incompleta;
     /* lo que se ha pedido y aún no se sabe, porque falta por mirar alguna página de en medio */
     private boolean pendiente;
     private int desdePagina, desdeCar, sentido;
-    private final int[] r = new int[5], estado = new int[3];
+    private final int[] r = new int[5], estado = new int[4];
 
     /** Al empezar se busca el primero a partir de `pagina`. */
     void empezar(long busqueda, int pagina) {
@@ -59,6 +61,7 @@ final class Hallazgos {
         if (b == 0) return false;
         Nucleo.buscarEstado(b, estado);
         fin = estado[2] != 0;
+        incompleta = estado[3] != 0;
         return poner();
     }
 

@@ -58,7 +58,10 @@ struct kv_doc {
     pthread_cond_t cv_bp;      /* ha quedado uno libre */
     struct kv_ajeno *ajeno;    /* otro motor que dibuja en lugar de `bp`; casi siempre NULL. De quien ocupa bp[0] */
     bp_doc *bt;                /* se abre la primera vez que hace falta */
-    bool bt_fallo;
+    _Atomic double texto_sin_esperar; /* hasta entonces, kv_doc_texto no espera a que haya memoria; en ms */
+    double bt_desde;           /* hasta entonces no se vuelve a intentar abrirla; en ms */
+    unsigned faltas_bt;        /* kv_faltas() del hilo que la tiene, al tomarla */
+    bool bt_a_medias;          /* ha faltado memoria con ella: se abre otra */
     pthread_mutex_t mu_bt;
     atomic_int esperan;        /* hilos esperando mu_bt */
     pthread_mutex_t mu_turno;
@@ -127,6 +130,12 @@ void kv_hueco_abierto(int cual);
 void kv_hueco_vigilar(const void *p, size_t n, atomic_bool *aviso);
 void kv_hueco_dejar(const void *p);
 
+static inline double ahora_ms(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t)) return 0;
+    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
+}
+
 /* El valor de una cifra hexadecimal; -1 si no lo es. */
 static inline int kv_hexa(int c) {
     return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
@@ -136,6 +145,13 @@ static inline int kv_hexa(int c) {
 /* Los cerrojos no guardan turno: quien lo suelta y lo vuelve a pedir al momento se lo suele quedar. Un hilo de fondo deja
  * pasar antes con esto a quien espera para leer. Sin nadie esperando, vuelve al momento. */
 void kv_ceder(kv_doc *d);
+/* Si cambia mientras se lee algo, ha faltado memoria y puede estar a medias. Fuera del dibujo la cuenta es de todos los hilos: puede
+ * cambiar por la falta de otro. */
+static inline unsigned kv_faltas(void) { return bp_faltas + bp_reserva_faltas(); }
+/* Lo que se espera a que vuelva a haber memoria (ms); las pruebas lo acortan. kv_esperar_memoria: false, si se está cerrando. */
+extern int kv_espera_memoria;
+bool kv_esperar_memoria(kv_doc *d, int veces);
+bool kv_lectura_falta(const kv_doc *d); /* desde que se tomó, y el mismo hilo: lo leído puede estar a medias */
 bp_doc *kv_lectura_tomar(kv_doc *d);
 void kv_lectura_dejar(kv_doc *d);
 
@@ -173,6 +189,7 @@ int kv_doc_tam_sabidos(kv_doc *d);
 void kv_textos_liberar(kv_doc *d);
 void kv_textos_recortar(kv_doc *d);
 void kv_nav_liberar(kv_doc *d);
+void kv_nav_olvidar(kv_doc *d); /* con la lectura tomada: lo que sabe del documento, menos las etiquetas, que se leen sin cerrojo */
 
 /* Pone en `b`, que tiene ocupado quien llama, las capas como estén ahora; `version`, su v_bp o v_bt. */
 void kv_capas_aplicar(kv_doc *d, bp_doc *b, unsigned *version);
