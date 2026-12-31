@@ -342,6 +342,50 @@ static void *leer_una_vez(void *d) {
 }
 
 /* La cuenta de lo que ha fallado es de cada hilo: que no coincidan no quiere decir que haya que abrir el documento otra vez. */
+typedef struct aparte { kv_doc *d; atomic_int cual; } aparte;
+
+static void *pedir_aparte(void *arg) {
+    aparte *a = arg;
+    atomic_store(&quedan, 0);
+    atomic_store(&a->cual, kv_dibujo_tomar(a->d, false, KV_VISTA_APARTE));
+    return NULL;
+}
+
+static bool ocupado(kv_doc *d, int i) {
+    pthread_mutex_lock(&d->mu_bp);
+    const bool si = d->ocupado[i];
+    pthread_mutex_unlock(&d->mu_bp);
+    return si;
+}
+
+/* Con los dos sitios ocupados y sin memoria para el tercero, lo que se mira espera a que quede uno, aunque el otro siga con algo de fondo. */
+static void probar_vista_aparte(void) {
+    size_t n;
+    uint8_t *b = documento(&n);
+    aparte a = {.d = kv_doc_abrir_memoria(b, n, NULL), .cual = -1};
+    if (!a.d) abort();
+    COMPROBAR(kv_dibujo_tomar(a.d, false, KV_MINIATURA) == 0 && kv_dibujo_tomar(a.d, false, KV_A_LA_VISTA) == 1, "los dos primeros");
+    COMPROBAR(kv_dibujo_tomar(a.d, false, KV_VISTA_APARTE) == 2, "con memoria, el tercero");
+    kv_dibujo_dejar(a.d, 2);
+    kv_doc_recoger(a.d);
+    grande = 1;
+    atomic_store(&falta, false);
+    atomic_store(&solo_una, false);
+    pthread_t h;
+    if (pthread_create(&h, NULL, pedir_aparte, &a)) abort();
+    ESPERAR(atomic_load(&falta));
+    atomic_store(&quedan, INT_MAX);
+    ESPERAR(!ocupado(a.d, 2));
+    COMPROBAR(atomic_load(&a.cual) == -1, "sin memoria, le dan el %d", atomic_load(&a.cual));
+    kv_dibujo_dejar(a.d, 1);
+    ESPERAR(atomic_load(&a.cual) == 1);
+    pthread_join(h, NULL);
+    kv_dibujo_dejar(a.d, 1);
+    kv_dibujo_dejar(a.d, 0);
+    kv_doc_cerrar(a.d);
+    free(b);
+}
+
 static void probar_turnos(void) {
     size_t n;
     uint8_t *b = con_texto(&n);
@@ -685,6 +729,7 @@ int main(int argc, char **argv) {
     probar_firmas(argc > 1 ? argv[1] : "datos");
     probar_tamanos();
     probar_enlaces();
+    probar_vista_aparte();
     probar_turnos();
     return fallos != 0;
 }

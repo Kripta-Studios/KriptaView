@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Un dibujo de fondo que no acaba no deja sin dibujar la página que se mira. Solo en Linux: con el motor ya ocupado, y antes de
  * dibujar, se pasa por aquí (--wrap), y a quien se le ha dicho se queda parado hasta que se le abre.
- * Una miniatura que no acaba tampoco deja sin las demás.
+ * Una miniatura que no acaba tampoco deja sin las demás; ni ella y una página, sin las otras páginas.
  * Y mientras tanto se puede escribir encima del fichero, como hace Android al guardar: ni se cae, ni daña lo escrito. */
 #include <fcntl.h>
 #include <pthread.h>
@@ -39,15 +39,17 @@ void __wrap_kv_capas_aplicar(kv_doc *d, void *motor, unsigned *version) {
     __real_kv_capas_aplicar(d, motor, version);
 }
 
-/* Las teselas dibujan en sus hilos: aquí se les dice qué miniaturas no acaban (un bit por página) y se apunta cuáles empiezan. */
-static atomic_uint no_acaban, empezadas;
+/* Las teselas dibujan en sus hilos: aquí se les dice qué miniaturas y qué páginas no acaban (un bit por página) y se apunta qué miniaturas empiezan. */
+static atomic_uint no_acaban, paginas_no, empezadas;
 static atomic_int ultima; /* la última que ha empezado */
 
 int __real_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 int __wrap_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso);
 int __wrap_kv_doc_pintar(kv_doc *d, const kv_pintar *p, uint8_t *px, size_t paso) {
     const bool antes = se_para;
-    if (p->prisa != KV_A_LA_VISTA) {
+    if (p->prisa == KV_A_LA_VISTA || p->prisa == KV_VISTA_APARTE) {
+        se_para = antes || (atomic_load(&paginas_no) >> p->pagina & 1);
+    } else {
         atomic_fetch_or(&empezadas, 1u << p->pagina);
         atomic_store(&ultima, p->pagina);
         se_para = antes || (atomic_load(&no_acaban) >> p->pagina & 1);
@@ -223,6 +225,49 @@ static void miniaturas(void) {
     pthread_join(v.h, NULL);
 }
 
+/* La página, a la vista ella sola. Mayor que su vista rápida, para que no sean lo mismo. `de_paso`: sin dejar de desplazarla, y basta la rápida. */
+static bool sale(kv_teselas *t, int pagina, bool de_paso) {
+    enum { GRANDE = 600 };
+    static int y;
+    if (de_paso) y = !y;
+    const kv_hoja h = {.pagina = pagina, .y = y, .ancho = GRANDE, .alto = GRANDE};
+    const kv_fotograma f = {.ventana_w = GRANDE, .ventana_h = GRANDE, .hojas = &h, .n = 1, .n_visibles = 1, .velocidad = de_paso ? 10 * GRANDE : 0};
+    kv_pieza v[8];
+    const int n = kv_teselas_fotograma(t, &f, v, 8);
+    for (int i = 0; i < n; i++) if (v[i].nitida || de_paso) return true;
+    return false;
+}
+static bool se_ve(kv_teselas *t, int pagina) { return sale(t, pagina, false); }
+
+/* Una miniatura y una página que no acaban: se ven las demás páginas, y después salen las demás miniaturas. */
+static void las_dos(void) {
+    const kv_plataforma p = {.tomar = dar, .soltar = quitar, .pixel = KV_RGBA};
+    for (int otras = 0; otras < 2; otras++) { /* con más miniaturas pedidas desde el principio, o sin ellas */
+        kv_teselas *t = kv_teselas_nuevas(doc, &p, 64u << 20);
+        if (!t) abort();
+        cerrar_paso(1u << 0);
+        atomic_store(&paginas_no, 1u << 1);
+        (void)hay(t, 0);
+        ESPERAR(atomic_load(&paradas) == 1);
+        COMPROBAR(!se_ve(t, 1), "sale una página sin dibujar");
+        ESPERAR(atomic_load(&paradas) == 2);
+        if (otras) (void)hay(t, 3);
+        const double desde = segundos();
+        ESPERAR(segundos() - desde > 1.2 || se_ve(t, 1)); /* la vista rápida de la parada tampoco acabaría: que no quite el sitio */
+        ESPERAR(sale(t, 2, true));
+        ESPERAR(se_ve(t, 2));
+        ESPERAR(se_ve(t, 3));
+        ESPERAR(se_ve(t, 2));
+        ESPERAR(hay(t, 2) & hay(t, 3));
+        COMPROBAR(!se_ve(t, 1) && atomic_load(&paradas) == 2, "las paradas son %d", atomic_load(&paradas));
+        abrir();
+        ESPERAR(se_ve(t, 1));
+        ESPERAR(hay(t, 0) & hay(t, 1));
+        atomic_store(&paginas_no, 0);
+        kv_teselas_liberar(t);
+    }
+}
+
 static void escribir(const char *ruta, const uint8_t *b, size_t n) {
     FILE *f = fopen(ruta, "wb");
     if (!f || fwrite(b, 1, n, f) != n || fclose(f)) abort();
@@ -303,6 +348,7 @@ int main(void) {
     doc = kv_doc_abrir(ruta, NULL);
     if (!doc) abort();
     miniaturas();
+    las_dos();
     kv_doc_cerrar(doc);
     size_t nv, nn;
     uint8_t *viejo = grande(' ', &nv), *nuevo = grande('x', &nn);

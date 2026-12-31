@@ -737,24 +737,26 @@ void kv_lectura_dejar(kv_doc *d) {
 }
 
 int kv_dibujo_tomar(kv_doc *d, bool primera, kv_prisa prisa) {
+    const bool se_mira = prisa == KV_A_LA_VISTA || prisa == KV_VISTA_APARTE;
     pthread_mutex_lock(&d->mu_bp);
     int i;
     for (;;) {
         /* un motor ajeno va con bp[0]: si parte de las teselas las hiciera KriptaPDF, no casarían */
         bool solo0 = primera || d->ajeno || d->bp1_fallo;
         bool fondo = d->de_fondo[0] || d->de_fondo[1];
-        if (prisa == KV_MINIATURA_APARTE && fondo && !solo0 && !d->ocupado[2]) {
+        bool aparte = prisa == KV_MINIATURA_APARTE || (prisa == KV_VISTA_APARTE && d->ocupado[0] && d->ocupado[1]);
+        if (aparte && fondo && !solo0 && !d->ocupado[2]) {
             i = 2;
             break;
         }
         i = !d->ocupado[0] ? 0 : !solo0 && !d->ocupado[1] ? 1 : -1;
-        bool espera = (prisa != KV_A_LA_VISTA && fondo) ||
+        bool espera = (!se_mira && fondo) ||
                       (prisa == KV_PORTADA && (d->ocupado[0] || d->ocupado[1] || d->ocupado[2]));
         if (i >= 0 && !espera) break;
         pthread_cond_wait(&d->cv_bp, &d->mu_bp);
     }
     d->ocupado[i] = true;
-    d->de_fondo[i] = prisa != KV_A_LA_VISTA;
+    d->de_fondo[i] = !se_mira;
     pthread_mutex_unlock(&d->mu_bp);
     const unsigned faltas = kv_faltas();
     if (!d->bp[i] && (d->bp[i] = abrir_motor(d)) && kv_faltas() != faltas) { /* a medias, dibujaría mal hasta cerrar el documento */
@@ -767,7 +769,7 @@ int kv_dibujo_tomar(kv_doc *d, bool primera, kv_prisa prisa) {
     }
     if (i == 2) { /* no hay memoria para otra: a esperar, como las demás */
         kv_dibujo_dejar(d, 2);
-        return kv_dibujo_tomar(d, false, KV_MINIATURA);
+        return kv_dibujo_tomar(d, false, se_mira ? KV_A_LA_VISTA : KV_MINIATURA);
     }
     pthread_mutex_lock(&d->mu_bp);
     d->bp1_fallo = true;

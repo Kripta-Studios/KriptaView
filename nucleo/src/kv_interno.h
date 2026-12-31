@@ -23,8 +23,8 @@ typedef struct kv_llave {
 /* Un kv_doc abre el fichero en el motor hasta cuatro veces: las de `bp` solo dibujan y `bt` lee texto, enlaces e
  * índice. Los topes por página del motor son del documento, no de la llamada, así que mezclarlos en uno haría que sacar
  * texto gastase el presupuesto del dibujo. `bp[1]` se abre si piden un dibujo con otro en marcha: el motor no se puede
- * interrumpir, y sin ella una página que tarda segundos dejaría en blanco a las demás. `bp[2]` es de las miniaturas, mientras
- * haya una que tarda (KV_MINIATURA_APARTE). */
+ * interrumpir, y sin ella una página que tarda segundos dejaría en blanco a las demás. `bp[2]`, mientras tarda una miniatura,
+ * es de las demás, o de lo que se mira si también tarda una página (KV_MINIATURA_APARTE, KV_VISTA_APARTE). */
 struct kv_doc {
     int fd;                    /* propio, para reabrir el mismo fichero aunque lo hayan sustituido; -1 en memoria */
     const uint8_t *datos;      /* si no es NULL, el motor lee de aquí y no de `fd` */

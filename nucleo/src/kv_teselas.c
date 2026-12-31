@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* Los anticipos y las miniaturas se dibujan de uno en uno. Si una miniatura
- * tarda, un tercer hilo va haciendo las demás; no toca nada que no sea eso, y
- * si tarda otra, espera: con dos basta para el equipo. Si hay dos páginas
+ * tarda, un tercer hilo va haciendo las demás, y si tarda otra, espera. Si lo
+ * que tarda además es una página, hace lo que se ve de las otras. Si hay dos páginas
  * a la vista van a la vez, o con pocos núcleos, cuando una tarda. Si lo que
  * tarda es la única que se ve, el segundo hilo hace mientras una vista rápida;
  * y en los documentos pesados se guardan vistas pequeñas de las vecinas, para
@@ -32,7 +32,7 @@ enum { BORRADOR, VISIBLE, ADELANTO, MINIATURA, PREVIA };
 #ifndef KV_PAGINA_PESADA
 #define KV_PAGINA_PESADA 25.0
 #endif
-/* Desde cuándo una miniatura no hace esperar a las demás (ms). */
+/* Desde cuándo una miniatura no hace esperar a las demás, ni ella y una página a lo que se mira (ms). */
 #ifndef KV_MINIATURA_LENTA
 #define KV_MINIATURA_LENTA 1000.0
 #endif
@@ -80,7 +80,7 @@ struct kv_teselas {
     pthread_cond_t trabajo;
     trabajador equipo[2];
     pthread_cond_t otras;       /* para `aparte`, que no debe quedarse con un aviso de los demás */
-    trabajador aparte;          /* solo si alguna miniatura ha tardado */
+    trabajador aparte;          /* solo si puede hacer falta: hay una miniatura en marcha, y algo más que hacer */
     bool parar, hay_apoyo, hay_aparte, sin_aparte;
     struct { int pagina; double ms; } lentas[MAX_LENTAS]; /* miniaturas que tardaron, y cuánto la última vez */
     int n_lentas;
@@ -290,17 +290,16 @@ static pedido *otra_mini(kv_teselas *t, double hasta) {
     return lenta;
 }
 
-/* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
- * el dibujo llega otro encuadre, se coteja su clave con la nueva cola.
- * Lo aplazado no estorba a las vistas pequeñas; `luego`: cuándo le toca. */
-static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
+/* Lo primero de la cola que se puede hacer mientras `otro` dibuja. Lo aplazado no estorba a las vistas pequeñas; `luego`: cuándo le toca.
+ * `aparte`: nada de la página que ya tarda, ni su vista rápida, que podría tardar igual y quitar el sitio a las otras. */
+static pedido *de_la_cola(kv_teselas *t, const trabajador *otro, double *luego, bool aparte) {
     pedido *mejor = NULL;
     double ahora = t->n || t->aplazar ? ahora_ms() : 0;
     *luego = 0;
     if (t->aplazar && ahora >= t->reanudar) t->aplazar = false;
     for (int i = 0; i < t->n; i++) {
         pedido *p = t->cola + i;
-        if (!puede(t, otro, p) || (otro->pagina == p->p.pagina && iguales(p, &otro->haciendo))) continue;
+        if (!puede(t, otro, p) || haciendose(otro, p) || haciendose(&t->aparte, p) || (aparte && p->p.pagina == otro->pagina)) continue;
         double desde = turno(t, otro, p);
         if (desde > ahora) {
             if (*luego == 0 || desde < *luego) *luego = desde;
@@ -308,6 +307,13 @@ static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
         }
         if (!mejor || antes(p, mejor)) mejor = p;
     }
+    return mejor;
+}
+
+/* No se quita el trabajo en curso de la cola hasta publicarlo. Si durante
+ * el dibujo llega otro encuadre, se coteja su clave con la nueva cola. */
+static pedido *siguiente(kv_teselas *t, const trabajador *otro, double *luego) {
+    pedido *mejor = de_la_cola(t, otro, luego, false);
     if (mejor) return mejor;
     if (t->n_mini && t->aplazar) *luego = t->reanudar;
     else if (otro->pagina < 0 && (mejor = otra_mini(t, INFINITY))) return mejor;
@@ -534,29 +540,50 @@ static void hacer(kv_teselas *t, trabajador *yo, pedido p, bool en_paralelo) {
     }
 }
 
-/* Mientras una miniatura tarda, las demás. De las que ya se sabe que tardan, solo las que acaban pronto, y después de las rápidas. */
+/* Mientras una miniatura tarda, las demás. De las que ya se sabe que tardan, solo las que acaban pronto, y después de las rápidas.
+ * Y si además tarda lo que hace el otro, primero lo que se ve de las demás páginas: no queda nadie para ellas. */
 static void *apartado(void *ctx) {
     trabajador *yo = ctx;
     kv_teselas *t = yo->t;
     pthread_mutex_lock(&t->mu);
     while (!t->parar) {
-        double toca = INFINITY;
-        for (int i = 0; i < 2; i++)
-            if (t->equipo[i].pagina >= 0 && t->equipo[i].haciendo.clase == MINIATURA) toca = t->equipo[i].empezo + KV_MINIATURA_LENTA;
-        pedido *q = isfinite(toca) ? otra_mini(t, KV_LENTA_APARTE) : NULL;
-        if (!q) {
+        pedido *mini = NULL, *vista = NULL;
+        double toca_mini = INFINITY, toca_vista = INFINITY;
+        for (int i = 0; i < 2; i++) {
+            const trabajador *lento = t->equipo + i, *otro = t->equipo + !i;
+            if (lento->pagina < 0 || lento->haciendo.clase != MINIATURA) continue;
+            const double toca = lento->empezo + KV_MINIATURA_LENTA;
+            double luego = 0;
+            if (otro->pagina >= 0) vista = de_la_cola(t, otro, &luego, true);
+            if (vista || luego > 0) toca_vista = fmax(fmax(toca, otro->empezo + KV_MINIATURA_LENTA), vista ? 0 : luego);
+            mini = otra_mini(t, KV_LENTA_APARTE);
+            if (mini) toca_mini = t->aplazar ? fmax(toca, t->reanudar) : toca;
+        }
+        const double toca = fmin(toca_vista, toca_mini);
+        if (!isfinite(toca)) {
             pthread_cond_wait(&t->otras, &t->mu);
             continue;
         }
-        if (kv_cond_esperar(&t->mu, &t->otras, instante(t->aplazar ? fmax(toca, t->reanudar) : toca))) continue;
-        pedido p = *q;
-        p.p.prisa = KV_MINIATURA_APARTE;
+        if (kv_cond_esperar(&t->mu, &t->otras, instante(toca))) continue;
+        const bool se_mira = toca_vista <= fmax(toca, ahora_ms());
+        if (se_mira && !vista) continue; /* le acaba de tocar */
+        pedido p = se_mira ? *vista : *mini;
+        p.p.prisa = se_mira ? KV_VISTA_APARTE : KV_MINIATURA_APARTE;
         yo->haciendo = p;
         yo->pagina = p.p.pagina;
         hacer(t, yo, p, true);
     }
     pthread_mutex_unlock(&t->mu);
     return NULL;
+}
+
+static void llamar_al_aparte(kv_teselas *t) {
+    if (t->hay_aparte) {
+        pthread_cond_signal(&t->otras);
+    } else if (!t->sin_aparte) {
+        t->hay_aparte = kv_hilo(&t->aparte.hilo, apartado, &t->aparte);
+        t->sin_aparte = !t->hay_aparte;
+    }
 }
 
 static void *trabajar(void *ctx) {
@@ -582,8 +609,7 @@ static void *trabajar(void *ctx) {
         }
         if (!candidato && !t->hay_aparte && !t->sin_aparte && otro->pagina >= 0 && otro->haciendo.clase == MINIATURA && otra_mini(t, KV_LENTA_APARTE)) {
             if (kv_cond_esperar(&t->mu, &t->trabajo, instante(otro->empezo + KV_MINIATURA_LENTA))) continue;
-            t->hay_aparte = kv_hilo(&t->aparte.hilo, apartado, &t->aparte);
-            t->sin_aparte = !t->hay_aparte;
+            llamar_al_aparte(t);
             continue;
         }
         if (!candidato && t->por_devolver && otro->pagina < 0) {
@@ -607,6 +633,7 @@ static void *trabajar(void *ctx) {
         yo->haciendo = p;
         yo->pagina = p.p.pagina;
         if (!plazo(&yo->limite, t->espera)) yo->limite = (struct timespec){0};
+        if (en_paralelo && otro->haciendo.clase == MINIATURA) llamar_al_aparte(t); /* si tardan los dos, nadie más podría crearlo */
         /* Con una miniatura, el otro se despierta para ver si tarda; o ya hay quien lo mire. */
         const bool vigilar = p.clase == MINIATURA && otra_mini(t, KV_LENTA_APARTE);
         if (vigilar && t->hay_aparte) pthread_cond_signal(&t->otras);
@@ -1002,6 +1029,7 @@ int kv_teselas_fotograma(kv_teselas *t, const kv_fotograma *f, kv_pieza *piezas,
     pedir_previas(t, f, visibles, queda);
     if (listas_n) memcpy(piezas + fondos_n, listas, (size_t)listas_n * sizeof(*piezas));
     if (t->n || t->n_previas || t->libres) pthread_cond_signal(&t->trabajo);
+    if (t->n && t->hay_aparte) pthread_cond_signal(&t->otras);
     pthread_mutex_unlock(&t->mu);
     return fondos_n + listas_n;
 }
