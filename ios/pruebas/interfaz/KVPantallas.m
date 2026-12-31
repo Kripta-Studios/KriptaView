@@ -412,8 +412,12 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self pulsa:@"Ajustes de lectura"];
     [self foto:@"94 letra grande, ajustes"];
     [self cierra:@"Colores de la página"];
-    [self mas:@"Propiedades"];
-    [self foto:@"95 letra grande, propiedades"];
+    [self mas:nil];
+    [self foto:@"95 letra grande, menú"];
+    if (![self una:@"Propiedades"].hittable) [self arrastra:0.7 y:0.6 a:0.7 y:0.2]; /* no cabe entero: se desplaza */
+    [self pulsa:@"Propiedades"];
+    [self esta:@"Título"];
+    [self foto:@"95b letra grande, propiedades"];
     [self cierra:@"Título"];
     [self pulsa:@"Atrás"];
     [self foto:@"96 letra grande, inicio"];
