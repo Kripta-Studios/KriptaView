@@ -520,6 +520,11 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     if (!_iPad) return;
     [self abrir];
     [self apaisado];
+    /* Primero, teclas sueltas: al volver a arrancar la aplicación, la primera combinación llega del simulador sin ⌘ ni ⌥. */
+    [_app typeKey:XCUIKeyboardKeyRightArrow modifierFlags:0];
+    [self enPagina:2];
+    [_app typeKey:XCUIKeyboardKeyLeftArrow modifierFlags:0];
+    [self enPagina:1];
     [_app typeKey:@"s" modifierFlags:XCUIKeyModifierCommand | XCUIKeyModifierOption]; /* el panel */
     [self esta:@"Marcadores"];
     [self foto:@"A1 panel lateral"];
