@@ -1586,6 +1586,13 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
         if (g.state == UIGestureRecognizerStateEnded && ![self pulsarNota:p margen:0]) [_oyente alTocar];
     }
 }
+/* Lo que hay bajo el otro botón del ratón: el enlace o, si es texto, la palabra, que queda seleccionada. */
+- (KVEnlace *)senalar:(CGPoint)p {
+    KVEnlace *e = _seleccion.hay ? nil : [self enlaceEn:p margen:0];
+    if (!e && !_seleccion.hay && [self ratonSelecciona:p]) [self seleccionarEn:p];
+    _manejo = M_NADA;
+    return e;
+}
 - (void)secundario:(UITapGestureRecognizer *)g {
     if (_mano != KVLeer || !self.listo) return;
     CGPoint p = [g locationInView:self];
@@ -1594,9 +1601,7 @@ static CFTimeInterval ya(void) { return CACurrentMediaTime(); }
         return;
     }
     [self becomeFirstResponder];
-    KVEnlace *e = _seleccion.hay ? nil : [self enlaceEn:p margen:0];
-    if (!e && !_seleccion.hay && [self ratonSelecciona:p]) [self seleccionarEn:p];
-    _manejo = M_NADA;
+    KVEnlace *e = [self senalar:p];
     if (_seleccion.hay) [_oyente alSeleccionar:YES];
     else [_oyente alSecundario:p enlace:e];
 }

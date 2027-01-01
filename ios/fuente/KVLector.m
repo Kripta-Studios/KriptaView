@@ -156,7 +156,6 @@ static void sombra(UIView *v) {
     int _paginaAntes;
     NSTimeInterval _g;                  /* la primera «g» de «gg» */
     KVEnlace *_secundario;              /* el del menú del otro botón */
-    CGPoint _secundarioEn;
 }
 
 - (instancetype)initCon:(NSURL *)u {
@@ -1037,7 +1036,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
 }
 - (CGRect)editMenuInteraction:(UIEditMenuInteraction *)i targetRectForConfiguration:(UIEditMenuConfiguration *)c {
     (void)i;
-    if ([(id)c.identifier isEqual:SECUNDARIO]) return (CGRect){_secundarioEn, {1, 1}};
+    if ([(id)c.identifier isEqual:SECUNDARIO] || !_vista.seleccion.hay) return (CGRect){c.sourcePoint, {1, 1}};
     CGRect r = _vista.cajaSeleccion;
     return CGRectIsNull(r) ? CGRectMake(0, _vista.bounds.size.height / 2, _vista.bounds.size.width, 1) : r;
 }
@@ -1048,6 +1047,11 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     (void)i;
     (void)v;
     if ([(id)c.identifier isEqual:SECUNDARIO]) return [self menuSecundario];
+    if (!_vista.seleccion.hay) { /* el sistema atiende por su cuenta al otro botón del ratón, antes o después que nosotros */
+        if (![self hayMenuSecundario]) return [UIMenu menuWithChildren:@[]];
+        _secundario = [_vista senalar:c.sourcePoint];
+        if (!_vista.seleccion.hay) return [self menuSecundario];
+    }
     __weak KVLector *yo = self;
     KVPagina *p = _vista;
     KVAnotador *an = _anotador;
@@ -1078,11 +1082,11 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     [r addObject:[self accion:L(@"seleccionar_todo") imagen:nil al:^{ [p seleccionarPagina]; }]];
     return [UIMenu menuWithChildren:r];
 }
+- (BOOL)hayMenuSecundario { return self.abierto && !_hoja && !_anotador.activo && !_presentando; }
 /* Con el otro botón del ratón donde no hay texto: lo del enlace, o lo de la página. */
 - (void)alSecundario:(CGPoint)p enlace:(KVEnlace *)e {
-    if (!self.abierto || _hoja || _anotador.activo) return;
+    if (![self hayMenuSecundario]) return;
     _secundario = e;
-    _secundarioEn = p;
     [_menuTexto presentEditMenuWithConfiguration:[UIEditMenuConfiguration configurationWithIdentifier:SECUNDARIO sourcePoint:p]];
 }
 - (UIMenu *)menuSecundario {

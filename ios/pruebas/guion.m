@@ -282,12 +282,23 @@ void KVGuionEmpezar(UIWindow *w) {
             }
             printf("  a %s%s\n", object_getClassName(w), [[a valueForKey:@"active"] boolValue] ? "" : ", sin estar delante");
 #endif
-        } else if ([q isEqual:@"secundario"]) { /* secundario X Y: lo que ofrece ahí el otro botón del ratón */
-            CGPoint x = CGPointMake(p[0].doubleValue, p[1].doubleValue);
-            id n = ((id (*)(id, SEL, CGPoint, CGFloat))objc_msgSend)(v, NSSelectorFromString(@"enlaceEn:margen:"), x, 0);
-            [(id<KVPaginaOyente>)self.lector alSecundario:x enlace:n];
-            UIMenu *m = [self.lector performSelector:NSSelectorFromString(@"menuSecundario")];
-            printf("  %s: %s\n", n ? "enlace" : "página", [[m.children valueForKey:@"title"] componentsJoinedByString:@" | "].UTF8String);
+#if TARGET_OS_MACCATALYST
+        } else if ([q isEqual:@"boton"]) { /* boton X Y: el otro botón del ratón de verdad, solo para esta aplicación */
+            id a = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"NSApplication"), NSSelectorFromString(@"sharedApplication"));
+            id w = [a valueForKey:@"keyWindow"] ?: [[a valueForKey:@"windows"] firstObject];
+            CGRect c = [[w valueForKeyPath:@"contentView.frame"] CGRectValue];
+            CGPoint x = CGPointMake(p[0].doubleValue * c.size.width / _w.bounds.size.width, c.size.height - p[1].doubleValue * c.size.height / _w.bounds.size.height);
+            for (NSUInteger k = 3; k < 5; k++) { /* pulsar y soltar */
+                id ev = ((id (*)(id, SEL, NSUInteger, CGPoint, NSUInteger, double, NSInteger, id, NSInteger, NSInteger, float))objc_msgSend)(NSClassFromString(@"NSEvent"),
+                    NSSelectorFromString(@"mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+                    k, x, 0, NSProcessInfo.processInfo.systemUptime, [[w valueForKey:@"windowNumber"] integerValue], nil, 1, 1, k == 3 ? 1 : 0);
+                ((void (*)(id, SEL, id))objc_msgSend)(w, NSSelectorFromString(@"sendEvent:"), ev);
+            }
+#endif
+        } else if ([q isEqual:@"secundario"]) { /* secundario X Y: lo que ofrece ahí el otro botón del ratón, pedido como lo pide el sistema */
+            UIEditMenuConfiguration *c = [UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:CGPointMake(p[0].doubleValue, p[1].doubleValue)];
+            UIMenu *m = [(id<UIEditMenuInteractionDelegate>)self.lector editMenuInteraction:[self.lector valueForKey:@"menuTexto"] menuForConfiguration:c suggestedActions:@[]];
+            printf("  %s\n", [[m.children valueForKey:@"title"] componentsJoinedByString:@" | "].UTF8String);
         } else if ([q isEqual:@"primero"]) { /* desde que se pide abrir hasta que la primera página está nítida */
             double t0 = ya();
             [(id)_w.windowScene.delegate performSelector:NSSelectorFromString(@"abrir:") withObject:[NSURL fileURLWithPath:r]];

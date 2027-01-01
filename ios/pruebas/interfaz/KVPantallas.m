@@ -546,7 +546,13 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand];
     [self esta:@"Ajustes de lectura"];
     [[self punto:0.93 y:0.5] rightClick]; /* al lado de la página: ni texto ni barras */
-    [self esta:@"Toda la página"];
+    [self esta:@"Añadir o quitar marcador"];
+    [self noEsta:@"Resaltar en amarillo"]; /* no hay nada seleccionado */
     [self foto:@"A6 botón secundario"];
+    [[self punto:0.93 y:0.3] tap];
+    [self noEsta:@"Añadir o quitar marcador"];
+    [[self punto:0.5 y:0.21] rightClick]; /* en el texto: selecciona la palabra */
+    [self esta:@"Resaltar en amarillo"];
+    [self foto:@"A7 botón secundario en el texto"];
 }
 @end

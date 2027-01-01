@@ -95,6 +95,7 @@ typedef NS_ENUM(NSInteger, KVMano) { KVLeer = 0, KVLapiz, KVPonerNota };
 @property (nonatomic, readonly) BOOL manejando;
 @property (nonatomic, strong, nullable) KVHallazgos *hallazgos;
 - (void)quitarSeleccion;
+- (KVEnlace *)senalar:(CGPoint)p;      /* lo que hay bajo el otro botón del ratón; si es texto, lo selecciona */
 - (void)seleccionarPagina;
 - (NSString *)textoSeleccionado;
 - (nullable NSData *)cuadrosSeleccion;          /* kv_cuad por renglón */
