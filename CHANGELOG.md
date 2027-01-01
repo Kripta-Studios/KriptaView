@@ -2,6 +2,10 @@
 
 Lo principal de cada versión. El detalle está en las notas enlazadas.
 
+## [2.4.1](docs/versiones/2.4.1.md)
+
+- Arreglado: al poner la web en un servidor con `sudo`, el guion no podía escribir el Caddyfile si era de otro usuario y su carpeta tenía el bit *sticky*. Lo deshacía todo y no quedaba puesta.
+
 ## [2.4](docs/versiones/2.4.0.md)
 
 - Nuevo: KriptaView en el navegador, en el ordenador y en el teléfono. Los PDF no salen del equipo, y se puede poner en un servidor propio.

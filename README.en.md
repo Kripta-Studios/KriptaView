@@ -4,7 +4,7 @@
 
 A light PDF reader for **macOS**, **Windows**, **Linux**, **Android**, **iPhone** and **iPad**, and for the browser, by Kripta Studios. It renders with the [KriptaPDF](https://github.com/Kripta-Studios/KriptaPDF) engine.
 
-> The current version is 2.4: [download it](https://github.com/Kripta-Studios/KriptaView/releases) or see [what is in it](docs/versiones/2.4.0.md) (in Spanish).
+> The current version is 2.4.1: [download it](https://github.com/Kripta-Studios/KriptaView/releases) or see [what is in it](docs/versiones/2.4.1.md) (in Spanish).
 
 ![KriptaView on Linux: outline and thumbnails next to the page](docs/capturas/linux-lectura.png)
 

@@ -5,7 +5,7 @@ import { h, svg, boton, botonTexto, dialogo, hoja, selector, interruptor, emblem
 import { Tema } from './vista.js';
 import { T, tamano, fecha, ingles } from './textos.js';
 
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 
 /* ---------- ajustes de lectura ---------- */
 

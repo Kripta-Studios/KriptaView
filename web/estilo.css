@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Los colores y las medidas de KriptaView 2.4.0 (linux/fuente/tema.c). */
+/* Los colores y las medidas de KriptaView 2.4.1 (linux/fuente/tema.c). */
 :root {
   color-scheme: light dark;
   --acento: light-dark(#4a4fa3, #c0c2ff); --sobre-acento: light-dark(#fff, #1b1f72); --suave-acento: light-dark(#e1e0ff, #33378a); --sobre-suave: light-dark(#1c1d4f, #e1e0ff);
