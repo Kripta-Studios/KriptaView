@@ -17,8 +17,8 @@ if [ -n "$quitar" ]; then
   if [ -n "$ensayo" ]; then decir "Ensayo: se quitaría «import $FRAGMENTO» de $CADDYFILE y se recargaría Caddy"; exit 0; fi
   copiar_caddyfile
   grep -Ev "^[[:space:]]*import[[:space:]]+$FRAGMENTO([[:space:]]|\$)" "$copia" > "$tmp/Caddyfile"
-  cat "$tmp/Caddyfile" > "$CADDYFILE"
-  if ! recargar; then cat "$copia" > "$CADDYFILE"; recargar || true; morir "no se ha podido recargar: el Caddyfile está como estaba"; fi
+  escribir "$tmp/Caddyfile" "$CADDYFILE"
+  if ! recargar; then escribir "$copia" "$CADDYFILE"; recargar || true; morir "no se ha podido recargar: el Caddyfile está como estaba"; fi
   decir "KriptaView ya no está en el Caddyfile. Copia: $copia"
 else
   { [ -n "$anterior" ] && [ -d "$RAIZ/$anterior" ]; } || morir "no hay versión anterior"

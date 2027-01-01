@@ -48,8 +48,8 @@ habia_fragmento=; if [ -f "$FRAGMENTO" ]; then habia_fragmento=1; cp -p "$FRAGME
 deshacer() {
   trap - ERR INT TERM; set +e
   echo "Deshaciendo…" >&2
-  cat "$copia" > "$CADDYFILE"
-  if [ -n "$habia_fragmento" ]; then cat "$tmp/fragmento.antes" > "$FRAGMENTO"; else rm -f "$FRAGMENTO"; fi
+  escribir "$copia" "$CADDYFILE"
+  if [ -n "$habia_fragmento" ]; then escribir "$tmp/fragmento.antes" "$FRAGMENTO"; else rm -f "$FRAGMENTO"; fi
   if [ -n "$actual" ]; then enlazar "$actual" actual; else rm -f "$RAIZ/actual"; fi
   if [ -n "$anterior" ]; then enlazar "$anterior" anterior; else rm -f "$RAIZ/anterior"; fi
   if [ -n "${puesta:-}" ]; then rm -rf "$RAIZ/versiones/$version"; fi
@@ -68,7 +68,7 @@ fi
 if [ -n "$actual" ] && [ "$actual" != "versiones/$version" ]; then enlazar "$actual" anterior; fi
 enlazar "versiones/$version" actual; decir "actual → versiones/$version"
 if ! cmp -s "$tmp/fragmento" "$FRAGMENTO" || ! cmp -s "$tmp/Caddyfile" "$CADDYFILE"; then
-  cat "$tmp/fragmento" > "$FRAGMENTO"; chmod 644 "$FRAGMENTO"; cat "$tmp/Caddyfile" > "$CADDYFILE"
+  escribir "$tmp/fragmento" "$FRAGMENTO"; chmod 644 "$FRAGMENTO"; escribir "$tmp/Caddyfile" "$CADDYFILE"
   recargar; decir "Caddy recargado"
 fi
 foto > "$tmp/despues"

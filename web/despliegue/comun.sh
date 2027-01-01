@@ -22,6 +22,13 @@ suma() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256;
 # rename(2) sustituye el enlace de una vez: nadie ve un momento sin él. mv se metería dentro de la carpeta.
 enlazar() { ln -sfn "$1" "$RAIZ/.nuevo.$$" && perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$RAIZ/.nuevo.$$" "$RAIZ/$2"; }
 destino() { if [ -L "$RAIZ/$1" ]; then readlink "$RAIZ/$1"; fi; }
+# Cambia el contenido de $2 por el de $1, con el mismo dueño y los mismos permisos. Con «>» no vale: abre pidiendo crear el fichero, y eso
+# Linux se lo niega hasta a root si la carpeta tiene el bit «sticky» y el fichero es de otro (fs.protected_regular).
+escribir() {
+  perl -MFcntl -MErrno -e 'my ($de, $a) = @ARGV; local $/; open(my $e, "<", $de) or die "$de: $!\n"; my $t = <$e> // "";
+    my $s; sysopen($s, $a, O_WRONLY | O_TRUNC) or $!{ENOENT} && sysopen($s, $a, O_WRONLY | O_CREAT, 0644) or die "$a: $!\n";
+    print $s $t and close $s or die "$a: $!\n"' "$1" "$2"
+}
 existente() { local d=$1; while [ ! -d "$d" ]; do d=$(dirname "$d"); done; echo "$d"; }
 # shellcheck disable=SC2012
 modo() { ls -ldL "$1" | awk '{ print $1, $3, $4 }'; }   # permisos, dueño y grupo

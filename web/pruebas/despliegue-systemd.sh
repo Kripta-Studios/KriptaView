@@ -51,6 +51,9 @@ chmod 750 "$HOME"
 # Con registro en un fichero, que solo Caddy puede abrir
 sed 's|^\timport seguridad|&\n\tlog {\n\t\toutput file /var/log/caddy/acceso.log\n\t}|' "$t/original" > "$t/conlog"; cat "$t/conlog" > /etc/caddy/Caddyfile
 sudo systemctl reload caddy; curl -sk https://localhost/ >/dev/null; cp /etc/caddy/Caddyfile "$t/original"; l0=$(sudo stat -c '%U:%G %a' /var/log/caddy/acceso.log)
+# Y una carpeta en la que ni root puede abrir con «>» un fichero de otro
+sudo chmod 1775 /etc/caddy; sudo sysctl -qw fs.protected_regular=2
+ver "la carpeta del Caddyfile está protegida hasta de root" "! sudo sh -c ': >> /etc/caddy/Caddyfile' 2>/dev/null"
 export RAIZ=$srv; con=(sudo "RAIZ=$srv" "DOMINIO=$DOMINIO")
 "$D/desplegar.sh" --ensayo --rutas "$t/rutas" > "$t/s" 2>&1; r=$?; ver "en /srv y sin sudo, el ensayo lo pide" "[ $r = 1 ] && grep -q 'con sudo' $t/s && [ ! -e $srv ]"
 "${con[@]}" "$D/desplegar.sh" --ensayo --rutas "$t/rutas" > "$t/s" 2>&1; r=$?; ver "ensayo con sudo" "[ $r = 0 ] && [ ! -e $srv ] && cmp -s $t/original /etc/caddy/Caddyfile"; cat "$t/s"
