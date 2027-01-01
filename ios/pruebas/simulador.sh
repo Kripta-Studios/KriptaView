@@ -89,6 +89,20 @@ guion() {
     xcrun simctl terminate "$U" $PAQUETE 2>/dev/null
 }
 
+# En un simulador recién creado, el sistema tarda minutos en apuntar por primera vez lo que hay en «En mi iPhone». Hasta que acaba, el
+# selector enseña los ficheros, pero al elegir uno dice «El archivo no existe» (NSFileProviderError -1005), no avisa a la aplicación y se
+# queda abierto. Se abre Archivos para que empiece, y se espera a que lo diga.
+archivos_listo() {
+    local t=$SECONDS
+    xcrun simctl launch "$U" com.apple.DocumentsApp >/dev/null 2>&1
+    while ! xcrun simctl spawn "$U" log show --last 40m --style compact --predicate 'process == "LocalStorageFileProvider" AND eventMessage CONTAINS "index one batch: done"' 2>/dev/null | grep -q 'LocalStorageFileProvider\['; do # «log» repite el filtro
+        [ $((SECONDS - t)) -lt 600 ] || { mal "el sistema no acaba de preparar Archivos en $((SECONDS - t)) s"; return; }
+        sleep 5
+    done
+    xcrun simctl terminate "$U" com.apple.DocumentsApp 2>/dev/null
+    decir "Archivos preparado, $((SECONDS - t)) s"
+}
+
 interfaz() {
     instalar || return
     local docs
@@ -100,6 +114,7 @@ interfaz() {
     local solo=() t estas=${KV_SOLO:-} faltan=
     [ -n "$estas" ] || estas=$("$AQUI/partes.sh" ${KV_PARTE:+"$KV_PARTE"}) || { mal "el reparto de las pruebas"; return; }
     for t in $estas; do solo+=("-only-testing:KriptaViewPruebas/$t"); done
+    case " ${estas//$'\n'/ } " in *" KVArchivos "* | *Archivos/testAbrir* | *Archivos/testGuardar*) archivos_listo ;; esac
     con_tope "${KV_TOPE:-1200}" xcodebuild -project "$p/KriptaView.xcodeproj" -scheme KriptaViewApp -configuration Release -destination "platform=iOS Simulator,id=$U" \
         -derivedDataPath "$p/derivados" -resultBundlePath "$x" -parallel-testing-enabled NO ${solo[@]+"${solo[@]}"} test-without-building >"$S/interfaz.txt" 2>&1 || mal "interfaz"
     decir "interfaz: $(grep -E 'Executed [0-9]+ test' "$S/interfaz.txt" | tail -1 | sed 's/^[[:space:]]*//')"
@@ -109,7 +124,8 @@ interfaz() {
     done
     [ -z "$faltan" ] || mal "no han pasado:$faltan"
     grep -E "^Test Case .*(passed|failed)|error: " "$S/interfaz.txt" >"$S/interfaz-casos.txt"
-    xcrun simctl spawn "$U" log show --last 40m --style compact --predicate 'process == "KriptaView" AND eventMessage BEGINSWITH "kv: "' >"$S/aplicacion.txt" 2>/dev/null
+    xcrun simctl spawn "$U" log show --last 40m --style compact --predicate 'process == "KriptaView" AND (eventMessage BEGINSWITH "kv: " OR eventMessage CONTAINS "Could not resolve bookmark")' >"$S/aplicacion.txt" 2>/dev/null
+    ! grep -q "ERROR. Could not resolve bookmark" "$S/aplicacion.txt" || mal "el selector de Archivos no encuentra lo que se ha elegido: es del sistema (ver archivos_listo)"
     [ ! -d "$x" ] || xcrun xcresulttool export attachments --path "$x" --output-path "$S/interfaz-capturas" >/dev/null 2>&1
 }
 

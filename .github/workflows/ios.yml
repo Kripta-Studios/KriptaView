@@ -62,7 +62,7 @@ jobs:
         aparato: ${{ fromJSON((inputs.que == 'iphone' || startsWith(github.ref_name, 'ci/iphone')) && '["iphone"]' || (inputs.que == 'ipad' || startsWith(github.ref_name, 'ci/ipad')) && '["ipad"]' || '["iphone", "ipad"]') }}
         parte: [1, 2] # ios/pruebas/partes.txt
     runs-on: macos-26
-    timeout-minutes: 65
+    timeout-minutes: 80
     env:
       KV_PARTE: ${{ matrix.parte }}
       NUCLEO: ${{ matrix.aparato == 'iphone' && matrix.parte == 1 && 'nucleo' || '' }} # una vez basta
@@ -85,7 +85,7 @@ jobs:
           cat salida/pruebas-sim.txt 2>/dev/null || true
           [ $r = 0 ] && [ -f salida/.p ]
       - name: ${{ matrix.aparato }}, parte ${{ matrix.parte }}
-        timeout-minutes: 40 # más que la suma de los topes de dentro: se corta allí, en rojo y con los resultados guardados
+        timeout-minutes: 55 # más que la suma de los topes de dentro: se corta allí, en rojo y con los resultados guardados
         run: ios/pruebas/simulador.sh ${{ matrix.aparato }} salida/${{ matrix.aparato }} $NUCLEO $GUION interfaz
       - name: Registros
         if: always()
