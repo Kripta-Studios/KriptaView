@@ -9,7 +9,7 @@ function enorme() {
   let t = '%PDF-1.4\n'; const donde = o.map((x, i) => { const n = t.length; t += `${i + 1} 0 obj${x}endobj\n`; return n; }), x = t.length;
   return t + `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${donde.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
 }
-const espia = () => { const W = Worker; globalThis.obreros = []; globalThis.Worker = class extends W { constructor(...a) { super(...a); obreros.push(this); } postMessage(m, ...r) { const x = m?.datos?.modulo ?? m?.modulo; if (x) (globalThis.modulos ??= []).push(x); super.postMessage(m, ...r); } }; };
+const espia = () => { const W = Worker; globalThis.obreros = []; globalThis.Worker = class extends W { pendientes = new Set(); constructor(...a) { super(...a); obreros.push(this); this.addEventListener('message', ({ data }) => this.pendientes.delete(data.id)); } terminate() { this.pendientes.clear(); this.tirado = true; super.terminate(); } postMessage(m, ...r) { if (m?.id) this.pendientes.add(m.id); if (globalThis.atascar && (this.atascado ||= m?.op === 'texto' && !obreros.some(w => w.atascado))) return; const x = m?.datos?.modulo ?? m?.modulo; if (x) (globalThis.modulos ??= []).push(x); super.postMessage(m, ...r); } }; };
 const pag = p => p.v(() => kv.visor.vista.pagina);
 /** Dónde falta dibujo nítido en lo que se ve, tras cada cambio. */
 const huecos = p => p.v(async () => {
@@ -30,7 +30,13 @@ probar('casos', sitio, cuales, {
     await paso('tres Workers que se caen a la vez', async () => { await p.v(() => { for (const w of obreros.slice(0, 3)) w.onerror(new Event('error', { cancelable: true })); }); await p.keyboard.press('Home'); await p.waitForTimeout(150); await p.listo(); return p.v(async () => (await kv.visor.texto(7)).texto().length > 0); });
     await paso('y con cambios sin guardar, los cambios siguen', async () => { await p.v(() => { kv.ed.anadir({ pagina: 0, clase: 4, color: 1, texto: 'sigo aquí', caja: [10, 10, 34, 34] }); for (const w of [...obreros]) w.onerror(new Event('error', { cancelable: true })); }); await p.waitForTimeout(700); const t = await p.v(async () => { const b = await kv.app.conLosCambios(); return b.size; }); await p.v(() => { kv.ed.guardada = kv.ed.ahora; }); return t > mareas.length; });
     const q = await nueva({ iniciar: espia }); await q.clock.install(); await q.abrir(mareas);
-    await paso('un Worker atascado al leer', async () => { await q.v(() => { for (const w of obreros.slice(0, 1)) w.postMessage = () => {}; globalThis.quinta = kv.visor.texto(5); }); await q.clock.runFor(16000); await q.waitForTimeout(400); return q.v(async () => (await quinta).texto().length > 0); });
+    await paso('un Worker atascado al leer', async () => {
+      // El reloj, a pasos, y entre uno y otro se espera a los que sí trabajan: si saltara de golpe, también se les daría por atascados.
+      const trabajan = () => q.waitForFunction(() => obreros.every(w => w.atascado || !w.pendientes.size)), tirado = () => q.v(() => obreros.some(w => w.atascado && w.tirado));
+      await trabajan(); await q.v(() => { globalThis.atascar = true; globalThis.quinta = kv.visor.texto(5); }); await q.waitForFunction(() => obreros.some(w => w.atascado));
+      for (let i = 0; i < 32 && !await tirado(); i++) { await q.clock.runFor(500); await trabajan(); }
+      return q.v(async () => (await quinta).texto().length > 0 && obreros.filter(w => w.atascado && w.tirado).length === 1);
+    });
   },
   async pantallas(paso, n, nueva) {
     const p = await nueva({ deviceScaleFactor: 2 }); await p.abrir(mareas);
