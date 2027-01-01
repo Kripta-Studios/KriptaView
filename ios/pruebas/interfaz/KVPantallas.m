@@ -197,10 +197,10 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self esta:@"Versión"];
     [self foto:@"04 acerca de"];
     [self pulsa:@"KriptaPDF"]; /* de la lista de avisos */
-    [self noEsta:@"Versión"];
+    [self noEsta:@"Licencia y avisos de terceros"];
     [self foto:@"05 avisos"];
     [self pulsa:@"Atrás"];
-    [self esta:@"Versión"];
+    [self esta:@"Licencia y avisos de terceros"];
     [self pulsa:@"Atrás"];
     [self esta:@"Abrir PDF"];
     [[[self una:@"Mareas.pdf"] coordinateWithNormalizedOffset:CGVectorMake(0.94, 0.5)] tap]; /* sus tres puntos: para VoiceOver, la fila es una sola cosa */
@@ -545,8 +545,8 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self foto:@"A5 presentación"];
     [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand];
     [self esta:@"Ajustes de lectura"];
-    [[self punto:0.62 y:0.93] rightClick];
-    [self esta:@"Seleccionar todo"];
+    [[self punto:0.93 y:0.5] rightClick]; /* al lado de la página: ni texto ni barras */
+    [self esta:@"Toda la página"];
     [self foto:@"A6 botón secundario"];
 }
 @end

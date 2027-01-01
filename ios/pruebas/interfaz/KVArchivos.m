@@ -94,7 +94,8 @@ static const double PLAZO = 90;
     [self abrirArchivos];
     XCUIElement *atras = self.atras, *titulo = [self una:_app.staticTexts de:@[@"archivos.pdf"]];
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
-    [self espera:^BOOL { return self->_app.state != XCUIApplicationStateRunningForeground; } o:@"no pasa a segundo plano"];
+    /* así XCTest se entera del cambio: mirando «state» en un bucle, no */
+    [self espera:^BOOL { return [self->_app waitForState:XCUIApplicationStateRunningBackground timeout:1] || self->_app.state == XCUIApplicationStateRunningBackgroundSuspended; } o:@"no pasa a segundo plano"];
     [_app activate];
     [self espera:^BOOL { return atras.exists && titulo.exists; } o:@"al volver de segundo plano no está"];
     [self foto:@"archivos-5-vuelta"];
