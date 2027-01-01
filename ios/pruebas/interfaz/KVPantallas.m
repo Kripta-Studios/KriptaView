@@ -295,6 +295,7 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     XCUIElement *t = _app.textViews.firstMatch;
     if ([t waitForExistenceWithTimeout:5]) [t typeText:@"Con la Luna y el Sol"];
     [self foto:@"44 comentario"];
+    XCTAssertGreaterThan(t.frame.size.height, 100, @"apenas cabe una línea");
     [self pulsa:@"Hecho"];
     [self mas:@"Añadir una nota"];
     [self esta:@"Toca donde quieras la nota"];

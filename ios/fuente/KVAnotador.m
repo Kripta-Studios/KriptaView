@@ -23,7 +23,9 @@
     self.modalPresentationStyle = UIModalPresentationFormSheet;
     self.modalInPresentation = YES;
     self.preferredContentSize = CGSizeMake(420, 280);
-    self.sheetPresentationController.detents = @[[UISheetPresentationControllerDetent mediumDetent], [UISheetPresentationControllerDetent largeDetent]];
+    /* en el iPad, la media es media tarjeta: una línea para escribir */
+    UISheetPresentationControllerDetent *media = [UISheetPresentationControllerDetent mediumDetent], *entera = [UISheetPresentationControllerDetent largeDetent];
+    self.sheetPresentationController.detents = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone ? @[media, entera] : @[entera];
     self.sheetPresentationController.preferredCornerRadius = 28;
     return self;
 }
