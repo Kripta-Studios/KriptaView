@@ -61,7 +61,7 @@ static const double PLAZO = 40;
     /* cinco minutos ofreciendo volver: lo que dura de verdad, seis segundos, se puede ir en un solo paso de la prueba */
     [self arrancar:[NSString stringWithFormat:@"primero %@\ncambia duraVolver 300\n", _doc] con:mas];
     XCTAssert([self sale:[self una:@"Mareas.pdf"]], @"no se abre el documento");
-    XCTAssert([self sale:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS '1 de 24' OR label CONTAINS '1 of 24'"]].firstMatch], @"no está el documento");
+    XCTAssert([self sale:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Página 1 de 24' OR label BEGINSWITH 'Page 1 of 24'"]].firstMatch], @"no está el documento, o no por el principio");
 }
 - (void)abrir { [self abrirCon:nil]; }
 - (void)pausa:(double)s { [NSThread sleepForTimeInterval:s]; }
@@ -536,7 +536,7 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self esta:@"Quitar marcador"];
     [_app typeKey:@"f" modifierFlags:XCUIKeyModifierCommand];
     [self escribe:@"bahía" en:_app.textFields.firstMatch];
-    [self esta:@"1 de "];
+    [self esta:@"7 de 137"]; /* desde la página en la que se está: las seis primeras quedan en la anterior */
     [self foto:@"A4 buscar con teclado"];
     [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand]; /* como Esc, que XCTest no entrega a ninguna aplicación en el simulador */
     [self esta:@"Atrás"]; /* la barra de siempre */

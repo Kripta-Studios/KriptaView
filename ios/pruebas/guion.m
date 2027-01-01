@@ -176,6 +176,7 @@ void KVGuionEmpezar(UIWindow *w) {
                 x.marcas = [KVMarcas new];
                 [KVAlmacen.comun quitar:x];
             }
+            dispatch_sync(KVFicheros(), ^{}); /* se quitan en esa cola: si lo siguiente se abre antes, hereda la página del que se ha borrado */
         } else if ([q isEqual:@"aspecto"]) { /* 1 claro, 2 oscuro; tampoco se guarda */
             _w.overrideUserInterfaceStyle = (UIUserInterfaceStyle)r.integerValue;
         } else if ([q isEqual:@"tema"]) { /* solo aquí: los ajustes los comparten todas las pasadas */
