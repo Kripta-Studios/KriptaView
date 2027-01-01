@@ -105,6 +105,21 @@ class Controles(unittest.TestCase):
         self.assertIn("KriptaView-ios.ipa", str(flujo("ios")["jobs"]["dispositivo"]))
         self.assertIn("KriptaView-ios.ipa", publicar)
 
+    def test_reparto_de_ios(self):
+        guion = RAIZ.parent / "ios/pruebas/partes.sh"
+        todas = subprocess.run([guion], capture_output=True, text=True)
+        self.assertEqual(todas.returncode, 0, todas.stderr)
+        trabajos = flujo("ios")["jobs"]
+        estrategia = trabajos["simulador"]["strategy"]
+        partes = [subprocess.run([guion, str(n)], capture_output=True, text=True, check=True).stdout.split()
+                  for n in estrategia["matrix"]["parte"]]
+        self.assertEqual(sorted(sum(partes, [])), sorted(todas.stdout.split()))
+        self.assertEqual(estrategia["fail-fast"], "false")
+        for trabajo in trabajos.values(): # publicar.yml recoge todo lo que se llame KriptaView-*
+            for paso in trabajo["steps"]:
+                nombre = str(paso.get("with", {}).get("name", ""))
+                self.assertTrue(nombre == "KriptaView-iOS" or not nombre.startswith("KriptaView-"), nombre)
+
     def ensayar_apt(self, respuestas, peticiones, exito):
         with tempfile.TemporaryDirectory() as carpeta:
             raiz = Path(carpeta)
