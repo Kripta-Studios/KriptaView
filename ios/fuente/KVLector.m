@@ -104,6 +104,7 @@ static void sombra(UIView *v) {
     NSArray<KVEntrada *> *_indice;
     BOOL _conCapas, _firmado, _firmaAceptada, _conPiezas;
     NSArray<KVAdjunto *> *_adjuntos;
+    double _duraVolver;                 /* segundos que se ofrece «Volver a la página»; lo cambian las pruebas */
     int _saltos, _vueltas;              /* cuántas veces se puede ir atrás y adelante */
 
     KVPagina *_vista;
@@ -275,6 +276,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    _duraVolver = 6;
     UIView *r = self.view;
     r.backgroundColor = KVPintura(KVMesa);
     __weak KVLector *yo = self;
@@ -940,7 +942,7 @@ static NSMutableSet<NSString *> *enUso(void) { /* las de las ventanas abiertas *
     _volverA.configuration = c;
     KVAparecer(_volverA, YES, 0.16);
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(quitarVolverA) object:nil];
-    if (!UIAccessibilityIsVoiceOverRunning()) [self performSelector:@selector(quitarVolverA) withObject:nil afterDelay:6];
+    if (!UIAccessibilityIsVoiceOverRunning()) [self performSelector:@selector(quitarVolverA) withObject:nil afterDelay:_duraVolver];
 }
 - (void)quitarVolverA { KVAparecer(_volverA, NO, 0.2); }
 - (void)volverSalto {
