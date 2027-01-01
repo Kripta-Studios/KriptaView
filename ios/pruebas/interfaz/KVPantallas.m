@@ -500,12 +500,12 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [_app typeText:@"bahía"];
     [self pausa:1.2];
     [self foto:@"A4 buscar con teclado"];
-    [_app typeKey:XCUIKeyboardKeyEscape modifierFlags:0];
+    [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand]; /* como Esc, que XCTest no entrega a ninguna aplicación en el simulador */
     [self esta:@"Atrás"]; /* la barra de siempre */
     [_app typeKey:@"p" modifierFlags:XCUIKeyModifierCommand | XCUIKeyModifierShift];
     [self pausa:1];
     [self foto:@"A5 presentación"];
-    [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand]; /* como Esc */
+    [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand];
     [self esta:@"Ajustes de lectura"];
     [[self punto:0.62 y:0.93] rightClick];
     [self pausa:0.8];

@@ -19,8 +19,6 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  QUE: ${{ inputs.que || github.ref_name }}
 defaults:
   run:
     shell: bash # con pipefail: si no, «| tee» se traga los fallos
@@ -49,39 +47,49 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with: {name: dispositivo, path: salida, retention-days: 14, compression-level: 1}
-  simulador:
+  reparto: # en segundos: que ninguna prueba de interfaz se quede fuera de las partes de «simulador»
     if: contains(fromJSON('["todo", "simulador", "iphone", "ipad"]'), inputs.que) || startsWith(github.ref_name, 'ci/todo') || startsWith(github.ref_name, 'ci/simulador') || startsWith(github.ref_name, 'ci/iphone') || startsWith(github.ref_name, 'ci/ipad')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - run: ios/pruebas/partes.sh
+  simulador:
+    needs: reparto
+    strategy: # con «dispositivo», cinco máquinas de macOS: las que GitHub da a la vez
+      fail-fast: false
+      matrix:
+        aparato: ${{ fromJSON((inputs.que == 'iphone' || startsWith(github.ref_name, 'ci/iphone')) && '["iphone"]' || (inputs.que == 'ipad' || startsWith(github.ref_name, 'ci/ipad')) && '["ipad"]' || '["iphone", "ipad"]') }}
+        parte: [1, 2] # ios/pruebas/partes.txt
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 65
+    env:
+      KV_PARTE: ${{ matrix.parte }}
+      NUCLEO: ${{ matrix.aparato == 'iphone' && matrix.parte == 1 && 'nucleo' || '' }} # una vez basta
+      GUION: ${{ matrix.parte == 2 && 'guion' || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: true
       - name: Compilar para el simulador
-        id: compilar
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           mkdir -p salida
           date +%s >salida/.desde
-          case $QUE in *ipad*) N='iPad Pro 11-inch (M5)' ;; *) N='iPhone 17' ;; esac
+          case ${{ matrix.aparato }} in ipad) N='iPad Pro 11-inch (M5)' ;; *) N='iPhone 17' ;; esac
           xcrun simctl boot "$N" & # va arrancando mientras se compila
-          ([ -n "${KV_SOLO:-}" ] || ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1 && touch salida/.p) &
+          ([ -z "$NUCLEO" ] || ios/compilar.sh pruebas-sim >salida/pruebas-sim.txt 2>&1 && touch salida/.p) &
           r=0
           KV_GUION=ON ios/compilar.sh simulador 2>&1 | tee salida/simulador.txt || r=1
           wait
           cat salida/pruebas-sim.txt 2>/dev/null || true
           [ $r = 0 ] && [ -f salida/.p ]
-      - name: iPhone
-        if: "!contains(env.QUE, 'ipad')"
-        timeout-minutes: 16
-        run: ios/pruebas/simulador.sh iphone salida/iphone nucleo guion interfaz
-      - name: iPad
-        if: "!cancelled() && steps.compilar.outcome == 'success' && !contains(env.QUE, 'iphone')"
-        timeout-minutes: 16
-        run: ios/pruebas/simulador.sh ipad salida/ipad guion interfaz
+      - name: ${{ matrix.aparato }}, parte ${{ matrix.parte }}
+        timeout-minutes: 40 # más que la suma de los topes de dentro: se corta allí, en rojo y con los resultados guardados
+        run: ios/pruebas/simulador.sh ${{ matrix.aparato }} salida/${{ matrix.aparato }} $NUCLEO $GUION interfaz
       - name: Registros
         if: always()
         run: cp ios/build/iphonesimulator/*.log salida/ 2>/dev/null || true
       - uses: actions/upload-artifact@v5
         if: always()
-        with: {name: simulador, path: salida, retention-days: 14}
+        with: {name: 'simulador-${{ matrix.aparato }}-${{ matrix.parte }}', path: salida, retention-days: 14}

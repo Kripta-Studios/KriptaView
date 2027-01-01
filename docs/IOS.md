@@ -24,7 +24,7 @@ ios/pruebas/simulador.sh iphone SALIDA nucleo guion interfaz           # las pas
 ios/compilar.sh xcode          # el proyecto, para firmar, instalar y archivar
 ```
 
-**En GitHub**, `.github/workflows/ios.yml` hace lo mismo en una máquina con macOS y deja el `.ipa` sin firmar, los registros y las capturas como artefactos. No sale con cada cambio, porque en un repositorio privado los minutos de macOS cuentan por diez: se lanza a mano o subiendo una rama `ci/dispositivo/…`, `ci/iphone/…`, `ci/ipad/…`, `ci/simulador/…` o `ci/todo/…`.
+**En GitHub**, `.github/workflows/ios.yml` hace lo mismo en una máquina con macOS y deja el `.ipa` sin firmar, los registros y las capturas como artefactos. Las pruebas de interfaz van en dos máquinas por aparato, según `ios/pruebas/partes.txt`; una prueba nueva tiene que estar en una de las dos. No sale con cada cambio, porque en un repositorio privado los minutos de macOS cuentan por diez: se lanza a mano o subiendo una rama `ci/dispositivo/…`, `ci/iphone/…`, `ci/ipad/…`, `ci/simulador/…` o `ci/todo/…`.
 
 En iOS una aplicación no puede generar código en marcha. El motor tiene que llevar el cambio de su rama `ios/sin-codigo-en-marcha`; si no lo lleva, `compilar.sh` se niega a compilar para el teléfono.
 

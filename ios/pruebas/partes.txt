@@ -1,0 +1,19 @@
+# En qué parte pasa cada prueba de interfaz. Las partes corren a la vez, cada una en su máquina, y tardan parecido.
+1 KVArchivos/testAbrirDesdeArchivos
+1 KVArchivos/testArranque
+1 KVArchivos/testGuardarCopia
+1 KVArchivos/testMenuSinTeclado
+1 KVPantallas/testInicio
+1 KVPantallas/testPaneles
+1 KVPantallas/testSeleccionYNotas
+2 KVPantallas/testAccesibilidad
+2 KVPantallas/testBuscar
+2 KVPantallas/testDibujar
+2 KVPantallas/testEnlacesYCompartir
+2 KVPantallas/testFormulario
+2 KVPantallas/testGiro
+2 KVPantallas/testInglesYOscuro
+2 KVPantallas/testIPad
+2 KVPantallas/testLectura
+2 KVPantallas/testLetraGrande
+2 KVPantallas/testOtrosDocumentos

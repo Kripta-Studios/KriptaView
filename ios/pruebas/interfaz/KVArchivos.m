@@ -35,11 +35,18 @@
     return YES;
 }
 - (XCUIElement *)atras { return [self una:_app.buttons de:@[@"Atrás"]]; }
+/* Al inicio: si quedó un documento abierto, la aplicación vuelve a él. */
+- (void)arrancar {
+    [_app launch];
+    XCUIElement *inicio = [self una:_app.buttons de:@[@"Abrir PDF"]];
+    for (int i = 0; i < 80 && !inicio.exists && !self.atras.exists; i++) [NSThread sleepForTimeInterval:0.25];
+    if (!inicio.exists) [self tocar:self.atras espera:5];
+    XCTAssert([inicio waitForExistenceWithTimeout:10], @"no sale el inicio");
+}
 /* Del inicio al documento, por el selector. */
 - (void)abrirArchivos {
-    [_app launch];
+    [self arrancar];
     XCUIElement *abrir = [self una:_app.buttons de:@[@"Abrir PDF"]];
-    XCTAssert([abrir waitForExistenceWithTimeout:20], @"no sale el inicio");
     [self foto:@"archivos-1-inicio"];
     [abrir tap];
     /* dentro del selector, y no en los recientes de la aplicación, que quedan detrás */
@@ -122,7 +129,7 @@
 }
 /* Un menú no saca el teclado: pasaba desde iOS 26. */
 - (void)testMenuSinTeclado {
-    [_app launch];
+    [self arrancar];
     XCTAssert([self tocar:[self una:_app.buttons de:@[@"Aspecto"]] espera:20], @"no está Aspecto");
     [NSThread sleepForTimeInterval:1.5];
     [self foto:@"menu-sin-teclado"];
