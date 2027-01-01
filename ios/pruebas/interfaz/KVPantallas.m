@@ -6,6 +6,9 @@
 #import <XCTest/XCTest.h>
 
 typedef NSString *T;
+/* Se espera a ver algo, no a que pase un rato. Lo normal es menos de un segundo; en las máquinas de GitHub, un solo paso de XCTest
+ * ha llegado a tardar 20. Solo se agota si aquello no llega a salir. */
+static const double PLAZO = 40;
 
 @interface KVPantallas : XCTestCase
 @end
@@ -36,6 +39,12 @@ typedef NSString *T;
     XCTAssert([NSFileManager.defaultManager copyItemAtPath:de toPath:a error:&e], @"%@", e);
     return a;
 }
+- (BOOL)hasta:(BOOL (^)(void))b {
+    for (NSDate *fin = [NSDate dateWithTimeIntervalSinceNow:PLAZO]; !b(); [self pausa:0.2])
+        if (fin.timeIntervalSinceNow < 0) return NO;
+    return YES;
+}
+- (BOOL)sale:(XCUIElement *)e { return e.exists || [e waitForExistenceWithTimeout:PLAZO]; }
 - (void)arrancar:(T)ordenes con:(NSArray<T> *)mas {
     T g = [_carpeta stringByAppendingPathComponent:@"guion.txt"];
     /* lo que se guarda entre pruebas, como al principio: que ninguna dependa de la anterior */
@@ -49,9 +58,10 @@ typedef NSString *T;
 }
 - (void)abrirCon:(NSArray<T> *)mas {
     _doc = [self copia:@"documento.pdf" como:@"Mareas.pdf"];
-    [self arrancar:[NSString stringWithFormat:@"primero %@\n", _doc] con:mas];
-    XCTAssert([[self una:@"Mareas.pdf"] waitForExistenceWithTimeout:20], @"no se abre el documento");
-    [self pausa:0.6];
+    /* cinco minutos ofreciendo volver: lo que dura de verdad, seis segundos, se puede ir en un solo paso de la prueba */
+    [self arrancar:[NSString stringWithFormat:@"primero %@\ncambia duraVolver 300\n", _doc] con:mas];
+    XCTAssert([self sale:[self una:@"Mareas.pdf"]], @"no se abre el documento");
+    XCTAssert([self sale:[_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS '1 de 24' OR label CONTAINS '1 of 24'"]].firstMatch], @"no está el documento");
 }
 - (void)abrir { [self abrirCon:nil]; }
 - (void)pausa:(double)s { [NSThread sleepForTimeInterval:s]; }
@@ -78,7 +88,7 @@ typedef NSString *T;
 }
 - (BOOL)esta:(T)s {
     XCUIElement *e = [self una:s];
-    BOOL si = [e waitForExistenceWithTimeout:5];
+    BOOL si = [self sale:e];
     if (!si) {
         [self falta:s];
         XCTFail(@"no está «%@»", s);
@@ -86,25 +96,25 @@ typedef NSString *T;
     return si;
 }
 - (void)noEsta:(T)s {
-    for (int i = 0; i < 20 && [self una:s].exists; i++) [self pausa:0.2];
-    XCTAssertFalse([self una:s].exists, @"sigue «%@»", s);
+    if ([self hasta:^BOOL { return ![self una:s].exists; }]) return;
+    [self falta:[@"quitar " stringByAppendingString:s]];
+    XCTFail(@"sigue «%@»", s);
 }
 - (BOOL)tocar:(XCUIElement *)e nombre:(T)s {
-    if ([e waitForExistenceWithTimeout:5]) {
-        if (e.hittable) [e tap];
-        else [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+    if ([self hasta:^BOOL { return e.exists && e.hittable; }]) {
+        [e tap];
         return YES;
     }
     [self falta:s];
-    XCTFail(@"no hay «%@»", s);
+    XCTFail(@"%@ «%@»", e.exists ? @"no se puede tocar" : @"no hay", s);
     return NO;
 }
 - (BOOL)pulsa:(T)s { return [self tocar:[self boton:s] nombre:s]; }     /* un botón */
 - (BOOL)elige:(T)s { return [self tocar:[self una:s] nombre:s]; }       /* lo que sea que se llame así */
 - (void)mas:(T)s {
     [self pulsa:@"Más opciones"];
-    [self pausa:0.4];
     if (s) [self pulsa:s];
+    else [self esta:@"Dibujar"];
 }
 - (XCUICoordinate *)punto:(double)x y:(double)y { return [_app coordinateWithNormalizedOffset:CGVectorMake(x, y)]; }
 - (void)arrastra:(double)x y:(double)y a:(double)x2 y:(double)y2 { [[self punto:x y:y] pressForDuration:0.05 thenDragToCoordinate:[self punto:x2 y:y2]]; }
@@ -128,7 +138,7 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
         CGRect con = [self una:@"Copiar"].frame, u = con;
         enFila([_app snapshotWithError:NULL], con, &u);
         [[[self punto:0 y:0] coordinateWithOffset:CGVectorMake(CGRectGetMidX(u) - _app.frame.origin.x, CGRectGetMidY(u) - _app.frame.origin.y)] tap];
-        [self pausa:0.7];
+        [self esta:s];
         [self foto:@"41 selección, más"];
     }
     [self elige:s];
@@ -137,15 +147,34 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     XCUIElement *e = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'Página ' AND label CONTAINS ' de 24'"]].firstMatch;
     if (![self tocar:e nombre:@"número de página"]) return;
     XCUIElement *t = _app.alerts.textFields.firstMatch;
-    if (![t waitForExistenceWithTimeout:5]) return XCTFail(@"no pregunta la página");
-    [self pausa:0.4]; /* selecciona lo que había */
-    [t typeText:n];
-    [_app.alerts.buttons[@"Ir"] tap];
-    [self pausa:0.8];
+    if (![self sale:t]) return XCTFail(@"no pregunta la página");
+    [t typeText:n]; /* en lugar de lo que había, que sale seleccionado */
+    if (![self hasta:^BOOL { return [t.value isEqual:n]; }]) XCTFail(@"pide la página «%@», y no «%@»", t.value, n);
+    [self tocar:_app.alerts.buttons[@"Ir"] nombre:@"Ir"];
+    [self sinAviso];
+}
+- (void)sinAviso {
+    if (![self hasta:^BOOL { return !self->_app.alerts.firstMatch.exists; }]) XCTFail(@"sigue el aviso");
+}
+/* Escribe en lo que se acaba de abrir para escribir. */
+- (void)escribe:(T)s en:(XCUIElement *)t {
+    if (![self sale:t]) {
+        [self falta:@"dónde escribir"];
+        XCTFail(@"no hay dónde escribir «%@»", s);
+        return;
+    }
+    [t typeText:s];
+}
+- (void)apaisado {
+    XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
+    XCTAssert([self hasta:^BOOL { return self->_app.frame.size.width > self->_app.frame.size.height; }], @"no gira");
+}
+- (void)vale:(T)campo valor:(T)v {
+    XCTAssert([self hasta:^BOOL { return [[self campo:campo].value isEqual:v]; }], @"«%@» vale «%@», y no «%@»", campo, [self campo:campo].value, v);
 }
 - (void)enPagina:(int)n {
     XCUIElement *e = [self boton:[NSString stringWithFormat:@"Página %d de 24", n]];
-    if (![e waitForExistenceWithTimeout:5]) XCTFail(@"no se ha ido a la página %d: %@", n, [self boton:@"Página "].label);
+    if (![self sale:e]) XCTFail(@"no se ha ido a la página %d: %@", n, [self boton:@"Página "].label);
 }
 
 /* ==================== Pantallas ==================== */
@@ -168,13 +197,17 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self esta:@"Versión"];
     [self foto:@"04 acerca de"];
     [self pulsa:@"KriptaPDF"]; /* de la lista de avisos */
+    [self noEsta:@"Versión"];
     [self foto:@"05 avisos"];
     [self pulsa:@"Atrás"];
+    [self esta:@"Versión"];
     [self pulsa:@"Atrás"];
+    [self esta:@"Abrir PDF"];
     [[[self una:@"Mareas.pdf"] coordinateWithNormalizedOffset:CGVectorMake(0.94, 0.5)] tap]; /* sus tres puntos: para VoiceOver, la fila es una sola cosa */
     [self esta:@"Quitar de recientes"];
     [self foto:@"06 menú de un reciente"];
     [self pulsa:@"Quitar de recientes"];
+    [self noEsta:@"Mareas.pdf"];
     [self foto:@"07 quitado"];
 }
 
@@ -182,7 +215,6 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self abrir];
     [self foto:@"10 lector"];
     [self mas:nil];
-    [self esta:@"Dibujar"];
     for (T s in @[@"Dibujar", @"Añadir una nota", @"Compartir", @"Imprimir", @"Capas", @"Adjuntos", @"Propiedades", @"Pantalla completa", @"Abrir otro documento"]) XCTAssert([self una:s].exists, @"en «Más» falta «%@»", s);
     [self foto:@"11 menú más"];
     [self pulsa:@"Propiedades"];
@@ -203,12 +235,13 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self pulsa:@"Añadir marcador"];
     [self esta:@"Quitar marcador"];
     [self irA:@"8"]; /* la etiqueta 8 es la página 10 */
-    [self enPagina:10];
-    [self esta:@"Volver a la página"];
     [self foto:@"16 ir y volver"];
+    [self enPagina:10];
+    [self irA:@"i"];
     [self pulsa:@"Volver a la página"];
-    [self enPagina:1];
+    [self enPagina:10];
     [self mas:@"Pantalla completa"];
+    [self noEsta:@"Ajustes de lectura"];
     [self foto:@"17 pantalla completa"];
     [[self punto:0.5 y:0.6] tap];
     [self esta:@"Ajustes de lectura"];
@@ -220,7 +253,8 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self abrir];
     [self pulsa:@"Añadir marcador"];
     [self pulsa:@"Páginas, índice y marcadores"];
-    [self pausa:1];
+    [self esta:@"Índice"];
+    [self pausa:1]; /* que dé tiempo a dibujar las miniaturas de la captura */
     [self foto:@"20 miniaturas"];
     [self pulsa:@"Índice"];
     [self esta:@"Capítulo 2"];
@@ -257,13 +291,13 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self abrir];
     [self pulsa:@"Buscar"];
     XCUIElement *t = _app.textFields.firstMatch;
-    XCTAssert([t waitForExistenceWithTimeout:5]);
-    [t typeText:@"puerto"];
-    [self pausa:1.5];
+    [self escribe:@"puerto" en:t];
+    [self esta:@"1 de "];
     [self foto:@"30 buscar"];
     [self pulsa:@"Resultado siguiente"];
+    [self esta:@"2 de "];
     [self pulsa:@"Resultado siguiente"];
-    XCTAssert([[self una:@"3 de "] waitForExistenceWithTimeout:5], @"no cuenta los resultados");
+    [self esta:@"3 de "];
     [self foto:@"31 tercer resultado"];
     [self pulsa:@"Más opciones"];
     [self esta:@"Palabras enteras"];
@@ -281,7 +315,7 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self abrir];
     [self irA:@"3"];
     XCUIElement *p = [_app.staticTexts matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS 'atracción'"]].firstMatch;
-    XCTAssert([p waitForExistenceWithTimeout:6], @"el texto de la página no se lee");
+    XCTAssert([self sale:p], @"el texto de la página no se lee");
     [[p coordinateWithNormalizedOffset:CGVectorMake(0.2, 0.5)] pressForDuration:0.8];
     [self esta:@"Copiar"];
     [self foto:@"40 selección"];
@@ -293,22 +327,24 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self foto:@"43 ficha de una nota"];
     [self pulsa:@"Comentar"];
     XCUIElement *t = _app.textViews.firstMatch;
-    if ([t waitForExistenceWithTimeout:5]) [t typeText:@"Con la Luna y el Sol"];
+    [self escribe:@"Con la Luna y el Sol" en:t];
     [self foto:@"44 comentario"];
     XCTAssertGreaterThan(t.frame.size.height, 100, @"apenas cabe una línea");
     [self pulsa:@"Hecho"];
+    XCTAssert([self hasta:^BOOL { return !t.exists; }], @"no se cierra el comentario");
     [self mas:@"Añadir una nota"];
     [self esta:@"Toca donde quieras la nota"];
     [self foto:@"45 poner una nota"];
     [[self punto:0.75 y:0.4] tap];
-    if ([t waitForExistenceWithTimeout:5]) [t typeText:@"Nota de prueba"];
+    [self escribe:@"Nota de prueba" en:t];
     [self foto:@"46 nota nueva"];
     [self pulsa:@"Hecho"];
+    XCTAssert([self hasta:^BOOL { return !t.exists; }], @"no se cierra la nota");
     [self foto:@"47 nota puesta"];
     [self pulsa:@"Atrás"];
     [self esta:@"¿Guardar los cambios?"];
     [self foto:@"48 ¿guardar?"];
-    [_app.alerts.buttons[@"Guardar"] tap];
+    [self tocar:_app.alerts.buttons[@"Guardar"] nombre:@"Guardar"];
     [self esta:@"Abrir PDF"];
     unsigned long long n = [NSFileManager.defaultManager attributesOfItemAtPath:_doc error:NULL].fileSize, antes = [NSFileManager.defaultManager attributesOfItemAtPath:[[@(__FILE__) stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"documento.pdf"] error:NULL].fileSize;
     XCTAssert(n > antes, @"no se ha guardado: %llu y %llu", antes, n);
@@ -337,8 +373,8 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self irA:@"1"];
     [self enPagina:3];
     [self tocar:[self campo:@"Nombre"] nombre:@"Nombre"];
-    XCUIElement *t = _app.textViews.firstMatch.exists ? _app.textViews.firstMatch : _app.textFields.firstMatch;
-    if ([t waitForExistenceWithTimeout:5]) [t typeText:@"Marina Costa"];
+    /* según el campo, de una línea o de varias */
+    [self escribe:@"Marina Costa" en:[[_app descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:[NSPredicate predicateWithFormat:@"elementType IN %@ AND hasKeyboardFocus == YES", @[@(XCUIElementTypeTextView), @(XCUIElementTypeTextField)]]].firstMatch];
     [self foto:@"60 campo de texto"];
     [self pulsa:@"Campo siguiente"];
     [self foto:@"61 campo siguiente"];
@@ -348,9 +384,8 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self foto:@"62 lista"];
     [self elige:@"Portugal"];
     [self tocar:[self campo:@"Acepto"] nombre:@"Acepto"];
-    [self pausa:0.5];
-    XCTAssertEqualObjects([self campo:@"Nombre"].value, @"Marina Costa");
-    XCTAssertEqualObjects([self campo:@"País"].value, @"Portugal");
+    [self vale:@"Nombre" valor:@"Marina Costa"];
+    [self vale:@"País" valor:@"Portugal"];
     [self foto:@"63 formulario relleno"];
 }
 
@@ -359,18 +394,17 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self elige:@"Enlace: https"];
     [self esta:@"¿Abrir el enlace?"];
     [self foto:@"70 enlace"];
-    [_app.alerts.buttons[@"Cancelar"] tap];
+    [self tocar:_app.alerts.buttons[@"Cancelar"] nombre:@"Cancelar"];
+    [self sinAviso];
     [self elige:@"Enlace a la página 10"];
     [self enPagina:10];
     [self mas:@"Compartir"];
-    [self pausa:3];
+    [self esta:@"Copiar"]; /* de la hoja del sistema, que tarda en salir */
     [self foto:@"71 compartir"];
-    XCUIElement *x = _app.buttons[@"Close"].exists ? _app.buttons[@"Close"] : _app.buttons[@"Cerrar"];
-    if (x.exists) [x tap];
-    else [[self punto:0.5 y:0.09] tap];
-    [self pausa:0.6];
+    [[self punto:0.5 y:0.09] tap];
+    [self noEsta:@"Copiar"];
     [self mas:@"Imprimir"];
-    [self pausa:4];
+    [self esta:@"Copias"]; /* también del sistema */
     [self foto:@"72 imprimir"];
 }
 
@@ -387,9 +421,8 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self foto:@"81 no se puede abrir"];
     [_app terminate];
     [self arrancar:[NSString stringWithFormat:@"primero %@\n", firmado] con:nil];
-    [self pausa:1];
     [self mas:@"Firmas digitales"];
-    [self pausa:1.5];
+    [self esta:@"La firma coincide con una versión anterior"];
     [self foto:@"82 firmas digitales"];
 }
 
@@ -397,13 +430,14 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
 
 - (void)testGiro {
     [self abrir];
-    XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
-    [self pausa:1.5];
+    [self apaisado];
     [self foto:@"90 apaisado"];
     [self pulsa:@"Ajustes de lectura"];
+    [self esta:@"Colores de la página"];
     [self foto:@"91 apaisado, ajustes"];
     [self cierra:@"Colores de la página"];
     [self pulsa:@"Atrás"];
+    [self esta:@"Abrir PDF"];
     [self foto:@"92 apaisado, inicio"];
 }
 
@@ -411,16 +445,21 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self abrirCon:@[@"-UIPreferredContentSizeCategoryName", @"UICTContentSizeCategoryAccessibilityXL"]];
     [self foto:@"93 letra grande, lector"];
     [self pulsa:@"Ajustes de lectura"];
+    [self esta:@"Colores de la página"];
     [self foto:@"94 letra grande, ajustes"];
     [self cierra:@"Colores de la página"];
     [self mas:nil];
     [self foto:@"95 letra grande, menú"];
-    if (![self una:@"Propiedades"].hittable) [self arrastra:0.7 y:0.6 a:0.7 y:0.2]; /* no cabe entero: se desplaza */
+    if (![self una:@"Propiedades"].hittable) { /* no cabe entero: se desplaza, con el dedo dentro del menú */
+        CGVector medio = CGVectorMake(0.5, 0.5);
+        [[[self boton:@"Capas"] coordinateWithNormalizedOffset:medio] pressForDuration:0.05 thenDragToCoordinate:[[self boton:@"Dibujar"] coordinateWithNormalizedOffset:medio]];
+    }
     [self pulsa:@"Propiedades"];
     [self esta:@"Título"];
     [self foto:@"95b letra grande, propiedades"];
     [self cierra:@"Título"];
     [self pulsa:@"Atrás"];
+    [self esta:@"Abrir PDF"];
     [self foto:@"96 letra grande, inicio"];
 }
 
@@ -431,6 +470,7 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self esta:@"Print"];
     [self foto:@"98 oscuro, menú en inglés"];
     [self pulsa:@"Properties"];
+    [self esta:@"Title"];
     [self foto:@"99 oscuro, propiedades en inglés"];
 }
 
@@ -461,11 +501,11 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     };
     mira(@"lector");
     [self pulsa:@"Ajustes de lectura"];
-    [self pausa:0.8];
+    [self esta:@"Colores de la página"];
     mira(@"ajustes");
     [self cierra:@"Colores de la página"];
     [self pulsa:@"Atrás"];
-    [self pausa:0.8];
+    [self esta:@"Abrir PDF"];
     mira(@"inicio");
     XCTAttachment *a = [XCTAttachment attachmentWithString:[v componentsJoinedByString:@"\n"]];
     a.name = @"accesibilidad";
@@ -479,10 +519,8 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
 - (void)testIPad {
     if (!_iPad) return;
     [self abrir];
-    XCUIDevice.sharedDevice.orientation = UIDeviceOrientationLandscapeLeft;
-    [self pausa:1.5];
+    [self apaisado];
     [_app typeKey:@"s" modifierFlags:XCUIKeyModifierCommand | XCUIKeyModifierOption]; /* el panel */
-    [self pausa:1];
     [self esta:@"Marcadores"];
     [self foto:@"A1 panel lateral"];
     [self pulsa:@"Zoom, "];
@@ -490,7 +528,6 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [self foto:@"A2 menú del zoom"];
     [self pulsa:@"Ajustar a la página"];
     [_app typeKey:XCUIKeyboardKeyRightArrow modifierFlags:0];
-    [self pausa:0.5];
     [self enPagina:2];
     [_app typeKey:@"0" modifierFlags:XCUIKeyModifierCommand];
     [self esta:@"Zoom, 100"];
@@ -498,18 +535,18 @@ static void enFila(id<XCUIElementSnapshot> e, CGRect con, CGRect *ultimo) {
     [_app typeKey:@"d" modifierFlags:XCUIKeyModifierCommand];
     [self esta:@"Quitar marcador"];
     [_app typeKey:@"f" modifierFlags:XCUIKeyModifierCommand];
-    [_app typeText:@"bahía"];
-    [self pausa:1.2];
+    [self escribe:@"bahía" en:_app.textFields.firstMatch];
+    [self esta:@"1 de "];
     [self foto:@"A4 buscar con teclado"];
     [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand]; /* como Esc, que XCTest no entrega a ninguna aplicación en el simulador */
     [self esta:@"Atrás"]; /* la barra de siempre */
     [_app typeKey:@"p" modifierFlags:XCUIKeyModifierCommand | XCUIKeyModifierShift];
-    [self pausa:1];
+    [self noEsta:@"Atrás"];
     [self foto:@"A5 presentación"];
     [_app typeKey:@"." modifierFlags:XCUIKeyModifierCommand];
     [self esta:@"Ajustes de lectura"];
     [[self punto:0.62 y:0.93] rightClick];
-    [self pausa:0.8];
+    [self esta:@"Seleccionar todo"];
     [self foto:@"A6 botón secundario"];
 }
 @end

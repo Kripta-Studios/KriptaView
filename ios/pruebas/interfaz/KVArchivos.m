@@ -3,6 +3,9 @@
  * deja ahí simulador.sh. El selector es de otro proceso y va en el idioma del sistema, no en el de la aplicación. */
 #import <XCTest/XCTest.h>
 
+/* Como en KVPantallas.m: se espera a ver algo. Arrancar el selector por primera vez le ha costado al sistema más de 20 segundos. */
+static const double PLAZO = 90;
+
 @interface KVArchivos : XCTestCase
 @end
 @implementation KVArchivos {
@@ -24,114 +27,124 @@
     for (NSString *n in nombres) [v addObject:[NSPredicate predicateWithFormat:@"label BEGINSWITH[c] %@ OR identifier BEGINSWITH[c] %@", n, n]];
     return [q matchingPredicate:[NSCompoundPredicate orPredicateWithSubpredicates:v]].firstMatch;
 }
-- (BOOL)tocar:(XCUIElement *)e espera:(double)s {
-    if (![e waitForExistenceWithTimeout:s] || !e.hittable) return NO;
-    [e tap];
+- (BOOL)hasta:(BOOL (^)(void))b {
+    for (NSDate *fin = [NSDate dateWithTimeIntervalSinceNow:PLAZO]; !b(); [NSThread sleepForTimeInterval:0.25])
+        if (fin.timeIntervalSinceNow < 0) return NO;
     return YES;
 }
-- (BOOL)dedo:(XCUIElement *)e espera:(double)s {
-    if (![e waitForExistenceWithTimeout:s]) return NO;
-    [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
-    return YES;
+/* Si no se cumple, lo que hay en pantalla, para saber por qué. */
+- (void)espera:(BOOL (^)(void))b o:(NSString *)mal {
+    if ([self hasta:b]) return;
+    [self foto:@"FALLO"];
+    NSLog(@"%@", _app.debugDescription);
+    XCTFail(@"%@", mal);
+}
+- (void)tocar:(XCUIElement *)e o:(NSString *)mal {
+    [self espera:^BOOL { return e.exists && e.hittable; } o:mal];
+    [e tap];
+}
+/* En el selector, que es de otro proceso: XCTest no espera a que se quede quieto ni sabe siempre si algo se puede tocar. */
+- (void)enSelector:(XCUIElement *)e alto:(double)y o:(NSString *)mal {
+    __block CGRect antes = CGRectNull;
+    [self espera:^BOOL {
+        CGRect r = e.exists ? e.frame : CGRectNull;
+        BOOL quieto = !CGRectIsEmpty(r) && CGRectEqualToRect(r, antes);
+        antes = r;
+        return quieto;
+    } o:mal];
+    [[e coordinateWithNormalizedOffset:CGVectorMake(0.5, y)] tap];
 }
 - (XCUIElement *)atras { return [self una:_app.buttons de:@[@"Atrás"]]; }
 /* Al inicio: si quedó un documento abierto, la aplicación vuelve a él. */
 - (void)arrancar {
     [_app launch];
-    XCUIElement *inicio = [self una:_app.buttons de:@[@"Abrir PDF"]];
-    for (int i = 0; i < 80 && !inicio.exists && !self.atras.exists; i++) [NSThread sleepForTimeInterval:0.25];
-    if (!inicio.exists) [self tocar:self.atras espera:5];
-    XCTAssert([inicio waitForExistenceWithTimeout:10], @"no sale el inicio");
+    XCUIElement *inicio = [self una:_app.buttons de:@[@"Abrir PDF"]], *atras = self.atras;
+    [self espera:^BOOL { return inicio.exists || atras.exists; } o:@"no arranca"];
+    if (!inicio.exists) [self tocar:atras o:@"no hay cómo volver"];
+    [self espera:^BOOL { return inicio.exists && inicio.hittable; } o:@"no sale el inicio"];
 }
 /* Del inicio al documento, por el selector. */
 - (void)abrirArchivos {
     [self arrancar];
-    XCUIElement *abrir = [self una:_app.buttons de:@[@"Abrir PDF"]];
     [self foto:@"archivos-1-inicio"];
-    [abrir tap];
+    [self tocar:[self una:_app.buttons de:@[@"Abrir PDF"]] o:@"no está «Abrir PDF»"];
     /* dentro del selector, y no en los recientes de la aplicación, que quedan detrás */
-    XCUIElement *doc = [self una:_app.collectionViews[@"File View"].cells de:@[@"archivos"]];
-    XCUIElement *cancelar = [self una:_app.buttons de:@[@"Cancelar", @"Cancel"]];
-    XCTAssert([cancelar waitForExistenceWithTimeout:20], @"no sale el selector");
-    [NSThread sleepForTimeInterval:1];
+    XCUIElement *carpeta = _app.collectionViews[@"File View"], *explorar = [self una:_app.tabBars.buttons de:@[@"Explorar", @"Browse"]];
+    XCUIElement *doc = [self una:carpeta.cells de:@[@"archivos"]];
+    XCUIElement *aqui = [self una:carpeta.cells de:@[@"KriptaView"]], *sitio = [self una:_app.cells de:@[@"En mi i", @"On My i", @"DOC.sidebar.item.On My", @"DOC.sidebar.item.En mi"]];
+    [self espera:^BOOL { return doc.exists || explorar.exists || sitio.exists; } o:@"no sale el selector"];
     [self foto:@"archivos-2-selector"];
-    if (!doc.exists) { /* no ha caído en la carpeta: hasta ella */
-        [self tocar:[self una:_app.buttons de:@[@"Explorar", @"Browse"]] espera:3];
-        if (![doc waitForExistenceWithTimeout:3]) {
-            [self tocar:[self una:_app.cells de:@[@"En mi i", @"On My i", @"DOC.sidebar.item.On My", @"DOC.sidebar.item.En mi"]] espera:5];
-            [self tocar:[self una:_app.collectionViews[@"File View"].cells de:@[@"KriptaView"]] espera:6];
-        }
+    if (!doc.exists && explorar.exists) [self enSelector:explorar alto:0.5 o:@"no está «Explorar»"]; /* en iPhone sale en «Recientes» */
+    /* suele caer en la carpeta de la aplicación; si no, hasta ella */
+    [self espera:^BOOL { return doc.exists || aqui.exists || sitio.exists; } o:@"el selector no enseña nada"];
+    if (!doc.exists && !aqui.exists) {
+        [self enSelector:sitio alto:0.5 o:@"no está «En mi iPhone»"];
+        [self espera:^BOOL { return aqui.exists; } o:@"no está la carpeta de la aplicación"];
     }
-    BOOL esta = [doc waitForExistenceWithTimeout:8];
+    if (aqui.exists) [self enSelector:aqui alto:0.25 o:@"no está la carpeta de la aplicación"];
+    [self espera:^BOOL { return doc.exists; } o:@"archivos.pdf no está en el selector"];
     [self foto:@"archivos-3-carpeta"];
-    if (!esta) NSLog(@"%@", _app.debugDescription);
-    XCTAssert(esta, @"archivos.pdf no está en el selector");
-    [doc tap];
+    [self enSelector:doc alto:0.25 o:@"archivos.pdf no está en el selector"]; /* en la miniatura */
+    /* se mira el título: «Atrás» también hay en el selector */
     XCUIElement *titulo = [self una:_app.staticTexts de:@[@"archivos.pdf"]];
-    BOOL abierto = [self.atras waitForExistenceWithTimeout:15];
-    [NSThread sleepForTimeInterval:1];
+    [self espera:^BOOL { return titulo.exists && !carpeta.exists; } o:@"no se abre"];
     [self foto:@"archivos-4-abierto"];
-    if (!abierto) NSLog(@"%@", _app.debugDescription);
-    XCTAssert(abierto && titulo.exists, @"no se abre");
 }
 - (void)testAbrirDesdeArchivos {
     [self abrirArchivos];
     XCUIElement *atras = self.atras, *titulo = [self una:_app.staticTexts de:@[@"archivos.pdf"]];
     [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
-    [NSThread sleepForTimeInterval:2];
+    [self espera:^BOOL { return self->_app.state != XCUIApplicationStateRunningForeground; } o:@"no pasa a segundo plano"];
     [_app activate];
-    BOOL abierto = [atras waitForExistenceWithTimeout:10];
+    [self espera:^BOOL { return atras.exists && titulo.exists; } o:@"al volver de segundo plano no está"];
     [self foto:@"archivos-5-vuelta"];
-    XCTAssert(abierto && titulo.exists, @"al volver de segundo plano no está");
-    XCTAssert([self tocar:atras espera:5], @"no hay cómo volver");
-    XCTAssert([[self una:_app.cells de:@[@"archivos.pdf"]] waitForExistenceWithTimeout:10], @"no queda en recientes");
+    [self tocar:atras o:@"no hay cómo volver"];
+    XCUIElement *reciente = [self una:_app.cells de:@[@"archivos.pdf"]];
+    [self espera:^BOOL { return reciente.exists; } o:@"no queda en recientes"];
     [self foto:@"archivos-6-recientes"];
 }
 /* «Guardar una copia» lleva lo escrito al sitio que se elige, y se sigue en la copia sin nada por guardar. */
 - (void)testGuardarCopia {
     [self abrirArchivos];
-    [self tocar:[self una:_app.buttons de:@[@"Más opciones"]] espera:5];
-    XCTAssert([self tocar:[self una:_app.buttons de:@[@"Añadir una nota"]] espera:5], @"no está «Añadir una nota»");
-    [NSThread sleepForTimeInterval:1];
+    XCUIElement *mas = [self una:_app.buttons de:@[@"Más opciones"]], *nota = [self una:_app.buttons de:@[@"Añadir una nota"]];
+    [self tocar:mas o:@"no está «Más opciones»"];
+    [self tocar:nota o:@"no está «Añadir una nota»"];
+    XCUIElement *pide = [self una:_app.staticTexts de:@[@"Toca donde quieras la nota"]];
+    [self espera:^BOOL { return pide.exists && !nota.exists; } o:@"no pide dónde va la nota"];
     [[_app coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.3)] tap];
     XCUIElement *t = _app.textViews.firstMatch;
-    XCTAssert([t waitForExistenceWithTimeout:5], @"no sale la nota");
+    [self espera:^BOOL { return t.exists; } o:@"no sale la nota"];
     [t typeText:@"Para la copia"];
-    [self tocar:[self una:_app.buttons de:@[@"Hecho"]] espera:5];
+    [self tocar:[self una:_app.buttons de:@[@"Hecho"]] o:@"no está «Hecho»"];
     XCUIElement *guardar = [_app.buttons matchingPredicate:[NSPredicate predicateWithFormat:@"label == 'Guardar'"]].firstMatch;
-    XCTAssert([guardar waitForExistenceWithTimeout:5], @"no hay nada por guardar");
-    [NSThread sleepForTimeInterval:0.5];
-    [self tocar:[self una:_app.buttons de:@[@"Más opciones"]] espera:5];
-    XCTAssert([self tocar:[self una:_app.buttons de:@[@"Guardar una copia"]] espera:5], @"no está «Guardar una copia»");
+    [self espera:^BOOL { return guardar.exists && !t.exists; } o:@"no hay nada por guardar"];
+    [self tocar:mas o:@"no está «Más opciones»"];
+    [self tocar:[self una:_app.buttons de:@[@"Guardar una copia"]] o:@"no está «Guardar una copia»"];
     XCUIElement *selector = _app.collectionViews[@"File View"];
-    BOOL sale = [selector waitForExistenceWithTimeout:20];
-    [NSThread sleepForTimeInterval:1.5];
+    [self espera:^BOOL { return selector.exists; } o:@"no sale el selector"];
     [self foto:@"copia-1-selector"];
-    if (!sale) NSLog(@"%@", _app.debugDescription);
-    /* el botón del selector: el del lector, debajo, se llama igual. Es de otro proceso, y XCTest no siempre sabe si se puede tocar */
-    XCUIElement *si = [self una:_app.navigationBars.buttons de:@[@"Guardar", @"Save", @"Mover", @"Move"]];
-    BOOL deja = [self dedo:si espera:5];
-    XCTAssert(deja, @"el selector no deja guardar");
+    /* el botón del selector: el del lector, debajo, se llama igual */
+    [self enSelector:[self una:_app.navigationBars.buttons de:@[@"Guardar", @"Save", @"Mover", @"Move"]] alto:0.5 o:@"el selector no deja guardar"];
     /* en esa carpeta ya hay uno con ese nombre */
-    [NSThread sleepForTimeInterval:1.5];
+    XCUIElement *ambos = [self una:_app.buttons de:@[@"Conservar ambos", @"Mantener ambos", @"Keep Both"]];
+    [self espera:^BOOL { return ambos.exists; } o:@"no pregunta qué hacer con el que ya estaba"];
     [self foto:@"copia-1b-repetido"];
-    if (![self dedo:[self una:_app.buttons de:@[@"Conservar ambos", @"Mantener ambos", @"Keep Both"]] espera:3]) NSLog(@"%@", _app.debugDescription);
-    for (int i = 0; i < 40 && (selector.exists || guardar.exists); i++) [NSThread sleepForTimeInterval:0.25];
+    [self enSelector:ambos alto:0.5 o:@"no deja conservar los dos"];
+    XCUIElement *atras = self.atras;
+    [self espera:^BOOL { return !selector.exists && !guardar.exists && atras.exists; } o:@"no se guarda la copia"];
     [self foto:@"copia-2-guardada"];
-    BOOL bien = !selector.exists && !guardar.exists && self.atras.exists;
-    if (!bien) NSLog(@"%@", _app.debugDescription);
-    XCTAssert(bien, @"no se guarda la copia");
-    [self tocar:self.atras espera:5];
-    XCUIElementQuery *v = [_app.cells matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'archivos'"]];
-    BOOL esta = [[v elementBoundByIndex:1] waitForExistenceWithTimeout:10]; /* el de antes y la copia */
+    [self tocar:atras o:@"no hay cómo volver"];
+    XCUIElement *otro = [[_app.cells matchingPredicate:[NSPredicate predicateWithFormat:@"label BEGINSWITH 'archivos'"]] elementBoundByIndex:1];
+    [self espera:^BOOL { return otro.exists; } o:@"la copia no queda en recientes"]; /* el de antes y la copia */
     [self foto:@"copia-3-recientes"];
-    XCTAssert(esta, @"la copia no queda en recientes");
 }
 /* Un menú no saca el teclado: pasaba desde iOS 26. */
 - (void)testMenuSinTeclado {
     [self arrancar];
-    XCTAssert([self tocar:[self una:_app.buttons de:@[@"Aspecto"]] espera:20], @"no está Aspecto");
-    [NSThread sleepForTimeInterval:1.5];
+    [self tocar:[self una:_app.buttons de:@[@"Aspecto"]] o:@"no está «Aspecto»"];
+    XCUIElement *oscuro = [self una:_app.buttons de:@[@"Oscuro"]];
+    [self espera:^BOOL { return oscuro.exists; } o:@"no sale el menú"];
+    [NSThread sleepForTimeInterval:1.5]; /* el teclado, si saliera, sale después */
     [self foto:@"menu-sin-teclado"];
     XCTAssertFalse(_app.keyboards.firstMatch.exists, @"sale el teclado");
 }
